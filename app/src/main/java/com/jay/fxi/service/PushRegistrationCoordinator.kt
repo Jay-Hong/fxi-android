@@ -1,6 +1,9 @@
 package com.jay.fxi.service
 
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.auth.AuthIdentityFence
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -89,6 +92,20 @@ internal class PushRegistrationCoordinator(
     private val deviceToken: suspend () -> String?,
     private val clearLegacyLocalState: () -> Unit
 ) {
+    companion object {
+        fun holdDeletion(gate: DeletionGate, owner: AuthIdentityFence, currentOwner: () -> AuthIdentityFence?): DeletionGate.Hold? =
+            gate.hold(owner, currentOwner)
+
+        suspend fun drainDeletion(gate: DeletionGate, hold: DeletionGate.Hold, owner: AuthIdentityFence,
+                                  orderedServer: Boolean = false, priorMutationsSettled: Boolean): Boolean =
+            gate.drain(hold, owner, orderedServer, priorMutationsSettled)
+
+        suspend fun cancelUnsent(gate: DeletionGate, hold: DeletionGate.Hold, owner: AuthIdentityFence,
+                                 read: suspend () -> com.jay.fxi.data.entitlements.DeletionSnapshot): Boolean =
+            gate.cancelUnsentHold(hold, owner, read)
+    }
+
+    private val gate = DeletionGate.process
     private val network = Mutex()
     private val lock = Any()
 
@@ -100,26 +117,37 @@ internal class PushRegistrationCoordinator(
     private val memory = UnrecordedObligations()
 
     val isHeld: Boolean
-        get() = synchronized(lock) { holds > 0 }
+        get() = synchronized(lock) { holds > 0 } || (gate != null && gate.capture() == null)
 
     /**
      * Resolves [owner]'s owed DELETEs, then registers the device for [owner] when eligible.
      * [knownToken] skips fetching one; the owner and revision are captured before any fetch.
      */
     suspend fun register(owner: AuthIdentityFence, knownToken: String? = null): RegisterOutcome {
+        val permit = currentCoroutineContext()[DeletionGate.Permit] ?: gate?.capture()
+        if (permit?.owner != null && permit.owner != owner) return RegisterOutcome.STALE
+        if (!DeletionGate.admitted(permit)) return RegisterOutcome.HELD
+        return try {
+            withContext(permit ?: EmptyCoroutineContext) { registerAdmitted(owner, knownToken, permit) }
+        } catch (closed: DeletionGate.Refused) {
+            RegisterOutcome.HELD
+        }
+    }
+
+    private suspend fun registerAdmitted(owner: AuthIdentityFence, knownToken: String?, permit: DeletionGate.Permit?): RegisterOutcome {
         currentCoroutineContext().ensureActive()
         val admitted = synchronized(lock) {
             if (holds > 0) return RegisterOutcome.HELD
             revision
         }
-        network.withLock {
+        withRegistrationLock(permit) {
             refusal(owner, admitted)?.let { return it }
             val entries = readOrNull() ?: return RegisterOutcome.LEDGER_UNAVAILABLE
             resolveOwed(owner, entries)
         }
         if (!eligible(owner)) return RegisterOutcome.NOT_ELIGIBLE
         val token = knownToken ?: deviceToken() ?: return RegisterOutcome.NO_TOKEN
-        network.withLock {
+        return withRegistrationLock(permit) {
             refusal(owner, admitted)?.let { return it }
             val entries = readOrNull() ?: return RegisterOutcome.LEDGER_UNAVAILABLE
             if (owesDelete(owner.uid, token, entries)) return RegisterOutcome.SAME_KEY_OWED
@@ -136,11 +164,19 @@ internal class PushRegistrationCoordinator(
             val call = server.session(owner) ?: return RegisterOutcome.POST_FAILED
             // Admission: the last check before the POST, after the credential's wait too.
             refusal(owner, admitted)?.let { return it }
+            if (!DeletionGate.admitted(permit)) return RegisterOutcome.HELD
             if (!eligible(owner)) return RegisterOutcome.NOT_ELIGIBLE
             currentCoroutineContext().ensureActive()
-            return if (call.register(token)) RegisterOutcome.REGISTERED else RegisterOutcome.POST_FAILED
+            if (call.register(token)) RegisterOutcome.REGISTERED else RegisterOutcome.POST_FAILED
         }
     }
+
+    private suspend inline fun <T> withRegistrationLock(permit: DeletionGate.Permit?, block: () -> T): T =
+        network.withLock {
+            if (permit == null) return@withLock block()
+            permit.gate.enter(permit)
+            try { block() } finally { permit.gate.finish() }
+        }
 
     /**
      * Tears down [owner]'s registrations for a sign-out. Known targets are deleted without
@@ -149,6 +185,26 @@ internal class PushRegistrationCoordinator(
      * rethrows. The legacy local state is cleared however it ends, and the hold always drops.
      */
     suspend fun unregister(owner: AuthIdentityFence) {
+        val permit = currentCoroutineContext()[DeletionGate.Permit] ?: gate?.capture()
+        if (gate != null && permit == null) {
+            throw CancellationException("Deletion admission closed during sign-out")
+        }
+        try {
+            permit?.gate?.enter(permit)
+        } catch (closed: DeletionGate.Refused) {
+            throw CancellationException("Deletion admission retired during sign-out").apply { initCause(closed) }
+        }
+        try {
+            withContext(permit ?: EmptyCoroutineContext) {
+                unregisterAdmitted(owner)
+                if (permit != null && !permit.current()) {
+                    throw CancellationException("Deletion admission retired during sign-out")
+                }
+            }
+        } finally { permit?.gate?.finish() }
+    }
+
+    private suspend fun unregisterAdmitted(owner: AuthIdentityFence) {
         val raised = synchronized(lock) {
             holds += 1
             revision += 1

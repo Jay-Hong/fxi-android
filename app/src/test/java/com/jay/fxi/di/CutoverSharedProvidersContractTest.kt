@@ -67,6 +67,7 @@ class CutoverSharedProvidersContractTest {
     private val graphModule = main("di/GraphRuntimeModule.kt")
     /** S5-4 slice 4b: the S5 fixture's selection seeder, the one fixture file that names the selection store (write and confirm). */
     private val S5_SEEDER = "s5Benchmark/java/com/jay/fxi/s5fixture/S5FixtureSelectionSeeder.kt"
+    private val journeyModules = "e5dJourney/java/com/jay/fxi/e5djourney/E5dJourneyModules.kt"
     private val seedModule = main("di/InstallSeedModule.kt")
     private val schedulerModule = main("di/FreeSnapshotSchedulerModule.kt")
     private val prefetchFile = main("data/free/InstallSeedPrefetch.kt")
@@ -579,10 +580,12 @@ class CutoverSharedProvidersContractTest {
         // S7-c: the bank history's production wiring reads the same shared store through its entry point (one accessor).
         // S7 N1: the bank settings access takes the same shared store by injection (one constructor parameter).
         // S9-2a: The comparison settings owner also takes the shared store by injection.
+        // S10-5: Application imports and injects the store for restoration, and the journey entry point names it once.
         val allowed = mapOf(
             "DeletionAdmissionStore" to setOf(main("data/entitlements/DeletionAdmissionStore.kt"), main("data/graph/GraphProtectedAdmission.kt"), graphModule,
                 main("ui/settings/SettingsViewModel.kt"), main("data/graph/ProcessGraphBuilder.kt"), main("ui/alert/BankHistoryEntry.kt"),
-                main("data/alerts/AlertSettingsAccess.kt"), main("data/alerts/ComparisonAlertSettingsOwner.kt")),
+                main("data/alerts/AlertSettingsAccess.kt"), main("data/alerts/ComparisonAlertSettingsOwner.kt"),
+                main("FXiApplication.kt"), journeyModules),
             "GraphSelectionStore" to setOf(main("data/local/BackupableUserIntentStore.kt"), main("data/graph/GraphSeriesSelectionSession.kt"), graphModule,
                 main("data/graph/ProcessGraphBuilder.kt"), S5_SEEDER),
             "BackupableUserIntentStore" to setOf(main("data/local/BackupableUserIntentStore.kt"), main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt"), graphModule),
@@ -598,7 +601,8 @@ class CutoverSharedProvidersContractTest {
         val counts = mapOf(
             "DeletionAdmissionStore" to mapOf(main("data/entitlements/DeletionAdmissionStore.kt") to 1, main("data/graph/GraphProtectedAdmission.kt") to 2, graphModule to 3,
                 main("ui/settings/SettingsViewModel.kt") to 4, main("data/graph/ProcessGraphBuilder.kt") to 2, main("ui/alert/BankHistoryEntry.kt") to 2,
-                main("data/alerts/AlertSettingsAccess.kt") to 2, main("data/alerts/ComparisonAlertSettingsOwner.kt") to 2),
+                main("data/alerts/AlertSettingsAccess.kt") to 2, main("data/alerts/ComparisonAlertSettingsOwner.kt") to 2,
+                main("FXiApplication.kt") to 2, journeyModules to 1),
             "GraphSelectionStore" to mapOf(main("data/graph/GraphSeriesSelectionSession.kt") to 2, main("data/local/BackupableUserIntentStore.kt") to 2, graphModule to 2,
                 main("data/graph/ProcessGraphBuilder.kt") to 2, S5_SEEDER to 2),
             "BackupableUserIntentStore" to mapOf(main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt") to 2, main("data/local/BackupableUserIntentStore.kt") to 1, graphModule to 2),

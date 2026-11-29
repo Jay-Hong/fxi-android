@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "b2f1ef8c40dcef67f510b841e42fd8b00f587da991c77a5e7974ef7e31ac733b"
+    const val APPROVED_SHA256 = "180b42147a589427ee443a29362f4612d77d664b3c964193befe104707ef1425"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,12 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-5 predecessors at 59e04df2 (same bytes as b602f368; S10-2 changed tests only):
+     * - 8e244f23… FXiApplication.kt, no KRX references.
+     * - aea18bcb… service/PushRegistrationCoordinator.kt, no KRX references.
+     * - ad52c9ee… data/free/FreeSnapshotScheduler.kt, no KRX references.
+     * - 105c98c6… ui/screen/RootDestination.kt, KRX only in the comment at :38.
+     * - 0eb82807… ui/screen/RootViewModel.kt, no KRX references.
      * Reviewed SHA-256 values for predecessors whose comment-free text contains no KRX reference. Each ordinary change
      * needs a reviewed predecessor. A matching CoreException supplies its own pinned predecessor.
      * - f2223839…: HEAD AuthenticatedApiService.kt, KRX only in the comment at :348 (graph catalog kdoc).
@@ -93,6 +99,11 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "8e244f23412709efac8ac035a7be19bb5e682c8a12756cb6094e0b501a514afe",
+        "aea18bcb284d8a2d39746348328b5668efa09f4167bdd7aab65d70b22c0b868e",
+        "ad52c9ee1bcb093a480839e546f101090fa45d0402127ba25a13e1d6e8e6445f",
+        "105c98c697ce201c20533a4bea59f2a5187c27500c0d92880dbf85a1f3490bf4",
+        "0eb8280796c309a6f90b9ecf8433aa80f208fcc7ecfea16cf0c78793a283f3cc",
         "3eea71278290171ee6fd02d970aaf22403a07e4ce66fa8898187e25bd028884f", // S10-1: NewsItem.kt
         "ef251c0dd3c1c33040e0254b9e14a3c1eb03bcced14e1a230f19ad7f1333827f", // S10-1: NewsTabContent.kt
         "8fa175579559f8132f7a7ed82cfed5987dd5c1422429a4b19b8a2d6856dddb93", // S9-6: FreeSnapshotScreen.kt
@@ -205,9 +216,16 @@ internal object PostS6ApprovedDelta {
     private const val S10_SCOPE = "3cb46222283dd95946fff5bf708672f63588cd43e363e624c7daf675824daa54"
     private const val S104_DECISION = "1631bccffedeab2d3efa0ed24182d0d319f773fe39c96028798aee756ffa1cdb"
 
-    private fun approvalMatches(id: String, manifestRecord: String, exceptionRecord: String) =
-        if (id == "S10-4") manifestRecord == S10_SCOPE && exceptionRecord == S104_DECISION
-        else manifestRecord == exceptionRecord
+    internal const val S105_PARENT = "59e04df294e9bbd97c448c322c07afaf5ea7ad07"
+    private val separateApprovals = mapOf(
+        "S10-4" to (S10_SCOPE to S104_DECISION),
+        "S10-5" to (S10_SCOPE to S104_DECISION)
+    )
+
+    private fun approvalMatches(id: String, manifestRecord: String, exceptionRecord: String): Boolean {
+        val expected = separateApprovals[id] ?: return manifestRecord == exceptionRecord
+        return expected == (manifestRecord to exceptionRecord)
+    }
 
     data class AddedException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String,
         val path: String, val to: String) {
@@ -217,6 +235,8 @@ internal object PostS6ApprovedDelta {
     }
 
     val ADDED_EXCEPTIONS = setOf(
+        AddedException("S10-5", S105_PARENT, S104_DECISION, BASE + "admission/DeletionGate.kt",
+            "73fc06666c9fc6e437d58b45ebb14907efacec914f86cfe9105d980aed3c31a7"),
         AddedException("S10-4", S104_PARENT, S104_DECISION, BASE + "data/entitlements/DeletionRecordStore.kt",
             "93f105f3194cc5e07c7da27d5412c045853d54a520fbf2e9a784fdc6a8bc594b"),
         AddedException("S10-4", S104_PARENT, S104_DECISION, BASE + "data/entitlements/DeletionRecord.kt",
@@ -226,6 +246,50 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "MainActivity.kt",
+            "17bcaee7748430831b3d4f9e3962bb131444d2c56f7831b80d9117cfa16fb9fb",
+            "7c5fe6265cb5efc227816d56a9cb7eb048e8c465fdce0285787bd4ebed089fa1",
+            "e61ab21d19206fde24d0b2a8d74e0e75def7397c1ac1d3be33f8514b07b725aa"),
+        CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "di/NetworkModule.kt",
+            "90529ef377f69cd6a038858b0be5ff4bdac1219b8fb120200ed162e7eb0ed69e",
+            "7db407309bd6ab93f51af289f21d37173d87d8e9fff9f6033af7dd13a597eeed",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "data/remote/AuthenticatedTransport.kt",
+            "9699188899118ce692c3ee583ad69b521d08b240493dc2e41f744e09bb331023",
+            "520879460eef899040ee679a75d09e19f21f689d20719027ddd484a1cb840224",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "data/remote/TopicTransport.kt",
+            "52ef5a41abb12866b29d02002d6084260c3d377217c0c86bcabd61b6f8e9fee4",
+            "6c6d2cd983adec7a87634c08aa17844f2be62cbb87822d2a2a21017a662675ef",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "data/remote/TopicRuntimeOwner.kt",
+            "aef67386a820bc7db734ff786cabb3817a9394108bba468965b0c4c8069777f3",
+            "6d59050226db832f59653c97cf53898c3721fccd54681b20dffacb10d0a55277",
+            "234ddcf3be22830a470b42544091ab75bed096e27e420f9dee5158bc1f307260"),
+        CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "data/graph/ProcessGraphStarter.kt",
+            "e2293fa185e6ef640a7a6dfb47190928d0a5ee78797cd1972629282a321ff099",
+            "4a98946bc3b7979c6b8fde209d063d6976a0cf8fed86ddbf51b877866ddb8e44",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "data/graph/GraphProtectedAdmission.kt",
+            "684f8509bc45cd0e87cb83eb56248ae328d827b3fd8b4a0b2eb0bdbcc27f69a3",
+            "e65f7c4ccde53d1e56feb8ce1d4561ce4fc181870b1df69ce4316da64df204da",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "service/FXiMessagingService.kt",
+            "12c554dfd36ef3daf44886f5db88113b18d0bd207d21a45084471720d148c058",
+            "d30377d73f23538bfd6bd59df3731fcd5aafd5f8e91955d7555c2179a0c27099",
+            "08e142a551e0e47752a09853de243aa65b727b5863c75171d1cb7157ece13d02"),
+        CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "service/AlertTapEntry.kt",
+            "459367b76b76a030600c6e07ab59dfc3a5c122899e2ab7b1229066582c7d053c",
+            "6f92cb2a92bb83fa2dc655e1840559ec0cb07a7e0fefd3a366af4b3d2c431c1e",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "service/PendingAlertTapOwner.kt",
+            "cd672aab82b903805dd47fb9b8d3f497dd46bf78538799fcc04445347730443e",
+            "da01e932bcd45dbca4f82cd61aed6a4786e49f2397d8b50aae55f119dc6e9518",
+            "9aa495285aafceb68f74758be938c5cca9ceb52220f51acfe8c9c903761fb094"),
+        CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "ui/screen/RootScreen.kt",
+            "28f2a6758378f4b705336fe3a11cdf5cdaa53d5f44f4d408a545bb4f59577005",
+            "7bd4d6e36d168759badce84baad552b2aecb2b6406ce592aab626bb640825406",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         CoreException(
             unitId = "S7-c",
             sourceParent = "05382fa9980a43009c237af464a44510f64770fc",

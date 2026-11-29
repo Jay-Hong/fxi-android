@@ -160,13 +160,16 @@ internal class TopicRuntimeOwner internal constructor(
         processConsumer = installed
         // The collector and foreground callback run on Main. Once opened, this process gate stays open across backgrounding.
         var activated = false
+        val gate = com.jay.fxi.admission.DeletionGate.process
+        fun onlineNow() = activated && online.value && (gate == null || gate.capture() != null)
+        gate?.let { main.launch { it.state.collect { runtime.setOnline(onlineNow()) } } }
         runtime.setOnline(false)
-        main.launch { online.collect { runtime.setOnline(activated && it) } }
+        main.launch { online.collect { runtime.setOnline(onlineNow()) } }
         foreground.observe { isForeground ->
             runtime.setForeground(isForeground)
             if (isForeground && !activated) {
                 activated = true
-                runtime.setOnline(online.value)
+                runtime.setOnline(onlineNow())
             }
             graph.onForeground(isForeground)
         }

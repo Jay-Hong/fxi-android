@@ -13,6 +13,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,10 +101,20 @@ internal class ProcessGraphStarter(
         val bound = checkNotNull(revisions) { "The runtime is not bound" }
         attempt = scope.launch(start = CoroutineStart.ATOMIC) {
             try {
-                seed.set(seeds.current ?: seeds.get())
-                // A seed already in memory suspends nothing: the one check that a cancellation before the first dispatch meets.
-                currentCoroutineContext().ensureActive()
-                check(assembly.start()) { "The graph assembly did not start" }
+                val gate = com.jay.fxi.admission.DeletionGate.process
+                while (true) {
+                    gate?.state?.first { it.destination == com.jay.fxi.admission.DeletionGate.Destination.Empty }
+                    val permit = gate?.capture()
+                    if (gate != null && permit == null) continue
+                    val installSeed = seeds.current ?: seeds.get()
+                    currentCoroutineContext().ensureActive()
+                    val start = {
+                        seed.set(installSeed)
+                        check(assembly.start()) { "The graph assembly did not start" }
+                    }
+                    if (permit == null) { start(); break }
+                    if (permit.gate.use(permit, start) != null) break
+                }
                 foreground?.let { assembly.events.onForeground(it) }
                 handedOver = true
                 notifyPermit()

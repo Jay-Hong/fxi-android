@@ -1,5 +1,11 @@
 package com.jay.fxi
 
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.lifecycleScope
+import com.jay.fxi.admission.DeletionGate
+import com.jay.fxi.data.auth.AuthIdentityFence
+import com.jay.fxi.data.auth.AuthTokenProvider
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -21,11 +27,20 @@ import com.jay.fxi.subscription.SubscriptionManager
 import com.jay.fxi.ui.screen.RootScreen
 import com.jay.fxi.ui.theme.FXiTheme
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Provider
+
+internal class DeferredAlertIntents : ViewModel() {
+    data class Input(val intent: Intent, val warm: Boolean, val revision: Long, val owner: AuthIdentityFence?,
+                     val savedInstanceState: Bundle?)
+    val inputs = ArrayDeque<Input>()
+}
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -45,8 +60,61 @@ class MainActivity : ComponentActivity() {
     private val _pendingAlertEvent = MutableStateFlow<AlertEvent?>(null)
     val pendingAlertEvent: StateFlow<AlertEvent?> = _pendingAlertEvent.asStateFlow()
 
+    private val deferred: DeferredAlertIntents by viewModels()
+    @Inject internal lateinit var tokens: Provider<AuthTokenProvider>
+    private val gate get() = (application as FXiApplication).deletionGate
+    private var selectedRevision = -1L
+    private var slotRevision = -1L
+    private var slotOwner: AuthIdentityFence? = null
+
+    private fun receive(intent: Intent?, warm: Boolean, savedInstanceState: Bundle? = null) {
+        if (savedInstanceState != null) return
+        if (intent == null || (!intent.hasExtra("type") && !intent.hasExtra(FXiMessagingService.EXTRA_NOTIFICATION_TYPE))) return
+        val state = gate.state.value
+        gate.observe?.invoke("tap-received")
+        val revision = AlertTapEntry.intakeRevision(state)
+        val inputOwner = if (revision == null) null else tokens.get().currentIdentityFence()
+        if (revision != null && revision == selectedRevision && state.destination == DeletionGate.Destination.Empty) {
+            gate.capture()?.takeIf { it.revision == revision }?.let { permit -> gate.use(permit) {
+                if (tokens.get().currentIdentityFence() != inputOwner) return@use
+                gate.observe?.invoke("tap-intake")
+                if (warm) handleNotificationIntent(intent) else deliverCold(intent, savedInstanceState, inputOwner)
+            } }
+            return
+        }
+        val copy = Intent(intent)
+        clearNotificationExtras(intent)
+        for (key in com.jay.fxi.service.AlertTapCodec.CLASSIFICATION_KEYS) intent.removeExtra(key)
+        if (revision == null) return
+        deferred.inputs.addLast(DeferredAlertIntents.Input(copy, warm, revision, inputOwner, savedInstanceState))
+        if (selectedRevision == revision) deliverDeferred(revision)
+    }
+
+    private fun deliverDeferred(revision: Long) {
+        selectedRevision = revision
+        val permit = gate.capture()?.takeIf { it.revision == revision } ?: return
+        if (slotRevision != revision) _pendingAlertEvent.value = null
+        slotRevision = revision
+        while (deferred.inputs.isNotEmpty()) {
+            val input = deferred.inputs.removeFirst()
+            if (input.revision != revision) continue
+            gate.use(permit) {
+                if (input.owner != tokens.get().currentIdentityFence()) return@use
+                gate.observe?.invoke("tap-intake")
+                if (input.warm) handleNotificationIntent(input.intent) else deliverCold(input.intent, input.savedInstanceState, input.owner)
+            }
+        }
+    }
+
+    private fun deliverCold(intent: Intent, savedInstanceState: Bundle?, owner: AuthIdentityFence?) {
+        slotOwner = owner
+        if (ReleaseAdmission.isOpen && savedInstanceState == null) {
+            parsePendingAlertEvent(intent)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -54,16 +122,38 @@ class MainActivity : ComponentActivity() {
         )
 
         // 알림 탭으로 새 Activity를 열 때 pending 이벤트 저장 (회전/복원 제외)
-        if (ReleaseAdmission.isOpen && savedInstanceState == null) {
-            parsePendingAlertEvent(intent)
-        }
+        if (ReleaseAdmission.isOpen) receive(intent, warm = false, savedInstanceState = savedInstanceState)
 
+        val startupGate = if (shouldStartAppOwnedServices(ReleaseAdmission.isOpen, BuildConfig.BENCHMARK_NO_DATA_MODE)) gate else null
+        if (startupGate != null && startupGate.state.value.destination == DeletionGate.Destination.Reading) {
+            var contentInstalled = false
+            splash.setKeepOnScreenCondition { !contentInstalled }
+            // Queue on Main so restoration finishes starting the confirmed services before content is installed.
+            lifecycleScope.launch(Dispatchers.Main) {
+                startupGate.state.first { it.destination != DeletionGate.Destination.Reading }
+                installRootContent(startupGate)
+                contentInstalled = true
+            }
+        } else {
+            installRootContent(startupGate)
+        }
+    }
+
+    private fun installRootContent(startupGate: DeletionGate?) {
+        startupGate?.observe?.invoke("root-content")
         setContent {
             FXiTheme {
                 RootScreen(
                     subscriptionManagerProvider = subscriptionManagerProvider,
                     pendingAlertEvent = pendingAlertEvent,
                     onPendingAlertEventConsumed = { _pendingAlertEvent.value = null },
+                    onNormalRootSelected = ::deliverDeferred,
+                    onLockedRootSelected = {
+                        selectedRevision = -1L
+                        deferred.inputs.clear()
+                        _pendingAlertEvent.value = null
+                    },
+                    slotIsCurrent = { gate.capture()?.revision == slotRevision && tokens.get().currentIdentityFence() == slotOwner },
                     alertEventBusProvider = alertEventBusProvider
                 )
             }
@@ -74,7 +164,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (!ReleaseAdmission.isOpen) return
         // 앱이 이미 실행 중일 때 알림 탭 시 즉시 emit (구독자 준비됨)
-        handleNotificationIntent(intent)
+        receive(intent, warm = true)
     }
 
     /**

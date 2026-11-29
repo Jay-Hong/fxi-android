@@ -724,6 +724,80 @@
         "src/main/java/com/jay/fxi/data/entitlements/DeletionRecord.kt": "8133dea4f91e9e1b29796362a4e08337d444ca8f4130de92fb3eef9cb2581d42",
         "src/main/java/com/jay/fxi/data/entitlements/DeletionAuthorizationSource.kt": "d8d8e6d6bc42088098759f2e13a6a35286980a49fcaf1b3f4acae33d9effb71f"
       }
+    },
+    {
+      "id": "S10-5",
+      "source_parent": "59e04df294e9bbd97c448c322c07afaf5ea7ad07",
+      "approval_record_sha256": "3cb46222283dd95946fff5bf708672f63588cd43e363e624c7daf675824daa54",
+      "changed": {
+        "src/main/java/com/jay/fxi/MainActivity.kt": {
+          "from": "17bcaee7748430831b3d4f9e3962bb131444d2c56f7831b80d9117cfa16fb9fb",
+          "to": "7c5fe6265cb5efc227816d56a9cb7eb048e8c465fdce0285787bd4ebed089fa1"
+        },
+        "src/main/java/com/jay/fxi/di/NetworkModule.kt": {
+          "from": "90529ef377f69cd6a038858b0be5ff4bdac1219b8fb120200ed162e7eb0ed69e",
+          "to": "7db407309bd6ab93f51af289f21d37173d87d8e9fff9f6033af7dd13a597eeed"
+        },
+        "src/main/java/com/jay/fxi/data/remote/AuthenticatedTransport.kt": {
+          "from": "9699188899118ce692c3ee583ad69b521d08b240493dc2e41f744e09bb331023",
+          "to": "520879460eef899040ee679a75d09e19f21f689d20719027ddd484a1cb840224"
+        },
+        "src/main/java/com/jay/fxi/data/remote/TopicTransport.kt": {
+          "from": "52ef5a41abb12866b29d02002d6084260c3d377217c0c86bcabd61b6f8e9fee4",
+          "to": "6c6d2cd983adec7a87634c08aa17844f2be62cbb87822d2a2a21017a662675ef"
+        },
+        "src/main/java/com/jay/fxi/data/remote/TopicRuntimeOwner.kt": {
+          "from": "aef67386a820bc7db734ff786cabb3817a9394108bba468965b0c4c8069777f3",
+          "to": "6d59050226db832f59653c97cf53898c3721fccd54681b20dffacb10d0a55277"
+        },
+        "src/main/java/com/jay/fxi/data/graph/ProcessGraphStarter.kt": {
+          "from": "e2293fa185e6ef640a7a6dfb47190928d0a5ee78797cd1972629282a321ff099",
+          "to": "4a98946bc3b7979c6b8fde209d063d6976a0cf8fed86ddbf51b877866ddb8e44"
+        },
+        "src/main/java/com/jay/fxi/data/graph/GraphProtectedAdmission.kt": {
+          "from": "684f8509bc45cd0e87cb83eb56248ae328d827b3fd8b4a0b2eb0bdbcc27f69a3",
+          "to": "e65f7c4ccde53d1e56feb8ce1d4561ce4fc181870b1df69ce4316da64df204da"
+        },
+        "src/main/java/com/jay/fxi/service/FXiMessagingService.kt": {
+          "from": "12c554dfd36ef3daf44886f5db88113b18d0bd207d21a45084471720d148c058",
+          "to": "d30377d73f23538bfd6bd59df3731fcd5aafd5f8e91955d7555c2179a0c27099"
+        },
+        "src/main/java/com/jay/fxi/service/AlertTapEntry.kt": {
+          "from": "459367b76b76a030600c6e07ab59dfc3a5c122899e2ab7b1229066582c7d053c",
+          "to": "6f92cb2a92bb83fa2dc655e1840559ec0cb07a7e0fefd3a366af4b3d2c431c1e"
+        },
+        "src/main/java/com/jay/fxi/service/PendingAlertTapOwner.kt": {
+          "from": "cd672aab82b903805dd47fb9b8d3f497dd46bf78538799fcc04445347730443e",
+          "to": "da01e932bcd45dbca4f82cd61aed6a4786e49f2397d8b50aae55f119dc6e9518"
+        },
+        "src/main/java/com/jay/fxi/ui/screen/RootScreen.kt": {
+          "from": "28f2a6758378f4b705336fe3a11cdf5cdaa53d5f44f4d408a545bb4f59577005",
+          "to": "7bd4d6e36d168759badce84baad552b2aecb2b6406ce592aab626bb640825406"
+        },
+        "src/main/java/com/jay/fxi/FXiApplication.kt": {
+          "from": "8e244f23412709efac8ac035a7be19bb5e682c8a12756cb6094e0b501a514afe",
+          "to": "25d793c1589ed2cfd2b7b0b4fb156043cdd7584463e3d1dfa3b277611e47bc22"
+        },
+        "src/main/java/com/jay/fxi/service/PushRegistrationCoordinator.kt": {
+          "from": "aea18bcb284d8a2d39746348328b5668efa09f4167bdd7aab65d70b22c0b868e",
+          "to": "d423d71a6028c2985fa3b06f477060d562fee8549043fa627e7c08e7ed060a98"
+        },
+        "src/main/java/com/jay/fxi/data/free/FreeSnapshotScheduler.kt": {
+          "from": "ad52c9ee1bcb093a480839e546f101090fa45d0402127ba25a13e1d6e8e6445f",
+          "to": "1282d73651c58e8397f60bf0d80aa9cb01f49ac3ad39c7a4509f6a6a4f94ad73"
+        },
+        "src/main/java/com/jay/fxi/ui/screen/RootDestination.kt": {
+          "from": "105c98c697ce201c20533a4bea59f2a5187c27500c0d92880dbf85a1f3490bf4",
+          "to": "d7d47aac2b9b8779c72e4ab43c7954d89e1fc23c112807012f1083b036f1864c"
+        },
+        "src/main/java/com/jay/fxi/ui/screen/RootViewModel.kt": {
+          "from": "0eb8280796c309a6f90b9ecf8433aa80f208fcc7ecfea16cf0c78793a283f3cc",
+          "to": "0a1e22c599c6a3aa266acacbfdcb336f3309cabd3a28c6f4ece404b2e22a3093"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/admission/DeletionGate.kt": "73fc06666c9fc6e437d58b45ebb14907efacec914f86cfe9105d980aed3c31a7"
+      }
     }
   ]
 }

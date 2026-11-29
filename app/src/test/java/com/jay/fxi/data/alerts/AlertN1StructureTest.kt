@@ -869,6 +869,14 @@ class AlertN1StructureTest {
                 "S11-inject $REGISTRY"),
             Triple("the banner guard inverted",
                 editedLiteral(FCM, "if (route.showBanner) showAlertNotification", "if (!route.showBanner) showAlertNotification"), "S11-banner"),
+            Triple("missing banner extension import", editedLiteral(FCM, "import com.jay.fxi.showAlertNotification", ""), "S11-banner"),
+            Triple("banner extension import inside a raw string",
+                editedLiteral(FCM, "import com.jay.fxi.showAlertNotification", "import com.jay.fxi.*").let { changed ->
+                    val decoy = "\nprivate val fakeImport = \"\"\"\nimport com.jay.fxi.showAlertNotification\n\"\"\"\n"
+                    changed + (FCM to (changed.getValue(FCM) + decoy))
+                }, "S11-banner"),
+            Triple("duplicate banner extension import", editedLiteral(FCM, "import com.jay.fxi.showAlertNotification",
+                "import com.jay.fxi.showAlertNotification\nimport com.jay.fxi.showAlertNotification"), "S11-banner"),
             Triple("a second banner call", editedLiteral(FCM, "if (route.showBanner) showAlertNotification(message, type)",
                 "if (route.showBanner) showAlertNotification(message, type)\n        showAlertNotification(message, type)"), "S11-banner")
         )) {
@@ -1648,9 +1656,12 @@ class AlertN1StructureTest {
             if (count(code[ROW_POLICY].orEmpty(), "\\bconst\\s+val\\s+SETTINGS_ASSET\\s*=\\s*\"usdt-krw\"") != 1) v += "S11-source-asset"
             val fcm = code[FCM].orEmpty()
             val receive = bodyRange(fcm, "onMessageReceived")?.let { squash(fcm.substring(it)) }.orEmpty()
-            // Four occurrences: the declaration and the comparison, source and bank banner calls.
-            if (!receive.contains(COMPARISON_PUSH) || !receive.contains(SOURCE_PUSH) || !receive.endsWith(BANK_BANNER) ||
-                count(fcm, """\bshowAlertNotification\b""") != 4) {
+            // Require the exact extension import and still count every other reference in the file.
+            val bannerImport = Regex("""(?m)^[ \t]*import[ \t]+com\.jay\.fxi\.showAlertNotification[ \t]*$""")
+            val realImport = bannerImport.findAll(com.jay.fxi.S6Krx3cShellSourceContract.mask(fcm)).singleOrNull()
+            if (realImport == null || !receive.contains(COMPARISON_PUSH) ||
+                !receive.contains(SOURCE_PUSH) || !receive.endsWith(BANK_BANNER) ||
+                count(fcm.removeRange(realImport.range), """\bshowAlertNotification\b""") != 4) {
                 v += "S11-banner"
             }
             return v

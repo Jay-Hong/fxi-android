@@ -50,7 +50,10 @@ class PostS6ApprovedDeltaContractTest {
     private val e5cChanged = setOf(messaging, activity, registry, bankOwner)
     private val inventory = S64bFixtureDelta.inventoryBytes()
     private val s64b = S64bResourceBytes.delta()
-    private val raw = PostS6ApprovedDelta.raw()
+    private val pin104 = "b2f1ef8c40dcef67f510b841e42fd8b00f587da991c77a5e7974ef7e31ac733b"
+    private val raw104: ByteArray = (PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        .substringBeforeLast(",\n    {\n      \"id\": \"S10-5\"") + "\n  ]\n}\n").toByteArray()
+    private val raw: ByteArray get() = raw104
     private val json = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).jsonObject
 
     private fun errors(input: JsonObject, pin: String? = null) =
@@ -66,15 +69,22 @@ class PostS6ApprovedDeltaContractTest {
         Json.parseToJsonElement(s64b.toString(Charsets.UTF_8)).jsonObject.getValue("product_base").jsonObject.mapValues { it.value.jsonPrimitive.content }
 
     @org.junit.Before fun theUnalteredInputMustBeGreen() {
-        val (found, parsed) = PostS6ApprovedDelta.parse(raw, inventory, s64b, PostS6ApprovedDelta.APPROVED_SHA256)
+        val current = PostS6ApprovedDelta.ledger()
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(current, PostS6ApprovedDelta.actualSources()))
+        val (found, parsed) = PostS6ApprovedDelta.parse(raw, inventory, s64b, pin104)
         assertEquals("precondition: approved manifest", emptyList<String>(), found)
         assertEquals("precondition: approved actual sources", emptyList<String>(),
-            PostS6ApprovedDelta.actualErrors(checkNotNull(parsed), PostS6ApprovedDelta.actualSources()))
+            PostS6ApprovedDelta.actualErrors(checkNotNull(parsed), sources104))
     }
 
     @Test fun P01_theApprovedLedgerValidates_andMatchesTheActualSourcesExactly() {
-        assertEquals("the pin is the manifest's bytes", PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(raw))
-        val ledger = PostS6ApprovedDelta.ledger()
+        val current = PostS6ApprovedDelta.ledger()
+        assertEquals(ledger104.final.keys + s105Changed.keys + gatePath, current.final.keys)
+        assertEquals(ledger104.added + gatePath, current.added)
+        assertEquals(ledger104.changed + (s105Changed.keys - ledger104.added), current.changed)
+        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(PostS6ApprovedDelta.raw()))
+        assertEquals("the pin is the manifest's bytes", pin104, PostS6ApprovedDelta.sha(raw))
+        val ledger = ledger104
         assertEquals("the folded ledger contains exactly the expected production paths through S10-4",
             setOf(api, repo, access) + s7b + s7cChanged + s7cAdded + n1Changed + n1Added + e5a1Changed + e5a1Added + transport + activity +
                 pushManager + pushCoordinator + e5b2aAdded + settingsScreen + e5b2b1Added + alertSheet + e5b3aAdded + e5b3bNew +
@@ -101,8 +111,8 @@ class PostS6ApprovedDeltaContractTest {
             s84aAdded.associateWith { null } + s84bAdded.associateWith { null } + s85bAdded.associateWith { null } +
             (s87AddedPaths + s91Policy + s92aOwner + s92bSection + (s93Added.keys + s94bAdded.keys + s96Added.keys + s104Added.keys)).associateWith { null } +
              (s101Changed.keys + s104Changed.keys).associateWith { productBase.getValue(it) }, ledger.original)
-        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, PostS6ApprovedDelta.actualSources()))
-        val bytes = PostS6ApprovedDelta.actualSources()
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, sources104))
+        val bytes = sources104
         val actual = bytes.mapValues { PostS6ApprovedDelta.sha(it.value) }
         val changes = s85b.getValue("changed").jsonObject
         for (path in s85bChanged.keys - route - presenter) {
@@ -190,10 +200,10 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun N01_theApprovalPinBindsTheManifestBytes() {
-        assertEquals(emptyList<String>(), errorsRaw(raw.toString(Charsets.UTF_8), PostS6ApprovedDelta.APPROVED_SHA256))
+        assertEquals(emptyList<String>(), errorsRaw(raw.toString(Charsets.UTF_8), pin104))
         val edited = raw.toString(Charsets.UTF_8).replace("\"note\": \"", "\"note\": \" ")
         check(edited != raw.toString(Charsets.UTF_8))
-        assertEquals("a reformatted note alone", listOf("approval-pin"), errorsRaw(edited, PostS6ApprovedDelta.APPROVED_SHA256))
+        assertEquals("a reformatted note alone", listOf("approval-pin"), errorsRaw(edited, pin104))
     }
 
     @Test fun N02_rawJsonDuplicatesMalformedAndTrailingInputAreRefused() {
@@ -293,8 +303,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun A01_theActualSourcesMustCarryExactlyTheApprovedBytes() {
-        val ledger = PostS6ApprovedDelta.ledger()
-        val actual = PostS6ApprovedDelta.actualSources()
+        val ledger = ledger104
+        val actual = sources104
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
         for (path in ledger.final.keys) {
             assertEquals(listOf("actual-hash $path"),
@@ -317,7 +327,7 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun A02_aKrxReferenceInCodeOrStringsIsRefused_commentsAreNot() {
-        val actual = PostS6ApprovedDelta.actualSources()
+        val actual = sources104
         val cases = listOf(
             "an identifier" to "\nval k: KrxSendMarker? = null\n",
             "code after a raw string ending with four quotes" to
@@ -379,8 +389,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun N11_matchingActualAndManifestCannotReplaceTheApprovalPin() {
-        val actual = PostS6ApprovedDelta.actualSources()
-        val approved = PostS6ApprovedDelta.ledger()
+        val actual = sources104
+        val approved = ledger104
         val alteredBytes = actual.getValue(access) + byteArrayOf(10)
         val changedRaw = raw.toString(Charsets.UTF_8)
             .replace(approved.final.getValue(access), PostS6ApprovedDelta.sha(alteredBytes)).toByteArray()
@@ -390,7 +400,7 @@ class PostS6ApprovedDeltaContractTest {
         assertEquals(emptyList<String>(),
             PostS6ApprovedDelta.actualErrors(checkNotNull(alteredLedger), actual + (access to alteredBytes)))
         assertEquals(listOf("approval-pin"),
-            PostS6ApprovedDelta.parse(changedRaw, inventory, s64b, PostS6ApprovedDelta.APPROVED_SHA256).first)
+            PostS6ApprovedDelta.parse(changedRaw, inventory, s64b, pin104).first)
     }
 
     /** R1: each D20 history branch checks the approved overlay itself, so running it alone cannot accept a missing addition. */
@@ -411,8 +421,8 @@ class PostS6ApprovedDeltaContractTest {
         // Canonical: on macOS the temp root itself sits behind /var -> /private/var, which is not the alias under test.
         val root = Files.createTempDirectory("post-s6").toFile().canonicalFile
         try {
-            val actual = PostS6ApprovedDelta.actualSources()
-            val ledger = PostS6ApprovedDelta.ledger()
+            val actual = sources104
+            val ledger = ledger104
             for (path in ledger.final.keys) File(root, path).apply { parentFile.mkdirs() }.writeBytes(actual.getValue(path))
             assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual, root))
             val target = File(root, "elsewhere.kt").apply { writeBytes(actual.getValue(access)) }
@@ -522,7 +532,7 @@ class PostS6ApprovedDeltaContractTest {
             listOf("S7-c" to owner, "S7-N1" to messaging, "S7-E5a2" to transport, "S7-E5c" to messaging, "S7-E5c" to activity,
                 "S8-6" to messaging, "S8-6" to activity, "S9-5" to messaging, "S9-5" to activity,
                 "S10-4" to s104Changed.keys.single()),
-            PostS6ApprovedDelta.CORE_EXCEPTIONS.map { it.unitId to it.path })
+            PostS6ApprovedDelta.CORE_EXCEPTIONS.filter { it.unitId != "S10-5" }.map { it.unitId to it.path })
         val core = PostS6ApprovedDelta.CORE_EXCEPTIONS.single { it.unitId == "S7-N1" && it.path == messaging }
         assertEquals("premise: the fourth unit is S7-N1", "S7-N1", n1.str("id"))
         assertEquals("its parent is the reviewed HEAD and its record the scope confirmation",
@@ -3794,7 +3804,7 @@ class PostS6ApprovedDeltaContractTest {
         base + "data/entitlements/DeletionAuthorizationSource.kt" to "d8d8e6d6bc42088098759f2e13a6a35286980a49fcaf1b3f4acae33d9effb71f"
     )
     private val sources101 by lazy {
-        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        val files = sources104.toMutableMap()
         for ((path, hash) in s104Added) assertEquals(hash, PostS6ApprovedDelta.sha(checkNotNull(files.remove(path))))
         val path = s104Changed.keys.single()
         val successor = files.getValue(path)
@@ -3833,13 +3843,13 @@ class PostS6ApprovedDeltaContractTest {
         val link = s104Changed.getValue(path)
         assertEquals(listOf(path, link.str("from"), link.str("to"), expectedS104.str("source_parent"), s104Decision),
             listOf(core.path, core.from, core.to, core.sourceParent, core.approvalRecordSha256))
-        val actual = PostS6ApprovedDelta.actualSources()
+        val actual = sources104
         for (bytes in listOf(sources101.getValue(path), actual.getValue(path))) {
             assertFalse(Regex("(?i)krx").containsMatchIn(bytes.toString(Charsets.UTF_8)))
             assertEquals(core.krxLinesSha256, PostS6ApprovedDelta.krxLinesSha256(bytes.toString(Charsets.UTF_8)))
         }
         assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", core.krxLinesSha256)
-        val ledger = PostS6ApprovedDelta.ledger()
+        val ledger = ledger104
         assertEquals(s104Added.keys, ledger.added - ledger101.added)
         assertEquals(s104Changed.keys, ledger.changed - ledger101.changed)
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
@@ -3847,12 +3857,12 @@ class PostS6ApprovedDeltaContractTest {
             assertFalse(added in sources101)
             assertEquals(hash, PostS6ApprovedDelta.sha(actual.getValue(added)))
         }
-        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(raw))
+        assertEquals(pin104, PostS6ApprovedDelta.sha(raw))
     }
 
     @Test fun S104_F02_tailAndWhitespaceRequireExactApprovalPin() {
         val text = raw.toString(Charsets.UTF_8)
-        val pin = PostS6ApprovedDelta.APPROVED_SHA256
+        val pin = pin104
         assertEquals(emptyList<String>(), errorsRaw(text, pin))
         val start = text.lastIndexOf("\"id\": \"S10-4\"")
         assertTrue(start >= 0)
@@ -3875,7 +3885,7 @@ class PostS6ApprovedDeltaContractTest {
     @Test fun S104_addedExceptionsMatchOnlyTheFirstExactEntry() {
         val approved = expectedS104.with("changed", JsonObject(emptyMap()))
         fun only(path: String, hash: String) = approved.with("added", JsonObject(mapOf(path to JsonPrimitive(hash))))
-        val rules = PostS6ApprovedDelta.ADDED_EXCEPTIONS
+        val rules = PostS6ApprovedDelta.ADDED_EXCEPTIONS.filter { it.unitId == "S10-4" }
         assertEquals(s104Added.keys, rules.map { it.path }.toSet())
         for ((path, hash) in s104Added) {
             val last = only(path, hash)
@@ -3899,5 +3909,353 @@ class PostS6ApprovedDeltaContractTest {
             val extra = last.getValue("added").jsonObject.with(different, JsonPrimitive(hash))
             assertEquals(listOf("forbidden $different"), errors(ending104(last.with("added", extra))))
         }
+    }
+
+    private val s105Changed get() = mapOf(
+        base + "MainActivity.kt" to changedEntry(
+            "17bcaee7748430831b3d4f9e3962bb131444d2c56f7831b80d9117cfa16fb9fb",
+            "7c5fe6265cb5efc227816d56a9cb7eb048e8c465fdce0285787bd4ebed089fa1"),
+        base + "di/NetworkModule.kt" to changedEntry(
+            "90529ef377f69cd6a038858b0be5ff4bdac1219b8fb120200ed162e7eb0ed69e",
+            "7db407309bd6ab93f51af289f21d37173d87d8e9fff9f6033af7dd13a597eeed"),
+        base + "data/remote/AuthenticatedTransport.kt" to changedEntry(
+            "9699188899118ce692c3ee583ad69b521d08b240493dc2e41f744e09bb331023",
+            "520879460eef899040ee679a75d09e19f21f689d20719027ddd484a1cb840224"),
+        base + "data/remote/TopicTransport.kt" to changedEntry(
+            "52ef5a41abb12866b29d02002d6084260c3d377217c0c86bcabd61b6f8e9fee4",
+            "6c6d2cd983adec7a87634c08aa17844f2be62cbb87822d2a2a21017a662675ef"),
+        base + "data/remote/TopicRuntimeOwner.kt" to changedEntry(
+            "aef67386a820bc7db734ff786cabb3817a9394108bba468965b0c4c8069777f3",
+            "6d59050226db832f59653c97cf53898c3721fccd54681b20dffacb10d0a55277"),
+        base + "data/graph/ProcessGraphStarter.kt" to changedEntry(
+            "e2293fa185e6ef640a7a6dfb47190928d0a5ee78797cd1972629282a321ff099",
+            "4a98946bc3b7979c6b8fde209d063d6976a0cf8fed86ddbf51b877866ddb8e44"),
+        base + "data/graph/GraphProtectedAdmission.kt" to changedEntry(
+            "684f8509bc45cd0e87cb83eb56248ae328d827b3fd8b4a0b2eb0bdbcc27f69a3",
+            "e65f7c4ccde53d1e56feb8ce1d4561ce4fc181870b1df69ce4316da64df204da"),
+        base + "service/FXiMessagingService.kt" to changedEntry(
+            "12c554dfd36ef3daf44886f5db88113b18d0bd207d21a45084471720d148c058",
+            "d30377d73f23538bfd6bd59df3731fcd5aafd5f8e91955d7555c2179a0c27099"),
+        base + "service/AlertTapEntry.kt" to changedEntry(
+            "459367b76b76a030600c6e07ab59dfc3a5c122899e2ab7b1229066582c7d053c",
+            "6f92cb2a92bb83fa2dc655e1840559ec0cb07a7e0fefd3a366af4b3d2c431c1e"),
+        base + "service/PendingAlertTapOwner.kt" to changedEntry(
+            "cd672aab82b903805dd47fb9b8d3f497dd46bf78538799fcc04445347730443e",
+            "da01e932bcd45dbca4f82cd61aed6a4786e49f2397d8b50aae55f119dc6e9518"),
+        base + "ui/screen/RootScreen.kt" to changedEntry(
+            "28f2a6758378f4b705336fe3a11cdf5cdaa53d5f44f4d408a545bb4f59577005",
+            "7bd4d6e36d168759badce84baad552b2aecb2b6406ce592aab626bb640825406"),
+        base + "FXiApplication.kt" to changedEntry(
+            "8e244f23412709efac8ac035a7be19bb5e682c8a12756cb6094e0b501a514afe",
+            "25d793c1589ed2cfd2b7b0b4fb156043cdd7584463e3d1dfa3b277611e47bc22"),
+        base + "service/PushRegistrationCoordinator.kt" to changedEntry(
+            "aea18bcb284d8a2d39746348328b5668efa09f4167bdd7aab65d70b22c0b868e",
+            "d423d71a6028c2985fa3b06f477060d562fee8549043fa627e7c08e7ed060a98"),
+        base + "data/free/FreeSnapshotScheduler.kt" to changedEntry(
+            "ad52c9ee1bcb093a480839e546f101090fa45d0402127ba25a13e1d6e8e6445f",
+            "1282d73651c58e8397f60bf0d80aa9cb01f49ac3ad39c7a4509f6a6a4f94ad73"),
+        base + "ui/screen/RootDestination.kt" to changedEntry(
+            "105c98c697ce201c20533a4bea59f2a5187c27500c0d92880dbf85a1f3490bf4",
+            "d7d47aac2b9b8779c72e4ab43c7954d89e1fc23c112807012f1083b036f1864c"),
+        base + "ui/screen/RootViewModel.kt" to changedEntry(
+            "0eb8280796c309a6f90b9ecf8433aa80f208fcc7ecfea16cf0c78793a283f3cc",
+            "0a1e22c599c6a3aa266acacbfdcb336f3309cabd3a28c6f4ece404b2e22a3093")
+    )
+    private val gatePath = base + "admission/DeletionGate.kt"
+    private val gateSha = "73fc06666c9fc6e437d58b45ebb14907efacec914f86cfe9105d980aed3c31a7"
+    private val ledger104 by lazy { checkNotNull(PostS6ApprovedDelta.parse(raw104, inventory, s64b, pin104).second) }
+    private val sources104 by lazy {
+        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        assertEquals(gateSha, PostS6ApprovedDelta.sha(checkNotNull(files.remove(gatePath))))
+        fun restore(path: String, edits: MutableList<String>.() -> Unit) {
+            val link = s105Changed.getValue(base + path)
+            val bytes = files.getValue(base + path)
+            assertEquals(link.str("to"), PostS6ApprovedDelta.sha(bytes))
+            files[base + path] = bytes.restoreLines(edits).also { assertEquals(link.str("from"), PostS6ApprovedDelta.sha(it)) }
+        }
+        restore("MainActivity.kt") {
+            replaceLines(166, 167, "        handleNotificationIntent(intent)")
+            replaceLines(149, 156)
+            replaceLines(141, 143)
+            replaceLines(139, 140)
+            replaceLines(124, 138, "        if (ReleaseAdmission.isOpen && savedInstanceState == null) {",
+                "            parsePendingAlertEvent(intent)")
+            replaceLines(116, 117, "        installSplashScreen()")
+            replaceLines(62, 115)
+            replaceLines(37, 43)
+            replaceLines(33, 35)
+            replaceLines(29, 30)
+            replaceLines(2, 8)
+        }
+        restore("di/NetworkModule.kt") {
+            replaceLines(171, 172, "            .client(okHttpClient)")
+            replaceLines(76, 84)
+            replaceLines(30, 37)
+            replaceLines(25, 26)
+            replaceLines(22, 23)
+            replaceLines(2, 3)
+        }
+        restore("data/remote/AuthenticatedTransport.kt") {
+            replaceLines(418, 422, "            call(AuthRequestTag(snapshot, use))")
+            replaceLines(410, 411)
+            replaceLines(407, 409, "        call: suspend (AuthRequestTag) -> Response<T>")
+            replaceLines(400, 402, "        return tokenProvider.currentSnapshot()")
+            replaceLines(395, 396, "        return executeBound(snapshot, use, call)")
+            replaceLines(380, 381)
+            replaceLines(374, 375)
+            replaceLines(369, 370, "        return snapshot")
+            replaceLines(365, 366)
+            replaceLines(349, 350, "        val replay = executeBound(replayable, context?.let { TopicUseTag(replayable, REPLAY_SEND, it) }, call)")
+            replaceLines(332, 333, "        val firstResponse = executeBound(firstSnapshot, context?.let { TopicUseTag(firstSnapshot, FIRST_SEND, it) }, call)")
+            replaceLines(330, 331)
+            replaceLines(283, 313)
+            replaceLines(180, 226)
+            replaceLines(177, 178, "        val response = chain.proceed(request)")
+            replaceLines(169, 170, "        val use = request.tag(TopicUseTag::class.java) ?: return chain.proceed(request)")
+            replaceLines(146, 148)
+            replaceLines(29, 31, "internal class AuthRequestTag(val snapshot: AuthSnapshot, val use: TopicUseTag? = null) {")
+            replaceLines(19, 21)
+            replaceLines(16, 17)
+            replaceLines(2, 3)
+        }
+        restore("data/remote/TopicTransport.kt") {
+            replaceLines(286, 293, "            outbox.trySend(event)")
+            replaceLines(267, 271, "            if (adopt(webSocket)) outbox.trySend(TopicTransportEvent.Opened)")
+            replaceLines(261, 262)
+            replaceLines(252, 255, "    private fun end(cancelled: Boolean = false, terminal: Boolean = false): WebSocket? =",
+                "        synchronized(lock) {")
+            replaceLines(174, 179, "        return open?.send(text) ?: false")
+            replaceLines(160, 161, "        adopt(opened)")
+            replaceLines(143, 152, "            factory.newWebSocket(request, listener)")
+            replaceLines(128, 135)
+            replaceLines(2, 3)
+        }
+        restore("data/remote/TopicRuntimeOwner.kt") {
+            replaceLines(171, 172, "                runtime.setOnline(online.value)")
+            replaceLines(166, 167, "        main.launch { online.collect { runtime.setOnline(activated && it) } }")
+            replaceLines(162, 165)
+        }
+        restore("data/graph/ProcessGraphStarter.kt") {
+            replaceLines(103, 117, "                seed.set(seeds.current ?: seeds.get())",
+                "                // A seed already in memory suspends nothing: the one check that a cancellation before the first dispatch meets.",
+                "                currentCoroutineContext().ensureActive()",
+                "                check(assembly.start()) { \"The graph assembly did not start\" }")
+            replaceLines(15, 16)
+        }
+        restore("data/graph/GraphProtectedAdmission.kt") {
+            replaceLines(26, 32, "    override fun invoke(): Boolean = liveIdentity()?.let { !deletions.blocks(it.uid) } ?: false")
+        }
+        restore("service/FXiMessagingService.kt") {
+            replaceLines(231, 232)
+            replaceLines(225, 226)
+            replaceLines(176, 185, "    private fun showAlertNotification(message: RemoteMessage, type: String, admitted: () -> Boolean = { true }) {")
+            replaceLines(166, 167, "    private fun parseNotificationContent(message: RemoteMessage): Pair<String, String> {")
+            replaceLines(130, 134, "        super.onMessageReceived(message)")
+            replaceLines(122, 129, "    override fun onMessageReceived(message: RemoteMessage) {")
+            replaceLines(112, 119, "            pushNotificationManagerProvider.get().onNewToken(token)")
+            replaceLines(96, 108, "        serviceScope.launch {")
+            replaceLines(46, 91)
+            replaceLines(43, 45)
+            replaceLines(22, 23)
+            replaceLines(14, 16)
+            replaceLines(7, 11)
+            replaceLines(5, 6)
+        }
+        restore("service/AlertTapEntry.kt") {
+            replaceLines(75, 82)
+        }
+        restore("service/PendingAlertTapOwner.kt") {
+            replaceLines(597, 599, "            action(claim.event)")
+            replaceLines(237, 241, "        entries[ticket] = Entry(ticket, event, frozen, context)")
+            replaceLines(195, 196)
+            replaceLines(173, 174)
+        }
+        restore("ui/screen/RootScreen.kt") {
+            replaceLines(227, 230, "        when (rootDestinationFor(authState, accessForSession)) {")
+            replaceLines(182, 185, "    val pendingEvent by pendingAlertEvent?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }")
+            replaceLines(166, 167, "    alertEventBus: AlertEventBus? = null,")
+            replaceLines(162, 164)
+            replaceLines(145, 159)
+            replaceLines(133, 136)
+            replaceLines(131, 132, "            alertEventBus = alertEventBusProvider.get()")
+            replaceLines(123, 128)
+            replaceLines(96, 122, "    val armed = @Composable {")
+            replaceLines(87, 90)
+            replaceLines(44, 48)
+        }
+        restore("FXiApplication.kt") {
+            replaceLines(257, 258, "",
+                "        // App-owned subscription transport.",
+                "        val revenueCatApiKey = BuildConfig.REVENUECAT_API_KEY",
+                "        if (revenueCatApiKey.isNotBlank()) {",
+                "            if (BuildConfig.DEBUG) {",
+                "                Purchases.logLevel = LogLevel.DEBUG",
+                "            }",
+                "            Purchases.configure(",
+                "                PurchasesConfiguration.Builder(this, revenueCatApiKey).build()",
+                "            )",
+                "        } else {",
+                "            Log.w(TAG, \"RevenueCat API key is missing. Subscription features will be disabled.\")",
+                "        }")
+            replaceLines(222, 256, "            getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)")
+            replaceLines(212, 220, "        startAppOwnedServices(",
+                "            bindAccess = { authAccessBinder.get().start() },",
+                "            prefetchInstallSeed = { installSeedPrefetch.get().launch() },",
+                "            startFreeSnapshots = { freeSnapshotScheduler.get().start() },",
+                "            startTopicOwner = { topicRuntimeOwner.get().start() },",
+                "            launchRateMigration = { ratesCacheCutover.get().launch() },",
+                "            startAlertFamilies = { alertFamilies.get().start() },",
+                "            launchLastBankMigration = { lastBankSelectionCutover.get().launch() },",
+                "            purgeRetiredStores = { legacyStorePurge.start() }",
+                "        )",
+                "",
+                "        FirebaseCrashlytics.getInstance().apply {",
+                "            setCrashlyticsCollectionEnabled(",
+                "                shouldEnableCrashlytics(",
+                "                    debug = BuildConfig.DEBUG,",
+                "                    benchmarkNoData = BuildConfig.BENCHMARK_NO_DATA_MODE,",
+                "                    releaseAdmissionOpen = releaseAdmissionOpen,",
+                "                    crashCollectionAllowed = BuildConfig.CRASH_COLLECTION_ALLOWED",
+                "                )",
+                "            )",
+                "        }",
+                "",
+                "        // App-owned local notification surface.",
+                "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {",
+                "            val channel = NotificationChannel(",
+                "                FXiMessagingService.CHANNEL_RATE_ALERTS,",
+                "                \"환율 알림\",",
+                "                NotificationManager.IMPORTANCE_HIGH",
+                "            ).apply {",
+                "                description = \"환율 목표 도달 시 알림\"",
+                "                enableVibration(true)",
+                "                vibrationPattern = longArrayOf(0, 250, 200, 250)",
+                "                setSound(",
+                "                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),",
+                "                    AudioAttributes.Builder()",
+                "                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)",
+                "                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)",
+                "                        .build()")
+            replaceLines(200, 211)
+            replaceLines(184, 185)
+            replaceLines(146, 183)
+            replaceLines(37, 51)
+            replaceLines(2, 12)
+        }
+        restore("service/PushRegistrationCoordinator.kt") {
+            replaceLines(187, 207)
+            replaceLines(172, 179)
+            replaceLines(169, 170, "            return if (call.register(token)) RegisterOutcome.REGISTERED else RegisterOutcome.POST_FAILED")
+            replaceLines(166, 167)
+            replaceLines(149, 150, "        network.withLock {")
+            replaceLines(142, 143, "        network.withLock {")
+            replaceLines(126, 137)
+            replaceLines(119, 120, "        get() = synchronized(lock) { holds > 0 }")
+            replaceLines(94, 108)
+            replaceLines(4, 6)
+            replaceLines(2, 3)
+        }
+        restore("data/free/FreeSnapshotScheduler.kt") {
+            replaceLines(436, 437, "            installId = installId(),")
+            replaceLines(413, 414)
+            replaceLines(364, 366)
+            replaceLines(362, 363)
+            replaceLines(357, 358)
+            replaceLines(356, 356, "        val failureJitter = FreeSnapshotSchedulePolicy.jitterFor(installId(), event.key.tab)")
+            replaceLines(342, 343, "    private fun onFetchFinished(event: Event.FetchFinished, now: Instant) {")
+            replaceLines(333, 334, "            inbox.trySend(Event.FetchFinished(requestId, key, fence, result))")
+            replaceLines(325, 326, "        scope.launch {")
+            replaceLines(321, 323)
+            replaceLines(258, 259, "            is Event.FetchFinished -> onFetchFinished(event, now)")
+            replaceLines(209, 236)
+            replaceLines(186, 187, "        inbox.trySend(Event.Activate(FreeSnapshotKey(tab, period)))")
+            replaceLines(157, 159)
+            replaceLines(155, 156)
+            replaceLines(117, 119)
+            replaceLines(103, 104)
+            replaceLines(84, 85, "        data class Activate(val key: FreeSnapshotKey) : Event")
+            replaceLines(2, 4)
+        }
+        restore("ui/screen/RootDestination.kt") {
+            replaceLines(56, 64)
+        }
+        restore("ui/screen/RootViewModel.kt") {
+            replaceLines(57, 60)
+        }
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger104, files))
+        files
+    }
+
+    private val expected105 get() = expectedS104.with("id", JsonPrimitive("S10-5"))
+        .with("source_parent", JsonPrimitive(PostS6ApprovedDelta.S105_PARENT))
+        .with("changed", JsonObject(s105Changed))
+        .with("added", JsonObject(mapOf(gatePath to JsonPrimitive(gateSha))))
+
+    @Test fun S105_F01_exactManifestAndLedger() {
+        val latest = Json.parseToJsonElement(PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)).jsonObject
+        assertEquals(json.with("units", JsonArray(json.getValue("units").jsonArray + expected105)), latest)
+        assertEquals(expected105, latest.getValue("units").jsonArray.last())
+        val ledger = PostS6ApprovedDelta.ledger()
+        assertEquals(ledger104.original + s105Changed.keys.associateWith { path ->
+            if (path in ledger104.original) ledger104.original[path] else s105Changed.getValue(path).str("from")
+        } + (gatePath to null), ledger.original)
+        assertEquals(ledger104.final + s105Changed.mapValues { it.value.str("to") } + (gatePath to gateSha), ledger.final)
+        assertEquals(ledger104.lastFrom + s105Changed.mapValues { it.value.str("from") } + (gatePath to null), ledger.lastFrom)
+    }
+
+    @Test fun S105_F02_pinFailsFirstForEveryChangedTail() {
+        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        val start = text.lastIndexOf("\"id\": \"S10-5\"")
+        assertTrue(start >= 0)
+        val prefix = text.take(start)
+        val tail = text.drop(start)
+        for (value in listOf("S10-5", gatePath, gateSha, expected105.str("source_parent"), expected105.str("approval_record_sha256")) + s105Changed.keys +
+            s105Changed.values.flatMap { listOf(it.str("from"), it.str("to")) }) {
+            assertTrue(value in tail)
+            assertEquals("approval-pin", errorsRaw(prefix + tail.replace(value, someHash), PostS6ApprovedDelta.APPROVED_SHA256).first())
+        }
+        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", PostS6ApprovedDelta.APPROVED_SHA256))
+    }
+
+    @Test fun S105_pathExceptionsRequireBothRecordsAndTheExactParentAndLink() {
+        val last = expected105
+        val rules = PostS6ApprovedDelta.CORE_EXCEPTIONS.filter { it.unitId == "S10-5" }
+        val forbidden = setOf(
+            base + "MainActivity.kt",
+            base + "di/NetworkModule.kt",
+            base + "data/remote/AuthenticatedTransport.kt",
+            base + "data/remote/TopicTransport.kt",
+            base + "data/remote/TopicRuntimeOwner.kt",
+            base + "data/graph/ProcessGraphStarter.kt",
+            base + "data/graph/GraphProtectedAdmission.kt",
+            base + "service/FXiMessagingService.kt",
+            base + "service/AlertTapEntry.kt",
+            base + "service/PendingAlertTapOwner.kt",
+            base + "ui/screen/RootScreen.kt"
+        )
+        assertEquals(forbidden, rules.map { it.path }.toSet())
+        fun validate(tail: JsonObject) = errors(json.with("units", JsonArray(json.getValue("units").jsonArray + tail)))
+        assertEquals(emptyList<String>(), validate(last))
+        for (rule in rules) {
+            val entry = s105Changed.getValue(rule.path)
+            assertEquals(listOf(entry.str("from"), entry.str("to"), PostS6ApprovedDelta.S105_PARENT, s104Decision),
+                listOf(rule.from, rule.to, rule.sourceParent, rule.approvalRecordSha256))
+            assertEquals(rule.krxLinesSha256, PostS6ApprovedDelta.krxLinesSha256(sources104.getValue(rule.path).toString(Charsets.UTF_8)))
+            for (field in listOf("from", "to")) {
+                val changed = last.getValue("changed").jsonObject.with(rule.path, entry.with(field, JsonPrimitive(someHash)))
+                assertTrue("forbidden ${rule.path}" in validate(last.with("changed", changed)))
+            }
+            for (changed in listOf(last.with("id", JsonPrimitive("S10-other")),
+                last.with("source_parent", JsonPrimitive(s91Parent)), last.with("approval_record_sha256", JsonPrimitive(s104Decision)))) {
+                assertTrue("forbidden ${rule.path}" in validate(changed))
+            }
+        }
+        val added = PostS6ApprovedDelta.ADDED_EXCEPTIONS.single { it.unitId == "S10-5" }
+        assertTrue(added.matches("S10-5", last, gatePath, gateSha, false))
+        assertFalse(added.matches("S10-5", last, gatePath, gateSha, true))
+        assertFalse(added.matches("S10-4", last, gatePath, gateSha, false))
+        assertFalse(added.matches("S10-5", last, gatePath, someHash, false))
+        assertFalse(added.matches("S10-5", last, gatePath + "x", gateSha, false))
+        assertFalse(added.copy(approvalRecordSha256 = last.str("approval_record_sha256")).matches("S10-5", last, gatePath, gateSha, false))
     }
 }

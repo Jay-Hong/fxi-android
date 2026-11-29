@@ -1,5 +1,7 @@
 package com.jay.fxi.data.free
 
+import com.jay.fxi.admission.DeletionGate
+import kotlin.coroutines.EmptyCoroutineContext
 import com.jay.fxi.data.auth.AuthIdentityChangedException
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.entitlements.AuthUidStream
@@ -80,7 +82,7 @@ class FreeSnapshotScheduler(
 ) {
     private sealed interface Event {
         /** The user is looking at this tab and period. */
-        data class Activate(val key: FreeSnapshotKey) : Event
+        data class Activate(val key: FreeSnapshotKey, val admission: DeletionGate.Permit?) : Event
 
         /** Nothing free-tier is on screen. Deadlines stay; fetches do not start. */
         data object Deactivate : Event
@@ -99,6 +101,7 @@ class FreeSnapshotScheduler(
              * across them. A request is not started without a session — see [startFetch].
              */
             val fence: AuthIdentityFence,
+            val admission: DeletionGate.Permit?,
             val result: Result<FreeSnapshot>
         ) : Event
 
@@ -112,6 +115,8 @@ class FreeSnapshotScheduler(
         var staleAttempt: Int = 0
     }
 
+    private val gate = DeletionGate.process ?: scope.coroutineContext[DeletionGate.Permit]?.gate
+    private var lastRevision = -1L
     private val inbox = Channel<Event>(Channel.UNLIMITED)
 
     // --- loop-confined; nothing outside the loop coroutine reads or writes these -----------------
@@ -148,7 +153,10 @@ class FreeSnapshotScheduler(
     fun start() {
         // Single-consumer confinement is the whole basis of the design, so a second consumer would
         // not be a duplicate — it would be two coroutines mutating plain maps.
+        if (gate != null && gate.capture() == null) return
         if (!started.compareAndSet(false, true)) return
+        gate?.observe?.invoke("free-start")
+        gate?.let { scope.launch { it.state.collect { inbox.trySend(Event.Tick) } } }
         scope.launch {
             // Per-event isolation. This is a *single-consumer* loop, so an escaping throw does not
             // fail one operation — it ends the consumer, and the free tier stays dark for the life
@@ -176,7 +184,7 @@ class FreeSnapshotScheduler(
     }
 
     fun onActivated(tab: String, period: GraphPeriod) {
-        inbox.trySend(Event.Activate(FreeSnapshotKey(tab, period)))
+        inbox.trySend(Event.Activate(FreeSnapshotKey(tab, period), gate?.capture()))
     }
 
     fun onDeactivated() {
@@ -199,6 +207,33 @@ class FreeSnapshotScheduler(
      */
     private fun handle(event: Event) {
         val now = clock()
+        if (event is Event.FetchFinished) recordRetryFloor(event, now)
+        // A seed cache miss waits for IO. Resolve it outside the gate for a still-eligible completion.
+        val seed = if (event is Event.FetchFinished && (gate == null || event.admission?.current() == true)) {
+            installId()
+        } else null
+        if (gate == null) return handleAdmitted(event, now, seed)
+        synchronized(gate) {
+            val state = gate.state.value
+            if (state.revision != lastRevision) {
+                lastRevision = state.revision
+                slots.clear()
+                inFlight.clear()
+                activeKey = null
+                timer?.cancel()
+                _readState.value = FreeSnapshotReadState()
+            }
+            if (state.destination != DeletionGate.Destination.Empty) {
+                if (event is Event.IdentityChanged) identity = event.identity
+                return
+            }
+            if (event is Event.Activate && event.admission?.current() != true) return
+            if (event is Event.FetchFinished && event.admission?.current() != true) return
+            handleAdmitted(event, now, seed)
+        }
+    }
+
+    private fun handleAdmitted(event: Event, now: Instant, seed: String?) {
         when (event) {
             is Event.Activate -> {
                 activeKey = event.key
@@ -221,7 +256,7 @@ class FreeSnapshotScheduler(
                 }
             }
 
-            is Event.FetchFinished -> onFetchFinished(event, now)
+            is Event.FetchFinished -> onFetchFinished(event, now, checkNotNull(seed))
 
             // Which deadline fired is never remembered, only recomputed. The pump below is the
             // whole handling.
@@ -284,9 +319,11 @@ class FreeSnapshotScheduler(
             slot.nextEligibleAt = FreeSnapshotSchedulePolicy.afterCancellation(now)
             return false
         }
+        val permit = gate?.capture()
+        if (gate != null && permit == null) return false
         val requestId = ++nextRequestId
         inFlight[key] = requestId
-        scope.launch {
+        scope.launch(permit ?: EmptyCoroutineContext) {
             // The OkHttp client sets connect/read/write timeouts but no `callTimeout`, so a server
             // that dribbles one byte inside every read window holds the call open indefinitely —
             // and `rearmTimer` excludes an in-flight key by design, so the selected period would
@@ -294,7 +331,7 @@ class FreeSnapshotScheduler(
             val result = runCatching { withTimeout(FETCH_BUDGET) { fetcher.fetch(key.tab, key.period) } }
             // Report before rethrowing: this registration is *this* request's to release, and
             // leaving it behind would wedge the key for the life of the process.
-            inbox.trySend(Event.FetchFinished(requestId, key, fence, result))
+            inbox.trySend(Event.FetchFinished(requestId, key, fence, permit, result))
             // Our own deadline is not external cancellation, so it must not tear down the child.
             (result.exceptionOrNull() as? CancellationException)
                 ?.takeUnless { it is TimeoutCancellationException }
@@ -303,7 +340,7 @@ class FreeSnapshotScheduler(
         return true
     }
 
-    private fun onFetchFinished(event: Event.FetchFinished, now: Instant) {
+    private fun recordRetryFloor(event: Event.FetchFinished, now: Instant) {
         // The rate limit is recorded first, ahead of every ownership question below, because it is
         // the one thing here that does not belong to this request. It was levied on the transport
         // by address: not on the credential session that carried it, not on the tab and period that
@@ -317,13 +354,16 @@ class FreeSnapshotScheduler(
             is AuthIdentityChangedException -> error.retryAfter
             else -> null
         }
-        val failureJitter = FreeSnapshotSchedulePolicy.jitterFor(installId(), event.key.tab)
         FreeSnapshotSchedulePolicy.retryFloorAfter(now, retryAfterHeader)?.let { stated ->
+            val failureJitter = FreeSnapshotSchedulePolicy.jitterFor(installId(), event.key.tab)
             // Jitter on top: a limiter hands every client the same value, so obeying it exactly
             // would release the whole cohort on one second.
             sharedRetryFloor = maxOf(sharedRetryFloor ?: Instant.DISTANT_PAST, stated + failureJitter)
         }
+    }
 
+    private fun onFetchFinished(event: Event.FetchFinished, now: Instant, seed: String) {
+        val failureJitter = FreeSnapshotSchedulePolicy.jitterFor(seed, event.key.tab)
         // Holding the registration is what authorises a completion to act, and releasing it is one
         // of the things it authorises — so this is a single check, not a release followed by a
         // separate decision. Splitting them is the defect shape that cost S2 step 1 four rounds:
@@ -371,6 +411,7 @@ class FreeSnapshotScheduler(
         // Only a genuinely older answer is dropped, so a late reply cannot rewind the screen.
         val applied = advanced || snapshot.asOf == previousAsOf
         if (applied) {
+            gate?.observe?.invoke("free-apply")
             slot.entry = FreeSnapshotEntry(
                 snapshot = snapshot,
                 freshness = FreeSnapshotSchedulePolicy.freshnessOf(snapshot.asOf, now)
@@ -393,7 +434,7 @@ class FreeSnapshotScheduler(
         slot.nextEligibleAt = FreeSnapshotSchedulePolicy.nextEligibleAt(
             snapshot = snapshot,
             now = now,
-            installId = installId(),
+            installId = seed,
             staleAttempt = slot.staleAttempt
         )
     }

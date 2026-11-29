@@ -171,6 +171,7 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
         val event: AlertEvent?,
         val metadata: AlertTapMetadata,
         val context: AlertTapContext,
+        val permit: com.jay.fxi.admission.DeletionGate.Permit?,
         var classification: TapClassification = TapClassification(AlertTapClassification.UNKNOWN, AlertTapUnknownReason.MISSING),
         var classified: Boolean = false,
         var delivery: Delivery = Delivery.READY,
@@ -192,6 +193,7 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
 
     /** All mutation still shares one owner lock; unrelated tickets do not invalidate each other. */
     private inline fun <T> stateTurn(action: () -> T): T = lock.withLock {
+        entries.values.removeAll { !com.jay.fxi.admission.DeletionGate.admitted(it.permit) }
         try { action() } finally { publishPending() }
     }
 
@@ -233,7 +235,10 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
             wrongTypeKeys = Collections.unmodifiableSet(metadata.wrongTypeKeys.toSet()),
             presentKeys = Collections.unmodifiableSet(metadata.presentKeys.toSet())
         )
-        entries[ticket] = Entry(ticket, event, frozen, context)
+        val gate = com.jay.fxi.admission.DeletionGate.process
+        val permit = gate?.capture()
+        if (gate != null && permit == null) return@stateTurn AlertTapCaptureResult.REJECTED
+        entries[ticket] = Entry(ticket, event, frozen, context, permit)
         applyProofs()
         AlertTapCaptureResult.CAPTURED(ticket)
     }
@@ -590,7 +595,8 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
     private fun execute(claim: Claim, action: (AlertEvent) -> AlertTapReceipt): AlertTapReceipt {
         // No owner or bridge lock is held; no suspension occurs between claim and callback.
         val receipt = try {
-            action(claim.event)
+            val permit = claim.entry.permit
+            if (permit == null) action(claim.event) else permit.gate.use(permit) { action(claim.event) } ?: AlertTapReceipt.REJECTED
         } catch (error: Throwable) {
             stateTurn {
                 failures++

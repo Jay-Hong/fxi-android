@@ -88,15 +88,19 @@ class NetworkModuleClientMetadataTest {
         assertFalse(publicClient.interceptors.any { it is MutationOneShotInterceptor })
         assertFalse(publicClient.networkInterceptors.any { it is TopicUseNetworkInterceptor })
 
-        val protectedRetrofit = NetworkModule.provideProtectedRetrofit(
-            client,
-            NetworkModule.provideWireJson(),
-            ServerEndpoints("https://rest.invalid/", "wss://socket.invalid/ws")
-        )
+        val wireJson = NetworkModule.provideWireJson()
+        val endpoints = ServerEndpoints("https://rest.invalid/", "wss://socket.invalid/ws")
+        val protectedRetrofit = NetworkModule.provideProtectedRetrofit(client, wireJson, endpoints)
+        val publicRetrofit = NetworkModule.providePublicRetrofit(publicClient, wireJson, endpoints)
         assertSame(
             "protected Retrofit must retain the hardened protected OkHttp client",
             client,
-            protectedRetrofit.callFactory()
+            (protectedRetrofit.callFactory() as DeletionAdmissionCallFactory).delegate
+        )
+        assertSame(
+            "public Retrofit must retain the public read client",
+            publicClient,
+            (publicRetrofit.callFactory() as DeletionAdmissionCallFactory).delegate
         )
     }
 

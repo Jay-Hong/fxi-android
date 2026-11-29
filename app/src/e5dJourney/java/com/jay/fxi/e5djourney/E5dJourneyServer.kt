@@ -95,6 +95,10 @@ internal class E5dJourneyServer(private val load: (String) -> ByteArray) : AutoC
     private var nextComparisonId = 3001
     private val connections = AtomicInteger()
 
+    // Only a probe received over a real upgraded connection selects this peer.
+    @Volatile private var probePeer: WebSocket? = null
+    fun sendProbeFrame(): Boolean = checkNotNull(probePeer).send(S105Control.PROBE_PONG)
+
     /** The REST and WebSocket base of this process's server, once it is bound. */
     lateinit var endpoints: ServerEndpoints
         private set
@@ -273,6 +277,19 @@ internal class E5dJourneyServer(private val load: (String) -> ByteArray) : AutoC
             val path = url?.encodedPath.orEmpty()
             val query = url?.let { u -> u.queryParameterNames.associateWith { u.queryParameterValues(it) } }.orEmpty()
             val queryText = query.entries.sortedBy { it.key }.joinToString("&") { (k, v) -> "$k=${v.joinToString(",")}" }
+            if (method == "DELETE" && path == REGISTER_DEVICE && S105Control.port != 0) {
+                val token = query["device_token"]?.singleOrNull()
+                if (query.size != 1 || token.isNullOrBlank()) return MockResponse().setResponseCode(400)
+                val status = S105Control.external(method, path, request.getHeader("Authorization"), token.toByteArray())
+                return if (status == 0) MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                else MockResponse().setResponseCode(status)
+            }
+            if (method == "POST" && path == REGISTER_DEVICE && S105Control.port != 0) {
+                val response = S105Control.external(method, path, request.getHeader("Authorization"), request.body.readByteArray())
+                E5dJourneyRecord.add("http", "POST $path -> external registration $response")
+                return if (response == 0) MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                else MockResponse().setResponseCode(response).setBody("{}")
+            }
             if (method == "GET" && path == ENTITLEMENTS) {
                 // Chosen and recorded under one lock: the line names exactly the state served, in its order with the switches.
                 return E5dJourneyRecord.addWith("http") {
@@ -578,6 +595,11 @@ internal class E5dJourneyServer(private val load: (String) -> ByteArray) : AutoC
         override fun onOpen(webSocket: WebSocket, response: Response) = note("open")
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            if (text == S105Control.PROBE_SEND) {
+                probePeer = webSocket
+                note("recv s105-probe")
+                return
+            }
             if (text == "ping") {
                 note("recv ping")
                 send(webSocket, PONG, "pong")

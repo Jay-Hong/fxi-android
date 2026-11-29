@@ -1,5 +1,6 @@
 package com.jay.fxi.data.remote
 
+import com.jay.fxi.admission.DeletionGate
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -125,6 +126,13 @@ class TopicTransport(
      */
     private var terminalObserved = false
 
+    private val gate = DeletionGate.process
+    private val permit = gate?.capture()
+    private val retire: () -> Unit = {
+        outbox.trySend(TopicTransportEvent.Failed(java.io.IOException("Deletion admission closed")))
+        cancel()
+    }
+
     fun open(request: Request) {
         synchronized(lock) {
             check(stage == Stage.NEW) { "TopicTransport is single-use" }
@@ -133,7 +141,15 @@ class TopicTransport(
         // Outside the lock: OkHttp may run `onOpen` — or `onFailure` — before this returns, and
         // those callbacks take the same lock. Whichever arrives first binds or ends.
         val opened = try {
-            factory.newWebSocket(request, listener)
+            if (gate == null) factory.newWebSocket(request, listener) else {
+                if (permit == null || !gate.attachSocket(permit, retire)) {
+                    retire()
+                    return
+                }
+                gate.use(permit) {
+                    factory.newWebSocket(request, listener).also { adopt(it) }
+                } ?: return
+            }
         } catch (refused: Throwable) {
             // A factory can refuse outright (a request it will not upgrade). Leaving `stage` open
             // and the stream running would strand every collector on a connection that never was.
@@ -142,7 +158,7 @@ class TopicTransport(
             outbox.close()
             throw refused
         }
-        adopt(opened)
+        if (gate == null) adopt(opened)
     }
 
     /**
@@ -156,7 +172,11 @@ class TopicTransport(
      */
     fun send(text: String): Boolean {
         val open = synchronized(lock) { if (closeRequested) null else socket }
-        return open?.send(text) ?: false
+        if (gate == null) return open?.send(text) ?: false
+        gate.effects?.before("ws-send", "")
+        val accepted = permit?.let { gate.use(it) { open?.send(text) == true } } == true
+        gate.effects?.after("ws-send", "", accepted)
+        return accepted
     }
 
     /**
@@ -230,20 +250,25 @@ class TopicTransport(
      * Both flags are recorded whatever the stage already was: a terminal callback after a cancel
      * still means the socket is dead, and forgetting that is how the cancel path reached for it.
      */
-    private fun end(cancelled: Boolean = false, terminal: Boolean = false): WebSocket? =
-        synchronized(lock) {
+    private fun end(cancelled: Boolean = false, terminal: Boolean = false): WebSocket? {
+        gate?.detachSocket(retire)
+        return synchronized(lock) {
             if (cancelled) cancelRequested = true
             if (terminal) terminalObserved = true
             if (stage == Stage.FINISHED) return@synchronized null
             stage = Stage.FINISHED
             socket.also { socket = null }
         }
+    }
 
     private val listener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             // Bound before the event, so a consumer that sends the moment it hears `Opened` has a
             // socket. A transport already finished with refuses it, and says nothing.
-            if (adopt(webSocket)) outbox.trySend(TopicTransportEvent.Opened)
+            if (adopt(webSocket) && DeletionGate.admitted(permit)) {
+                gate?.effects?.socketOpened(this@TopicTransport::send)
+                outbox.trySend(TopicTransportEvent.Opened)
+            }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -259,7 +284,13 @@ class TopicTransport(
                 // the decoder lands here too, and nothing can tell it apart from a bad date.
                 undecodable(text, cause)
             }
-            outbox.trySend(event)
+            if (gate == null) outbox.trySend(event)
+            else if (permit != null) {
+                val observer = gate.effects?.takeIf { event is TopicTransportEvent.Received && event.frame == DecodedTopicFrame.Pong }
+                observer?.before("ws-frame", text)
+                val delivered = gate.use(permit) { outbox.trySend(event).isSuccess } == true
+                observer?.after("ws-frame", text, delivered)
+            }
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {

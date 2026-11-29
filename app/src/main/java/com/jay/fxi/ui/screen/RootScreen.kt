@@ -42,6 +42,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jay.fxi.BuildConfig
 import com.jay.fxi.R
+import com.jay.fxi.FXiApplication
+import com.jay.fxi.admission.DeletionGate
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.SideEffect
 import com.jay.fxi.admission.ReleaseAdmission
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.entitlements.PremiumAccessState
@@ -81,19 +85,55 @@ fun RootScreen(
     pendingAlertEvent: StateFlow<AlertEvent?>? = null,
     onPendingAlertEventConsumed: () -> Unit = {},
     alertEventBusProvider: Provider<AlertEventBus>,
+    onNormalRootSelected: (Long) -> Unit = {},
+    slotIsCurrent: () -> Boolean = { true },
+    onLockedRootSelected: () -> Unit = {},
 ) {
     if (!ReleaseAdmission.isOpen) {
         ReleaseUnavailableScreen()
         return
     }
 
-    val armed = @Composable {
+    val app = LocalContext.current.applicationContext as FXiApplication
+    val deletion by app.deletionGate.state.collectAsState()
+    if (deletion.destination != DeletionGate.Destination.Reading && !deletion.destination.permitsRoot()) {
+        SideEffect(onLockedRootSelected)
+    }
+    when (deletion.destination) {
+        DeletionGate.Destination.Reading -> return SplashScreen()
+        DeletionGate.Destination.Active, DeletionGate.Destination.Held -> {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("계정 삭제 대기 중") }
+            return
+        }
+        DeletionGate.Destination.Recovery -> {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("삭제 상태를 확인할 수 없습니다")
+                TextButton(onClick = app::readDeletionState) { Text("다시 읽기") }
+                var supportShown by rememberSaveable { mutableStateOf(false) }
+                TextButton(onClick = { supportShown = !supportShown }) { Text("지원 안내") }
+                if (supportShown) Text("앱 데이터를 유지한 채 fxi.app.kr@gmail.com으로 문의해 주세요.")
+            }
+            return
+        }
+        DeletionGate.Destination.Empty -> Unit
+    }
+
+    val armedBody = @Composable {
         ArmedRootScreen(
+            slotIsCurrent = slotIsCurrent,
+            onNormalRootSelected = {
+                app.deletionGate.observe?.invoke("normal-root")
+                onNormalRootSelected(deletion.revision)
+            },
             subscriptionManager = subscriptionManagerProvider.get(),
             pendingAlertEvent = pendingAlertEvent,
             onPendingAlertEventConsumed = onPendingAlertEventConsumed,
-            alertEventBus = alertEventBusProvider.get()
+            bus = alertEventBusProvider.get()
         )
+    }
+    val armed = @Composable {
+        androidx.compose.runtime.key(deletion.revision) { armedBody() }
     }
     if (BuildConfig.SEMANTICS_RESOURCE_IDS) {
         // S5-4 slice 4b: the S5 fixture build type alone. Its benchmark selectors find test tags as resource ids.
@@ -103,12 +143,28 @@ fun RootScreen(
     }
 }
 
+private class RootTapDelivery(
+    val bus: AlertEventBus,
+    val slotIsCurrent: () -> Boolean,
+    val permit: DeletionGate.Permit?
+) {
+    val pendingTapEnabled get() = bus.pendingTapEnabled
+    fun forwardPendingTap(event: AlertEvent) = deliver { bus.forwardPendingTap(event) }
+    fun emit(event: AlertEvent) = deliver { bus.emit(event) }
+    private fun deliver(action: () -> Boolean): Boolean {
+        val bound = permit ?: return false
+        return bound.gate.use(bound) { slotIsCurrent() && action() } == true
+    }
+}
+
 @Composable
 private fun ArmedRootScreen(
     subscriptionManager: SubscriptionManager,
+    onNormalRootSelected: () -> Unit,
+    slotIsCurrent: () -> Boolean,
     pendingAlertEvent: StateFlow<AlertEvent?>? = null,
     onPendingAlertEventConsumed: () -> Unit = {},
-    alertEventBus: AlertEventBus? = null,
+    bus: AlertEventBus? = null,
     authViewModel: AuthViewModel = hiltViewModel(),
     rootViewModel: RootViewModel = hiltViewModel()
 ) {
@@ -124,7 +180,9 @@ private fun ArmedRootScreen(
     var showPaywall by rememberSaveable { mutableStateOf(false) }
 
     // Cold-start alert intent, once Compose is ready.
-    val pendingEvent by pendingAlertEvent?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
+    val observedEvent by pendingAlertEvent?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
+    val alertEventBus = bus?.let { RootTapDelivery(it, slotIsCurrent, DeletionGate.process?.capture()) }
+    val pendingEvent = observedEvent.takeIf { slotIsCurrent() }
     LaunchedEffect(pendingEvent) {
         if (alertEventBus?.pendingTapEnabled == true) {
             val event = pendingEvent ?: return@LaunchedEffect
@@ -167,7 +225,9 @@ private fun ArmedRootScreen(
         // The whole Root decision, in one pure call. `isLoadingInitial` is gone with it: D23 sends
         // `Resolving` to the free surface rather than to a spinner, because a local purchase flag is
         // not an access answer and waiting on one is what let a stale grant open the premium surface.
-        when (rootDestinationFor(authState, accessForSession)) {
+        val destination = rootDestinationFor(authState, accessForSession)
+        if (destination != RootDestination.Splash) SideEffect(onNormalRootSelected)
+        when (destination) {
             RootDestination.Splash -> SplashScreen()
 
             // No preview. `ANDROID_V2_PLAN.md` removes the signed-out sample surface outright.

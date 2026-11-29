@@ -70,6 +70,11 @@ internal object E5dJourneyEndpointsModule {
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 internal interface E5dJourneyEntryPoint {
+    fun deletionAdmission(): com.jay.fxi.data.entitlements.DeletionAdmissionStore
+    fun tokens(): com.jay.fxi.data.auth.AuthTokenProvider
+    fun newsApi(): com.jay.fxi.data.remote.FXiApiService
+    fun protectedApi(): com.jay.fxi.data.remote.AuthenticatedApiClient
+    fun alertBus(): com.jay.fxi.service.AlertEventBus
     fun identity(): E5dJourneyIdentity
     fun server(): E5dJourneyServer
     fun authUserObservation(): AuthUserObservation

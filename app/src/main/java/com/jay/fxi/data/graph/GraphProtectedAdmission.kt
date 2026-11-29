@@ -24,5 +24,10 @@ internal class GraphProtectedAdmission(
     private val liveIdentity: () -> AuthIdentityFence?,
     private val deletions: DeletionAdmissionStore
 ) : () -> Boolean {
-    override fun invoke(): Boolean = liveIdentity()?.let { !deletions.blocks(it.uid) } ?: false
+    override fun invoke(): Boolean {
+        val gate = com.jay.fxi.admission.DeletionGate.process
+        gate?.effects?.before("graph", "")
+        if (gate != null && gate.capture() == null) return false
+        return liveIdentity()?.let { !deletions.blocks(it.uid) } ?: false
+    }
 }

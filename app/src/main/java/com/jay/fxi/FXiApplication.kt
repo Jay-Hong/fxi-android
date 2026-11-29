@@ -1,5 +1,15 @@
 package com.jay.fxi
 
+import com.jay.fxi.admission.DeletionGate
+import com.jay.fxi.data.entitlements.DeletionRecordStore
+import com.jay.fxi.data.entitlements.DeletionAdmissionStore
+import com.jay.fxi.data.entitlements.DeletionSnapshot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -25,6 +35,20 @@ import com.jay.fxi.data.remote.TopicRuntimeOwner
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import javax.inject.Provider
+
+/** A delayed family callback acquires the original delivery's monitor for the whole publication. */
+internal fun FXiMessagingService.showAlertNotification(
+    message: FXiMessagingService.ReceivedAlert,
+    type: String,
+    familyAdmitted: () -> Boolean = { true }
+) {
+    val gate = message.permit.gate
+    gate.effects?.before("banner", type)
+    val entered = gate.use(message.permit) {
+        showAlertNotification(message, type, familyAdmitted, message.permit)
+    }
+    gate.effects?.after("banner", type, entered != null)
+}
 
 internal fun shouldStartAppOwnedServices(
     releaseAdmissionOpen: Boolean,
@@ -120,7 +144,45 @@ class FXiApplication : Application() {
     @Inject
     lateinit var legacyStorePurge: LegacyStorePurge
 
+    internal val deletionGate = DeletionGate.install()
+    @Inject internal lateinit var deletionAdmission: Provider<DeletionAdmissionStore>
+    private val startup = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var readJob: Job? = null
+    private var startConfirmedServices: (() -> Unit)? = null
+
+    internal fun readDeletionState() {
+        if (readJob?.isActive == true) return
+        readJob = startup.launch {
+            deletionGate.observe?.invoke("read-start")
+            deletionGate.beforeRead?.invoke()
+            val result = withContext(Dispatchers.IO) {
+                val snapshot = try {
+                    DeletionRecordStore.forInstallation(this@FXiApplication, deletionAdmission.get()).read()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: RuntimeException) {
+                    Log.w(TAG, "Deletion state could not be read", failure)
+                    DeletionSnapshot.IoFailure
+                }
+                deletionGate.observe?.invoke("read-result")
+                snapshot
+            }
+            deletionGate.observe?.invoke("read-resumed")
+            synchronized(deletionGate) {
+                deletionGate.restored(result)
+                if (deletionGate.capture() != null) {
+                    startConfirmedServices?.let { start ->
+                        startConfirmedServices = null
+                        start()
+                    }
+                }
+            }
+            deletionGate.observe?.invoke("read-complete")
+        }
+    }
+
     override fun onCreate() {
+        deletionGate.observe?.invoke("application-start")
         super.onCreate()
 
         val releaseAdmissionOpen = ReleaseAdmission.isOpen
@@ -136,62 +198,64 @@ class FXiApplication : Application() {
         // Firebase's own provider/transport is outside the app data-plane zero assertion,
         // but explicit collection is still opened only for an admitted application.
         FirebaseApp.initializeApp(this)
-
-        startAppOwnedServices(
-            bindAccess = { authAccessBinder.get().start() },
-            prefetchInstallSeed = { installSeedPrefetch.get().launch() },
-            startFreeSnapshots = { freeSnapshotScheduler.get().start() },
-            startTopicOwner = { topicRuntimeOwner.get().start() },
-            launchRateMigration = { ratesCacheCutover.get().launch() },
-            startAlertFamilies = { alertFamilies.get().start() },
-            launchLastBankMigration = { lastBankSelectionCutover.get().launch() },
-            purgeRetiredStores = { legacyStorePurge.start() }
-        )
-
-        FirebaseCrashlytics.getInstance().apply {
-            setCrashlyticsCollectionEnabled(
-                shouldEnableCrashlytics(
-                    debug = BuildConfig.DEBUG,
-                    benchmarkNoData = BuildConfig.BENCHMARK_NO_DATA_MODE,
-                    releaseAdmissionOpen = releaseAdmissionOpen,
-                    crashCollectionAllowed = BuildConfig.CRASH_COLLECTION_ALLOWED
-                )
+        startConfirmedServices = {
+            startAppOwnedServices(
+                bindAccess = { authAccessBinder.get().start() },
+                prefetchInstallSeed = { installSeedPrefetch.get().launch() },
+                startFreeSnapshots = { freeSnapshotScheduler.get().start() },
+                startTopicOwner = { topicRuntimeOwner.get().start() },
+                launchRateMigration = { ratesCacheCutover.get().launch() },
+                startAlertFamilies = { alertFamilies.get().start() },
+                launchLastBankMigration = { lastBankSelectionCutover.get().launch() },
+                purgeRetiredStores = { legacyStorePurge.start() }
             )
-        }
 
-        // App-owned local notification surface.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                FXiMessagingService.CHANNEL_RATE_ALERTS,
-                "환율 알림",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "환율 목표 도달 시 알림"
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 250, 200, 250)
-                setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
+            FirebaseCrashlytics.getInstance().apply {
+                setCrashlyticsCollectionEnabled(
+                    shouldEnableCrashlytics(
+                        debug = BuildConfig.DEBUG,
+                        benchmarkNoData = BuildConfig.BENCHMARK_NO_DATA_MODE,
+                        releaseAdmissionOpen = releaseAdmissionOpen,
+                        crashCollectionAllowed = BuildConfig.CRASH_COLLECTION_ALLOWED
+                    )
                 )
             }
-            getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
-        }
 
-        // App-owned subscription transport.
-        val revenueCatApiKey = BuildConfig.REVENUECAT_API_KEY
-        if (revenueCatApiKey.isNotBlank()) {
-            if (BuildConfig.DEBUG) {
-                Purchases.logLevel = LogLevel.DEBUG
+            // App-owned local notification surface.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    FXiMessagingService.CHANNEL_RATE_ALERTS,
+                    "환율 알림",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "환율 목표 도달 시 알림"
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 250, 200, 250)
+                    setSound(
+                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                }
+                getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
             }
-            Purchases.configure(
-                PurchasesConfiguration.Builder(this, revenueCatApiKey).build()
-            )
-        } else {
-            Log.w(TAG, "RevenueCat API key is missing. Subscription features will be disabled.")
+
+            // App-owned subscription transport.
+            val revenueCatApiKey = BuildConfig.REVENUECAT_API_KEY
+            if (revenueCatApiKey.isNotBlank()) {
+                if (BuildConfig.DEBUG) {
+                    Purchases.logLevel = LogLevel.DEBUG
+                }
+                Purchases.configure(
+                    PurchasesConfiguration.Builder(this, revenueCatApiKey).build()
+                )
+            } else {
+                Log.w(TAG, "RevenueCat API key is missing. Subscription features will be disabled.")
+            }
         }
+        readDeletionState()
     }
 
     companion object {

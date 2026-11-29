@@ -53,3 +53,11 @@ fun rootDestinationFor(auth: AuthState, access: PremiumAccessState): RootDestina
             is PremiumAccessState.Pending -> RootDestination.FreeSnapshot
         }
     }
+
+internal fun com.jay.fxi.admission.DeletionGate.Destination.permitsRoot(): Boolean = when (this) {
+    com.jay.fxi.admission.DeletionGate.Destination.Empty -> true
+    com.jay.fxi.admission.DeletionGate.Destination.Reading,
+    com.jay.fxi.admission.DeletionGate.Destination.Held,
+    com.jay.fxi.admission.DeletionGate.Destination.Active,
+    com.jay.fxi.admission.DeletionGate.Destination.Recovery -> false
+}

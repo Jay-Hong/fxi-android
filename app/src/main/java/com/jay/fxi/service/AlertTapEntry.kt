@@ -73,6 +73,13 @@ internal object AlertTapCodec {
 }
 
 internal object AlertTapEntry {
+    /** A pre-read input belongs only to the first successful restore of that reading. */
+    fun intakeRevision(state: com.jay.fxi.admission.DeletionGate.State): Long? = when (state.destination) {
+        com.jay.fxi.admission.DeletionGate.Destination.Reading -> state.revision + 1
+        com.jay.fxi.admission.DeletionGate.Destination.Empty -> state.revision
+        else -> null
+    }
+
     fun intakeNew(extras: AlertTapExtras, restored: Boolean, intake: AlertTapIntake): AlertTapCaptureResult {
         if (restored) return AlertTapCaptureResult.NOT_ALERT
         val context = intake.context()

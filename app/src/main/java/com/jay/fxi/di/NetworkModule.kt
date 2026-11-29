@@ -1,5 +1,6 @@
 package com.jay.fxi.di
 
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.BuildConfig
 import com.jay.fxi.admission.ReleaseAdmissionInterceptor
 import com.jay.fxi.data.auth.AuthTokenProvider
@@ -19,12 +20,21 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
 import okhttp3.Authenticator
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
+
+internal class DeletionAdmissionCallFactory(val delegate: OkHttpClient) : Call.Factory {
+    override fun newCall(request: Request): Call {
+        val permit = DeletionGate.ticket()
+        return delegate.newCall(request.newBuilder().tag(DeletionGate.Permit::class.java, permit).build())
+    }
+}
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -64,6 +74,14 @@ object NetworkModule {
     @Singleton
     @PublicRest
     internal fun providePublicOkHttpClient(): OkHttpClient = commonRestClientBuilder()
+        .addNetworkInterceptor { chain ->
+            val gate = DeletionGate.process
+            if (gate == null) return@addNetworkInterceptor chain.proceed(chain.request())
+            val permit = chain.request().tag(DeletionGate.Permit::class.java)
+                ?: throw java.io.IOException("Public request missing deletion admission")
+            gate.enter(permit)
+            try { chain.proceed(chain.request()) } finally { gate.finish() }
+        }
         .build()
 
     @Provides
@@ -151,7 +169,7 @@ object NetworkModule {
         val contentType = "application/json".toMediaType()
         return Retrofit.Builder()
             .baseUrl(baseUrl)
-            .client(okHttpClient)
+            .callFactory(DeletionAdmissionCallFactory(okHttpClient))
             .addConverterFactory(json.asConverterFactory(contentType))
             .build()
     }

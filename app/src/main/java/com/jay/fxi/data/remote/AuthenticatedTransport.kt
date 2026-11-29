@@ -1,5 +1,6 @@
 package com.jay.fxi.data.remote
 
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.admission.ReleaseAdmission
 import com.jay.fxi.data.auth.AuthIdentityChangedException
 import com.jay.fxi.data.auth.AuthIdentityFence
@@ -13,8 +14,11 @@ import kotlinx.coroutines.CancellationException
 import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.RequestBody
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.Response as OkHttpResponse
 import okio.BufferedSink
+import okio.GzipSource
+import okio.buffer
 import retrofit2.Response
 
 /**
@@ -23,7 +27,8 @@ import retrofit2.Response
  * [use] is carried through to the request by [AuthSnapshotInterceptor] for a read or a mutation whose every send must still be
  * admitted by the access it serves (L-4e E2a; S7 E5a2 for mutations); null when the caller asks for no use check, the old path.
  */
-internal class AuthRequestTag(val snapshot: AuthSnapshot, val use: TopicUseTag? = null) {
+internal class AuthRequestTag(val snapshot: AuthSnapshot, val use: TopicUseTag? = null,
+    val permit: DeletionGate.Permit? = null) {
     override fun toString(): String =
         "AuthRequestTag(uid=<redacted>, authGeneration=${snapshot.authGeneration}, token=<redacted>)"
 }
@@ -139,6 +144,8 @@ internal class AuthSnapshotInterceptor @Inject constructor(
             .header("Authorization", "Bearer ${tag.snapshot.token}")
             .tag(AuthRequestTag::class.java, null)
             .tag(TopicUseTag::class.java, tag.use)
+            .tag(AuthIdentityFence::class.java, tag.snapshot.fence)
+            .tag(DeletionGate.Permit::class.java, tag.permit)
             .build()
         return chain.proceed(authenticated)
     }
@@ -160,7 +167,7 @@ internal class TopicUseNetworkInterceptor @Inject constructor(
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): OkHttpResponse {
         val request = chain.request()
-        val use = request.tag(TopicUseTag::class.java) ?: return chain.proceed(request)
+        val use = request.tag(TopicUseTag::class.java) ?: return send(chain)
         try {
             tokenProvider.requireCurrent(use.snapshot)
         } catch (_: AuthIdentityChangedException) {
@@ -168,9 +175,55 @@ internal class TopicUseNetworkInterceptor @Inject constructor(
         }
         if (!use.context.admitted()) throw WithheldUseIOException(use.context.observed())
         val exchange = use.context.nextExchange(use.send)
-        val response = chain.proceed(request)
+        val response = send(chain)
         use.context.record(HttpExchangeEvidence(use.send, exchange, response.code, response.header("Retry-After")))
         return response
+    }
+
+    private fun send(chain: Interceptor.Chain): OkHttpResponse {
+        val request = chain.request()
+        val permit = request.tag(DeletionGate.Permit::class.java)
+        val gate = DeletionGate.process ?: permit?.gate ?: return chain.proceed(request)
+        if (permit == null) throw IOException("Missing deletion admission")
+        val owner = request.tag(AuthIdentityFence::class.java) ?: throw MissingAuthRequestTagException()
+        if (tokenProvider.currentIdentityFence() != owner) throw StaleAuthRequestIOException()
+        gate.enter(permit)
+        var unknown = request.method !in setOf("GET", "HEAD")
+        try {
+            val response = chain.proceed(request)
+            if (unknown) {
+                val absentDevice = if (request.method == "DELETE" &&
+                    request.url.encodedPath == "/api/register-device" && response.code == 404) {
+                    try {
+                        // The gate and the caller must classify the same error body regardless of its wire encoding.
+                        val encodings = response.headers.values("Content-Encoding")
+                        val encoding = encodings.singleOrNull()?.lowercase()
+                        val wireLimit = if (encoding == "gzip") 8192L else 4096L
+                        response.peekBody(wireLimit + 1).use { preview ->
+                            if (encodings.size > 1 || preview.contentLength() > wireLimit) return@use false
+                            val source = when (encoding) {
+                                null, "identity" -> preview.source()
+                                "gzip" -> GzipSource(preview.source()).buffer()
+                                else -> return@use false
+                            }
+                            source.use { decoded ->
+                                !decoded.request(4097L) &&
+                                    Response.error<okhttp3.ResponseBody>(
+                                        decoded.readByteArray().toResponseBody(preview.contentType()), response
+                                    ).preserve(AuthenticatedEndpoint.UNREGISTER_DEVICE)
+                                        .failure?.kind == AuthenticatedFailureKind.KNOWN_NOT_FOUND
+                            }
+                        }
+                    } catch (_: IOException) {
+                        false
+                    }
+                } else false
+                unknown = response.code !in setOf(200, 201, 204) && !absentDevice
+            }
+            return response
+        } finally {
+            gate.finish(if (unknown) owner.uid else null)
+        }
     }
 }
 
@@ -228,6 +281,36 @@ internal class AuthenticatedTransport(
     private val tokenProvider: AuthTokenProvider,
     private val admitted: () -> Boolean = { ReleaseAdmission.isOpen }
 ) {
+    // Several captures can have identical credential bytes. Each returned object belongs to
+    // its own admission, even across a hold followed by a same-UID release.
+    private val captures = mutableListOf<java.lang.ref.WeakReference<AuthSnapshot>>()
+    private var captureRevision = -1L
+
+    private suspend fun admission(): DeletionGate.Permit? {
+        val inherited = kotlinx.coroutines.currentCoroutineContext()[DeletionGate.Permit]
+        if (inherited != null && !inherited.current()) throw IOException("Retired deletion admission")
+        return inherited ?: DeletionGate.ticket()
+    }
+
+    @Synchronized
+    private fun bind(snapshot: AuthSnapshot, permit: DeletionGate.Permit?): AuthSnapshot {
+        if (permit == null) return snapshot
+        if (!permit.current()) throw IOException("Retired deletion admission")
+        if (captureRevision != permit.revision) captures.clear()
+        captureRevision = permit.revision
+        captures.removeAll { it.get() == null }
+        return snapshot.copy().also { captures.add(java.lang.ref.WeakReference(it)) }
+    }
+
+    @Synchronized
+    private fun permitFor(snapshot: AuthSnapshot): DeletionGate.Permit? {
+        val permit = DeletionGate.ticket() ?: return null
+        if (permit.revision != captureRevision || captures.none { it.get() === snapshot }) {
+            throw IOException("Retired credential admission")
+        }
+        return permit
+    }
+
     /**
      * A read, with the single replay a stale credential is owed.
      *
@@ -245,8 +328,9 @@ internal class AuthenticatedTransport(
         call: suspend (AuthRequestTag) -> Response<T>
     ): Response<T> {
         if (!admitted()) throw IOException("D24 release admission is OFF")
+        val permit = permitFor(firstSnapshot)
         val context = useAdmitted?.let(::TopicUseContext)
-        val firstResponse = executeBound(firstSnapshot, context?.let { TopicUseTag(firstSnapshot, FIRST_SEND, it) }, call)
+        val firstResponse = executeBound(firstSnapshot, context?.let { TopicUseTag(firstSnapshot, FIRST_SEND, it) }, call, permit)
         if (firstResponse.code() != 401) return firstResponse
         context?.recordIfUnseen(FIRST_SEND, firstResponse.code(), firstResponse.headers()["Retry-After"])
 
@@ -263,7 +347,7 @@ internal class AuthenticatedTransport(
         firstResponse.errorBody()?.close()
         // After the refresh and the rejection lookup, both of which suspend: the access can have been withheld while they ran.
         if (context != null && !context.admitted()) throw TopicUseWithheldException(context.observed())
-        val replay = executeBound(replayable, context?.let { TopicUseTag(replayable, REPLAY_SEND, it) }, call)
+        val replay = executeBound(replayable, context?.let { TopicUseTag(replayable, REPLAY_SEND, it) }, call, permit)
         if (replay.code() == 401) {
             try {
                 tokenProvider.recordRejected(replayable)
@@ -279,19 +363,22 @@ internal class AuthenticatedTransport(
 
     suspend fun captureSnapshot(expected: AuthIdentityFence): AuthSnapshot {
         if (!admitted()) throw IOException("D24 release admission is OFF")
+        val permit = admission()
         tokenProvider.requireCurrent(expected)
         val snapshot = tokenProvider.currentSnapshot()
         if (snapshot.fence != expected) throw AuthIdentityChangedException()
-        return snapshot
+        return bind(snapshot, permit)
     }
 
     fun captureIdentityFence(): AuthIdentityFence {
         if (!admitted()) throw IOException("D24 release admission is OFF")
+        DeletionGate.ticket()
         return tokenProvider.currentIdentityFence()
             ?: throw com.jay.fxi.data.auth.AuthUnavailableException("No authenticated user")
     }
 
     fun requireCurrent(snapshot: AuthSnapshot) {
+        permitFor(snapshot)
         tokenProvider.requireCurrent(snapshot)
     }
 
@@ -306,19 +393,22 @@ internal class AuthenticatedTransport(
     ): Response<T> {
         if (!admitted()) throw IOException("D24 release admission is OFF")
         val use = useAdmitted?.let { TopicUseTag(snapshot, FIRST_SEND, TopicUseContext(it)) }
-        return executeBound(snapshot, use, call)
+        return executeBound(snapshot, use, call, permitFor(snapshot))
     }
 
     private suspend fun acquireSnapshotAfterAdmission(): AuthSnapshot {
         if (!admitted()) throw IOException("D24 release admission is OFF")
-        return tokenProvider.currentSnapshot()
+        val permit = admission()
+        return bind(tokenProvider.currentSnapshot(), permit)
     }
 
     private suspend fun <T> executeBound(
         snapshot: AuthSnapshot,
         use: TopicUseTag?,
-        call: suspend (AuthRequestTag) -> Response<T>
+        call: suspend (AuthRequestTag) -> Response<T>,
+        permit: DeletionGate.Permit?
     ): Response<T> {
+        if (!DeletionGate.admitted(permit)) throw IOException("Retired deletion admission")
         try {
             tokenProvider.requireCurrent(snapshot)
         } catch (moved: AuthIdentityChangedException) {
@@ -326,7 +416,10 @@ internal class AuthenticatedTransport(
             throw AuthIdentityChangedException(exchanges = use.context.observed())
         }
         val response = try {
-            call(AuthRequestTag(snapshot, use))
+            if (permit == null) call(AuthRequestTag(snapshot, use)) else {
+                permit.gate.enter(permit)
+                try { call(AuthRequestTag(snapshot, use, permit)) } finally { permit.gate.finish() }
+            }
         } catch (stale: StaleAuthRequestIOException) {
             throw AuthIdentityChangedException(exchanges = stale.exchanges)
         } catch (withheld: WithheldUseIOException) {
