@@ -219,7 +219,8 @@ internal fun PremiumTopicRoute(
                                     tetherEpoch++
                                     detailUrl = url
                                 }
-                            }
+                            },
+                            admitKbArticle = { visibleNow && allowed() }
                         )
                     },
                     graphSlot = graphSlot,

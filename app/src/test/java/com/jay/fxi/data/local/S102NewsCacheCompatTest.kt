@@ -82,7 +82,11 @@ class S102NewsCacheCompatTest {
             listOf(NewsContentType.REPORT_PDF, NewsContentType.REPORT_PDF),
             decoded.subList(3, 5).map { it.resolvedContentType }
         )
-        assertEquals("PDF external-open branch", listOf("n4", "n5"), decoded.filter { it.shouldOpenExternally }.map { it.id })
+        assertEquals(
+            "external-open branch: KB articles and report PDFs",
+            listOf("n2", "n3", "n4", "n5"),
+            decoded.filter { it.shouldOpenExternally }.map { it.id }
+        )
     }
 
     @Test

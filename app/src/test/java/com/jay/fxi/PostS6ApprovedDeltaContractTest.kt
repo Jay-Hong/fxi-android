@@ -78,7 +78,7 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P01_theApprovedLedgerValidates_andMatchesTheActualSourcesExactly() {
-        val current = PostS6ApprovedDelta.ledger()
+        val current = ledger105
         assertEquals(ledger104.final.keys + s105Changed.keys + gatePath, current.final.keys)
         assertEquals(ledger104.added + gatePath, current.added)
         assertEquals(ledger104.changed + (s105Changed.keys - ledger104.added), current.changed)
@@ -2479,7 +2479,9 @@ class PostS6ApprovedDeltaContractTest {
         val actual = s93Sources(sources94c)
         for ((path, hash) in s93Changed.mapValues { it.value.str("to") } + s93Added) {
             assertFalse(path in PostS6ApprovedDelta.FORBIDDEN_PATHS || PostS6ApprovedDelta.FORBIDDEN_PREFIXES.any { path.startsWith(it) })
-            assertEquals(path == s92bSection, hash in PostS6ApprovedDelta.NO_KRX_REVIEWED)
+            // S10-3 changes the S9-3 route again, so its S9-3 bytes are a reviewed predecessor as well.
+            assertEquals(path == s92bSection || path == route, hash in PostS6ApprovedDelta.NO_KRX_REVIEWED)
+            if (path == route) assertEquals(hash, s103Changed.getValue(path).str("from"))
             if (path == s92bSection) assertEquals(hash, unit(30).getValue("changed").jsonObject.getValue(path).jsonObject.str("from"))
             assertEquals("$path S9-3 final bytes", hash, PostS6ApprovedDelta.sha(actual.getValue(path)))
             assertFalse(PostS6ApprovedDelta.CORE_EXCEPTIONS.any { it.path == path || it.unitId == "S9-3" })
@@ -3965,7 +3967,7 @@ class PostS6ApprovedDeltaContractTest {
     private val gateSha = "73fc06666c9fc6e437d58b45ebb14907efacec914f86cfe9105d980aed3c31a7"
     private val ledger104 by lazy { checkNotNull(PostS6ApprovedDelta.parse(raw104, inventory, s64b, pin104).second) }
     private val sources104 by lazy {
-        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        val files = sources105.toMutableMap()
         assertEquals(gateSha, PostS6ApprovedDelta.sha(checkNotNull(files.remove(gatePath))))
         fun restore(path: String, edits: MutableList<String>.() -> Unit) {
             val link = s105Changed.getValue(base + path)
@@ -4192,10 +4194,10 @@ class PostS6ApprovedDeltaContractTest {
         .with("added", JsonObject(mapOf(gatePath to JsonPrimitive(gateSha))))
 
     @Test fun S105_F01_exactManifestAndLedger() {
-        val latest = Json.parseToJsonElement(PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)).jsonObject
+        val latest = json105
         assertEquals(json.with("units", JsonArray(json.getValue("units").jsonArray + expected105)), latest)
         assertEquals(expected105, latest.getValue("units").jsonArray.last())
-        val ledger = PostS6ApprovedDelta.ledger()
+        val ledger = ledger105
         assertEquals(ledger104.original + s105Changed.keys.associateWith { path ->
             if (path in ledger104.original) ledger104.original[path] else s105Changed.getValue(path).str("from")
         } + (gatePath to null), ledger.original)
@@ -4204,7 +4206,7 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun S105_F02_pinFailsFirstForEveryChangedTail() {
-        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        val text = raw105.toString(Charsets.UTF_8)
         val start = text.lastIndexOf("\"id\": \"S10-5\"")
         assertTrue(start >= 0)
         val prefix = text.take(start)
@@ -4212,9 +4214,9 @@ class PostS6ApprovedDeltaContractTest {
         for (value in listOf("S10-5", gatePath, gateSha, expected105.str("source_parent"), expected105.str("approval_record_sha256")) + s105Changed.keys +
             s105Changed.values.flatMap { listOf(it.str("from"), it.str("to")) }) {
             assertTrue(value in tail)
-            assertEquals("approval-pin", errorsRaw(prefix + tail.replace(value, someHash), PostS6ApprovedDelta.APPROVED_SHA256).first())
+            assertEquals("approval-pin", errorsRaw(prefix + tail.replace(value, someHash), pin105).first())
         }
-        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", PostS6ApprovedDelta.APPROVED_SHA256))
+        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", pin105))
     }
 
     @Test fun S105_pathExceptionsRequireBothRecordsAndTheExactParentAndLink() {
@@ -4257,5 +4259,129 @@ class PostS6ApprovedDeltaContractTest {
         assertFalse(added.matches("S10-5", last, gatePath, someHash, false))
         assertFalse(added.matches("S10-5", last, gatePath + "x", gateSha, false))
         assertFalse(added.copy(approvalRecordSha256 = last.str("approval_record_sha256")).matches("S10-5", last, gatePath, gateSha, false))
+    }
+
+    private val s103Parent = "c2d0c4ed04792611a18846a17e8fe29a285f972c"
+    private val s103Changed get() = mapOf(
+        base + "domain/model/NewsItem.kt" to changedEntry(
+            "b2c10ffca09d6e3bb189dbb87cd22c102c272fb40b4728a6f6884183d251ac4d",
+            "5b856d000eebefb1c65e776ac9a4969d34516f14453cf1217f5687421fcfc53b"),
+        base + "ui/screen/NewsTabContent.kt" to changedEntry(
+            "b2964add71afb78fe5b988e994da414588d2481c648ac9b6fd17e522bc7aba2a",
+            "d5db71291df29385f4a87844ea36fa4ff1651a0b5c3f891a0fe2889c4228fb06"),
+        base + "ui/screen/NewsDetailOverlay.kt" to changedEntry(
+            "f5782d59ef9d2397281c30c14bc3975fe1281d823693344b0f13560b603a9ad3",
+            "ff594943fadadae6239df47f6c108cf99c0bd31df1b6a83e715f26720d74aa68"),
+        base + "ui/free/FreeNewsTab.kt" to changedEntry(
+            "7f94fd1d98ba258f899ff0c513fd316e27375b1bcebe98a289cfde3ad7cf287c",
+            "05000f9728a59db2cbe2f3d8e1e7fe10c710ec158e76b3fc9096445ba2c0bff3"),
+        base + "ui/premium/view/PremiumTopicRoute.kt" to changedEntry(
+            "167b01c0e2280475d7053b629b80f9080af85b575edf8eaa7510c4496e734d07",
+            "264fde2d4f414b1bb074a6cda87df2705e572dd578e29c8034448d2f192250ce")
+    )
+    private val pin105 = "180b42147a589427ee443a29362f4612d77d664b3c964193befe104707ef1425"
+    private val raw105: ByteArray by lazy {
+        (PostS6ApprovedDelta.raw().toString(Charsets.UTF_8).substringBeforeLast(",\n    {\n      \"id\": \"S10-3\"") + "\n  ]\n}\n")
+            .toByteArray().also { assertEquals(pin105, PostS6ApprovedDelta.sha(it)) }
+    }
+    private val json105 by lazy { Json.parseToJsonElement(raw105.toString(Charsets.UTF_8)).jsonObject }
+    private val ledger105 by lazy {
+        val (found, ledger) = PostS6ApprovedDelta.parse(raw105, inventory, s64b, pin105)
+        assertEquals(emptyList<String>(), found)
+        checkNotNull(ledger)
+    }
+    private val sources105 by lazy {
+        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        fun restore(path: String, edits: MutableList<String>.() -> Unit) {
+            val link = s103Changed.getValue(base + path)
+            val bytes = files.getValue(base + path)
+            assertEquals(link.str("to"), PostS6ApprovedDelta.sha(bytes))
+            files[base + path] = bytes.restoreLines(edits).also { assertEquals(link.str("from"), PostS6ApprovedDelta.sha(it)) }
+        }
+        restore("domain/model/NewsItem.kt") {
+            replaceLines(126, 126, "    return foldedHost == \"fx.kbstar.com\" || foldedHost == \"rreport.einfomax.co.kr\"")
+            replaceLines(89, 122, "    if (host.isNullOrEmpty()) return false", "    val foldedHost = buildString(host.length) {")
+            replaceLines(85, 88)
+            replaceLines(39, 40, "        get() = resolvedContentType == NewsContentType.REPORT_PDF")
+            replaceLines(37, 38)
+            replaceLines(9, 11)
+        }
+        restore("ui/screen/NewsTabContent.kt") {
+            replaceLines(256, 259, "                                } else {", "                                    onDetailOpen(link)")
+            replaceLines(252, 254, "                                if (item.shouldOpenExternally) {", "                                    context.startActivity(")
+            replaceLines(123, 126, "    onDetailOpen: (String) -> Unit")
+            replaceLines(86, 107)
+            replaceLines(49, 53)
+            replaceLines(47, 48)
+            replaceLines(2, 4)
+        }
+        restore("ui/screen/NewsDetailOverlay.kt") {
+            replaceLines(207, 207, "// KB 배너 제거 + 공유 버튼 숨김 JS", "// 배너: iOS와 동일 selector", "// 공유: Android WebView에서 동작하지 않는 공유 기능 제거 (broken path 차단)", "private const val KB_BANNER_REMOVAL_JS = \"\"\"", "(function() {", "    function hideElements() {", "        var sels = [", "            '.header-mo.mo-device-only-header', '.wrap-header-top', '.header-banner',", "            '.wrap-share', '.butn-share', '#mobilePop'", "        ];", "        sels.forEach(function(s) {", "            document.querySelectorAll(s).forEach(function(el) { el.style.display = 'none'; });", "        });", "    }", "    hideElements();", "    var obs = new MutationObserver(function() { hideElements(); });", "    if (document.body) {", "        obs.observe(document.body, { childList: true, subtree: true });", "    }", "})();", "\"\"\"", "", "")
+            replaceLines(158, 158, "                        // KB 호스트도 iOS처럼 직접 URL 로드 (loadDataWithBaseURL 제거)", "                        // 배너 제거는 onPageFinished에서 JS 주입으로 처리")
+            replaceLines(131, 131, "", "                                // KB 호스트: 배너 제거 JS 주입", "                                if (isKBHost) {", "                                    view?.evaluateJavascript(KB_BANNER_REMOVAL_JS, null)", "                                }")
+            replaceLines(118, 119, "                        // KB 호스트: HTTPS 페이지 내 HTTP 이미지(newsimage.einfomax.co.kr) 허용", "                        if (isKBHost) {", "                            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW", "                        }")
+            replaceLines(81, 81, "    val isKBHost = remember(parsedUri) { parsedUri.host == \"fx.kbstar.com\" }")
+            replaceLines(66, 77)
+            replaceLines(56, 59, " * - KB 호스트에서만 앱 배너 제거 JS 주입")
+            replaceLines(39, 40)
+            replaceLines(35, 36)
+            replaceLines(6, 7)
+        }
+        restore("ui/free/FreeNewsTab.kt") {
+            replaceLines(54, 57, "            onDetailOpen = { detailUrl = it }")
+        }
+        restore("ui/premium/view/PremiumTopicRoute.kt") {
+            replaceLines(221, 223, "                            }")
+        }
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger105, files))
+        files
+    }
+
+    private val expected103 get() = expectedS104.with("id", JsonPrimitive("S10-3"))
+        .with("source_parent", JsonPrimitive(s103Parent))
+        .with("changed", JsonObject(s103Changed))
+        .with("added", JsonObject(emptyMap()))
+
+    @Test fun S103_F01_exactNewsSuccessorsAndLedger() {
+        val latest = Json.parseToJsonElement(PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)).jsonObject
+        assertEquals(json105.with("units", JsonArray(json105.getValue("units").jsonArray + expected103)), latest)
+        assertEquals(expected103, latest.getValue("units").jsonArray.last())
+        val ledger = PostS6ApprovedDelta.ledger()
+        assertEquals(ledger105.original + (s103Changed.keys - ledger105.original.keys).associateWith { s103Changed.getValue(it).str("from") },
+            ledger.original)
+        assertEquals(ledger105.final + s103Changed.mapValues { it.value.str("to") }, ledger.final)
+        assertEquals(ledger105.lastFrom + s103Changed.mapValues { it.value.str("from") }, ledger.lastFrom)
+        assertEquals(ledger105.added, ledger.added)
+        val actual = PostS6ApprovedDelta.actualSources()
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
+        for ((path, link) in s103Changed) {
+            assertEquals(link.str("to"), PostS6ApprovedDelta.sha(actual.getValue(path)))
+            assertEquals(ledger105.final[path] ?: productBase.getValue(path), link.str("from"))
+            assertFalse(path in PostS6ApprovedDelta.FORBIDDEN_PATHS || PostS6ApprovedDelta.FORBIDDEN_PREFIXES.any { path.startsWith(it) })
+            assertTrue(link.str("from") in PostS6ApprovedDelta.NO_KRX_REVIEWED)
+            assertFalse(PostS6ApprovedDelta.CORE_EXCEPTIONS.any { it.path == path })
+            for (bytes in listOf(sources105.getValue(path), actual.getValue(path))) {
+                assertFalse(Regex("(?i)krx").containsMatchIn(bytes.toString(Charsets.UTF_8)))
+            }
+        }
+        assertFalse(PostS6ApprovedDelta.CORE_EXCEPTIONS.any { it.unitId == "S10-3" })
+        assertFalse(PostS6ApprovedDelta.ADDED_EXCEPTIONS.any { it.unitId == "S10-3" })
+        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(PostS6ApprovedDelta.raw()))
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger105, sources105))
+    }
+
+    @Test fun S103_F02_pinFailsFirstForEveryChangedTail() {
+        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        assertEquals(emptyList<String>(), errorsRaw(text, PostS6ApprovedDelta.APPROVED_SHA256))
+        val start = text.lastIndexOf("\"id\": \"S10-3\"")
+        assertTrue(start >= 0)
+        val prefix = text.take(start)
+        val tail = text.drop(start)
+        for (value in listOf("S10-3", s103Parent, expected103.str("approval_record_sha256")) + s103Changed.keys +
+            s103Changed.values.flatMap { listOf(it.str("from"), it.str("to")) }) {
+            assertTrue(value in tail)
+            assertEquals("approval-pin", errorsRaw(prefix + tail.replace(value, someHash), PostS6ApprovedDelta.APPROVED_SHA256).first())
+        }
+        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", PostS6ApprovedDelta.APPROVED_SHA256))
     }
 }

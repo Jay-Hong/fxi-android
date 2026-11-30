@@ -129,6 +129,69 @@ class S10NewsTabContentTest {
     }
 
     @Test
+    fun kbHostReportPdfKeepsItsPdfIntentWithoutKbAdmission() {
+        var admissions = 0
+        val kbPdf = article("kb-pdf", "KB 보고서", "http://fx.kbstar.com/report.pdf", "report_pdf")
+        show(listOf(kbPdf), isPremium = true, admitKbArticle = { admissions++; false })
+
+        compose.onNodeWithText(kbPdf.title).performClick()
+        compose.runOnIdle {
+            assertEquals("KB-host PDF asks no KB admission", 0, admissions)
+            assertEquals("KB-host PDF external Intent count", 1, externalIntents.size)
+            val intent = externalIntents.single()
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals("KB-host PDF keeps its original URI", kbPdf.link, intent.dataString)
+            assertEquals("KB-host PDF detail callback count", 0, detailUrls.size)
+        }
+    }
+
+    @Test
+    fun kbTapStartsOneViewIntentAndDoesNotOpenDetail() {
+        var admissions = 0
+        show(listOf(kbArticle), isPremium = true, admitKbArticle = { admissions++; true })
+
+        compose.onNodeWithText(kbArticle.title).performClick()
+        compose.runOnIdle {
+            assertEquals("KB admission asks", 1, admissions)
+            assertEquals("KB external Intent count", 1, externalIntents.size)
+            val intent = externalIntents.single()
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals(kbArticle.link, intent.dataString)
+            assertEquals("KB detail callback count", 0, detailUrls.size)
+        }
+    }
+
+    @Test
+    fun kbTapDeniedByArticleAdmissionStartsNoIntent() {
+        var admissions = 0
+        show(listOf(kbArticle), isPremium = true, admitKbArticle = { admissions++; false })
+
+        compose.onNodeWithText(kbArticle.title).performClick()
+        compose.runOnIdle {
+            assertEquals("denied KB admission asks", 1, admissions)
+            assertEquals("denied KB external Intent count", 0, externalIntents.size)
+            assertEquals("denied KB detail callback count", 0, detailUrls.size)
+        }
+    }
+
+    @Test
+    fun kbLinkOutsideTheBrowserAuthorityOpensNeitherBrowserNorDetail() {
+        val refused = listOf(
+            "http://fx.kbstar.com/article",
+            "https://fx.kbstar.com:8443/article",
+            "https://reader@fx.kbstar.com/article",
+            "HTTPS://fx.kbstar.com/article"
+        ).mapIndexed { index, link -> article("kb-refused-$index", "거절 KB $index", link) }
+        show(refused, isPremium = true)
+
+        for (item in refused) compose.onNodeWithText(item.title).performClick()
+        compose.runOnIdle {
+            assertEquals("refused KB external Intent count", 0, externalIntents.size)
+            assertEquals("refused KB detail callback count", 0, detailUrls.size)
+        }
+    }
+
+    @Test
     fun ordinaryLinkTapOpensOneDetailAndDoesNotStartIntent() {
         show(listOf(publicArticle))
 
@@ -192,7 +255,8 @@ class S10NewsTabContentTest {
         error: String? = null,
         onRetry: () -> Unit = {},
         modifier: Modifier = Modifier,
-        fontScale: Float = 1f
+        fontScale: Float = 1f,
+        admitKbArticle: () -> Boolean = { true }
     ) {
         val context = object : ContextWrapper(compose.activity) {
             override fun startActivity(intent: Intent) = startActivity(intent, null)
@@ -217,7 +281,8 @@ class S10NewsTabContentTest {
                         isTabVisible = true,
                         isDetailOpen = false,
                         onRetry = onRetry,
-                        onDetailOpen = { detailUrls.add(it) }
+                        onDetailOpen = { detailUrls.add(it) },
+                        admitKbArticle = admitKbArticle
                     )
                 }
             }

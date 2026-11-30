@@ -4,6 +4,7 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -32,9 +33,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +54,9 @@ import com.jay.fxi.ui.theme.SecondaryText
  * 뉴스 상세 풀스크린 오버레이 (iOS NewsDetailView 패리티)
  *
  * - 기존 SettingsScreen.PrivacyPolicyScreen WebView 패턴 기반
- * - KB 호스트에서만 앱 배너 제거 JS 주입
+ * - KB 기사는 외부 브라우저로 연다. KB URL이 직접 오거나 저장 상태에서 복원되면 WebView를 만들기 전에
+ *   닫고, 외부 Intent는 보내지 않는다
+ * - 혼합 콘텐츠는 허용하지 않는다
  * - 닫기(X) 버튼으로 복귀
  */
 @Composable
@@ -59,11 +64,21 @@ fun NewsDetailOverlay(
     url: String,
     onDismiss: () -> Unit
 ) {
+    val isKbArticle = remember(url) { isKbNewsLink(url) }
+    val dismiss by rememberUpdatedState(onDismiss)
+    LaunchedEffect(url) { if (isKbArticle) dismiss() }
+    if (!isKbArticle) NewsDetailWebContent(url = url, onDismiss = onDismiss)
+}
+
+@Composable
+private fun NewsDetailWebContent(
+    url: String,
+    onDismiss: () -> Unit
+) {
     // 시스템 뒤로가기로 오버레이 닫기 (PaywallScreen과 동일 패턴)
     BackHandler(onBack = onDismiss)
 
     val parsedUri = remember(url) { Uri.parse(url) }
-    val isKBHost = remember(parsedUri) { parsedUri.host == "fx.kbstar.com" }
 
     var isLoading by remember { mutableStateOf(true) }
     var hasError by remember { mutableStateOf(false) }
@@ -101,10 +116,7 @@ fun NewsDetailOverlay(
                     WebView(context).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        // KB 호스트: HTTPS 페이지 내 HTTP 이미지(newsimage.einfomax.co.kr) 허용
-                        if (isKBHost) {
-                            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        }
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         setBackgroundColor(AndroidColor.parseColor("#121212"))
                         setOnTouchListener { v, _ ->
                             v.parent?.requestDisallowInterceptTouchEvent(true)
@@ -117,11 +129,6 @@ fun NewsDetailOverlay(
                             override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                                 hasFinishedInitialLoad = true
                                 isLoading = false
-
-                                // KB 호스트: 배너 제거 JS 주입
-                                if (isKBHost) {
-                                    view?.evaluateJavascript(KB_BANNER_REMOVAL_JS, null)
-                                }
                             }
 
                             override fun onReceivedError(
@@ -149,8 +156,6 @@ fun NewsDetailOverlay(
                             }
                         }
 
-                        // KB 호스트도 iOS처럼 직접 URL 로드 (loadDataWithBaseURL 제거)
-                        // 배너 제거는 onPageFinished에서 JS 주입으로 처리
                         loadUrl(url)
                     }
                 },
@@ -199,26 +204,3 @@ fun NewsDetailOverlay(
         }
     }
 }
-
-// KB 배너 제거 + 공유 버튼 숨김 JS
-// 배너: iOS와 동일 selector
-// 공유: Android WebView에서 동작하지 않는 공유 기능 제거 (broken path 차단)
-private const val KB_BANNER_REMOVAL_JS = """
-(function() {
-    function hideElements() {
-        var sels = [
-            '.header-mo.mo-device-only-header', '.wrap-header-top', '.header-banner',
-            '.wrap-share', '.butn-share', '#mobilePop'
-        ];
-        sels.forEach(function(s) {
-            document.querySelectorAll(s).forEach(function(el) { el.style.display = 'none'; });
-        });
-    }
-    hideElements();
-    var obs = new MutationObserver(function() { hideElements(); });
-    if (document.body) {
-        obs.observe(document.body, { childList: true, subtree: true });
-    }
-})();
-"""
-

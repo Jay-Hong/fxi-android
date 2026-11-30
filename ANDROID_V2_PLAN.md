@@ -1962,8 +1962,10 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
 
 ### S10 — 뉴스 · 설정 · 계정삭제 · preview polish
 - 뉴스: 프리미엄 호스트 필터(`fx.kbstar.com`, `rreport.einfomax.co.kr`) + 2줄 배너, `report_pdf`는 외부 브라우저
-- KB 기본 정책은 Android WebView + 필요한 이미지 host만 allowlist한 mixed-content 설정이며 iOS regex HTML parser는 이식하지 않는다.
-  실기기 smoke 실패 시 v2.0.0 fallback은 외부 브라우저이고, native parser 추가는 별도 계획/GO다
+- KB 기사는 v2.0.0에서 외부 브라우저로 연다(S10-3 설계 C, 2026-11-29). 앱에는 KB 전용 mixed-content·cleartext
+  예외가 없고, 뉴스 탭에서 탭한 KB 링크와 상세에 직접 전달·복원된 KB URL은 인앱 상세 WebView에 로드하지 않는다.
+  iOS(인앱 추출 표시)와의 차이는 v2.0.0의 알려진 차이다.
+  인앱 KB 상세(native parser, 또는 문서 시작 주입 + 제어된 3xx 검증)는 별도 계획/GO다
 - 설정 IA: 알림 권한 섹션, 비구독은 평가 메뉴 숨김
 - 계정삭제 UI/E2E: S1 push coordinator `registration hold`로 신규 POST를 먼저 닫고 in-flight를 drain → **서버 요청 전에**
   backup 제외 `DeletionPending(uid,REQUESTING_SERVER)`를 persist해 Root와 모든 data-plane/topic/Graph/free fetch·mutation·FCM

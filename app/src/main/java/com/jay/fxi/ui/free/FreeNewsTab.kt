@@ -52,7 +52,9 @@ internal fun FreeNewsTab(isVisible: Boolean, modifier: Modifier = Modifier) {
             isTabVisible = isVisible,
             isDetailOpen = detailUrl != null,
             onRetry = { viewModel.retry(isPremium = false) },
-            onDetailOpen = { detailUrl = it }
+            onDetailOpen = { detailUrl = it },
+            // KB articles are subscriber-only and the free list hides them; one that slips through opens nothing.
+            admitKbArticle = { false }
         )
         detailUrl?.let { url -> NewsDetailOverlay(url = url, onDismiss = { detailUrl = null }) }
     }

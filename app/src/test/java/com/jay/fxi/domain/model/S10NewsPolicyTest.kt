@@ -114,6 +114,68 @@ class S10NewsPolicyTest {
         assertFalse("missing link is not tappable", firstPublicArticle.isTappable)
     }
 
+    @Test
+    fun kbBrowserRouteRequiresExactHttpsAuthority() {
+        for (link in listOf(
+            "https://fx.kbstar.com/quics?page=C110648&cc=b113988:b114074&newsUniqNo=AKR20261128051100016&QSL=F",
+            "https://FX.KBSTAR.COM/a",
+            "https://fx.kbstar.com:443/a",
+            "https://fx.kbstar.com"
+        )) {
+            assertTrue("browser route accepts $link", isKbBrowserLink(link))
+            assertTrue("$link is a KB article", isKbArticleLink(link))
+            assertTrue("$link opens externally", linked(link).shouldOpenExternally)
+        }
+        // KB articles the browser route refuses are still KB, so they never fall through to the in-app detail.
+        for (link in listOf(
+            "http://fx.kbstar.com/a",
+            "HTTPS://fx.kbstar.com/a",
+            "ftp://fx.kbstar.com/a",
+            "https://fx.kbstar.com:8443/a",
+            "https://fx.kbstar.com:80/a",
+            "https://reader@fx.kbstar.com/a",
+            "https://reader:secret@fx.kbstar.com/a",
+            "https://@fx.kbstar.com/a",
+            "//fx.kbstar.com/a"
+        )) {
+            assertFalse("browser route refuses $link", isKbBrowserLink(link))
+            assertTrue("$link is still a KB article", isKbArticleLink(link))
+            assertTrue("$link still opens externally, never in the detail", linked(link).shouldOpenExternally)
+        }
+        // Not the exact KB host: neither the browser route nor the external branch.
+        for (link in listOf(
+            "https://sub.fx.kbstar.com/a",
+            "https://xfx.kbstar.com/a",
+            "https://fx.kbstar.com.evil.example/a",
+            "https://fx.kbstar.com./a",
+            "https://fx.kbstar.com@evil.example/a",
+            "https://evil.example/fx.kbstar.com",
+            "https://evil.example/?u=https://fx.kbstar.com/a",
+            "https://fx.Kbstar.com/a",
+            "not a uri",
+            ""
+        )) {
+            assertFalse("browser route refuses $link", isKbBrowserLink(link))
+            assertFalse("$link is not a KB article", isKbArticleLink(link))
+            assertFalse("$link uses the detail", linked(link).shouldOpenExternally)
+        }
+        assertFalse("no link, no browser route", isKbBrowserLink(null))
+        assertFalse("no link, no KB article", isKbArticleLink(null))
+
+        // The component rule the platform parser's reading must also pass.
+        assertTrue("default port", isKbBrowserAuthority("https", null, "fx.kbstar.com", -1))
+        assertTrue("explicit 443, ASCII case", isKbBrowserAuthority("https", null, "Fx.KbStar.CoM", 443))
+        assertFalse("uppercase scheme", isKbBrowserAuthority("HTTPS", null, "fx.kbstar.com", -1))
+        assertFalse("http", isKbBrowserAuthority("http", null, "fx.kbstar.com", -1))
+        assertFalse("absent scheme", isKbBrowserAuthority(null, null, "fx.kbstar.com", -1))
+        assertFalse("empty userinfo", isKbBrowserAuthority("https", "", "fx.kbstar.com", -1))
+        assertFalse("other port", isKbBrowserAuthority("https", null, "fx.kbstar.com", 8443))
+        assertFalse("absent host", isKbBrowserAuthority("https", null, null, -1))
+        assertFalse("report host", isKbBrowserAuthority("https", null, "rreport.einfomax.co.kr", -1))
+    }
+
+    private fun linked(link: String) = firstPublicArticle.copy(link = link)
+
     private fun assertContentForEveryFetchState(
         newsItems: List<NewsItem>,
         visibleItems: List<NewsItem>,

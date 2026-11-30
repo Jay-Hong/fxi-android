@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "180b42147a589427ee443a29362f4612d77d664b3c964193befe104707ef1425"
+    const val APPROVED_SHA256 = "2261a80fbf89b393a575d3b269b726bf4a50c512edb17f0f7097632b76066868"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,12 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-3 predecessors at c2d0c4ed (the S10-5 commit; none of these five changed since 59e04df2):
+     * - b2c10ffc… domain/model/NewsItem.kt, (S10-1 successor), no KRX references.
+     * - b2964add… ui/screen/NewsTabContent.kt, (S10-1 successor), no KRX references.
+     * - f5782d59… ui/screen/NewsDetailOverlay.kt, no KRX references.
+     * - 7f94fd1d… ui/free/FreeNewsTab.kt, no KRX references.
+     * - 167b01c0… ui/premium/view/PremiumTopicRoute.kt, no KRX references.
      * S10-5 predecessors at 59e04df2 (same bytes as b602f368; S10-2 changed tests only):
      * - 8e244f23… FXiApplication.kt, no KRX references.
      * - aea18bcb… service/PushRegistrationCoordinator.kt, no KRX references.
@@ -99,6 +105,11 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "b2c10ffca09d6e3bb189dbb87cd22c102c272fb40b4728a6f6884183d251ac4d", // S10-3: NewsItem.kt
+        "b2964add71afb78fe5b988e994da414588d2481c648ac9b6fd17e522bc7aba2a", // S10-3: NewsTabContent.kt
+        "f5782d59ef9d2397281c30c14bc3975fe1281d823693344b0f13560b603a9ad3", // S10-3: NewsDetailOverlay.kt
+        "7f94fd1d98ba258f899ff0c513fd316e27375b1bcebe98a289cfde3ad7cf287c", // S10-3: FreeNewsTab.kt
+        "167b01c0e2280475d7053b629b80f9080af85b575edf8eaa7510c4496e734d07", // S10-3: PremiumTopicRoute.kt
         "8e244f23412709efac8ac035a7be19bb5e682c8a12756cb6094e0b501a514afe",
         "aea18bcb284d8a2d39746348328b5668efa09f4167bdd7aab65d70b22c0b868e",
         "ad52c9ee1bcb093a480839e546f101090fa45d0402127ba25a13e1d6e8e6445f",

@@ -1,5 +1,7 @@
 package com.jay.fxi.ui.screen
 
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -43,7 +45,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jay.fxi.domain.model.NewsContentType
 import com.jay.fxi.domain.model.NewsItem
+import com.jay.fxi.domain.model.isKbArticleLink
+import com.jay.fxi.domain.model.isKbBrowserAuthority
+import com.jay.fxi.domain.model.isKbBrowserLink
+import com.jay.fxi.domain.model.isKbNewsHost
 import com.jay.fxi.ui.components.NewsRow
 import com.jay.fxi.ui.theme.Background
 import com.jay.fxi.ui.theme.Primary
@@ -77,6 +84,27 @@ internal fun resolveNewsListState(
 }
 
 /**
+ * A KB article link as either parser reads it. KB articles never open in the in-app detail, so a link counts
+ * as KB when `java.net.URI` or the platform parser gives the exact KB host.
+ */
+internal fun isKbNewsLink(link: String): Boolean = isKbArticleLink(link) || isKbNewsHost(Uri.parse(link).host)
+
+/**
+ * Hands a KB article to the external browser, or does nothing when the link's authority is not the exact
+ * `https` KB authority under both parsers. The intent carries the platform parse of the original link.
+ */
+internal fun openKbArticleInBrowser(context: Context, link: String) {
+    if (!isKbBrowserLink(link)) return
+    val uri = Uri.parse(link)
+    if (!isKbBrowserAuthority(uri.scheme, uri.userInfo, uri.host, uri.port)) return
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+    } catch (_: ActivityNotFoundException) {
+        // Keep the news list open when no activity can handle the KB link.
+    }
+}
+
+/**
  * 뉴스 탭 콘텐츠
  *
  * - 수동 새로고침 없음 (polling/foreground refresh/초기 fetch로 자동 갱신)
@@ -93,7 +121,9 @@ fun NewsTabContent(
     isTabVisible: Boolean,
     isDetailOpen: Boolean,
     onRetry: () -> Unit,
-    onDetailOpen: (String) -> Unit
+    onDetailOpen: (String) -> Unit,
+    /** The caller's article admission, the same one its [onDetailOpen] applies; asked before a KB handoff. */
+    admitKbArticle: () -> Boolean
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -220,12 +250,13 @@ fun NewsTabContent(
                             refreshTrigger = refreshTrigger,
                             onClick = {
                                 val link = item.link ?: return@NewsRow
-                                if (item.shouldOpenExternally) {
-                                    context.startActivity(
+                                when {
+                                    item.resolvedContentType == NewsContentType.REPORT_PDF -> context.startActivity(
                                         Intent(Intent.ACTION_VIEW, Uri.parse(link))
                                     )
-                                } else {
-                                    onDetailOpen(link)
+                                    isKbNewsLink(link) ->
+                                        if (admitKbArticle()) openKbArticleInBrowser(context, link)
+                                    else -> onDetailOpen(link)
                                 }
                             }
                         )

@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- 기본: cleartext 차단 (HTTPS 강제) -->
+    <!-- 기본: cleartext 차단 (HTTPS 강제). KB 기사는 외부 브라우저로 열어 앱 cleartext 예외가 없다 -->
     <base-config cleartextTrafficPermitted="false" />
-
-    <!-- KB 뉴스 이미지 도메인: http://newsimage.einfomax.co.kr 허용 -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">newsimage.einfomax.co.kr</domain>
-    </domain-config>
 </network-security-config>

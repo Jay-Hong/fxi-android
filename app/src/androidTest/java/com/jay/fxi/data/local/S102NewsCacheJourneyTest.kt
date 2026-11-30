@@ -236,7 +236,8 @@ class S102NewsCacheJourneyTest {
                     isTabVisible = true,
                     isDetailOpen = false,
                     onRetry = { viewModel.retry(isPremium = false) },
-                    onDetailOpen = {}
+                    onDetailOpen = {},
+                    admitKbArticle = { false }
                 )
             }
         }

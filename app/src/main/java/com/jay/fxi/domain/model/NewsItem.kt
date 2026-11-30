@@ -7,6 +7,8 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.toJavaInstant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.net.URI
+import java.net.URISyntaxException
 import java.time.Duration
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -33,8 +35,9 @@ data class NewsItem(
 
     val isTappable: Boolean get() = link != null
 
+    /** Bank report PDFs open in an external viewer and KB articles in the external browser. */
     val shouldOpenExternally: Boolean
-        get() = resolvedContentType == NewsContentType.REPORT_PDF
+        get() = resolvedContentType == NewsContentType.REPORT_PDF || isKbArticleLink(link)
 
     val decodedTitle: String
         get() = title
@@ -80,14 +83,47 @@ data class NewsItem(
     }
 }
 
+private const val KB_NEWS_HOST = "fx.kbstar.com"
+private const val REPORT_NEWS_HOST = "rreport.einfomax.co.kr"
+
 internal fun isPremiumNewsHost(host: String?): Boolean {
-    if (host.isNullOrEmpty()) return false
-    val foldedHost = buildString(host.length) {
+    val foldedHost = foldAsciiHost(host) ?: return false
+    return foldedHost == KB_NEWS_HOST || foldedHost == REPORT_NEWS_HOST
+}
+
+/** The exact KB article host, under the same ASCII-only case rule as [isPremiumNewsHost]. */
+internal fun isKbNewsHost(host: String?): Boolean = foldAsciiHost(host) == KB_NEWS_HOST
+
+/**
+ * A KB article link: its parsed host is exactly the KB host, whatever its scheme, port or userinfo, so a KB
+ * link the browser route refuses still never reaches the in-app detail. A link that does not parse is not one.
+ */
+internal fun isKbArticleLink(link: String?): Boolean = isKbNewsHost(parseUriOrNull(link)?.host)
+
+/**
+ * The only KB authority handed to the external browser: `https` (lowercase), no userinfo, the exact KB host,
+ * and the default or 443 port. The caller checks the platform parser's components with this same rule before
+ * starting the activity, so both parsers must agree on the authority.
+ */
+internal fun isKbBrowserAuthority(scheme: String?, userInfo: String?, host: String?, port: Int): Boolean =
+    scheme == "https" && userInfo == null && isKbNewsHost(host) && (port == -1 || port == 443)
+
+/** [isKbBrowserAuthority] for an absolute link, as `java.net.URI` reads it. */
+internal fun isKbBrowserLink(link: String?): Boolean {
+    val uri = parseUriOrNull(link) ?: return false
+    return uri.isAbsolute && isKbBrowserAuthority(uri.scheme, uri.rawUserInfo, uri.host, uri.port)
+}
+
+private fun parseUriOrNull(link: String?): URI? =
+    if (link == null) null else try { URI(link) } catch (_: URISyntaxException) { null }
+
+private fun foldAsciiHost(host: String?): String? {
+    if (host.isNullOrEmpty()) return null
+    return buildString(host.length) {
         for (char in host) {
             append(if (char in 'A'..'Z') char.lowercaseChar() else char)
         }
     }
-    return foldedHost == "fx.kbstar.com" || foldedHost == "rreport.einfomax.co.kr"
 }
 
 @Serializable
