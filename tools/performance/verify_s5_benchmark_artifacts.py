@@ -44,7 +44,6 @@ FIXTURE_ASSETS = {
 FIXTURE_SOURCE_ROOTS = ("app/src/s5Benchmark", "app/src/benchmark/assets/s5_4")
 FIXTURE_NAMES = ("com.jay.fxi.s5fixture.", "okhttp3.mockwebserver.")
 FIXTURE_DESCRIPTORS = ("Lcom/jay/fxi/s5fixture/", "Lokhttp3/mockwebserver/")
-KB_IMAGE_DOMAIN = "newsimage.einfomax.co.kr"
 
 
 def command(*arguments: str) -> str:
@@ -159,11 +158,15 @@ def parse_network_config(xmltree: str) -> dict:
 
 
 def check_network(config: dict, allowed: dict[str, str], label: str) -> None:
-    """allowed: the only cleartext domain and its includeSubdomains value."""
+    """allowed: the only cleartext domain and its includeSubdomains value; empty: no domain-config at all."""
     if config["base"] != "false":
         raise VerificationError(f"{label}: base-config cleartext is not false")
     if config["other"]:
         raise VerificationError(f"{label}: unexpected network config element(s) {sorted(set(config['other']))}")
+    if not allowed:
+        if config["domain_configs"]:
+            raise VerificationError(f"{label}: expected no domain-config, found {len(config['domain_configs'])}")
+        return
     if len(config["domain_configs"]) != 1:
         raise VerificationError(f"{label}: expected one domain-config, found {len(config['domain_configs'])}")
     only = config["domain_configs"][0]
@@ -529,7 +532,8 @@ def verify(args: argparse.Namespace, run=command, dex=None) -> None:
     public = Path(args.ci_minified_apk)
     public_manifest = run(str(aapt2), "dump", "xmltree", "--file", "AndroidManifest.xml", str(public))
     public_resources = run(str(aapt2), "dump", "resources", str(public))
-    check_network(network_config(aapt2, public, public_manifest, public_resources, run), {KB_IMAGE_DOMAIN: "true"}, "ciMinified")
+    # S10-3: the shipped config has no cleartext exception at all; KB articles open in the external browser.
+    check_network(network_config(aapt2, public, public_manifest, public_resources, run), {}, "ciMinified")
     with zipfile.ZipFile(public) as apk:
         check_no_assets(apk, "ciMinified")
     check_dependency_absent(Path(args.ci_minified_dependency_report).read_text(encoding="utf-8"),

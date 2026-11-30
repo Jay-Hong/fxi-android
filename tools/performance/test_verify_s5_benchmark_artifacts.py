@@ -9,11 +9,12 @@ from pathlib import Path
 import verify_s5_benchmark_artifacts as v
 
 
-def network(base="false", domains=(("127.0.0.1", "false"),), extra=""):
+def network(base="false", domains=(("127.0.0.1", "false"),), extra="", domain_config=True):
     text = "E: network-security-config (line=3)\n"
     text += f"    E: base-config (line=4)\n      A: cleartextTrafficPermitted={base}\n"
-    text += "    E: domain-config (line=5)\n      A: cleartextTrafficPermitted=true\n"
-    for name, sub in domains:
+    if domain_config:
+        text += "    E: domain-config (line=5)\n      A: cleartextTrafficPermitted=true\n"
+    for name, sub in domains if domain_config else ():
         text += f"        E: domain (line=6)\n          A: includeSubdomains={sub}\n            T: '{name}'\n"
     return text + extra
 
@@ -109,18 +110,17 @@ class NetworkTest(unittest.TestCase):
             with self.assertRaises(v.VerificationError, msg=text):
                 v.check_network(v.parse_network_config(text), allowed, "s5")
 
-    def test_ci_minified_keeps_exactly_the_kb_image_exception(self):
-        allowed = {v.KB_IMAGE_DOMAIN: "true"}
-        v.check_network(v.parse_network_config(network(domains=((v.KB_IMAGE_DOMAIN, "true"),))), allowed, "ci")
+    def test_ci_minified_has_no_cleartext_exception(self):
+        # S10-3 removed the former KB image host exception; the shipped config is the cleartext-off base alone.
+        v.check_network(v.parse_network_config(network(domain_config=False)), {}, "ci")
         for text in (
-            network(base="true", domains=((v.KB_IMAGE_DOMAIN, "true"),)),
-            network(domains=((v.KB_IMAGE_DOMAIN, "true"), ("127.0.0.1", "false"))),
+            network(base="true", domain_config=False),
+            network(domains=(("newsimage.einfomax.co.kr", "true"),)),
             network(domains=(("127.0.0.1", "false"),)),
-            network(domains=((v.KB_IMAGE_DOMAIN, "false"),)),
-            network(domains=(("localhost", "false"),)),
+            network(domain_config=False, extra="    E: debug-overrides (line=9)\n"),
         ):
             with self.assertRaises(v.VerificationError, msg=text):
-                v.check_network(v.parse_network_config(text), allowed, "ci")
+                v.check_network(v.parse_network_config(text), {}, "ci")
 
 
 class AssetTest(unittest.TestCase):
@@ -327,7 +327,7 @@ class VerifyTest(unittest.TestCase):
             ("manifest", "test.apk"): test_manifest(),
             ("manifest", "ci.apk"): target_manifest(),
             ("resources", "ci.apk"): resources(),
-            ("network", "ci.apk"): network(domains=((v.KB_IMAGE_DOMAIN, "true"),)),
+            ("network", "ci.apk"): network(domain_config=False),
         }
 
         # Deferred import avoids the PackageFixture -> VerifyTest import cycle.
