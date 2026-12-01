@@ -32,9 +32,12 @@ internal object E5dJourneyBindingsModule {
 
     @Provides
     @Singleton
-    fun provideE5dJourneyIdentity(): E5dJourneyIdentity {
+    fun provideE5dJourneyIdentity(@ApplicationContext context: Context): E5dJourneyIdentity {
         val main = Handler(Looper.getMainLooper())
-        return E5dJourneyIdentity { main.post(it) }
+        // S10-6: a deletion run restores the persisted local session; every other run keeps the signed-in seed.
+        val (deletionRun, restored) = S106Control.localSession(context)
+        return if (!deletionRun) E5dJourneyIdentity({ main.post(it) })
+        else E5dJourneyIdentity({ main.post(it) }, restored, S106Control.persister(context))
     }
 
     @Provides

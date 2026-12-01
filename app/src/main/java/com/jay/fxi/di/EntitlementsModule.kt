@@ -160,3 +160,15 @@ object EntitlementsModule {
         recoveryStream = recoveryStream
     )
 }
+
+/**
+ * S10-6: the account-deletion coordinator is optional and absent in every build but the journey build, whose module supplies it
+ * on the fixture server and SDK. The prepared release build therefore starts no new deletion, writes no record and sends
+ * no DELETE on the new path; its Settings keep the existing path until the activation unit (contract r2 §6, §7).
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+internal abstract class AccountDeletionBindingModule {
+    @dagger.BindsOptionalOf
+    abstract fun accountDeletionCoordinator(): com.jay.fxi.data.entitlements.AccountDeletionCoordinator
+}

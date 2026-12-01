@@ -49,6 +49,8 @@ internal class E5dJourneyControlProvider : ContentProvider() {
     // Light: no graph, server or production start here.
     override fun onCreate(): Boolean {
         context?.let(S105Control::install)
+        // After S105's observer: the deletion journey's death points wrap it (S10-6 ②-B record §1).
+        context?.let(S106Control::install)
         return true
     }
 
@@ -89,6 +91,7 @@ internal object E5dJourneyControl {
         val entry by lazy { EntryPointAccessors.fromApplication(context.applicationContext, E5dJourneyEntryPoint::class.java) }
         return when (command) {
             "s105" -> answer(ACK, S105Control.command(context, extras, entry))
+            "s106" -> answer(ACK, S106Control.command(context, extras, entry))
             DISCOVER -> answer(ACK, emptyMap())
             START -> answer(ACK, E5dJourneyStart.ack(context, entry))
             PHASE -> {
@@ -581,7 +584,9 @@ internal object S105Control {
             "hold" -> takeHold()
             "cancel" -> runBlocking {
                 val store = com.jay.fxi.data.entitlements.DeletionRecordStore.forInstallation(context, entry.deletionAdmission())
-                check(com.jay.fxi.service.PushRegistrationCoordinator.cancelUnsent(gate, checkNotNull(held), owner(), store::read))
+                check(com.jay.fxi.service.PushRegistrationCoordinator.cancelUnsentPublished(gate, checkNotNull(held), owner()) {
+                    store.readPublished().let { publication -> publication.snapshot to publication.sequence }
+                })
             }
             "drain" -> {
                 val token = checkNotNull(held)

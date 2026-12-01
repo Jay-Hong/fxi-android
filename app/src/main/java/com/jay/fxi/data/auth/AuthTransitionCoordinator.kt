@@ -16,7 +16,8 @@ import kotlinx.coroutines.sync.withLock
 @Singleton
 class AuthTransitionCoordinator internal constructor(
     private val processScope: CoroutineScope,
-    private val beforeTrackedTransition: () -> Unit = {}
+    private val beforeTrackedTransition: () -> Unit = {},
+    private val deletionGate: () -> com.jay.fxi.admission.DeletionGate? = { com.jay.fxi.admission.DeletionGate.process }
 ) {
     @Inject
     constructor(authTokenProvider: AuthTokenProvider) : this(
@@ -49,7 +50,26 @@ class AuthTransitionCoordinator internal constructor(
      */
     suspend fun <T> withHandedOffTransition(block: suspend () -> T): T = handOff({}, block)
 
-    private suspend fun <T> handOff(before: () -> Unit, block: suspend () -> T): T {
+    /**
+     * S10-6: the account deletion's own Firebase transitions (owner reauthentication, recovery sign-in, the SDK delete and
+     * the final sign-out). The same lease and hand-off, without the external admission: the deletion coordinator checks
+     * its operation and fence inside [block], and records what it observes.
+     */
+    internal suspend fun <T> withOwnedTransition(block: suspend () -> T): T = handOff({}, block, external = false)
+
+    /**
+     * S10-6: an app-owned sign-in or sign-out outside the deletion runs only on an open deletion gate. Its admission is
+     * taken before the first identity effect — the generation step and the SDK call — and kept until the started
+     * operation ends, so a deletion hold either refuses it or its drain waits for it. Any other destination refuses it.
+     */
+    private fun admitExternal(): com.jay.fxi.admission.DeletionGate.Permit? {
+        val gate = deletionGate() ?: return null
+        val permit = gate.capture() ?: throw com.jay.fxi.admission.DeletionGate.Refused()
+        gate.enter(permit)
+        return permit
+    }
+
+    private suspend fun <T> handOff(before: () -> Unit, block: suspend () -> T, external: Boolean = true): T {
         currentCoroutineContext().ensureActive()
         val lockOwner = Any()
         mutex.lock(lockOwner)
@@ -60,8 +80,16 @@ class AuthTransitionCoordinator internal constructor(
             currentCoroutineContext().ensureActive()
             val operation = processScope.async(start = CoroutineStart.UNDISPATCHED) {
                 try {
-                    before()
-                    block()
+                    val permit = if (external) admitExternal() else null
+                    try {
+                        // The block's sends (a sign-out's unregister and invalidation) use this one admission.
+                        kotlinx.coroutines.withContext(permit ?: kotlin.coroutines.EmptyCoroutineContext) {
+                            before()
+                            block()
+                        }
+                    } finally {
+                        permit?.gate?.finish()
+                    }
                 } finally {
                     mutex.unlock(lockOwner)
                 }

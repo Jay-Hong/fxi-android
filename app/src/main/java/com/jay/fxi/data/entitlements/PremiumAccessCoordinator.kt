@@ -318,8 +318,8 @@ class PremiumAccessCoordinator(
      */
     private var probeEpoch: Long = 0L
 
-    /** The owner a probe is currently running for, or null. Single-flight, iOS parity. */
-    private var probeRunningForOwner: String? = null
+    /** Current single-flight probe. Guarded by the coordinator mutex. */
+    private var probeRunning: ProbeRun? = null
 
     /**
      * The grant last issued to a topic session by [topicGrant], or null. Guarded by [mutex].
@@ -1399,8 +1399,13 @@ class PremiumAccessCoordinator(
      *
      * Non-suspend so a billing callback on any thread can call it without a scope of its own.
      */
-    fun onLocalPremiumSignal() {
-        scope.launch { runPropagationProbe() }
+    fun onLocalPremiumSignal() = onLocalPremiumSignal(kotlin.coroutines.EmptyCoroutineContext, null)
+
+    internal fun onLocalPremiumSignal(
+        context: kotlin.coroutines.CoroutineContext,
+        stillCurrent: (() -> Boolean)?
+    ) {
+        scope.launch(context) { runPropagationProbe(stillCurrent) }
     }
 
     /**
@@ -1408,12 +1413,12 @@ class PremiumAccessCoordinator(
      *
      * Every tick goes through [refresh] with the default [QueryOrigin.CALLER], so
      * [RecheckSchedule] keeps sole ownership of the rate limit: a tick landing inside a server
-     * `Retry-After` is refused and folded into the queued retry. Passing
+     * `Retry-After` is refused. An unbound tick may fold into the queued retry. Passing
      * [QueryOrigin.SCHEDULED] here would walk straight past that floor.
      *
      * It does **not** stop on `FreeConfirmed` — that answer *is* the propagation window.
      */
-    private suspend fun runPropagationProbe() {
+    private suspend fun runPropagationProbe(stillCurrent: (() -> Boolean)?) {
         // A **live credential**, not persisted ownership. A record still names an owner while a
         // sign-out is only decided, and an external sign-out takes the credential away before any
         // of that. Gating on the record alone let a billing callback delivered after logout start
@@ -1422,26 +1427,27 @@ class PremiumAccessCoordinator(
         val run = mutex.withLock {
             // Establish admission, live identity and persisted ownership while holding this lock.
             // A landed sign-out without a subsequent bind is also refused by the null-owner check.
-            if (!accessAdmittedLocked()) return
+            if (!accessAdmittedLocked() || stillCurrent?.invoke() == false) return
             val live = source.currentIdentity() ?: return
             val owner = store.load().ownerUid ?: return
-            if (owner != live.ownerUid) return
-            // A later signal joins the running budget rather than restarting it, so repeated
-            // billing callbacks cannot extend the window indefinitely.
-            if (probeRunningForOwner == owner) return
-            probeRunningForOwner = owner
-            ProbeRun(owner, probeEpoch)
+            if (owner != live.ownerUid || stillCurrent?.invoke() == false) return
+            // A current run owns the budget. A retired run must not suppress a new binding.
+            val running = probeRunning
+            if (running != null && running.owner == owner && running.stillCurrent?.invoke() != false) return
+            ProbeRun(owner, probeEpoch, stillCurrent).also { probeRunning = it }
         }
         try {
             PROBE_DELAY_MILLIS.forEachIndexed { index, nominal ->
                 delay(jitter.delayMillisFor(index, nominal))
-                if (mutex.withLock { probeEpoch != run.epoch }) return
+                if (mutex.withLock { probeRunning !== run || probeEpoch != run.epoch }) return
+                if (stillCurrent?.invoke() == false) return
                 when (_state.value.state) {
-                    // Goal reached, or the server said no in a way a local true cannot reopen.
                     PremiumAccessState.PremiumConfirmed, PremiumAccessState.Rejected -> return
-                    // The epoch travels with the call: the check above only narrows the window,
-                    // it does not close it.
-                    else -> refresh(RefreshIntent.FORCE_PREMIUM, requireProbeEpoch = run.epoch)
+                    else -> refresh(
+                        RefreshIntent.FORCE_PREMIUM,
+                        requireProbeEpoch = run.epoch,
+                        requireProbeCurrent = stillCurrent
+                    )
                 }
             }
         } finally {
@@ -1449,9 +1455,7 @@ class PremiumAccessCoordinator(
             // cancellation long enough to do it.
             withContext(NonCancellable) {
                 mutex.withLock {
-                    if (probeEpoch == run.epoch && probeRunningForOwner == run.owner) {
-                        probeRunningForOwner = null
-                    }
+                    if (probeRunning === run) probeRunning = null
                 }
             }
         }
@@ -1459,7 +1463,7 @@ class PremiumAccessCoordinator(
 
     private fun cancelProbeLocked() {
         probeEpoch += 1
-        probeRunningForOwner = null
+        probeRunning = null
         // A binding's re-check state and query registrations end with it (S1r-2a §2.1).
         inFlightQueries.clear()
         if (krxContest.enabled) {
@@ -1483,7 +1487,7 @@ class PremiumAccessCoordinator(
         lossCandidates.clear()
     }
 
-    private data class ProbeRun(val owner: String, val epoch: Long)
+    private class ProbeRun(val owner: String, val epoch: Long, val stillCurrent: (() -> Boolean)?)
 
     /** Re-runs purges a previous process journalled but did not finish. */
     /**
@@ -1586,13 +1590,14 @@ class PremiumAccessCoordinator(
          * applied, and an `Unauthenticated` TRANSIENT arms a recheck — the retry ladder survives
          * the teardown. The check has to happen where the state is captured.
          */
-        requireProbeEpoch: Long? = null
+        requireProbeEpoch: Long? = null,
+        requireProbeCurrent: (() -> Boolean)? = null
     ) {
         var token: Long? = null
         var queryIntent = intent
         val started: StartedQuery = mutex.withLock {
             // First, ahead of the schedule and the store: an open sign-out admits no query at all.
-            if (!accessAdmittedLocked()) return
+            if (!accessAdmittedLocked() || requireProbeCurrent?.invoke() == false) return
             if (requireProbeEpoch != null && probeEpoch != requireProbeEpoch) return
             // The caller pinned this query to a binding. `launch` gives no ordering guarantee
             // against a sign-out that ran while it was still queued, and by the time this body runs
@@ -1620,6 +1625,8 @@ class PremiumAccessCoordinator(
             // unlike decisionGeneration, it survives a live probe's StableInactive answers.
             val queryAt = clock.elapsedMillis()
             if (!schedule.shouldQuery(queryIntent, origin, now = queryAt)) {
+                // A bound probe can try again on its next tick. The shared demand has no transaction binding.
+                if (requireProbeCurrent != null) return
                 val heldByFloor = schedule.floorBlocksNow(now = queryAt)
                 schedule.deferUntilFloor(queryIntent, bindingEpoch = probeEpoch)
                 // The debounce alone is not a request; a floor holding a caller back is (S1r-2a §2.1).
@@ -1630,6 +1637,7 @@ class PremiumAccessCoordinator(
                 return
             }
             val record = store.load()
+            if (requireProbeCurrent?.invoke() == false) return
             if (queryIntent == RefreshIntent.FORCE_PREMIUM) {
                 // Owner-bound, not a global flag: an escalation still running for a signed-out
                 // user must not suppress the new user's first query.
@@ -1647,12 +1655,13 @@ class PremiumAccessCoordinator(
                 order, startedAt, origin, queryIntent, krxContest.enabled && recheckDemand?.reapprovalOnly == true
             )
             StartedQuery(
-                record.fence(), decisionGeneration, boundIdentityLocked(), order, probeEpoch, queryIntent, userAccessInvalidations
+                record.fence(), decisionGeneration, boundIdentityLocked(), order, probeEpoch, queryIntent,
+                userAccessInvalidations, requireProbeCurrent
             )
         }
 
         try {
-            fetchAndApply(queryIntent, started) { token }
+            fetchAndApply(queryIntent, started, requireProbeCurrent) { token }
         } finally {
             // Around the fetch and the apply both, however they end: whatever this query was relied on to answer is looked at
             // again once it cannot answer any more (S1r-2a §2.4).
@@ -1665,8 +1674,14 @@ class PremiumAccessCoordinator(
         }
     }
 
-    private suspend fun fetchAndApply(intent: RefreshIntent, started: StartedQuery, token: () -> Long?) {
+    private suspend fun fetchAndApply(
+        intent: RefreshIntent,
+        started: StartedQuery,
+        requireProbeCurrent: (() -> Boolean)?,
+        token: () -> Long?
+    ) {
         val result = try {
+            if (requireProbeCurrent?.invoke() == false) return
             source.fetch(freshPremium = intent.canGrantPremium)
         } finally {
             // Released on every exit, including cancellation, but only by the request that took it.
@@ -1684,11 +1699,11 @@ class PremiumAccessCoordinator(
 
         when (result) {
             is EntitlementsResult.Answered ->
-                apply(intent, result.outcome, result.identity, started)
+                apply(intent, result.outcome, result.identity, started, requireProbeCurrent)
             // No credential was obtained, so there is no identity to match. The outcome is always
             // indeterminate, which can neither grant nor tear down, so applying it is safe.
             is EntitlementsResult.Unauthenticated ->
-                apply(intent, result.outcome, answeredAs = null, started = started)
+                apply(intent, result.outcome, answeredAs = null, started = started, requireProbeCurrent = requireProbeCurrent)
         }
     }
 
@@ -1832,7 +1847,8 @@ class PremiumAccessCoordinator(
         } catch (unreadable: Exception) {
             null
         } ?: return false
-        return context == standing.context &&
+        return started.probeCurrent?.invoke() != false &&
+            context == standing.context &&
             started.generation == decisionGeneration &&
             started.binding == probeEpoch &&
             grantFence(started.fence) == context.access &&
@@ -2038,7 +2054,8 @@ class PremiumAccessCoordinator(
         /** The intent it actually asked with. */
         val intent: RefreshIntent,
         /** [userAccessInvalidations] when it left: a re-approval needs none since (L-4e E4b §2-6). */
-        val userInvalidations: Long
+        val userInvalidations: Long,
+        val probeCurrent: (() -> Boolean)?
     )
 
     /** What the current binding still owes: a query at least [intent] strong that starts after [raisedAt]. */
@@ -2059,7 +2076,8 @@ class PremiumAccessCoordinator(
         outcome: EntitlementsOutcome,
         /** Transport identity the answer came from, or null when the input had none. */
         answeredAs: EntitlementsIdentity?,
-        started: StartedQuery
+        started: StartedQuery,
+        requireProbeCurrent: (() -> Boolean)?
     ) {
         // One lock hold for the whole thing: decide *and* act on the schedule.
         //
@@ -2073,13 +2091,15 @@ class PremiumAccessCoordinator(
         // locks are released.
         mutex.withLock {
             // An answer landing while a sign-out is open is dropped without arming anything.
-            if (!accessAdmittedLocked()) return
+            if (!accessAdmittedLocked() || requireProbeCurrent?.invoke() == false) return
             val record = try {
                 store.load()
             } catch (failed: Exception) {
+                if (requireProbeCurrent?.invoke() == false) return
                 holdUnreadableLossLocked(outcome, CandidateProvenance.Query(started, answeredAs), failed)
                 return
             }
+            if (requireProbeCurrent?.invoke() == false) return
             // Five independent staleness checks, because each catches something the others miss:
             //  - generation: an authoritative loss or reset that rotated nothing,
             //  - fence: a namespace that has since been retired,
@@ -2113,6 +2133,7 @@ class PremiumAccessCoordinator(
                 // the old one.
                 if (started.boundIdentity != null && answeredAs != started.boundIdentity) return
                 val live = source.currentIdentity()
+                if (requireProbeCurrent?.invoke() == false) return
                 when {
                     live == answeredAs -> decideAnswer()
                     // A *different* session superseded this answer, and whatever established it
@@ -2152,9 +2173,12 @@ class PremiumAccessCoordinator(
                     minDelayMillis = outcome.statedRetryFloorMillis()
                         ?: PremiumAccessReducer.DEFAULT_BACKOFF_FLOOR_MILLIS
                 )
-                // The same requirement retried, not a new one.
-                raiseDemandLocked(retry.intent, independent = false)
-                armRecheckLocked(retry)
+                if (started.probeCurrent == null) {
+                    raiseDemandLocked(retry.intent, independent = false)
+                    armRecheckLocked(retry)
+                } else {
+                    schedule.recordFloorWithoutArming(retry.minDelayMillis)
+                }
             }
             ensureDemandArmedLocked()
         }
@@ -2194,6 +2218,16 @@ class PremiumAccessCoordinator(
         val demand = recheckDemand
         val blocked = reapproval == TopicReapprovalAttempt.Blocked
         val answered = demand != null && started.answersDemand(demand, outcome, reapproval)
+        if (started.probeCurrent != null) {
+            // This probe retries on its remaining ticks. The shared demand keeps its own origin.
+            if (demand == null || answered) {
+                recheckDemand = null
+                unreportedReapproval = null
+                if (recheck == null) schedule.cancel(preserveServerFloor = preserveServerFloor)
+            }
+            if (recheck != null) schedule.recordFloorWithoutArming(recheck.minDelayMillis)
+            return
+        }
         if (demand == null || answered) {
             recheckDemand = null
             unreportedReapproval = null
@@ -3303,7 +3337,8 @@ class PremiumAccessCoordinator(
             is CandidateProvenance.Query -> {
                 val started = provenance.started
                 val answeredAs = provenance.answeredAs
-                started.generation != decisionGeneration ||
+                started.probeCurrent?.invoke() == false ||
+                    started.generation != decisionGeneration ||
                     started.binding != probeEpoch ||
                     (answeredAs != null && (
                         answeredAs.ownerUid != started.fence.ownerUid ||
@@ -3386,11 +3421,15 @@ class PremiumAccessCoordinator(
         when (val provenance = candidate.provenance) {
             is CandidateProvenance.Query -> {
                 val started = provenance.started
-                if (started.generation != decisionGeneration || record.fence() != started.fence) return CandidateCheck.Stale
+                if (started.probeCurrent?.invoke() == false ||
+                    started.generation != decisionGeneration || record.fence() != started.fence
+                ) return CandidateCheck.Stale
                 val answeredAs = provenance.answeredAs ?: return CandidateCheck.Valid(record)
                 if (answeredAs.ownerUid != record.ownerUid) return CandidateCheck.Stale
                 if (started.boundIdentity != null && answeredAs != started.boundIdentity) return CandidateCheck.Stale
-                return when (source.currentIdentity()) {
+                val live = source.currentIdentity()
+                if (started.probeCurrent?.invoke() == false) return CandidateCheck.Stale
+                return when (live) {
                     answeredAs -> CandidateCheck.Valid(record)
                     null -> CandidateCheck.IdentityUnknown
                     else -> CandidateCheck.Stale

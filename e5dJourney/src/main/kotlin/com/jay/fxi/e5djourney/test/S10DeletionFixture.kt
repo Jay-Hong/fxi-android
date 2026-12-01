@@ -26,6 +26,48 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
     @Volatile var delayPost = false
     @Volatile var loseReply = false
     @Volatile var ordered = false
+
+    /** S10-6: how the next account DELETE is answered, once; then back to [DeleteMode.COMMIT_204]. */
+    enum class DeleteMode { COMMIT_204, HOLD_THEN_503, STATUS_503, COMMIT_THEN_DROP, DROP_BEFORE_COMMIT, COMMIT_200, STATUS_401 }
+    @Volatile var nextDelete = DeleteMode.COMMIT_204
+    val deleteReceived = java.util.concurrent.Semaphore(0)
+    val deleteRelease = java.util.concurrent.Semaphore(0)
+    val deaths = java.util.concurrent.LinkedBlockingQueue<org.json.JSONObject>()
+
+    /** How `/api/s106/ordering` answers: the ledger's evidence, an absent endpoint, or a dropped call (S106 §2, §3). */
+    enum class OrderingMode { ANSWER, ABSENT, DROP }
+    @Volatile var orderingMode = OrderingMode.ANSWER
+    /**
+     * Restoration completes only when released while held; each one is recorded with the UID the app found. The hold, the
+     * check of it and the registration of a held request share [restoreLock], so a request that saw the hold is always
+     * registered before [releaseAllRestorations] can take the list, and none is left waiting past the test or [close].
+     */
+    private val restoreLock = Any()
+    private var holdRestore = false
+    /** One held restoration: who asked, for which local UID, and the handle that releases that request alone. */
+    class RestoreArrival(val caller: String, val uid: String) {
+        val release = CountDownLatch(1)
+    }
+    /** Each restoration that entered the hold, so a test releases exactly the request it observed. */
+    val restoreArrivals = java.util.concurrent.LinkedBlockingQueue<RestoreArrival>()
+    private val heldRestorations = ArrayList<RestoreArrival>()
+
+    /** Holds every restoration that arrives from now on, until [releaseAllRestorations]. */
+    fun holdRestorations() = synchronized(restoreLock) { holdRestore = true }
+
+    /** Ends the hold and releases every request it still holds, under the lock their registration took. */
+    fun releaseAllRestorations() {
+        val held = synchronized(restoreLock) {
+            holdRestore = false
+            heldRestorations.toList().also { heldRestorations.clear() }
+        }
+        held.forEach { it.release.countDown() }
+    }
+    /** Ordering questions answered or refused, in any mode. */
+    val orderingQueries = AtomicInteger()
+    /** The SDK callback is delivered only when released while held. */
+    @Volatile var holdCallback = false
+    val callbackRelease = java.util.concurrent.Semaphore(0)
     private val directory = File(context.filesDir, "s10-deletion/${UUID.randomUUID()}")
     private val db: SQLiteDatabase
     private val nextAttempt = AtomicInteger()
@@ -86,6 +128,14 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
             "sentinel INTEGER, b_rows INTEGER, nanos INTEGER)")
         db.execSQL("CREATE TABLE callers(attempt INTEGER PRIMARY KEY, nonce TEXT NOT NULL)")
         db.execSQL("CREATE TABLE observations(pid INTEGER, nonce TEXT, stage TEXT, counters TEXT, nanos INTEGER)")
+        // S10-6: the SDK's remote side, the callbacks delivered, and the deaths each run asked for.
+        db.execSQL("CREATE TABLE sdk(seq INTEGER PRIMARY KEY, uid TEXT, outcome TEXT, nonce TEXT, nanos INTEGER)")
+        db.execSQL("CREATE TABLE callbacks(seq INTEGER PRIMARY KEY, uid TEXT, outcome TEXT, nonce TEXT, nanos INTEGER)")
+        db.execSQL("CREATE TABLE firebase_deleted(uid TEXT PRIMARY KEY)")
+        db.execSQL("CREATE TABLE deaths(seq INTEGER PRIMARY KEY, run TEXT, pid INTEGER, nonce TEXT, point TEXT, op TEXT, " +
+            "phase TEXT, server_attempt INTEGER, sdk_attempt INTEGER, nanos INTEGER, report TEXT)")
+        db.execSQL("CREATE TABLE restorations(seq INTEGER PRIMARY KEY, nonce TEXT, uid TEXT, deleted INTEGER, nanos INTEGER)")
+        db.execSQL("CREATE TABLE signouts(seq INTEGER PRIMARY KEY, nonce TEXT, target TEXT, before_uid TEXT, after_uid TEXT, nanos INTEGER)")
         workers.execute {
             while (!listener.isClosed) {
                 val socket = try { listener.accept() } catch (closed: java.net.SocketException) {
@@ -120,9 +170,14 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
             socket.getOutputStream().flush()
         }
         val caller = headers["x-s105-process"] ?: return reply("400 Bad Request")
+        if (request.startsWith("POST /api/s106/") || request.startsWith("GET /api/s106/")) return s106(request, String(payload), caller, socket)
         val attempt = nextAttempt.incrementAndGet()
         db.execSQL("INSERT INTO callers VALUES (?, ?)", arrayOf(attempt, caller))
-        val uid = if (headers["authorization"] == "Bearer e5d-journey-token") "A" else null
+        val uid = when (headers["authorization"]) {
+            "Bearer e5d-journey-token" -> "A"
+            "Bearer e5d-journey-token-b" -> "B"
+            else -> null
+        }
         val receivedCount = countA()
         log(attempt, request, "received", uid, receivedCount, receivedCount)
         if (uid == null) {
@@ -156,8 +211,13 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
                 }
                 if (controlled) check(release.await(60, TimeUnit.SECONDS))
                 commit {
-                    val guarded = if (ordered) " WHERE NOT EXISTS (SELECT uid FROM deleted WHERE uid='A')" else ""
-                    db.execSQL("INSERT OR REPLACE INTO devices SELECT 'A', ?" + guarded, arrayOf(body.getString("device_token")))
+                    // Bound to the bearer's account: a B registration writes B's row, and the tombstone guards that account.
+                    if (ordered) {
+                        db.execSQL("INSERT OR REPLACE INTO devices SELECT ?, ? WHERE NOT EXISTS (SELECT uid FROM deleted WHERE uid=?)",
+                            arrayOf(uid, body.getString("device_token"), uid))
+                    } else {
+                        db.execSQL("INSERT OR REPLACE INTO devices SELECT ?, ?", arrayOf(uid, body.getString("device_token")))
+                    }
                 }
                 if (controlled) committed.countDown()
                 if (!dropped) {
@@ -173,14 +233,157 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
                 reply("204 No Content")
             }
             "DELETE /api/user/me" -> {
-                commit {
-                    db.execSQL("DELETE FROM devices WHERE uid='A'")
-                    db.execSQL("DELETE FROM server_rows WHERE uid='A'")
-                    db.execSQL("INSERT OR IGNORE INTO deleted VALUES ('A')")
+                val mode = nextDelete
+                nextDelete = DeleteMode.COMMIT_204
+                deleteReceived.release()
+                fun commitDelete() = commit {
+                    db.execSQL("DELETE FROM devices WHERE uid=?", arrayOf(uid))
+                    db.execSQL("DELETE FROM server_rows WHERE uid=?", arrayOf(uid))
+                    db.execSQL("INSERT OR IGNORE INTO deleted VALUES (?)", arrayOf(uid))
                 }
+                when (mode) {
+                    DeleteMode.HOLD_THEN_503 -> {
+                        log(attempt, request, "held", uid, countA(), countA())
+                        check(deleteRelease.tryAcquire(120, TimeUnit.SECONDS))
+                        log(attempt, request, "response-503", uid, countA(), countA())
+                        return reply("503 Service Unavailable")
+                    }
+                    DeleteMode.STATUS_503 -> {
+                        log(attempt, request, "response-503", uid, countA(), countA())
+                        return reply("503 Service Unavailable")
+                    }
+                    DeleteMode.DROP_BEFORE_COMMIT -> {
+                        log(attempt, request, "dropped-before-commit", uid, countA(), countA())
+                        return socket.close()
+                    }
+                    DeleteMode.STATUS_401 -> {
+                        log(attempt, request, "401", uid, countA(), countA())
+                        return reply("401 Unauthorized")
+                    }
+                    else -> Unit
+                }
+                commitDelete()
                 deletes.incrementAndGet()
-                log(attempt, request, "response-204", uid, countA(), countA())
-                reply("204 No Content")
+                when (mode) {
+                    DeleteMode.COMMIT_THEN_DROP -> {
+                        log(attempt, request, "response-lost", uid, countA(), countA())
+                        socket.close()
+                    }
+                    DeleteMode.COMMIT_200 -> {
+                        log(attempt, request, "response-200", uid, countA(), countA())
+                        reply("200 OK")
+                    }
+                    else -> {
+                        log(attempt, request, "response-204", uid, countA(), countA())
+                        reply("204 No Content")
+                    }
+                }
+            }
+            else -> reply("404 Not Found")
+        }
+    }
+
+    /** The account DELETEs that reached a commit: (attempt, rows of A before, after). */
+    fun accountDeletes(): List<Triple<Int, Int, Int>> = db.rawQuery(
+        "SELECT attempt, before_rows, after_rows FROM requests WHERE method_path='DELETE /api/user/me' AND phase='commit' ORDER BY seq",
+        null).use { c -> buildList { while (c.moveToNext()) add(Triple(c.getInt(0), c.getInt(1), c.getInt(2))) } }
+
+    fun deleteRequests(): Int = android.database.DatabaseUtils.longForQuery(db,
+        "SELECT count(*) FROM requests WHERE method_path='DELETE /api/user/me' AND phase='received'", null).toInt()
+
+    fun sdkAttempts(): List<String> = db.rawQuery("SELECT uid || ':' || outcome FROM sdk ORDER BY seq", null).use { c ->
+        buildList { while (c.moveToNext()) add(c.getString(0)) }
+    }
+
+    fun callbacks(): Int = android.database.DatabaseUtils.longForQuery(db, "SELECT count(*) FROM callbacks", null).toInt()
+
+    /** Each restoration the app completed: (caller nonce, the local UID it found or "", whether that account was gone remotely). */
+    fun restorations(): List<Triple<String, String, Boolean>> = db.rawQuery("SELECT nonce, uid, deleted FROM restorations ORDER BY seq", null)
+        .use { c -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getInt(2) == 1)) } }
+
+    /** The account each received account DELETE was authorized as, in order (null for an unknown bearer). */
+    fun deleteUids(): List<String?> = db.rawQuery(
+        "SELECT uid FROM requests WHERE method_path='DELETE /api/user/me' AND phase='received' ORDER BY seq", null)
+        .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+    /** The deletion flow's sign-outs: (target, session before, session after). */
+    fun signouts(): List<Triple<String, String, String>> = db.rawQuery(
+        "SELECT target, before_uid, after_uid FROM signouts ORDER BY seq", null)
+        .use { c -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getString(2))) } }
+
+    /** The stored death reports, in order. */
+    fun deathReports(): List<org.json.JSONObject> = db.rawQuery("SELECT report FROM deaths ORDER BY seq", null)
+        .use { c -> buildList { while (c.moveToNext()) add(org.json.JSONObject(c.getString(0))) } }
+
+    /** The device token a server account holds, or null. */
+    fun deviceOf(uid: String): String? = db.rawQuery("SELECT token FROM devices WHERE uid=?", arrayOf(uid))
+        .use { c -> if (c.moveToNext()) c.getString(0) else null }
+
+    /** One request path's history: (attempt, phase), in order. */
+    fun phases(methodPath: String): List<Pair<Int, String>> = db.rawQuery(
+        "SELECT attempt, phase FROM requests WHERE method_path=? ORDER BY seq", arrayOf(methodPath))
+        .use { c -> buildList { while (c.moveToNext()) add(c.getInt(0) to c.getString(1)) } }
+
+    fun remoteDeleted(uid: String): Boolean = android.database.DatabaseUtils.longForQuery(db,
+        "SELECT count(*) FROM firebase_deleted WHERE uid=?", arrayOf(uid)) == 1L
+
+    /** The S10-6 calls of the app's fixtures: SDK attempts, callbacks, the remote state and the death reports. */
+    private fun s106(request: String, body: String, caller: String, socket: Socket) {
+        fun reply(code: String, json: String = "{}") {
+            val bytes = json.toByteArray()
+            socket.getOutputStream().write(("HTTP/1.1 $code\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n" +
+                "Connection: close\r\n\r\n").toByteArray() + bytes)
+            socket.getOutputStream().flush()
+        }
+        val now = SystemClock.elapsedRealtimeNanos()
+        when {
+            request == "POST /api/s106/sdk" -> {
+                val json = org.json.JSONObject(body)
+                db.execSQL("INSERT INTO sdk(uid, outcome, nonce, nanos) VALUES (?, ?, ?, ?)",
+                    arrayOf(json.getString("uid"), json.getString("outcome"), caller, now))
+                if (json.getString("outcome") == "DELETED") {
+                    db.execSQL("INSERT OR IGNORE INTO firebase_deleted VALUES (?)", arrayOf(json.getString("uid")))
+                }
+                reply("200 OK")
+            }
+            request == "GET /api/s106/ordering" -> when (orderingMode.also { orderingQueries.incrementAndGet() }) {
+                OrderingMode.ANSWER -> reply("200 OK", org.json.JSONObject().put("ordered", ordered)
+                    .put("priorSettled", priorMutationsSettled(caller)).toString())
+                OrderingMode.ABSENT -> reply("404 Not Found")
+                OrderingMode.DROP -> socket.close()
+            }
+            request.startsWith("GET /api/s106/restored?uid=") -> {
+                val uid = request.substringAfter("uid=")
+                val arrival = synchronized(restoreLock) {
+                    if (!holdRestore) null else RestoreArrival(caller, uid).also { heldRestorations += it; restoreArrivals.put(it) }
+                }
+                if (arrival != null) check(arrival.release.await(120, TimeUnit.SECONDS))
+                val gone = uid.isNotEmpty() && remoteDeleted(uid)
+                db.execSQL("INSERT INTO restorations(nonce, uid, deleted, nanos) VALUES (?, ?, ?, ?)", arrayOf(caller, uid, if (gone) 1 else 0, now))
+                reply("200 OK", org.json.JSONObject().put("deleted", gone).toString())
+            }
+            request == "POST /api/s106/signout" -> {
+                val json = org.json.JSONObject(body)
+                db.execSQL("INSERT INTO signouts(nonce, target, before_uid, after_uid, nanos) VALUES (?, ?, ?, ?, ?)",
+                    arrayOf(caller, json.getString("target"), json.optString("before"), json.optString("after"), now))
+                reply("200 OK")
+            }
+            request == "POST /api/s106/callback" -> {
+                if (holdCallback) check(callbackRelease.tryAcquire(120, TimeUnit.SECONDS))
+                val json = org.json.JSONObject(body)
+                db.execSQL("INSERT INTO callbacks(uid, outcome, nonce, nanos) VALUES (?, ?, ?, ?)",
+                    arrayOf(json.getString("uid"), json.getString("outcome"), caller, now))
+                reply("200 OK")
+            }
+            request == "POST /api/s106/death" -> {
+                val json = org.json.JSONObject(body)
+                // The whole report is stored before the ACK; the queue only hands it to the waiting test.
+                db.execSQL("INSERT INTO deaths(run, pid, nonce, point, op, phase, server_attempt, sdk_attempt, nanos, report) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", arrayOf(json.optString("run"), json.getInt("pid"), json.getString("nonce"),
+                    json.getString("point"), json.optString("op"), json.optString("phase"), json.optLong("serverAttempt"),
+                    json.optLong("sdkAttempt"), now, body))
+                deaths.put(json)
+                reply("200 OK")
             }
             else -> reply("404 Not Found")
         }
@@ -188,6 +391,9 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
 
     override fun close() {
         release.countDown()
+        deleteRelease.release(16)
+        releaseAllRestorations()
+        callbackRelease.release(16)
         listener.close()
         workers.shutdown()
         check(workers.awaitTermination(30, TimeUnit.SECONDS))

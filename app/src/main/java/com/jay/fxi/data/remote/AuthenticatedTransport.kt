@@ -28,9 +28,14 @@ import retrofit2.Response
  * admitted by the access it serves (L-4e E2a; S7 E5a2 for mutations); null when the caller asks for no use check, the old path.
  */
 internal class AuthRequestTag(val snapshot: AuthSnapshot, val use: TopicUseTag? = null,
-    val permit: DeletionGate.Permit? = null) {
+    val permit: DeletionGate.Permit? = null, val deletion: DeletionGate.DeletionSend? = null) {
     override fun toString(): String =
         "AuthRequestTag(uid=<redacted>, authGeneration=${snapshot.authGeneration}, token=<redacted>)"
+}
+
+/** S10-6: the deletion send right and the exact credential object it is bound to, for the last network check. */
+internal class DeletionSendTag(val send: DeletionGate.DeletionSend, val snapshot: AuthSnapshot) {
+    override fun toString(): String = "DeletionSendTag(<redacted>)"
 }
 
 /**
@@ -146,6 +151,7 @@ internal class AuthSnapshotInterceptor @Inject constructor(
             .tag(TopicUseTag::class.java, tag.use)
             .tag(AuthIdentityFence::class.java, tag.snapshot.fence)
             .tag(DeletionGate.Permit::class.java, tag.permit)
+            .tag(DeletionSendTag::class.java, tag.deletion?.let { DeletionSendTag(it, tag.snapshot) })
             .build()
         return chain.proceed(authenticated)
     }
@@ -182,6 +188,13 @@ internal class TopicUseNetworkInterceptor @Inject constructor(
 
     private fun send(chain: Interceptor.Chain): OkHttpResponse {
         val request = chain.request()
+        request.tag(DeletionSendTag::class.java)?.let { deletion ->
+            // S10-6: the one admission of this attempt's DELETE, under the gate's monitor; not a general in-flight send.
+            val admitted = deletion.send.attempt.gate.consume(deletion.send, tokenProvider.currentIdentityFence(),
+                deletion.snapshot, request.method, request.url.toString())
+            if (!admitted) throw IOException("Deletion send refused")
+            return chain.proceed(request)
+        }
         val permit = request.tag(DeletionGate.Permit::class.java)
         val gate = DeletionGate.process ?: permit?.gate ?: return chain.proceed(request)
         if (permit == null) throw IOException("Missing deletion admission")
@@ -296,6 +309,7 @@ internal class AuthenticatedTransport(
     private fun bind(snapshot: AuthSnapshot, permit: DeletionGate.Permit?): AuthSnapshot {
         if (permit == null) return snapshot
         if (!permit.current()) throw IOException("Retired deletion admission")
+        if (permit.owner != null && permit.owner != snapshot.fence) throw AuthIdentityChangedException()
         if (captureRevision != permit.revision) captures.clear()
         captureRevision = permit.revision
         captures.removeAll { it.get() == null }
@@ -303,11 +317,12 @@ internal class AuthenticatedTransport(
     }
 
     @Synchronized
-    private fun permitFor(snapshot: AuthSnapshot): DeletionGate.Permit? {
-        val permit = DeletionGate.ticket() ?: return null
-        if (permit.revision != captureRevision || captures.none { it.get() === snapshot }) {
+    private fun permitFor(snapshot: AuthSnapshot, inherited: DeletionGate.Permit? = null): DeletionGate.Permit? {
+        val permit = inherited ?: DeletionGate.ticket() ?: return null
+        if (!permit.current() || permit.revision != captureRevision || captures.none { it.get() === snapshot }) {
             throw IOException("Retired credential admission")
         }
+        if (permit.owner != null && permit.owner != snapshot.fence) throw AuthIdentityChangedException()
         return permit
     }
 
@@ -328,7 +343,7 @@ internal class AuthenticatedTransport(
         call: suspend (AuthRequestTag) -> Response<T>
     ): Response<T> {
         if (!admitted()) throw IOException("D24 release admission is OFF")
-        val permit = permitFor(firstSnapshot)
+        val permit = permitFor(firstSnapshot, kotlinx.coroutines.currentCoroutineContext()[DeletionGate.Permit])
         val context = useAdmitted?.let(::TopicUseContext)
         val firstResponse = executeBound(firstSnapshot, context?.let { TopicUseTag(firstSnapshot, FIRST_SEND, it) }, call, permit)
         if (firstResponse.code() != 401) return firstResponse
@@ -394,6 +409,40 @@ internal class AuthenticatedTransport(
         if (!admitted()) throw IOException("D24 release admission is OFF")
         val use = useAdmitted?.let { TopicUseTag(snapshot, FIRST_SEND, TopicUseContext(it)) }
         return executeBound(snapshot, use, call, permitFor(snapshot))
+    }
+
+    /**
+     * S10-6: the credential for one saved deletion attempt. The attempt is rechecked before and after the token is
+     * acquired; the returned object is the one a send right may be issued for.
+     */
+    suspend fun captureDeletionSnapshot(attempt: DeletionGate.SendAttempt): AuthSnapshot {
+        if (!admitted()) throw IOException("D24 release admission is OFF")
+        if (!attempt.gate.attemptCurrent(attempt)) throw IOException("Retired deletion attempt")
+        tokenProvider.requireCurrent(attempt.owner)
+        val snapshot = tokenProvider.currentSnapshot()
+        if (snapshot.fence != attempt.owner) throw AuthIdentityChangedException()
+        if (!attempt.gate.bindCredential(attempt, snapshot, tokenProvider.currentIdentityFence())) {
+            throw IOException("Retired deletion attempt")
+        }
+        return snapshot
+    }
+
+    /**
+     * S10-6: the attempt's one DELETE. No replay. The response is returned even when the session moved meanwhile: a
+     * 204 belongs to the attempt that was sent, and the caller attributes it to that attempt only.
+     */
+    suspend fun <T> executeDeletion(
+        snapshot: AuthSnapshot,
+        send: DeletionGate.DeletionSend,
+        call: suspend (AuthRequestTag) -> Response<T>
+    ): Response<T> {
+        if (!admitted()) throw IOException("D24 release admission is OFF")
+        if (send.snapshot !== snapshot) throw IOException("Deletion right is bound to another credential")
+        return try {
+            call(AuthRequestTag(snapshot, deletion = send))
+        } catch (stale: StaleAuthRequestIOException) {
+            throw AuthIdentityChangedException(exchanges = stale.exchanges)
+        }
     }
 
     private suspend fun acquireSnapshotAfterAdmission(): AuthSnapshot {

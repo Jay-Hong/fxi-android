@@ -96,20 +96,30 @@ fun RootScreen(
 
     val app = LocalContext.current.applicationContext as FXiApplication
     val deletion by app.deletionGate.state.collectAsState()
+    // S10-6: called unconditionally, before any destination branch, so no branch owns a slot of its own.
+    val deletionCoordinator = rememberDeletionCoordinator(app)
+    val deletionScope = rememberCoroutineScope()
+    LaunchedEffect(deletionCoordinator, deletion.destination) {
+        // The coordinator's re-check reads and attributes a kept cancellation or final clear.
+        if (deletion.destination == DeletionGate.Destination.Recovery) deletionCoordinator?.recheck()
+    }
     if (deletion.destination != DeletionGate.Destination.Reading && !deletion.destination.permitsRoot()) {
         SideEffect(onLockedRootSelected)
     }
     when (deletion.destination) {
         DeletionGate.Destination.Reading -> return SplashScreen()
         DeletionGate.Destination.Active, DeletionGate.Destination.Held -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("계정 삭제 대기 중") }
+            AccountDeletionLockScreen(app, deletionCoordinator, deletion.destination)
             return
         }
         DeletionGate.Destination.Recovery -> {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("삭제 상태를 확인할 수 없습니다")
-                TextButton(onClick = app::readDeletionState) { Text("다시 읽기") }
+                TextButton(onClick = {
+                    val coordinator = deletionCoordinator
+                    if (coordinator == null) app.readDeletionState() else deletionScope.launch { coordinator.recheck() }
+                }) { Text("다시 읽기") }
                 var supportShown by rememberSaveable { mutableStateOf(false) }
                 TextButton(onClick = { supportShown = !supportShown }) { Text("지원 안내") }
                 if (supportShown) Text("앱 데이터를 유지한 채 fxi.app.kr@gmail.com으로 문의해 주세요.")
@@ -140,6 +150,110 @@ fun RootScreen(
         Box(Modifier.semantics { testTagsAsResourceId = true }) { armed() }
     } else {
         armed()
+    }
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface AccountDeletionEntryPoint {
+    fun accountDeletionCoordinator(): java.util.Optional<com.jay.fxi.data.entitlements.AccountDeletionCoordinator>
+}
+
+/**
+ * S10-6 lock surface for a held or active deletion (contract r2 §3). Its actions go to the deletion coordinator; a build
+ * without one (the prepared release) shows the state and support only. Nothing here opens the gate or reaches Root.
+ */
+@Composable
+private fun rememberDeletionCoordinator(app: FXiApplication) = remember {
+    EntryPointAccessors.fromApplication(app, AccountDeletionEntryPoint::class.java).accountDeletionCoordinator().orElse(null)
+}
+
+private val NoDeletionNotice: kotlinx.coroutines.flow.StateFlow<com.jay.fxi.data.entitlements.DeletionNotice> =
+    kotlinx.coroutines.flow.MutableStateFlow(com.jay.fxi.data.entitlements.DeletionNotice.None)
+
+@Composable
+private fun AccountDeletionLockScreen(
+    app: FXiApplication,
+    coordinator: com.jay.fxi.data.entitlements.AccountDeletionCoordinator?,
+    destination: DeletionGate.Destination
+) {
+    val snapshot by app.deletionAdmission.get().deletionSnapshot.collectAsState()
+    val record = (snapshot as? com.jay.fxi.data.entitlements.DeletionSnapshot.Active)?.record
+    val notice by (coordinator?.notice ?: NoDeletionNotice).collectAsState()
+    val confirmedEmpty = snapshot == com.jay.fxi.data.entitlements.DeletionSnapshot.Empty
+    // Cancellable before the first saved send mark only; a tap racing the mark is decided by the coordinator.
+    val canCancel = (destination == DeletionGate.Destination.Held && confirmedEmpty) ||
+        (record?.phase == com.jay.fxi.data.entitlements.DeletionPhase.REQUESTING_SERVER && record.serverAttempt == 0L)
+    val activity = androidx.activity.compose.LocalActivity.current
+    val scope = rememberCoroutineScope()
+    // A restored record resumes once; a confirmed empty while still locked is re-checked for a kept approval.
+    LaunchedEffect(coordinator, record?.operationId, confirmedEmpty) {
+        when {
+            record != null -> coordinator?.resumeOnce()
+            confirmedEmpty -> coordinator?.recheck()
+        }
+    }
+    var supportShown by rememberSaveable { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().background(Background).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        val phase = record?.phase
+        val message = when {
+            phase == null -> "계정 삭제를 준비하고 있습니다"
+            phase == com.jay.fxi.data.entitlements.DeletionPhase.REQUESTING_SERVER &&
+                notice == com.jay.fxi.data.entitlements.DeletionNotice.ServerUnauthorized ->
+                "인증이 만료되었습니다. 다시 로그인한 뒤 삭제를 다시 시도해주세요"
+            phase == com.jay.fxi.data.entitlements.DeletionPhase.REQUESTING_SERVER && record.serverAttempt == 0L ->
+                "계정 삭제 요청을 아직 보내지 않았습니다. 삭제를 다시 시도하거나 취소할 수 있습니다"
+            phase == com.jay.fxi.data.entitlements.DeletionPhase.REQUESTING_SERVER ->
+                "계정 삭제 요청의 결과를 확인하지 못했습니다. 삭제를 다시 시도해주세요"
+            phase == com.jay.fxi.data.entitlements.DeletionPhase.FIREBASE_DELETED -> "계정 삭제를 마무리하고 있습니다"
+            else -> "서버 데이터는 삭제되었으나 계정 삭제가 완료되지 않았습니다. 재인증 후 다시 시도해주세요."
+        }
+        // The S10-5 lock title, kept as this screen's heading in every phase.
+        Text("계정 삭제 대기 중", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(message, color = PrimaryText, fontSize = 16.sp, textAlign = TextAlign.Center)
+        if (notice == com.jay.fxi.data.entitlements.DeletionNotice.Working) {
+            CircularProgressIndicator(color = Primary, strokeWidth = 3.dp)
+        } else if (coordinator != null) {
+            when (phase) {
+                null -> Unit
+                com.jay.fxi.data.entitlements.DeletionPhase.REQUESTING_SERVER -> {
+                    TextButton(onClick = coordinator::retryServer) { Text("삭제 다시 시도") }
+                    if (activity != null) TextButton(onClick = { coordinator.reauthenticate(com.jay.fxi.data.auth.DeletionUiHost(activity)) }) { Text("다시 로그인") }
+                }
+                com.jay.fxi.data.entitlements.DeletionPhase.SERVER_DELETED,
+                com.jay.fxi.data.entitlements.DeletionPhase.FIREBASE_DELETE_IN_FLIGHT -> {
+                    TextButton(onClick = coordinator::finishFirebase) { Text("계정 삭제 마무리") }
+                    if (activity != null) TextButton(onClick = { coordinator.reauthenticate(com.jay.fxi.data.auth.DeletionUiHost(activity)) }) { Text("재인증 후 다시 시도") }
+                }
+                com.jay.fxi.data.entitlements.DeletionPhase.FIREBASE_DELETED -> Unit
+            }
+            if (activity != null && notice == com.jay.fxi.data.entitlements.DeletionNotice.OwnerRequired &&
+                phase != null && phase != com.jay.fxi.data.entitlements.DeletionPhase.FIREBASE_DELETED) {
+                Text("삭제를 시작한 계정으로 다시 로그인해주세요", color = SecondaryText, fontSize = 13.sp)
+                TextButton(onClick = {
+                    coordinator.recoverOwner(com.jay.fxi.data.auth.DeletionUiHost(activity), com.jay.fxi.data.auth.RecoveryProvider.GOOGLE)
+                }) { Text("Google로 로그인") }
+                TextButton(onClick = {
+                    coordinator.recoverOwner(com.jay.fxi.data.auth.DeletionUiHost(activity), com.jay.fxi.data.auth.RecoveryProvider.APPLE)
+                }) { Text("Apple로 로그인") }
+            }
+        }
+        // Outside the progress branch: the start publishes Working before its drain, while it is still cancellable.
+        if (coordinator != null && canCancel) {
+            TextButton(onClick = { scope.launch { coordinator.cancel() } }) { Text("취소") }
+        }
+        TextButton(onClick = { supportShown = !supportShown }) { Text("지원 안내") }
+        if (supportShown) {
+            Text(
+                "앱 데이터를 유지한 채 fxi.app.kr@gmail.com으로 문의해 주세요. 삭제 상태가 확인되기 전에는 " +
+                    "문의만으로 이 화면의 잠금이 풀리지 않습니다.",
+                color = SecondaryText, fontSize = 13.sp, textAlign = TextAlign.Center
+            )
+        }
     }
 }
 

@@ -1,9 +1,9 @@
 package com.jay.fxi
 
 import com.jay.fxi.admission.DeletionGate
+import com.jay.fxi.data.entitlements.DeletionPublicationSink
 import com.jay.fxi.data.entitlements.DeletionRecordStore
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
-import com.jay.fxi.data.entitlements.DeletionSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,9 +22,6 @@ import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.jay.fxi.admission.ReleaseAdmission
 import com.jay.fxi.data.alerts.AlertFamilyRefresherRegistry
 import com.jay.fxi.service.FXiMessagingService
-import com.revenuecat.purchases.LogLevel
-import com.revenuecat.purchases.Purchases
-import com.revenuecat.purchases.PurchasesConfiguration
 import com.jay.fxi.data.entitlements.AuthAccessBinder
 import com.jay.fxi.data.free.FreeSnapshotScheduler
 import com.jay.fxi.data.free.InstallSeedPrefetch
@@ -156,20 +153,31 @@ class FXiApplication : Application() {
             deletionGate.observe?.invoke("read-start")
             deletionGate.beforeRead?.invoke()
             val result = withContext(Dispatchers.IO) {
-                val snapshot = try {
-                    DeletionRecordStore.forInstallation(this@FXiApplication, deletionAdmission.get()).read()
+                // S10-6: the writer's own ordered publication, failures included; null only when no publication was made.
+                val sink = DeletionPublicationSink()
+                try {
+                    withContext(sink) {
+                        DeletionRecordStore.forInstallation(this@FXiApplication, deletionAdmission.get()).read()
+                    }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: RuntimeException) {
                     Log.w(TAG, "Deletion state could not be read", failure)
-                    DeletionSnapshot.IoFailure
                 }
                 deletionGate.observe?.invoke("read-result")
-                snapshot
+                // The projection itself may be what failed: the ordered failure is published to the gate either way.
+                sink.last ?: DeletionRecordStore.publishUnavailable(runCatching { deletionAdmission.get() }.getOrNull())
             }
             deletionGate.observe?.invoke("read-resumed")
+            deletionGate.restored(result.snapshot, result.sequence)
+            deletionGate.observe?.invoke("read-complete")
+        }
+    }
+
+    /** The confirmed services start on the first move to Empty: a normal read, or an approved deletion release. */
+    private fun onDeletionOpened() {
+        startup.launch {
             synchronized(deletionGate) {
-                deletionGate.restored(result)
                 if (deletionGate.capture() != null) {
                     startConfirmedServices?.let { start ->
                         startConfirmedServices = null
@@ -177,7 +185,6 @@ class FXiApplication : Application() {
                     }
                 }
             }
-            deletionGate.observe?.invoke("read-complete")
         }
     }
 
@@ -242,19 +249,13 @@ class FXiApplication : Application() {
                 getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
             }
 
-            // App-owned subscription transport.
-            val revenueCatApiKey = BuildConfig.REVENUECAT_API_KEY
-            if (revenueCatApiKey.isNotBlank()) {
-                if (BuildConfig.DEBUG) {
-                    Purchases.logLevel = LogLevel.DEBUG
-                }
-                Purchases.configure(
-                    PurchasesConfiguration.Builder(this, revenueCatApiKey).build()
-                )
-            } else {
+            // App-owned subscription transport. The deletion finalizer may already have configured it while locked;
+            // configuration happens once either way (S10-6 design record §RC 5).
+            if (!com.jay.fxi.subscription.SdkRevenueCatPort.configure(this)) {
                 Log.w(TAG, "RevenueCat API key is missing. Subscription features will be disabled.")
             }
         }
+        deletionGate.opened = ::onDeletionOpened
         readDeletionState()
     }
 

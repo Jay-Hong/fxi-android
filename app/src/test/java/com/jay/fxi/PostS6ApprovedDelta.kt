@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "2261a80fbf89b393a575d3b269b726bf4a50c512edb17f0f7097632b76066868"
+    const val APPROVED_SHA256 = "2202da5de8056c218a2b10e52a2b8cc28d235139589c4738166c24c1de8ea71c"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,14 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-6 predecessors at 85d7a091 (S10-3 fix; tools only since 2e7e533b), comment-free text with no KRX reference:
+     * - 25d793c1… FXiApplication.kt, no KRX references.
+     * - d423d71a… PushRegistrationCoordinator.kt, no KRX references.
+     * - 26eba5b9… SubscriptionManager.kt, no KRX references.
+     * - a84b6741… AuthViewModel.kt, no KRX references.
+     * - 45598d09… SettingsViewModel.kt, no KRX references.
+     * - 736a9c5d… PaywallScreen.kt, no KRX references.
+     * - dd9f8543… AuthenticatedApiService.kt, KRX only in comments.
      * S10-3 predecessors at c2d0c4ed (the S10-5 commit; none of these five changed since 59e04df2):
      * - b2c10ffc… domain/model/NewsItem.kt, (S10-1 successor), no KRX references.
      * - b2964add… ui/screen/NewsTabContent.kt, (S10-1 successor), no KRX references.
@@ -105,6 +113,13 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "25d793c1589ed2cfd2b7b0b4fb156043cdd7584463e3d1dfa3b277611e47bc22", // S10-6: FXiApplication.kt
+        "d423d71a6028c2985fa3b06f477060d562fee8549043fa627e7c08e7ed060a98", // S10-6: PushRegistrationCoordinator.kt
+        "26eba5b9e456bc50802d51b97285e3aa5b5aa10574446d31cfeb35abc4a3fa9c", // S10-6: SubscriptionManager.kt
+        "a84b67419386caf045d4736697730d30a46f6357ebf6201180c496f8c4c7e17b", // S10-6: AuthViewModel.kt
+        "45598d09a869ebfa3b36e89dbbefccec78781266fd3c27fed90b9da002e08281", // S10-6: SettingsViewModel.kt
+        "736a9c5d010079726c19a46ff50e79d4bc16c3959cfc1632c677fc0a8a9ff62f", // S10-6: PaywallScreen.kt
+        "dd9f854309a40311c689f7fb594f0c339f0eba8cf9eac64555524b6a3c434205", // S10-6: AuthenticatedApiService.kt
         "b2c10ffca09d6e3bb189dbb87cd22c102c272fb40b4728a6f6884183d251ac4d", // S10-3: NewsItem.kt
         "b2964add71afb78fe5b988e994da414588d2481c648ac9b6fd17e522bc7aba2a", // S10-3: NewsTabContent.kt
         "f5782d59ef9d2397281c30c14bc3975fe1281d823693344b0f13560b603a9ad3", // S10-3: NewsDetailOverlay.kt
@@ -216,6 +231,10 @@ internal object PostS6ApprovedDelta {
      * - S8-6 (`R4c/S8/user_decision_s8_6.r1.md` 2b73b32b…, the user's decision delegated to Claude·Codex, both A):
      *   FXiMessagingService.kt, its third link (the exchange source push before the emit, published only while admitted), and
      *   MainActivity.kt, its second link (the OFF parser's source tap consumed first).
+     * - S10-6 (R4c/S10/s10_456/user_decision_s10_456_forbidden.r1.md for RootScreen.kt, AuthTransitionCoordinator.kt and
+     *   EntitlementsModule.kt; its appendix R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md for DeletionGate.kt,
+     *   AuthenticatedTransport.kt, DeletionRecordStore.kt, PremiumAccessCoordinator.kt and NetworkModule.kt): the account
+     *   deletion's send right, cancel and order, the probe's transaction binding and the deletion request's own admission.
      * - S10-4 (R4c/S10/s10_456/user_decision_s10_456_forbidden.r1.md): confirmed projection in
      *   DeletionAdmissionStore.kt. The predecessor and successor have no KRX lines, comments included.
      */
@@ -228,14 +247,23 @@ internal object PostS6ApprovedDelta {
     private const val S104_DECISION = "1631bccffedeab2d3efa0ed24182d0d319f773fe39c96028798aee756ffa1cdb"
 
     internal const val S105_PARENT = "59e04df294e9bbd97c448c322c07afaf5ea7ad07"
+    internal const val S106_PARENT = "85d7a0910476ac3a03a091e887bc9c6d637b8e5f"
+    /**
+     * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
+     * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
+     */
+    internal const val S106_APPENDIX = "4a15c28275f2a0d98475d152a009ebe3dad7651344f086363d1f17b80a3ff3fc"
+
+    /** A unit with separate records: its manifest's scope record and the decision records its path exceptions may name. */
     private val separateApprovals = mapOf(
-        "S10-4" to (S10_SCOPE to S104_DECISION),
-        "S10-5" to (S10_SCOPE to S104_DECISION)
+        "S10-4" to (S10_SCOPE to setOf(S104_DECISION)),
+        "S10-5" to (S10_SCOPE to setOf(S104_DECISION)),
+        "S10-6" to (S10_SCOPE to setOf(S104_DECISION, S106_APPENDIX))
     )
 
     private fun approvalMatches(id: String, manifestRecord: String, exceptionRecord: String): Boolean {
-        val expected = separateApprovals[id] ?: return manifestRecord == exceptionRecord
-        return expected == (manifestRecord to exceptionRecord)
+        val (scope, decisions) = separateApprovals[id] ?: return manifestRecord == exceptionRecord
+        return manifestRecord == scope && exceptionRecord in decisions
     }
 
     data class AddedException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String,
@@ -246,6 +274,12 @@ internal object PostS6ApprovedDelta {
     }
 
     val ADDED_EXCEPTIONS = setOf(
+        AddedException("S10-6", S106_PARENT, S104_DECISION, BASE + "data/auth/FirebaseDeletionAdapter.kt",
+            "1fe8b99ddee5d946d83683abd8a3a8e098d45c9cad8c56ec6345a2352c8dec78"),
+        AddedException("S10-6", S106_PARENT, S104_DECISION, BASE + "data/entitlements/AccountDeletionCoordinator.kt",
+            "f6b13a0032d91006e93d066b66632f4ecf566b160c46cae469208b66cc0ec403"),
+        AddedException("S10-6", S106_PARENT, S104_DECISION, BASE + "data/entitlements/DeletionFinalizer.kt",
+            "1328905f8cc128e46dca7965b1b72bd8e5b38ba401a3a3ad5ba193d95c938958"),
         AddedException("S10-5", S105_PARENT, S104_DECISION, BASE + "admission/DeletionGate.kt",
             "73fc06666c9fc6e437d58b45ebb14907efacec914f86cfe9105d980aed3c31a7"),
         AddedException("S10-4", S104_PARENT, S104_DECISION, BASE + "data/entitlements/DeletionRecordStore.kt",
@@ -257,6 +291,38 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-6", S106_PARENT, S104_DECISION, BASE + "ui/screen/RootScreen.kt",
+            "7bd4d6e36d168759badce84baad552b2aecb2b6406ce592aab626bb640825406",
+            "6b401e9fc4a00a42dd7309a59540122684b4617728739dd3814971dbfa27e23d",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-6", S106_PARENT, S104_DECISION, BASE + "data/auth/AuthTransitionCoordinator.kt",
+            "245cd648ab1d15f9e322044447a23d6d5b98860921dde82febcaae9ae7cde438",
+            "98318387eb5e5167244c6a512c91bc0b5f967b336a86e5c6d055158cd4613d04",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-6", S106_PARENT, S104_DECISION, BASE + "di/EntitlementsModule.kt",
+            "8bfe2ea01f750365f437ce57ce5e6a4aa4155eaf0bb3a75b5da26b1c9eb2a73a",
+            "9537ca1da7ccb3baf965a9eedc9344c742ca8f49a61a1a20cf3da35588475086",
+            "03b74899d38f6ae37499a9c2dcae22bcfcd061b139e684e66a13cf6ce9976fec"),
+        CoreException("S10-6", S106_PARENT, S106_APPENDIX, BASE + "admission/DeletionGate.kt",
+            "73fc06666c9fc6e437d58b45ebb14907efacec914f86cfe9105d980aed3c31a7",
+            "6fcc983c7d03c3052c022a00fda2d2d0fcaef1ad07f9133eb9c2b23e170ebef6",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-6", S106_PARENT, S106_APPENDIX, BASE + "data/remote/AuthenticatedTransport.kt",
+            "520879460eef899040ee679a75d09e19f21f689d20719027ddd484a1cb840224",
+            "6447a42f2597287cb70f2c813c7fb0870ee819bf8e6f8342aa3e2b88c8e0ef1f",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-6", S106_PARENT, S106_APPENDIX, BASE + "data/entitlements/DeletionRecordStore.kt",
+            "93f105f3194cc5e07c7da27d5412c045853d54a520fbf2e9a784fdc6a8bc594b",
+            "d7c908c49f4679251da9b9bdc668f7dafb945911f589d9479f8c450752e0091f",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-6", S106_PARENT, S106_APPENDIX, BASE + "data/entitlements/PremiumAccessCoordinator.kt",
+            "088c15c2aa8dab7b170b554a5f57340a93277b63604001230008b9cd6f4e68eb",
+            "a71ec0ba6e7434b8329d117ba925aa966dea58ed250090e59c42c2547d2f4934",
+            "50f3a3d02c272c68e98175a5fe47f19277232167947a9fb60a0aac694f63e025"),
+        CoreException("S10-6", S106_PARENT, S106_APPENDIX, BASE + "di/NetworkModule.kt",
+            "7db407309bd6ab93f51af289f21d37173d87d8e9fff9f6033af7dd13a597eeed",
+            "f334caaa8c667fc52bb86dbaa260d19425b7b7f5e7292c22a3e4b37cebd9c47c",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         CoreException("S10-5", S105_PARENT, S104_DECISION, BASE + "MainActivity.kt",
             "17bcaee7748430831b3d4f9e3962bb131444d2c56f7831b80d9117cfa16fb9fb",
             "7c5fe6265cb5efc227816d56a9cb7eb048e8c465fdce0285787bd4ebed089fa1",

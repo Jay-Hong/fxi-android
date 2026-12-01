@@ -1,7 +1,6 @@
 package com.jay.fxi.subscription
 
 import android.util.Log
-import com.jay.fxi.BuildConfig
 import com.jay.fxi.service.PushNotificationManager
 import com.revenuecat.purchases.CustomerInfo
 import com.revenuecat.purchases.Offerings
@@ -10,18 +9,20 @@ import com.revenuecat.purchases.PackageType
 import com.revenuecat.purchases.Purchases
 import com.revenuecat.purchases.PurchasesError
 import com.revenuecat.purchases.PurchasesException
-import com.revenuecat.purchases.interfaces.ReceiveCustomerInfoCallback
 import com.revenuecat.purchases.interfaces.ReceiveOfferingsCallback
-import com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener
 import com.revenuecat.purchases.models.Period
+import com.jay.fxi.admission.DeletionGate
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
 import com.jay.fxi.data.entitlements.confirmsPremiumFor
 import javax.inject.Inject
@@ -29,11 +30,39 @@ import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+/** A purchase or restore captured at the user's tap: the gate permit, the signed-in uid and the session. */
+internal class TransactionRequest(val uid: String, val caller: RevenueCatCaller)
+
+/** What a submitted purchase or restore's result must be applied under (see [SubscriptionManager.applyTransaction]). */
+internal class TransactionBinding(val caller: RevenueCatCaller, val revenueCat: RevenueCatBinding)
+
 @Singleton
-class SubscriptionManager @Inject constructor(
-    private val pushNotificationManager: PushNotificationManager,
-    private val premiumAccessCoordinator: PremiumAccessCoordinator
+class SubscriptionManager internal constructor(
+    /** The push manager's rehydrate, run in the session's permit and owner context. */
+    private val rehydratePush: suspend () -> Unit,
+    /** The access coordinator's local premium signal with its inherited admission and lifetime check. */
+    private val localPremiumSignal: (kotlin.coroutines.CoroutineContext, (() -> Boolean)?) -> Unit,
+    private val identity: RevenueCatIdentity,
+    currentFence: () -> com.jay.fxi.data.auth.AuthIdentityFence?,
+    private val ticket: () -> DeletionGate.Permit?,
+    /** RC work scheduled by auth changes, the SDK listener and transaction callbacks; each is bound when scheduled. */
+    private val revenueCatWork: CoroutineScope,
+    private val log: (String, Throwable?) -> Unit
 ) {
+    @Inject internal constructor(
+        pushNotificationManager: PushNotificationManager,
+        premiumAccessCoordinator: PremiumAccessCoordinator,
+        identity: RevenueCatIdentity,
+        authTokenProvider: com.jay.fxi.data.auth.AuthTokenProvider
+    ) : this(
+        rehydratePush = { pushNotificationManager.rehydratePushTokenIfNeeded() },
+        localPremiumSignal = premiumAccessCoordinator::onLocalPremiumSignal,
+        identity = identity,
+        currentFence = authTokenProvider::currentIdentityFence,
+        ticket = { DeletionGate.ticket() },
+        revenueCatWork = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        log = { message, error -> if (error != null) Log.e(TAG, message, error) else Log.d(TAG, message) }
+    )
 
     /**
      * A local purchase or restore reported an **active** entitlement.
@@ -49,7 +78,14 @@ class SubscriptionManager @Inject constructor(
      * the first user's grant had been cleared.
      */
     fun onLocalPremiumSignal() {
-        premiumAccessCoordinator.onLocalPremiumSignal()
+        localPremiumSignal(kotlin.coroutines.EmptyCoroutineContext, null)
+    }
+
+    internal fun onLocalPremiumSignal(binding: TransactionBinding) {
+        val stillCurrent = { identity.probeCurrent(binding.revenueCat, binding.caller) }
+        val context = binding.caller.context
+        val permit = context[DeletionGate.Permit]
+        localPremiumSignal(if (permit == null) context else permit.withSendCheck(stillCurrent), stillCurrent)
     }
 
     // ── 기존 State ──
@@ -60,12 +96,11 @@ class SubscriptionManager @Inject constructor(
     private val _isLoadingInitial = MutableStateFlow(true)
     val isLoadingInitial: StateFlow<Boolean> = _isLoadingInitial.asStateFlow()
 
-    /** sign-out 이후 늦게 도착한 customerInfo 업데이트로 premium이 되살아나는 것을 방지 */
-    private val isAuthActive = AtomicBoolean(false)
-
-    /** auth session(generation). 늦게 도착한 콜백이 현재 세션이 아니면 무시한다. */
-    private val authSession = AtomicLong(0)
-    private val authUid = AtomicReference<String?>(null)
+    /**
+     * The signed-in session, its uid and the auth fence it began with; late callbacks of another session are ignored and
+     * every RC call is bound to it (S10-6 §RC 2).
+     */
+    private val sessions = RevenueCatSessions(currentFence, ticket)
 
     // ── Offerings State (iOS SubscriptionManager 파리티) ──
 
@@ -103,57 +138,116 @@ class SubscriptionManager @Inject constructor(
 
     init {
         if (isRevenueCatConfigured()) {
-            Purchases.sharedInstance.updatedCustomerInfoListener = UpdatedCustomerInfoListener { info ->
-                if (!isAuthActive.get()) return@UpdatedCustomerInfoListener
-                _isPremium.value = info.entitlements[ENTITLEMENT_PREMIUM]?.isActive == true
-            }
+            // The listener cannot say which user or session its result belongs to: it is only a signal to re-query the
+            // current session's own user (S10-6 design record §RC 1).
+            identity.listen { requery() }
         } else {
             _isLoadingInitial.value = false
         }
     }
 
+    private fun requery() {
+        // While a deletion holds or locks the gate nothing is re-queried; the next Empty revision re-runs the login.
+        val (uid, caller) = sessions.capture() ?: return
+        revenueCatWork.launch {
+            val result = identity.premiumOf(uid, caller) ?: return@launch
+            identity.apply(result.binding, caller) { _isPremium.value = result.premium }
+        }
+    }
+
+    /**
+     * Starts [uid]'s session and RevenueCat login, bound to the gate permit, the uid and the session at this point
+     * (contract amendment r3 §D). While a deletion holds or locks the gate nothing is scheduled; the auth screen re-runs
+     * this at the next Empty revision.
+     */
+    fun startRevenueCatSession(uid: String) {
+        if (!isRevenueCatConfigured()) return
+        val permit = try {
+            ticket()
+        } catch (_: DeletionGate.Refused) {
+            return
+        }
+        val session = beginAuthSession(uid)
+        // The registration's first notice and a reopened gate may observe the same user at the same revision: one login.
+        val caller = sessions.loginCaller(uid, permit) ?: return
+        revenueCatWork.launch {
+            val result = try {
+                identity.logIn(uid, caller)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                log("RevenueCat login failed", e)
+                null
+            }
+            onAuthCompleted(result, session, caller)
+        }
+    }
+
+    /**
+     * RevenueCat's logout for the sign-out just observed: bound to the gate permit and to that signed-out session, so a
+     * sign-in that follows it is never logged out. Call it after [onAuthSignedOut].
+     */
+    fun endRevenueCatSession() {
+        if (!isRevenueCatConfigured()) return
+        val caller = sessions.signedOutCaller() ?: return
+        revenueCatWork.launch {
+            try {
+                if (!identity.logOut(caller)) log("RevenueCat logout refused or failed", null)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                log("RevenueCat logout failed", e)
+            }
+        }
+    }
+
     /**
      * 인증 완료 후 구독 상태를 확정한다.
-     * @param customerInfo logIn() 콜백에서 이미 받은 CustomerInfo. null이면 서버에서 재조회.
+     * @param loggedIn RevenueCat logIn이 이 세션의 uid에 대해 보고한 결과. null이면 RC의 실제 사용자가 이 세션의
+     *   uid일 때만 [caller]로 재조회한다.
      * @param session beginAuthSession()으로 받은 세션 토큰. 현재 세션이 아니면 no-op.
+     * @param caller 이 세션의 RC 작업이 결속된 허가. 결과는 그 허가와 RC 결속이 모두 현재일 때만 반영한다.
      */
-    suspend fun onAuthCompleted(customerInfo: CustomerInfo? = null, session: Long? = null) {
+    internal suspend fun onAuthCompleted(
+        loggedIn: RevenueCatResult? = null,
+        session: Long? = null,
+        caller: RevenueCatCaller? = null
+    ) {
         if (!isRevenueCatConfigured()) {
             _isLoadingInitial.value = false
             return
         }
 
         val expectedSession = session
-        if (expectedSession != null && expectedSession != authSession.get()) {
-            Log.d(TAG, "Ignore stale onAuthCompleted(session=$expectedSession, current=${authSession.get()})")
+        if (expectedSession != null && expectedSession != sessions.current) {
+            log("Ignore stale onAuthCompleted(session=$expectedSession, current=${sessions.current})", null)
             return
         }
-        if (!isAuthActive.get()) {
-            Log.d(TAG, "Ignore onAuthCompleted while signed out")
+        if (!sessions.isActive) {
+            log("Ignore onAuthCompleted while signed out", null)
             return
         }
 
         try {
-            val info = customerInfo ?: Purchases.sharedInstance.getCustomerInfoSuspend()
+            val uid = sessions.currentUid ?: return
+            val bound = caller ?: return
+            val result = loggedIn ?: identity.premiumOf(uid, bound) ?: return
 
-            // onAuthCompleted 도중 sign-out / 다른 계정 로그인 등이 발생하면 결과를 버린다.
-            if (expectedSession != null && expectedSession != authSession.get()) return
-            if (!isAuthActive.get()) return
-
-            _isPremium.value = info.entitlements[ENTITLEMENT_PREMIUM]?.isActive == true
+            // onAuthCompleted 도중 sign-out / 다른 계정 로그인 / 삭제 hold 등이 발생하면 결과를 버린다.
+            if (!identity.apply(result.binding, bound) { _isPremium.value = result.premium }) return
 
             // The local flag is a *prompt* to try, never the authority. I7 makes RevenueCat a
             // purchase signal; the plan puts FCM registration at zero while access is unconfirmed
             // or refused. Whether a registration is allowed is decided against the identity that is
             // actually captured, inside the push manager — deciding it here for a uid this class
             // happens to be holding is what let one account's grant authorise another's device.
-            if (_isPremium.value) pushNotificationManager.rehydratePushTokenIfNeeded()
+            // The session's own permit and owner travel with it: the registration's own check refuses it when either
+            // is no longer current (S10-6 §RC 2).
+            if (result.premium) withContext(bound.context) { rehydratePush() }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to load subscription", e)
+            log("Failed to load subscription", e)
         } finally {
-            if (expectedSession == null || expectedSession == authSession.get()) {
-                _isLoadingInitial.value = false
-            }
+            caller?.admit { _isLoadingInitial.value = false }
         }
     }
 
@@ -164,14 +258,9 @@ class SubscriptionManager @Inject constructor(
     fun beginAuthSession(uid: String): Long {
         if (!isRevenueCatConfigured()) return 0L
 
-        val existingUid = authUid.get()
-        if (isAuthActive.get() && existingUid == uid) {
-            return authSession.get()
-        }
-
-        val session = authSession.incrementAndGet()
-        authUid.set(uid)
-        isAuthActive.set(true)
+        val begun = sessions.begin(uid)
+        if (!begun.fresh) return begun.session
+        val session = begun.session
 
         // 계정 전환/재로그인 시 이전 상태가 잠깐 남지 않도록 로딩 상태로 전환
         _isPremium.value = false
@@ -181,9 +270,7 @@ class SubscriptionManager @Inject constructor(
     }
 
     fun onAuthSignedOut() {
-        authSession.incrementAndGet() // in-flight 콜백 무효화
-        authUid.set(null)
-        isAuthActive.set(false)
+        sessions.signOut() // in-flight 콜백 무효화
         _isPremium.value = false
         _isLoadingInitial.value = true
 
@@ -262,7 +349,7 @@ class SubscriptionManager @Inject constructor(
                 // sign-out 등으로 generation이 바뀌면 에러도 반영하지 않는다.
                 if (offeringsGeneration.get() == currentGen) {
                     _offeringsError.value = e.message ?: "구독 정보를 불러올 수 없습니다."
-                    Log.e(TAG, "Offerings 로드 실패", e)
+                    log("Offerings 로드 실패", e)
                 }
             } finally {
                 if (offeringsGeneration.get() == currentGen) {
@@ -281,36 +368,69 @@ class SubscriptionManager @Inject constructor(
 
     // ── Debug: Google Play ↔ RevenueCat 강제 동기화 (디버깅/테스트용) ──
 
-    /** Google Play 상태를 RevenueCat에 강제 동기화 */
+    /** Google Play 상태를 RevenueCat에 강제 동기화 (submitted and applied like a transaction) */
     suspend fun forceSyncPurchases() {
-        if (!isRevenueCatConfigured()) return
+        val request = transactionRequest() ?: return
         try {
-            val info = syncPurchasesSuspend()
-            _isPremium.value = info.entitlements[ENTITLEMENT_PREMIUM]?.isActive == true
-            Log.d(TAG, "Force sync result: isPremium=${_isPremium.value}")
+            forceSyncSubmitted(request)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
-            Log.e(TAG, "Force sync failed", e)
+            log("Force sync failed", e)
         }
     }
 
-    private suspend fun syncPurchasesSuspend(): CustomerInfo =
-        suspendCancellableCoroutine { cont ->
+    private suspend fun forceSyncSubmitted(request: TransactionRequest) {
+        val synced = CompletableDeferred<CustomerInfo?>()
+        val binding = submitTransaction(request) { binding ->
             Purchases.sharedInstance.syncPurchases(
                 object : com.revenuecat.purchases.interfaces.SyncPurchasesCallback {
-                    override fun onSuccess(customerInfo: CustomerInfo) {
-                        cont.resume(customerInfo)
-                    }
-
+                    override fun onSuccess(customerInfo: CustomerInfo) { synced.complete(customerInfo) }
                     override fun onError(error: PurchasesError) {
-                        cont.resumeWithException(PurchasesException(error))
+                        log("Force sync failed: $error", null)
+                        synced.complete(null)
                     }
                 }
             )
+            binding
+        } ?: return
+        val info = synced.await() ?: return
+        identity.apply(binding.revenueCat, binding.caller) {
+            _isPremium.value = info.entitlements[ENTITLEMENT_PREMIUM]?.isActive == true
+            log("Force sync result: isPremium=${_isPremium.value}", null)
         }
+    }
 
     // ── Helpers ──
 
-    fun isRevenueCatConfigured(): Boolean = BuildConfig.REVENUECAT_API_KEY.isNotBlank()
+    fun isRevenueCatConfigured(): Boolean = identity.enabled
+
+    /**
+     * A purchase or restore captured at the user's tap, before any wait (S10-6 design record §RC 2, 6): the gate
+     * permit, the signed-in uid and its session. Null refuses it: no session, or a deletion holds or locks the gate.
+     */
+    internal fun transactionRequest(): TransactionRequest? {
+        if (!isRevenueCatConfigured()) return null
+        val (uid, caller) = sessions.capture() ?: return null
+        return TransactionRequest(uid, caller)
+    }
+
+    /**
+     * Starts [start] once, under the RC mutex and the gate permit, while RC's actual user is the request's uid and its
+     * session is current; it receives the binding its result must be applied under. Null, with nothing started, otherwise.
+     */
+    internal suspend fun <T> submitTransaction(request: TransactionRequest, start: (TransactionBinding) -> T): T? =
+        identity.submit(request.uid, request.caller) { revenueCat -> start(TransactionBinding(request.caller, revenueCat)) }
+
+    /**
+     * Applies a submitted transaction's result: [effect] runs only while its binding is current (no RC transition, the
+     * same RC user and session, the same gate revision); otherwise only [onDiscarded] runs, to end the screen's progress.
+     */
+    internal fun applyTransaction(binding: TransactionBinding, onDiscarded: () -> Unit, effect: () -> Unit) {
+        revenueCatWork.launch {
+            if (!identity.apply(binding.revenueCat, binding.caller, effect)) onDiscarded()
+        }
+    }
 
     /** freePhase Period → "N일" / "N개월" 등 텍스트 변환 */
     private fun formatTrialPeriod(period: Period): String? {
@@ -340,23 +460,8 @@ class SubscriptionManager @Inject constructor(
             )
         }
 
-    private suspend fun Purchases.getCustomerInfoSuspend(): CustomerInfo =
-        suspendCancellableCoroutine { cont ->
-            getCustomerInfo(
-                object : ReceiveCustomerInfoCallback {
-                    override fun onReceived(customerInfo: CustomerInfo) {
-                        cont.resume(customerInfo)
-                    }
-
-                    override fun onError(error: PurchasesError) {
-                        cont.resumeWithException(PurchasesException(error))
-                    }
-                }
-            )
-        }
-
     companion object {
         private const val TAG = "SubscriptionManager"
-        private const val ENTITLEMENT_PREMIUM = "premium"
+        internal const val ENTITLEMENT_PREMIUM = "premium"
     }
 }

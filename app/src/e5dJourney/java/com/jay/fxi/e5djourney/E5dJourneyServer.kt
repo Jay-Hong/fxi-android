@@ -284,6 +284,14 @@ internal class E5dJourneyServer(private val load: (String) -> ByteArray) : AutoC
                 return if (status == 0) MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
                 else MockResponse().setResponseCode(status)
             }
+            if (method == "DELETE" && path == USER_ME && S105Control.port != 0) {
+                // S10-6: the account DELETE the app's own transport sent, once, to the test APK's ledger. A dropped
+                // answer (0) is the ledger's lost reply or pre-commit break: the app sees the connection end.
+                val status = S105Control.external(method, path, request.getHeader("Authorization"), null)
+                E5dJourneyRecord.add("http", "DELETE $path -> external $status")
+                return if (status == 0) MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                else MockResponse().setResponseCode(status)
+            }
             if (method == "POST" && path == REGISTER_DEVICE && S105Control.port != 0) {
                 val response = S105Control.external(method, path, request.getHeader("Authorization"), request.body.readByteArray())
                 E5dJourneyRecord.add("http", "POST $path -> external registration $response")
@@ -732,6 +740,7 @@ internal class E5dJourneyServer(private val load: (String) -> ByteArray) : AutoC
         val SOURCE_EXCHANGES = setOf("upbit", "bithumb", "coinone", "korbit", "gopax")
         val JSON_NUMBER = Regex("""-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?""")
         const val REGISTER_DEVICE = "/api/register-device"
+        const val USER_ME = "/api/user/me"
         const val ALERT_LIST = "bank-settings-list.json"
         const val ALERT_ROW = "bank-setting-response.json"
 

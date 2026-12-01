@@ -25,9 +25,6 @@ import com.jay.fxi.data.remote.AuthenticatedHttpResponse
 import com.jay.fxi.data.repository.DeletionAdmissionRevisions
 import com.jay.fxi.service.PushNotificationManager
 import com.jay.fxi.util.await
-import com.revenuecat.purchases.Purchases
-import com.revenuecat.purchases.PurchasesError
-import com.revenuecat.purchases.interfaces.ReceiveCustomerInfoCallback
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import java.util.Locale
@@ -101,6 +98,10 @@ class SettingsViewModel @Inject internal constructor(
     private val apiService: AuthenticatedApiClient,
     private val cacheService: CacheService,
     private val pushNotificationManager: PushNotificationManager,
+    /** S10-6: present only in the journey build. When present it is the only deletion path; there is no fallback to the one below. */
+    private val deletionCoordinator: java.util.Optional<com.jay.fxi.data.entitlements.AccountDeletionCoordinator>,
+    private val revenueCat: com.jay.fxi.subscription.RevenueCatIdentity,
+    private val authTokenProvider: com.jay.fxi.data.auth.AuthTokenProvider,
     revisions: DeletionAdmissionRevisions,
     deletions: DeletionAdmissionStore
 ) : ViewModel() {
@@ -129,6 +130,18 @@ class SettingsViewModel @Inject internal constructor(
      * Activity는 재인증에 필요 → ViewModel에 보관하지 않고 파라미터로 전달
      */
     fun deleteAccount(activity: Activity) {
+        val coordinator = deletionCoordinator.orElse(null)
+        if (coordinator != null) {
+            // The second confirmation binds owner, operation and hold before any suspension; the lock screen takes over.
+            // The fence read starts no effect, so a repeated tap reaches the coordinator's join of the same attempt.
+            if (!com.jay.fxi.admission.ReleaseAdmission.isOpen) return
+            val owner = authTokenProvider.currentIdentityFence() ?: run {
+                _errorMessage.value = "로그인 상태가 아닙니다"
+                return
+            }
+            if (!coordinator.start(owner)) _errorMessage.value = "계정 삭제를 시작할 수 없습니다. 잠시 후 다시 시도해주세요"
+            return
+        }
         val deletionIntent = captureDeletionIntentOrNull() ?: return
         val user = auth.currentUser ?: run {
             _errorMessage.value = "로그인 상태가 아닙니다"
@@ -192,24 +205,17 @@ class SettingsViewModel @Inject internal constructor(
                 _deletionStep.value = DeletionStep.REVENUECAT_LOGOUT
                 apiService.requireCurrent(deletionIntent)
                 if (BuildConfig.REVENUECAT_API_KEY.isNotBlank()) {
-                    try {
-                        if (!Purchases.sharedInstance.isAnonymous) {
-                            Purchases.sharedInstance.logOut(
-                                object : ReceiveCustomerInfoCallback {
-                                    override fun onReceived(customerInfo: com.revenuecat.purchases.CustomerInfo) {
-                                        Log.d(TAG, "RevenueCat logout success")
-                                    }
-                                    override fun onError(error: PurchasesError) {
-                                        Log.w(TAG, "RevenueCat logout failed: $error")
-                                    }
-                                }
-                            )
+                    // Not awaited, as before. Bound now to the gate permit and this deletion's owner: it logs RevenueCat out
+                    // only while RC's actual user is that owner (S10-6 design record §RC 3).
+                    val caller = com.jay.fxi.subscription.RevenueCatCaller.capture(deletionIntent) { isCurrent(deletionIntent) }
+                    if (caller != null) viewModelScope.launch {
+                        try {
+                            if (!revenueCat.logOutIfOwner(deletionIntent.uid, caller)) Log.w(TAG, "RevenueCat logout failed")
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (e: Exception) {
+                            Log.w(TAG, "RevenueCat logout failed", e)
                         }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (e: Exception) {
-                        apiService.requireCurrent(deletionIntent)
-                        Log.w(TAG, "RevenueCat logout failed", e)
                     }
                 }
 

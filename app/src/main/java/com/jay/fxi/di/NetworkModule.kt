@@ -31,6 +31,9 @@ import javax.inject.Singleton
 
 internal class DeletionAdmissionCallFactory(val delegate: OkHttpClient) : Call.Factory {
     override fun newCall(request: Request): Call {
+        // S10-6: the account deletion's own DELETE carries a gate-issued send right instead, consumed once at the last
+        // network interceptor; it is the one request that must pass while the deletion holds or locks the gate.
+        if (request.tag(com.jay.fxi.data.remote.AuthRequestTag::class.java)?.deletion != null) return delegate.newCall(request)
         val permit = DeletionGate.ticket()
         return delegate.newCall(request.newBuilder().tag(DeletionGate.Permit::class.java, permit).build())
     }

@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,12 +74,64 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** iOS PaywallView.swift 파리티: Gold accent 색상 */
 private val GoldColor = Color(0xFFF5A623)
 private val GoldGradient = Brush.linearGradient(colors = listOf(Color(0xFFFFD700), Color(0xFFFFA500)))
 private const val PRIVACY_POLICY_URL = "https://fxfxi.blogspot.com/2026/01/blog-post.html"
+private const val TRANSACTION_UNAVAILABLE = "지금은 결제를 진행할 수 없습니다. 잠시 후 다시 시도해주세요."
+
+internal class PaywallTransactions(
+    private val subscriptionManager: SubscriptionManager,
+    private val scope: CoroutineScope
+) {
+    data class State(val isPurchasing: Boolean = false, val errorMessage: String? = null) {
+        val showError: Boolean get() = errorMessage != null
+    }
+
+    private val mutableState = MutableStateFlow(State())
+    val state = mutableState.asStateFlow()
+    private var disposed = false
+
+    fun dispose() {
+        disposed = true
+    }
+
+    fun dismissError() {
+        updateState(mutableState.value.copy(errorMessage = null))
+    }
+
+    private fun updateState(value: State) {
+        if (!disposed) mutableState.value = value
+    }
+
+    fun submit(start: ((Boolean, String?) -> Unit) -> Unit) {
+        if (disposed) return
+        val request = subscriptionManager.transactionRequest() ?: run {
+            updateState(State(errorMessage = TRANSACTION_UNAVAILABLE))
+            return
+        }
+        updateState(State(isPurchasing = true))
+        scope.launch {
+            val submitted = subscriptionManager.submitTransaction(request) { binding ->
+                start { premium, message ->
+                    subscriptionManager.applyTransaction(binding, onDiscarded = { updateState(State()) }) {
+                        updateState(State(errorMessage = message))
+                        if (premium) subscriptionManager.onLocalPremiumSignal(binding)
+                    }
+                }
+            }
+            if (submitted == null) {
+                updateState(State())
+                request.caller.admit { updateState(State(errorMessage = TRANSACTION_UNAVAILABLE)) }
+            }
+        }
+    }
+}
 
 @Composable
 fun PaywallScreen(
@@ -96,9 +149,14 @@ fun PaywallScreen(
     val isPremium by subscriptionManager.isPremium.collectAsStateWithLifecycle()
 
     var selectedPackage by remember { mutableStateOf<Package?>(null) }
-    var isPurchasing by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var showError by remember { mutableStateOf(false) }
+    val transactions = remember(subscriptionManager, coroutineScope) {
+        PaywallTransactions(subscriptionManager, coroutineScope)
+    }
+    DisposableEffect(transactions) {
+        onDispose { transactions.dispose() }
+    }
+    val transactionState by transactions.state.collectAsStateWithLifecycle()
+    val isPurchasing = transactionState.isPurchasing
     var showPrivacyPolicy by remember { mutableStateOf(false) }
 
     val annualPkg = subscriptionManager.annualPackage
@@ -177,37 +235,25 @@ fun PaywallScreen(
                 onPurchase = {
                     val pkg = selectedPackage ?: return@PurchaseButton
                     val act = activity ?: return@PurchaseButton
-                    isPurchasing = true
-                    errorMessage = null
-
-                    Purchases.sharedInstance.purchase(
-                        PurchaseParams.Builder(act, pkg).build(),
-                        object : PurchaseCallback {
-                            override fun onCompleted(
-                                storeTransaction: com.revenuecat.purchases.models.StoreTransaction,
-                                customerInfo: com.revenuecat.purchases.CustomerInfo
-                            ) {
-                                isPurchasing = false
-                                val premium = customerInfo.entitlements["premium"]?.isActive == true
-                                // Signal only. The server decides; this just opens the re-query
-                                // window its caches may need. Non-suspend, so no scope is needed.
-                                if (premium) subscriptionManager.onLocalPremiumSignal()
-                                if (!premium) {
-                                    errorMessage = "결제가 처리 중입니다. 잠시 후 앱을 다시 시작해주세요."
-                                    showError = true
+                    transactions.submit { completed ->
+                        Purchases.sharedInstance.purchase(
+                            PurchaseParams.Builder(act, pkg).build(),
+                            object : PurchaseCallback {
+                                override fun onCompleted(
+                                    storeTransaction: com.revenuecat.purchases.models.StoreTransaction,
+                                    customerInfo: com.revenuecat.purchases.CustomerInfo
+                                ) {
+                                    val premium = customerInfo.entitlements["premium"]?.isActive == true
+                                    completed(premium, if (premium) null else
+                                        "결제가 처리 중입니다. 잠시 후 앱을 다시 시작해주세요.")
                                 }
-                                // premium true → RootScreen의 isPremium 변화로 자동 dismiss
-                            }
 
-                            override fun onError(error: PurchasesError, userCancelled: Boolean) {
-                                isPurchasing = false
-                                if (!userCancelled) {
-                                    errorMessage = userFriendlyErrorMessage(error)
-                                    showError = true
+                                override fun onError(error: PurchasesError, userCancelled: Boolean) {
+                                    completed(false, if (userCancelled) null else userFriendlyErrorMessage(error))
                                 }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             )
 
@@ -232,31 +278,20 @@ fun PaywallScreen(
                 isLoadingOfferings = isLoadingOfferings,
                 hasAnyPackage = hasAnyPackage,
                 onRestore = {
-                    isPurchasing = true
-                    errorMessage = null
-
-                    Purchases.sharedInstance.restorePurchases(
-                        object : ReceiveCustomerInfoCallback {
-                            override fun onReceived(customerInfo: com.revenuecat.purchases.CustomerInfo) {
-                                isPurchasing = false
-                                val premium = customerInfo.entitlements["premium"]?.isActive == true
-                                // A completed restore is not the same as "found an active
-                                // subscription" — only the active case is worth re-querying for.
-                                if (premium) subscriptionManager.onLocalPremiumSignal()
-                                if (!premium) {
-                                    errorMessage = "복원할 구독이 없습니다"
-                                    showError = true
+                    transactions.submit { completed ->
+                        Purchases.sharedInstance.restorePurchases(
+                            object : ReceiveCustomerInfoCallback {
+                                override fun onReceived(customerInfo: com.revenuecat.purchases.CustomerInfo) {
+                                    val premium = customerInfo.entitlements["premium"]?.isActive == true
+                                    completed(premium, if (premium) null else "복원할 구독이 없습니다")
                                 }
-                                // premium true → 자동 dismiss
-                            }
 
-                            override fun onError(error: PurchasesError) {
-                                isPurchasing = false
-                                errorMessage = userFriendlyErrorMessage(error)
-                                showError = true
+                                override fun onError(error: PurchasesError) {
+                                    completed(false, userFriendlyErrorMessage(error))
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             )
 
@@ -282,13 +317,13 @@ fun PaywallScreen(
         }
 
         // 에러 다이얼로그
-        if (showError && errorMessage != null) {
+        if (transactionState.showError) {
             androidx.compose.material3.AlertDialog(
-                onDismissRequest = { showError = false },
+                onDismissRequest = transactions::dismissError,
                 title = { Text("오류") },
-                text = { Text(errorMessage ?: "") },
+                text = { Text(transactionState.errorMessage.orEmpty()) },
                 confirmButton = {
-                    androidx.compose.material3.TextButton(onClick = { showError = false }) {
+                    androidx.compose.material3.TextButton(onClick = transactions::dismissError) {
                         Text("확인")
                     }
                 }

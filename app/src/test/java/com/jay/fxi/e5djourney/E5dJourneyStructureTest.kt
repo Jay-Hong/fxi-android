@@ -499,6 +499,7 @@ class E5dJourneyStructureTest {
             "res/xml/network_security_config.xml",
             "java/com/jay/fxi/e5djourney/E5dJourneyAccess.kt",
             "java/com/jay/fxi/e5djourney/E5dJourneyControl.kt",
+            "java/com/jay/fxi/e5djourney/E5dJourneyDeletion.kt",
             "java/com/jay/fxi/e5djourney/E5dJourneyHooks.kt",
             "java/com/jay/fxi/e5djourney/E5dJourneyIdentity.kt",
             "java/com/jay/fxi/e5djourney/E5dJourneyLifecycle.kt",

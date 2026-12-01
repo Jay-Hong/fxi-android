@@ -532,7 +532,7 @@ class PostS6ApprovedDeltaContractTest {
             listOf("S7-c" to owner, "S7-N1" to messaging, "S7-E5a2" to transport, "S7-E5c" to messaging, "S7-E5c" to activity,
                 "S8-6" to messaging, "S8-6" to activity, "S9-5" to messaging, "S9-5" to activity,
                 "S10-4" to s104Changed.keys.single()),
-            PostS6ApprovedDelta.CORE_EXCEPTIONS.filter { it.unitId != "S10-5" }.map { it.unitId to it.path })
+            PostS6ApprovedDelta.CORE_EXCEPTIONS.filter { it.unitId !in setOf("S10-5", "S10-6") }.map { it.unitId to it.path })
         val core = PostS6ApprovedDelta.CORE_EXCEPTIONS.single { it.unitId == "S7-N1" && it.path == messaging }
         assertEquals("premise: the fourth unit is S7-N1", "S7-N1", n1.str("id"))
         assertEquals("its parent is the reviewed HEAD and its record the scope confirmation",
@@ -4261,6 +4261,401 @@ class PostS6ApprovedDeltaContractTest {
         assertFalse(added.copy(approvalRecordSha256 = last.str("approval_record_sha256")).matches("S10-5", last, gatePath, gateSha, false))
     }
 
+    // --- S10-6: the account deletion's coordinator, its send right, writer, recovery and probe bindings -------------------
+    private val s106Changed get() = mapOf(
+        base + "FXiApplication.kt" to changedEntry(
+            "25d793c1589ed2cfd2b7b0b4fb156043cdd7584463e3d1dfa3b277611e47bc22",
+            "241a290d6378459597a91e6d06ef83086ff2b035c9e25c568ff562557d6849f7"),
+        base + "admission/DeletionGate.kt" to changedEntry(
+            "73fc06666c9fc6e437d58b45ebb14907efacec914f86cfe9105d980aed3c31a7",
+            "6fcc983c7d03c3052c022a00fda2d2d0fcaef1ad07f9133eb9c2b23e170ebef6"),
+        base + "data/auth/AuthTransitionCoordinator.kt" to changedEntry(
+            "245cd648ab1d15f9e322044447a23d6d5b98860921dde82febcaae9ae7cde438",
+            "98318387eb5e5167244c6a512c91bc0b5f967b336a86e5c6d055158cd4613d04"),
+        base + "data/entitlements/DeletionRecordStore.kt" to changedEntry(
+            "93f105f3194cc5e07c7da27d5412c045853d54a520fbf2e9a784fdc6a8bc594b",
+            "d7c908c49f4679251da9b9bdc668f7dafb945911f589d9479f8c450752e0091f"),
+        base + "data/entitlements/PremiumAccessCoordinator.kt" to changedEntry(
+            "088c15c2aa8dab7b170b554a5f57340a93277b63604001230008b9cd6f4e68eb",
+            "a71ec0ba6e7434b8329d117ba925aa966dea58ed250090e59c42c2547d2f4934"),
+        base + "data/remote/AuthenticatedApiService.kt" to changedEntry(
+            "dd9f854309a40311c689f7fb594f0c339f0eba8cf9eac64555524b6a3c434205",
+            "bd2d30eb91775148716e22eb7f280f4bfe8419e10058e1607eba0c1cd0e642c5"),
+        base + "data/remote/AuthenticatedTransport.kt" to changedEntry(
+            "520879460eef899040ee679a75d09e19f21f689d20719027ddd484a1cb840224",
+            "6447a42f2597287cb70f2c813c7fb0870ee819bf8e6f8342aa3e2b88c8e0ef1f"),
+        base + "di/EntitlementsModule.kt" to changedEntry(
+            "8bfe2ea01f750365f437ce57ce5e6a4aa4155eaf0bb3a75b5da26b1c9eb2a73a",
+            "9537ca1da7ccb3baf965a9eedc9344c742ca8f49a61a1a20cf3da35588475086"),
+        base + "di/NetworkModule.kt" to changedEntry(
+            "7db407309bd6ab93f51af289f21d37173d87d8e9fff9f6033af7dd13a597eeed",
+            "f334caaa8c667fc52bb86dbaa260d19425b7b7f5e7292c22a3e4b37cebd9c47c"),
+        base + "service/PushRegistrationCoordinator.kt" to changedEntry(
+            "d423d71a6028c2985fa3b06f477060d562fee8549043fa627e7c08e7ed060a98",
+            "b4bb09e8fef53920cb52c16a2776cc100855ad5fe9516f475a38ef79ce259d4e"),
+        base + "subscription/SubscriptionManager.kt" to changedEntry(
+            "26eba5b9e456bc50802d51b97285e3aa5b5aa10574446d31cfeb35abc4a3fa9c",
+            "d3e25022f67ee10b08b78b81a1707d172974d76434b5bf1057f16e27f659485a"),
+        base + "ui/auth/AuthViewModel.kt" to changedEntry(
+            "a84b67419386caf045d4736697730d30a46f6357ebf6201180c496f8c4c7e17b",
+            "6a96f3e97c5affcbab3a1d005b8ab993349e16cc6d0644c73426765e6c468092"),
+        base + "ui/screen/RootScreen.kt" to changedEntry(
+            "7bd4d6e36d168759badce84baad552b2aecb2b6406ce592aab626bb640825406",
+            "6b401e9fc4a00a42dd7309a59540122684b4617728739dd3814971dbfa27e23d"),
+        base + "ui/settings/SettingsViewModel.kt" to changedEntry(
+            "45598d09a869ebfa3b36e89dbbefccec78781266fd3c27fed90b9da002e08281",
+            "5bad97a61b69832c6157b8e616047b46c4072e8ca520497b311349fcd46b25eb"),
+        base + "ui/subscription/PaywallScreen.kt" to changedEntry(
+            "736a9c5d010079726c19a46ff50e79d4bc16c3959cfc1632c677fc0a8a9ff62f",
+            "e0ef94fb2496652b49a0dd533fdf8aa97f9b3520a87b2934b431677fef229591")
+    )
+    private val s106Added get() = mapOf(
+        base + "data/auth/FirebaseDeletionAdapter.kt" to "1fe8b99ddee5d946d83683abd8a3a8e098d45c9cad8c56ec6345a2352c8dec78",
+        base + "data/entitlements/AccountDeletionCoordinator.kt" to "f6b13a0032d91006e93d066b66632f4ecf566b160c46cae469208b66cc0ec403",
+        base + "data/entitlements/DeletionFinalizer.kt" to "1328905f8cc128e46dca7965b1b72bd8e5b38ba401a3a3ad5ba193d95c938958",
+        base + "subscription/RevenueCatIdentity.kt" to "a5928b0afbceec41dd421564c88fe61ff3c5a4435993bc2a605d23fc34bc76df",
+        base + "subscription/RevenueCatSessions.kt" to "f95c7a2db406c75281f0b224c98e06ccb78018fdecea54f0b2ff6b92172cc349"
+    )
+    /** S10-6's forbidden changes and the decision record each names: the S10-456 decision or S10-6's appendix. */
+    private val s106Forbidden get() = mapOf(
+        base + "ui/screen/RootScreen.kt" to s104Decision,
+        base + "data/auth/AuthTransitionCoordinator.kt" to s104Decision,
+        base + "di/EntitlementsModule.kt" to s104Decision,
+        base + "admission/DeletionGate.kt" to PostS6ApprovedDelta.S106_APPENDIX,
+        base + "data/remote/AuthenticatedTransport.kt" to PostS6ApprovedDelta.S106_APPENDIX,
+        base + "data/entitlements/DeletionRecordStore.kt" to PostS6ApprovedDelta.S106_APPENDIX,
+        base + "data/entitlements/PremiumAccessCoordinator.kt" to PostS6ApprovedDelta.S106_APPENDIX,
+        base + "di/NetworkModule.kt" to PostS6ApprovedDelta.S106_APPENDIX
+    )
+    private val s106AddedForbidden = setOf(base + "data/auth/FirebaseDeletionAdapter.kt",
+        base + "data/entitlements/AccountDeletionCoordinator.kt", base + "data/entitlements/DeletionFinalizer.kt")
+    private val pin103 = "2261a80fbf89b393a575d3b269b726bf4a50c512edb17f0f7097632b76066868"
+    private val raw103: ByteArray by lazy {
+        (PostS6ApprovedDelta.raw().toString(Charsets.UTF_8).substringBeforeLast(",\n    {\n      \"id\": \"S10-6\"") + "\n  ]\n}\n")
+            .toByteArray().also { assertEquals(pin103, PostS6ApprovedDelta.sha(it)) }
+    }
+    private val json103 by lazy { Json.parseToJsonElement(raw103.toString(Charsets.UTF_8)).jsonObject }
+    private val ledger103 by lazy {
+        val (found, ledger) = PostS6ApprovedDelta.parse(raw103, inventory, s64b, pin103)
+        assertEquals(emptyList<String>(), found)
+        checkNotNull(ledger)
+    }
+
+    /** The sources as S10-3 landed them: S10-6's additions removed and each change taken back to its from bytes. */
+    private val sources103 by lazy {
+        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        for ((path, hash) in s106Added) assertEquals(hash, PostS6ApprovedDelta.sha(checkNotNull(files.remove(path)) { "missing $path" }))
+        fun restore(path: String, edits: MutableList<String>.() -> Unit) {
+            val link = s106Changed.getValue(base + path)
+            val bytes = files.getValue(base + path)
+            assertEquals(link.str("to"), PostS6ApprovedDelta.sha(bytes))
+            files[base + path] = bytes.restoreLines(edits).also { assertEquals(link.str("from"), PostS6ApprovedDelta.sha(it)) }
+        }
+        restore("FXiApplication.kt") {
+            replaceLines(257, 258)
+            replaceLines(251, 254, "            // App-owned subscription transport.", "            val revenueCatApiKey = BuildConfig.REVENUECAT_API_KEY", "            if (revenueCatApiKey.isNotBlank()) {", "                if (BuildConfig.DEBUG) {", "                    Purchases.logLevel = LogLevel.DEBUG", "                }", "                Purchases.configure(", "                    PurchasesConfiguration.Builder(this, revenueCatApiKey).build()", "                )", "            } else {")
+            replaceLines(187, 187, "            deletionGate.observe?.invoke(\"read-complete\")")
+            replaceLines(180, 180, "                deletionGate.restored(result)")
+            replaceLines(171, 179)
+            replaceLines(167, 169, "                snapshot")
+            replaceLines(165, 165, "                    DeletionSnapshot.IoFailure")
+            replaceLines(155, 161, "                val snapshot = try {", "                    DeletionRecordStore.forInstallation(this@FXiApplication, deletionAdmission.get()).read()")
+            replaceLines(24, 24, "import com.revenuecat.purchases.LogLevel", "import com.revenuecat.purchases.Purchases", "import com.revenuecat.purchases.PurchasesConfiguration")
+            replaceLines(6, 6, "import com.jay.fxi.data.entitlements.DeletionSnapshot")
+            replaceLines(3, 4)
+        }
+        restore("admission/DeletionGate.kt") {
+            replaceLines(257, 402)
+            replaceLines(246, 248)
+            replaceLines(228, 229, "        if (!isCurrent(permit)) throw Refused()")
+            replaceLines(221, 223)
+            replaceLines(208, 220, "            restored(confirmed)", "            sameOwner && confirmed == DeletionSnapshot.Empty")
+            replaceLines(203, 205, "        return synchronized(this) {")
+            replaceLines(197, 198, "                    restored(DeletionSnapshot.IoFailure)")
+            replaceLines(194, 195)
+            replaceLines(171, 186, "    /** Revocation precedes the disk read. A parked drain can never claim a revoked token. */", "    suspend fun cancelUnsentHold(token: Hold, owner: AuthIdentityFence, read: suspend () -> DeletionSnapshot): Boolean {")
+            replaceLines(139, 140)
+            replaceLines(132, 133, "        if (old.destination == next) return")
+            replaceLines(129, 131, "    private fun move(next: Destination) {")
+            replaceLines(126, 127, "        move(next)")
+            replaceLines(118, 123, "            DeletionSnapshot.Empty -> if (hold == null) Destination.Empty else Destination.Held")
+            replaceLines(115, 116)
+            replaceLines(108, 114)
+            replaceLines(93, 107, "    @Synchronized")
+            replaceLines(82, 88)
+            replaceLines(49, 76)
+            replaceLines(43, 45, "        fun forOwner(fence: AuthIdentityFence) = Permit(gate, revision, fence)")
+            replaceLines(35, 41, "    class Permit(val gate: DeletionGate, val revision: Long, val owner: AuthIdentityFence? = null) : AbstractCoroutineContextElement(Key) {")
+            replaceLines(29, 32)
+            replaceLines(7, 9)
+            replaceLines(3, 5)
+        }
+        restore("data/auth/AuthTransitionCoordinator.kt") {
+            replaceLines(82, 92, "                    before()", "                    block()")
+            replaceLines(52, 72, "    private suspend fun <T> handOff(before: () -> Unit, block: suspend () -> T): T {")
+            replaceLines(18, 20, "    private val beforeTrackedTransition: () -> Unit = {}")
+        }
+        restore("data/entitlements/DeletionRecordStore.kt") {
+            replaceLines(281, 297)
+            replaceLines(261, 278, "        else {", "            val now = System.currentTimeMillis()", "            val record = DeletionRecord(owner.uid, owner.authGeneration, UUID.randomUUID().toString(),", "                DeletionPhase.REQUESTING_SERVER, 1, now, now, owner.uid, AuthObservation.OWNER, false, null,", "                0, owner.authGeneration, 0, false, null, null)", "            record to record")
+            replaceLines(258, 259)
+            replaceLines(201, 224)
+            replaceLines(160, 197, "        admission.publishConfirmed(file.record?.let { DeletionSnapshot.Active(it) } ?: DeletionSnapshot.Empty)", "    }", "", "    private suspend fun <T> serialized(block: suspend () -> T): T? = withContext(Dispatchers.IO) {", "        mutex.withLock {", "            try {", "                block()", "            } catch (bad: CorruptionException) {", "                admission.publishConfirmed(DeletionSnapshot.Corrupt(bad.message ?: \"invalid deletion file\"))", "                null", "            } catch (failure: IOException) {", "                admission.publishConfirmed(DeletionSnapshot.IoFailure)", "                null", "            } catch (failure: java.nio.file.DirectoryIteratorException) {", "                admission.publishConfirmed(DeletionSnapshot.IoFailure)", "                null", "            } catch (failure: SecurityException) {", "                admission.publishConfirmed(DeletionSnapshot.IoFailure)", "                null", "            } catch (cancelled: CancellationException) {", "                admission.publishConfirmed(DeletionSnapshot.IoFailure)", "                throw cancelled", "            } catch (failure: RuntimeException) {", "                admission.publishConfirmed(DeletionSnapshot.IoFailure)", "                throw failure")
+            replaceLines(120, 133)
+            replaceLines(105, 109)
+            replaceLines(82, 96)
+        }
+        restore("data/entitlements/PremiumAccessCoordinator.kt") {
+            replaceLines(3429, 3432, "                return when (source.currentIdentity()) {")
+            replaceLines(3423, 3426, "                if (started.generation != decisionGeneration || record.fence() != started.fence) return CandidateCheck.Stale")
+            replaceLines(3339, 3341, "                started.generation != decisionGeneration ||")
+            replaceLines(2220, 2230)
+            replaceLines(2175, 2181, "                // The same requirement retried, not a new one.", "                raiseDemandLocked(retry.intent, independent = false)", "                armRecheckLocked(retry)")
+            replaceLines(2135, 2136)
+            replaceLines(2101, 2102)
+            replaceLines(2097, 2098)
+            replaceLines(2093, 2094, "            if (!accessAdmittedLocked()) return")
+            replaceLines(2078, 2080, "        started: StartedQuery")
+            replaceLines(2056, 2058, "        val userInvalidations: Long")
+            replaceLines(1849, 1851, "        return context == standing.context &&")
+            replaceLines(1705, 1706, "                apply(intent, result.outcome, answeredAs = null, started = started)")
+            replaceLines(1701, 1702, "                apply(intent, result.outcome, result.identity, started)")
+            replaceLines(1683, 1684)
+            replaceLines(1676, 1682, "    private suspend fun fetchAndApply(intent: RefreshIntent, started: StartedQuery, token: () -> Long?) {")
+            replaceLines(1663, 1664, "            fetchAndApply(queryIntent, started) { token }")
+            replaceLines(1657, 1659, "                record.fence(), decisionGeneration, boundIdentityLocked(), order, probeEpoch, queryIntent, userAccessInvalidations")
+            replaceLines(1639, 1640)
+            replaceLines(1627, 1629)
+            replaceLines(1599, 1600, "            if (!accessAdmittedLocked()) return")
+            replaceLines(1592, 1594, "        requireProbeEpoch: Long? = null")
+            replaceLines(1489, 1490, "    private data class ProbeRun(val owner: String, val epoch: Long)")
+            replaceLines(1465, 1466, "        probeRunningForOwner = null")
+            replaceLines(1457, 1458, "                    if (probeEpoch == run.epoch && probeRunningForOwner == run.owner) {", "                        probeRunningForOwner = null", "                    }")
+            replaceLines(1445, 1450, "                    // The epoch travels with the call: the check above only narrows the window,", "                    // it does not close it.", "                    else -> refresh(RefreshIntent.FORCE_PREMIUM, requireProbeEpoch = run.epoch)")
+            replaceLines(1444, 1444, "                    // Goal reached, or the server said no in a way a local true cannot reopen.")
+            replaceLines(1441, 1443, "                if (mutex.withLock { probeEpoch != run.epoch }) return")
+            replaceLines(1432, 1437, "            if (owner != live.ownerUid) return", "            // A later signal joins the running budget rather than restarting it, so repeated", "            // billing callbacks cannot extend the window indefinitely.", "            if (probeRunningForOwner == owner) return", "            probeRunningForOwner = owner", "            ProbeRun(owner, probeEpoch)")
+            replaceLines(1429, 1430, "            if (!accessAdmittedLocked()) return")
+            replaceLines(1420, 1421, "    private suspend fun runPropagationProbe() {")
+            replaceLines(1415, 1416, "     * `Retry-After` is refused and folded into the queued retry. Passing")
+            replaceLines(1401, 1408, "    fun onLocalPremiumSignal() {", "        scope.launch { runPropagationProbe() }")
+            replaceLines(320, 322, "    /** The owner a probe is currently running for, or null. Single-flight, iOS parity. */", "    private var probeRunningForOwner: String? = null")
+        }
+        restore("data/remote/AuthenticatedApiService.kt") {
+            replaceLines(469, 484)
+        }
+        restore("data/remote/AuthenticatedTransport.kt") {
+            replaceLines(413, 447)
+            replaceLines(345, 346, "        val permit = permitFor(firstSnapshot)")
+            replaceLines(324, 325)
+            replaceLines(319, 322, "    private fun permitFor(snapshot: AuthSnapshot): DeletionGate.Permit? {", "        val permit = DeletionGate.ticket() ?: return null", "        if (permit.revision != captureRevision || captures.none { it.get() === snapshot }) {")
+            replaceLines(311, 312)
+            replaceLines(190, 197)
+            replaceLines(153, 154)
+            replaceLines(35, 40)
+            replaceLines(30, 31, "    val permit: DeletionGate.Permit? = null) {")
+        }
+        restore("di/EntitlementsModule.kt") {
+            replaceLines(162, 174)
+        }
+        restore("di/NetworkModule.kt") {
+            replaceLines(33, 36)
+        }
+        restore("service/PushRegistrationCoordinator.kt") {
+            replaceLines(105, 110)
+        }
+        restore("subscription/SubscriptionManager.kt") {
+            replaceLines(464, 465, "        private const val ENTITLEMENT_PREMIUM = \"premium\"")
+            replaceLines(462, 462, "    private suspend fun Purchases.getCustomerInfoSuspend(): CustomerInfo =", "        suspendCancellableCoroutine { cont ->", "            getCustomerInfo(", "                object : ReceiveCustomerInfoCallback {", "                    override fun onReceived(customerInfo: CustomerInfo) {", "                        cont.resume(customerInfo)", "                    }", "", "                    override fun onError(error: PurchasesError) {", "                        cont.resumeWithException(PurchasesException(error))", "                    }", "                }", "            )", "        }", "")
+            replaceLines(405, 433, "    fun isRevenueCatConfigured(): Boolean = BuildConfig.REVENUECAT_API_KEY.isNotBlank()")
+            replaceLines(401, 402)
+            replaceLines(394, 400)
+            replaceLines(389, 391, "                        cont.resumeWithException(PurchasesException(error))")
+            replaceLines(387, 388, "                    override fun onSuccess(customerInfo: CustomerInfo) {", "                        cont.resume(customerInfo)", "                    }", "")
+            replaceLines(382, 385, "    private suspend fun syncPurchasesSuspend(): CustomerInfo =", "        suspendCancellableCoroutine { cont ->")
+            replaceLines(378, 379, "            Log.e(TAG, \"Force sync failed\", e)")
+            replaceLines(374, 377, "            val info = syncPurchasesSuspend()", "            _isPremium.value = info.entitlements[ENTITLEMENT_PREMIUM]?.isActive == true", "            Log.d(TAG, \"Force sync result: isPremium=\${_isPremium.value}\")")
+            replaceLines(372, 373, "        if (!isRevenueCatConfigured()) return")
+            replaceLines(370, 371, "    /** Google Play 상태를 RevenueCat에 강제 동기화 */")
+            replaceLines(351, 352, "                    Log.e(TAG, \"Offerings 로드 실패\", e)")
+            replaceLines(272, 273, "        authSession.incrementAndGet() // in-flight 콜백 무효화", "        authUid.set(null)", "        isAuthActive.set(false)")
+            replaceLines(260, 263, "        val existingUid = authUid.get()", "        if (isAuthActive.get() && existingUid == uid) {", "            return authSession.get()", "        }", "", "        val session = authSession.incrementAndGet()", "        authUid.set(uid)", "        isAuthActive.set(true)")
+            replaceLines(249, 250, "            if (expectedSession == null || expectedSession == authSession.get()) {", "                _isLoadingInitial.value = false", "            }")
+            replaceLines(247, 248, "            Log.e(TAG, \"Failed to load subscription\", e)")
+            replaceLines(243, 246, "            if (_isPremium.value) pushNotificationManager.rehydratePushTokenIfNeeded()")
+            replaceLines(235, 237, "            _isPremium.value = info.entitlements[ENTITLEMENT_PREMIUM]?.isActive == true")
+            replaceLines(231, 234, "            val info = customerInfo ?: Purchases.sharedInstance.getCustomerInfoSuspend()", "", "            // onAuthCompleted 도중 sign-out / 다른 계정 로그인 등이 발생하면 결과를 버린다.", "            if (expectedSession != null && expectedSession != authSession.get()) return", "            if (!isAuthActive.get()) return")
+            replaceLines(225, 227, "        if (!isAuthActive.get()) {", "            Log.d(TAG, \"Ignore onAuthCompleted while signed out\")")
+            replaceLines(221, 223, "        if (expectedSession != null && expectedSession != authSession.get()) {", "            Log.d(TAG, \"Ignore stale onAuthCompleted(session=\$expectedSession, current=\${authSession.get()})\")")
+            replaceLines(210, 215, "    suspend fun onAuthCompleted(customerInfo: CustomerInfo? = null, session: Long? = null) {")
+            replaceLines(208, 209)
+            replaceLines(205, 207, "     * @param customerInfo logIn() 콜백에서 이미 받은 CustomerInfo. null이면 서버에서 재조회.")
+            replaceLines(148, 203)
+            replaceLines(140, 143, "            Purchases.sharedInstance.updatedCustomerInfoListener = UpdatedCustomerInfoListener { info ->", "                if (!isAuthActive.get()) return@UpdatedCustomerInfoListener", "                _isPremium.value = info.entitlements[ENTITLEMENT_PREMIUM]?.isActive == true", "            }")
+            replaceLines(98, 103, "    /** sign-out 이후 늦게 도착한 customerInfo 업데이트로 premium이 되살아나는 것을 방지 */", "    private val isAuthActive = AtomicBoolean(false)", "", "    /** auth session(generation). 늦게 도착한 콜백이 현재 세션이 아니면 무시한다. */", "    private val authSession = AtomicLong(0)", "    private val authUid = AtomicReference<String?>(null)")
+            replaceLines(80, 88, "        premiumAccessCoordinator.onLocalPremiumSignal()")
+            replaceLines(51, 65)
+            replaceLines(39, 50, "class SubscriptionManager @Inject constructor(", "    private val pushNotificationManager: PushNotificationManager,", "    private val premiumAccessCoordinator: PremiumAccessCoordinator")
+            replaceLines(32, 38)
+            replaceLines(25, 25, "import java.util.concurrent.atomic.AtomicReference")
+            replaceLines(24, 24, "import java.util.concurrent.atomic.AtomicBoolean")
+            replaceLines(15, 20)
+            replaceLines(13, 14)
+            replaceLines(12, 12, "import com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener")
+            replaceLines(11, 11, "import com.revenuecat.purchases.interfaces.ReceiveCustomerInfoCallback")
+            replaceLines(3, 3, "import com.jay.fxi.BuildConfig")
+        }
+        restore("ui/auth/AuthViewModel.kt") {
+            replaceLines(329, 351)
+            replaceLines(289, 298, "                unregister = { captured -> withTimeoutOrNull(unregisterDeadlineMillis) { unregister(captured) } },", "                invalidate = invalidate,")
+            replaceLines(272, 276)
+            replaceLines(250, 269, "    unregisterDeadlineMillis: Long = UNREGISTER_DEADLINE_MILLIS")
+            replaceLines(228, 228, "", "    companion object {", "        private const val TAG = \"Auth\"", "    }")
+            replaceLines(113, 119)
+            replaceLines(105, 111)
+            replaceLines(98, 100)
+            replaceLines(97, 97, "                if (BuildConfig.REVENUECAT_API_KEY.isNotBlank()) {", "                    if (!Purchases.sharedInstance.isAnonymous) {", "                        try {", "                            Purchases.sharedInstance.logOut(", "                                object : ReceiveCustomerInfoCallback {", "                                    override fun onReceived(customerInfo: com.revenuecat.purchases.CustomerInfo) {", "                                        Log.d(TAG, \"RevenueCat logout success\")", "                                    }", "", "                                    override fun onError(error: PurchasesError) {", "                                        Log.e(TAG, \"RevenueCat logout failed: \$error\")", "                                    }", "                                }", "                            )", "                        } catch (e: Exception) {", "                            Log.e(TAG, \"RevenueCat logout failed\", e)", "                        }", "                    }", "                }", "")
+            replaceLines(74, 77, "                    val session = subscriptionManager.beginAuthSession(user.uid)", "                    try {", "                        Purchases.sharedInstance.logIn(", "                            user.uid,", "                            object : LogInCallback {", "                                override fun onReceived(customerInfo: com.revenuecat.purchases.CustomerInfo, created: Boolean) {", "                                    Log.d(TAG, \"RevenueCat login success, created=\$created\")", "                                    viewModelScope.launch { subscriptionManager.onAuthCompleted(customerInfo, session) }", "                                }", "", "                                override fun onError(error: PurchasesError) {", "                                    Log.e(TAG, \"RevenueCat login failed: \$error\")", "                                    viewModelScope.launch { subscriptionManager.onAuthCompleted(session = session) }", "                                }", "                            }", "                        )", "                    } catch (e: Exception) {", "                        Log.e(TAG, \"RevenueCat login failed\", e)", "                        subscriptionManager.onAuthCompleted(session = session)", "                    }")
+            replaceLines(40, 41)
+            replaceLines(31, 31, "import com.revenuecat.purchases.Purchases", "import com.revenuecat.purchases.PurchasesError", "import com.revenuecat.purchases.interfaces.LogInCallback", "import com.revenuecat.purchases.interfaces.ReceiveCustomerInfoCallback")
+            replaceLines(3, 3, "import android.util.Log")
+        }
+        restore("ui/screen/RootScreen.kt") {
+            replaceLines(155, 259)
+            replaceLines(118, 122, "                TextButton(onClick = app::readDeletionState) { Text(\"다시 읽기\") }")
+            replaceLines(111, 112, "            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(\"계정 삭제 대기 중\") }")
+            replaceLines(98, 105)
+        }
+        restore("ui/settings/SettingsViewModel.kt") {
+            replaceLines(218, 218, "                    } catch (cancelled: CancellationException) {", "                        throw cancelled", "                    } catch (e: Exception) {", "                        apiService.requireCurrent(deletionIntent)", "                        Log.w(TAG, \"RevenueCat logout failed\", e)")
+            replaceLines(207, 217, "                    try {", "                        if (!Purchases.sharedInstance.isAnonymous) {", "                            Purchases.sharedInstance.logOut(", "                                object : ReceiveCustomerInfoCallback {", "                                    override fun onReceived(customerInfo: com.revenuecat.purchases.CustomerInfo) {", "                                        Log.d(TAG, \"RevenueCat logout success\")", "                                    }", "                                    override fun onError(error: PurchasesError) {", "                                        Log.w(TAG, \"RevenueCat logout failed: \$error\")", "                                    }", "                                }", "                            )")
+            replaceLines(132, 144)
+            replaceLines(100, 104)
+            replaceLines(27, 27, "import com.revenuecat.purchases.Purchases", "import com.revenuecat.purchases.PurchasesError", "import com.revenuecat.purchases.interfaces.ReceiveCustomerInfoCallback")
+        }
+        restore("ui/subscription/PaywallScreen.kt") {
+            replaceLines(325, 326, "                    androidx.compose.material3.TextButton(onClick = { showError = false }) {")
+            replaceLines(323, 324, "                text = { Text(errorMessage ?: \"\") },")
+            replaceLines(321, 322, "                onDismissRequest = { showError = false },")
+            replaceLines(319, 320, "        if (showError && errorMessage != null) {")
+            replaceLines(292, 294, "                        }", "                    )")
+            replaceLines(288, 291, "                            override fun onError(error: PurchasesError) {", "                                isPurchasing = false", "                                errorMessage = userFriendlyErrorMessage(error)", "                                showError = true")
+            replaceLines(287, 287, "                                // premium true → 자동 dismiss", "                            }")
+            replaceLines(280, 286, "                    isPurchasing = true", "                    errorMessage = null", "", "                    Purchases.sharedInstance.restorePurchases(", "                        object : ReceiveCustomerInfoCallback {", "                            override fun onReceived(customerInfo: com.revenuecat.purchases.CustomerInfo) {", "                                isPurchasing = false", "                                val premium = customerInfo.entitlements[\"premium\"]?.isActive == true", "                                // A completed restore is not the same as \"found an active", "                                // subscription\" — only the active case is worth re-querying for.", "                                if (premium) subscriptionManager.onLocalPremiumSignal()", "                                if (!premium) {", "                                    errorMessage = \"복원할 구독이 없습니다\"", "                                    showError = true")
+            replaceLines(254, 256, "                        }", "                    )")
+            replaceLines(250, 252, "                            override fun onError(error: PurchasesError, userCancelled: Boolean) {", "                                isPurchasing = false", "                                if (!userCancelled) {", "                                    errorMessage = userFriendlyErrorMessage(error)", "                                    showError = true")
+            replaceLines(249, 249, "                                // premium true → RootScreen의 isPremium 변화로 자동 dismiss", "                            }")
+            replaceLines(237, 248, "                    isPurchasing = true", "                    errorMessage = null", "", "                    Purchases.sharedInstance.purchase(", "                        PurchaseParams.Builder(act, pkg).build(),", "                        object : PurchaseCallback {", "                            override fun onCompleted(", "                                storeTransaction: com.revenuecat.purchases.models.StoreTransaction,", "                                customerInfo: com.revenuecat.purchases.CustomerInfo", "                            ) {", "                                isPurchasing = false", "                                val premium = customerInfo.entitlements[\"premium\"]?.isActive == true", "                                // Signal only. The server decides; this just opens the re-query", "                                // window its caches may need. Non-suspend, so no scope is needed.", "                                if (premium) subscriptionManager.onLocalPremiumSignal()", "                                if (!premium) {", "                                    errorMessage = \"결제가 처리 중입니다. 잠시 후 앱을 다시 시작해주세요.\"", "                                    showError = true")
+            replaceLines(151, 159, "    var isPurchasing by remember { mutableStateOf(false) }", "    var errorMessage by remember { mutableStateOf<String?>(null) }", "    var showError by remember { mutableStateOf(false) }")
+            replaceLines(85, 134)
+            replaceLines(76, 79)
+            replaceLines(34, 35)
+        }
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger103, files))
+        files
+    }
+
+    private val expected106 get() = expectedS104.with("id", JsonPrimitive("S10-6"))
+        .with("source_parent", JsonPrimitive(PostS6ApprovedDelta.S106_PARENT))
+        .with("changed", JsonObject(s106Changed))
+        .with("added", JsonObject(s106Added.mapValues { JsonPrimitive(it.value) }))
+
+    @Test fun S106_F01_exactManifestLedgerAndSources() {
+        val latest = Json.parseToJsonElement(PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)).jsonObject
+        assertEquals(json103.with("units", JsonArray(json103.getValue("units").jsonArray + expected106)), latest)
+        assertEquals(expected106, latest.getValue("units").jsonArray.last())
+        val ledger = PostS6ApprovedDelta.ledger()
+        assertEquals(ledger103.original + (s106Changed.keys - ledger103.original.keys).associateWith { s106Changed.getValue(it).str("from") } +
+            s106Added.keys.associateWith { null }, ledger.original)
+        assertEquals(ledger103.final + s106Changed.mapValues { it.value.str("to") } + s106Added, ledger.final)
+        assertEquals(ledger103.lastFrom + s106Changed.mapValues { it.value.str("from") } + s106Added.keys.associateWith { null }, ledger.lastFrom)
+        assertEquals(ledger103.added + s106Added.keys, ledger.added)
+        val actual = PostS6ApprovedDelta.actualSources()
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
+        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(PostS6ApprovedDelta.raw()))
+        fun forbidden(path: String) = path in PostS6ApprovedDelta.FORBIDDEN_PATHS || PostS6ApprovedDelta.FORBIDDEN_PREFIXES.any { path.startsWith(it) }
+        for ((path, link) in s106Changed) {
+            assertEquals(link.str("to"), PostS6ApprovedDelta.sha(actual.getValue(path)))
+            assertEquals(ledger103.final[path] ?: productBase.getValue(path), link.str("from"))
+            assertEquals(path, path in s106Forbidden, forbidden(path))
+            if (!forbidden(path)) {
+                assertTrue(path, link.str("from") in PostS6ApprovedDelta.NO_KRX_REVIEWED)
+                assertFalse(PostS6ApprovedDelta.CORE_EXCEPTIONS.any { it.path == path && it.unitId == "S10-6" })
+                for (bytes in listOf(sources103.getValue(path), actual.getValue(path))) {
+                    assertFalse(path, Regex("(?i)krx").containsMatchIn(PostS6ApprovedDelta.codeAndStrings(bytes.toString(Charsets.UTF_8))))
+                }
+            }
+        }
+        for ((path, hash) in s106Added) {
+            assertEquals(hash, PostS6ApprovedDelta.sha(actual.getValue(path)))
+            assertFalse(path in sources103)
+            assertEquals(path, path in s106AddedForbidden, forbidden(path))
+            assertFalse(path, Regex("(?i)krx").containsMatchIn(PostS6ApprovedDelta.codeAndStrings(actual.getValue(path).toString(Charsets.UTF_8))))
+        }
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger103, sources103))
+    }
+
+    @Test fun S106_F02_pinFailsFirstForEveryChangedTail() {
+        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        assertEquals(emptyList<String>(), errorsRaw(text, PostS6ApprovedDelta.APPROVED_SHA256))
+        val start = text.lastIndexOf("\"id\": \"S10-6\"")
+        assertTrue(start >= 0)
+        val prefix = text.take(start)
+        val tail = text.drop(start)
+        for (value in listOf("S10-6", PostS6ApprovedDelta.S106_PARENT, expected106.str("approval_record_sha256")) + s106Changed.keys +
+            s106Added.keys + s106Changed.values.flatMap { listOf(it.str("from"), it.str("to")) } + s106Added.values) {
+            assertTrue(value in tail)
+            assertEquals("approval-pin", errorsRaw(prefix + tail.replace(value, someHash), PostS6ApprovedDelta.APPROVED_SHA256).first())
+        }
+        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", PostS6ApprovedDelta.APPROVED_SHA256))
+    }
+
+    @Test fun S106_pathExceptionsBindTheirRecordTheExactParentAndLink() {
+        val last = expected106
+        val rules = PostS6ApprovedDelta.CORE_EXCEPTIONS.filter { it.unitId == "S10-6" }
+        assertEquals(s106Forbidden, rules.associate { it.path to it.approvalRecordSha256 })
+        fun validate(tail: JsonObject) = errors(json103.with("units", JsonArray(json103.getValue("units").jsonArray + tail)))
+        assertEquals(emptyList<String>(), validate(last))
+        // The appendix approves its listed paths only: the Gate's exact link carried onto an out-of-list forbidden path is
+        // refused by the path check itself (a from mismatch may be reported as well).
+        val outside = base + "MainActivity.kt"
+        val gateLink = s106Changed.getValue(base + "admission/DeletionGate.kt")
+        assertTrue("forbidden $outside" in validate(last.with("changed",
+            JsonObject(last.getValue("changed").jsonObject + (outside to gateLink)))))
+        val actual = PostS6ApprovedDelta.actualSources()
+        for (rule in rules) {
+            val entry = s106Changed.getValue(rule.path)
+            assertEquals(listOf(entry.str("from"), entry.str("to"), PostS6ApprovedDelta.S106_PARENT), listOf(rule.from, rule.to, rule.sourceParent))
+            for (bytes in listOf(sources103.getValue(rule.path), actual.getValue(rule.path))) {
+                assertEquals("the KRX lines are unchanged", rule.krxLinesSha256, PostS6ApprovedDelta.krxLinesSha256(bytes.toString(Charsets.UTF_8)))
+            }
+            for (field in listOf("from", "to")) {
+                val changed = last.getValue("changed").jsonObject.with(rule.path, entry.with(field, JsonPrimitive(someHash)))
+                assertTrue("forbidden ${rule.path}" in validate(last.with("changed", changed)))
+            }
+            for (changed in listOf(last.with("id", JsonPrimitive("S10-other")), last.with("source_parent", JsonPrimitive(s91Parent)),
+                last.with("approval_record_sha256", JsonPrimitive(s104Decision)))) {
+                assertTrue("forbidden ${rule.path}" in validate(changed))
+            }
+        }
+        val added = PostS6ApprovedDelta.ADDED_EXCEPTIONS.filter { it.unitId == "S10-6" }
+        assertEquals(s106AddedForbidden, added.map { it.path }.toSet())
+        for (rule in added) {
+            assertEquals(s104Decision, rule.approvalRecordSha256)
+            assertEquals(s106Added.getValue(rule.path), rule.to)
+            assertTrue(rule.matches("S10-6", last, rule.path, rule.to, false))
+            assertFalse(rule.matches("S10-6", last, rule.path, rule.to, true))
+            assertFalse(rule.matches("S10-5", last, rule.path, rule.to, false))
+            assertFalse(rule.matches("S10-6", last, rule.path, someHash, false))
+            assertFalse(rule.copy(approvalRecordSha256 = last.str("approval_record_sha256")).matches("S10-6", last, rule.path, rule.to, false))
+        }
+        // The appendix is S10-6's own: the same record under the earlier unit is refused.
+        val earlier = PostS6ApprovedDelta.ADDED_EXCEPTIONS.single { it.unitId == "S10-5" }
+        assertTrue(earlier.matches("S10-5", expected105, earlier.path, earlier.to, false))
+        assertFalse(earlier.copy(approvalRecordSha256 = PostS6ApprovedDelta.S106_APPENDIX)
+            .matches("S10-5", expected105, earlier.path, earlier.to, false))
+    }
+
     private val s103Parent = "c2d0c4ed04792611a18846a17e8fe29a285f972c"
     private val s103Changed get() = mapOf(
         base + "domain/model/NewsItem.kt" to changedEntry(
@@ -4291,7 +4686,7 @@ class PostS6ApprovedDeltaContractTest {
         checkNotNull(ledger)
     }
     private val sources105 by lazy {
-        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        val files = sources103.toMutableMap()
         fun restore(path: String, edits: MutableList<String>.() -> Unit) {
             val link = s103Changed.getValue(base + path)
             val bytes = files.getValue(base + path)
@@ -4343,16 +4738,16 @@ class PostS6ApprovedDeltaContractTest {
         .with("added", JsonObject(emptyMap()))
 
     @Test fun S103_F01_exactNewsSuccessorsAndLedger() {
-        val latest = Json.parseToJsonElement(PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)).jsonObject
+        val latest = json103
         assertEquals(json105.with("units", JsonArray(json105.getValue("units").jsonArray + expected103)), latest)
         assertEquals(expected103, latest.getValue("units").jsonArray.last())
-        val ledger = PostS6ApprovedDelta.ledger()
+        val ledger = ledger103
         assertEquals(ledger105.original + (s103Changed.keys - ledger105.original.keys).associateWith { s103Changed.getValue(it).str("from") },
             ledger.original)
         assertEquals(ledger105.final + s103Changed.mapValues { it.value.str("to") }, ledger.final)
         assertEquals(ledger105.lastFrom + s103Changed.mapValues { it.value.str("from") }, ledger.lastFrom)
         assertEquals(ledger105.added, ledger.added)
-        val actual = PostS6ApprovedDelta.actualSources()
+        val actual = sources103
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
         for ((path, link) in s103Changed) {
             assertEquals(link.str("to"), PostS6ApprovedDelta.sha(actual.getValue(path)))
@@ -4366,13 +4761,13 @@ class PostS6ApprovedDeltaContractTest {
         }
         assertFalse(PostS6ApprovedDelta.CORE_EXCEPTIONS.any { it.unitId == "S10-3" })
         assertFalse(PostS6ApprovedDelta.ADDED_EXCEPTIONS.any { it.unitId == "S10-3" })
-        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(PostS6ApprovedDelta.raw()))
+        assertEquals(pin103, PostS6ApprovedDelta.sha(raw103))
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger105, sources105))
     }
 
     @Test fun S103_F02_pinFailsFirstForEveryChangedTail() {
-        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
-        assertEquals(emptyList<String>(), errorsRaw(text, PostS6ApprovedDelta.APPROVED_SHA256))
+        val text = raw103.toString(Charsets.UTF_8)
+        assertEquals(emptyList<String>(), errorsRaw(text, pin103))
         val start = text.lastIndexOf("\"id\": \"S10-3\"")
         assertTrue(start >= 0)
         val prefix = text.take(start)
@@ -4380,8 +4775,8 @@ class PostS6ApprovedDeltaContractTest {
         for (value in listOf("S10-3", s103Parent, expected103.str("approval_record_sha256")) + s103Changed.keys +
             s103Changed.values.flatMap { listOf(it.str("from"), it.str("to")) }) {
             assertTrue(value in tail)
-            assertEquals("approval-pin", errorsRaw(prefix + tail.replace(value, someHash), PostS6ApprovedDelta.APPROVED_SHA256).first())
+            assertEquals("approval-pin", errorsRaw(prefix + tail.replace(value, someHash), pin103).first())
         }
-        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", PostS6ApprovedDelta.APPROVED_SHA256))
+        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", pin103))
     }
 }

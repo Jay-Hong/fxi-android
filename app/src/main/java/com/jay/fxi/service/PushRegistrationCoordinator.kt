@@ -103,6 +103,11 @@ internal class PushRegistrationCoordinator(
         suspend fun cancelUnsent(gate: DeletionGate, hold: DeletionGate.Hold, owner: AuthIdentityFence,
                                  read: suspend () -> com.jay.fxi.data.entitlements.DeletionSnapshot): Boolean =
             gate.cancelUnsentHold(hold, owner, read)
+
+        /** S10-6: the same cancellation with the writer's ordered publication, as a running installation reflects it. */
+        suspend fun cancelUnsentPublished(gate: DeletionGate, hold: DeletionGate.Hold, owner: AuthIdentityFence,
+                                          read: suspend () -> Pair<com.jay.fxi.data.entitlements.DeletionSnapshot, Long>): Boolean =
+            gate.cancelUnsentHeld(hold, owner, read)
     }
 
     private val gate = DeletionGate.process

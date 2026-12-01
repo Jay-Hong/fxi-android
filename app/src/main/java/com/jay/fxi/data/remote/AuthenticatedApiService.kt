@@ -467,6 +467,21 @@ class AuthenticatedApiClient internal constructor(
             .preserve(AuthenticatedEndpoint.DELETE_USER)
             .asUnit()
 
+    /** S10-6: the credential for one saved account-deletion attempt (see [AuthenticatedTransport.captureDeletionSnapshot]). */
+    internal suspend fun captureDeletionSnapshot(attempt: com.jay.fxi.admission.DeletionGate.SendAttempt): AuthSnapshot =
+        transport.captureDeletionSnapshot(attempt)
+
+    /** S10-6: that attempt's one DELETE /api/user/me. Only the status code is kept; bodies are closed here. */
+    internal suspend fun deleteUserForDeletion(
+        snapshot: AuthSnapshot,
+        send: com.jay.fxi.admission.DeletionGate.DeletionSend
+    ): Int {
+        val response = transport.executeDeletion(snapshot, send) { service.deleteUser(it) }
+        response.body()?.close()
+        response.errorBody()?.close()
+        return response.code()
+    }
+
     /**
      * Reads the entitlement envelope.
      *

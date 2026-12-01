@@ -4,6 +4,7 @@ import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.remote.TopicGrantToken
 import com.jay.fxi.domain.model.TopicRejectionReason
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -18,6 +19,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertNull
@@ -129,7 +131,8 @@ class PremiumAccessCoordinatorTest {
         /** The live auth fence the coordinator reads. Signed out unless a test says otherwise. */
         live: () -> AuthIdentityFence? = { null },
         beforeRejectionRecheckArmed: suspend () -> Unit = {},
-        orders: AccessOrderSequence = AccessOrderSequence()
+        orders: AccessOrderSequence = AccessOrderSequence(),
+        jitter: ProbeJitter = ProbeJitter.None
     ) = PremiumAccessCoordinator(
         source = source,
         store = store,
@@ -139,7 +142,7 @@ class PremiumAccessCoordinatorTest {
         clock = { testScheduler.currentTime },
         // Exact nominal delays. Production spreads them; a test that cannot pin the spread
         // cannot assert when a tick fired.
-        jitter = ProbeJitter.None,
+        jitter = jitter,
         liveFence = live,
         beforeRejectionRecheckArmed = beforeRejectionRecheckArmed,
         orders = orders
@@ -819,6 +822,315 @@ class PremiumAccessCoordinatorTest {
         // One query at t=0 sets a 30s floor; the 2s and 7s and 17s ticks are all inside it.
         assertEquals(listOf(0L), firedAt)
         processJob.cancel()
+    }
+
+    @Test
+    fun aBoundProbeBlockedByRetryAfter_doesNotLeaveAPremiumRetry() = runTest {
+        try {
+            for (retireBinding in listOf(true, false)) {
+                val store = FakeStore(ids())
+                val fence = ownerFence(OWNER)
+                val starts = mutableListOf<Pair<Long, QueryOrigin>>()
+                val sends = mutableListOf<Long>()
+                var ordinarySends = 0
+                // The first answer's live identity lookup is unavailable. Its Retry-After
+                // leaves an ordinary demand at the strength of the original IF_STALE query.
+                val source = FakeSource(identity = null) { fresh ->
+                    if (fresh) {
+                        sends += testScheduler.currentTime
+                        answer(EntitlementsOutcome.StableActive(krxVisible = false))
+                    } else if (++ordinarySends == 1) {
+                        answer(EntitlementsOutcome.Indeterminate(IndeterminateReason.TRANSIENT, retryAfterSeconds = 30L))
+                    } else {
+                        answer(EntitlementsOutcome.StableInactive(krxVisible = false))
+                    }
+                }
+                var nextTickAt: Long? = null
+                val coordinator = build(
+                    store,
+                    source,
+                    live = { fence },
+                    jitter = ProbeJitter { index, nominal ->
+                        if (index == 1) nextTickAt = testScheduler.currentTime + nominal
+                        nominal
+                    }
+                )
+                coordinator.onQueryStartedForTest = { _, at, origin, intent, _ ->
+                    if (intent == RefreshIntent.FORCE_PREMIUM) starts += at to origin
+                }
+                coordinator.onIdentityChanged(fence)
+                coordinator.refresh(RefreshIntent.IF_STALE)
+                assertEquals(RefreshIntent.IF_STALE, coordinator.recheckDiagnostics().owedIntent)
+                source.identity = EntitlementsIdentity(OWNER, 1L)
+
+                advanceTimeBy(29_000L)
+                runCurrent()
+                assertEquals(1, ordinarySends)
+                var current = true
+                val secondTickAt = testScheduler.currentTime + 2_000L
+                coordinator.onLocalPremiumSignal(EmptyCoroutineContext) { current }
+                runCurrent()
+                assertEquals("the first tick was consumed inside the floor", secondTickAt, nextTickAt)
+                assertEquals("FORCE_PREMIUM starts inside the floor", 0, starts.size)
+                assertEquals("FORCE_PREMIUM sends inside the floor", 0, sends.size)
+
+                if (retireBinding) current = false
+                advanceTimeBy(2_000L)
+                runCurrent()
+
+                val expected = if (retireBinding) emptyList() else listOf(secondTickAt)
+                assertEquals("FORCE_PREMIUM starts after the floor", expected.map { it to QueryOrigin.CALLER }, starts)
+                assertEquals("FORCE_PREMIUM sends after the floor", expected, sends)
+                assertEquals("the ordinary retry still ran", 2, ordinarySends)
+                advanceUntilIdle()
+                assertEquals("no later old-signal starts", expected.size, starts.size)
+                assertEquals("no later old-signal sends", expected.size, sends.size)
+            }
+        } finally {
+            processJob.cancel()
+        }
+    }
+
+    @Test
+    fun aProbeLossHeldByAFailedRead_appliesOnlyWhileItsBindingIsCurrent() = runTest {
+        try {
+            for (retireBinding in listOf(true, false)) {
+                val store = FakeStore(ids())
+                val fence = ownerFence(OWNER)
+                val recoverRead = CompletableDeferred<Unit>()
+                var sends = 0
+                val source = FakeSource { fresh ->
+                    assertTrue("the loss came from a probe query", fresh)
+                    sends += 1
+                    store.failNextLoad = true
+                    store.blockNextLoadOn = recoverRead
+                    answer(EntitlementsOutcome.PremiumRequired)
+                }
+                val coordinator = build(store, source, live = { fence })
+                coordinator.onIdentityChanged(fence)
+                // Give the loss an epoch to retire while leaving the probe eligible to run.
+                store.markMayContainData(premium = true, krx = false)
+                val before = store.record.fence()
+                val stateBefore = coordinator.state.value
+                val generationBefore = coordinator.accessSnapshot.facts.decisionGeneration
+                var current = true
+                coordinator.onLocalPremiumSignal(EmptyCoroutineContext) { current }
+                runCurrent()
+
+                assertEquals(1, sends)
+                assertTrue(
+                    "the failed decision read left a loss candidate",
+                    TopicAccessBlock.LOSS_CANDIDATE in coordinator.accessSnapshot.facts.userBlocks
+                )
+                assertNull("the recovery load entered its barrier", store.blockNextLoadOn)
+                assertEquals(stateBefore, coordinator.state.value)
+                assertEquals(0, store.rotations)
+
+                if (retireBinding) current = false
+                recoverRead.complete(Unit)
+                runCurrent()
+
+                assertEquals(0, coordinator.heldLossCandidateCount())
+                assertEquals(1, sends)
+                val expectedLosses = if (retireBinding) 0 else 1
+                assertEquals(
+                    "authoritative loss publications",
+                    expectedLosses.toLong(),
+                    coordinator.accessSnapshot.facts.decisionGeneration - generationBefore
+                )
+                assertEquals("epoch rotations", expectedLosses, store.rotations)
+                if (retireBinding) {
+                    assertEquals(stateBefore, coordinator.state.value)
+                    assertEquals(before, store.record.fence())
+                } else {
+                    assertEquals(PremiumAccessState.Rejected, coordinator.state.value.state)
+                    assertNotEquals(before.userAccessEpoch, store.record.userAccessEpoch)
+                }
+            }
+        } finally {
+            processJob.cancel()
+        }
+    }
+
+    /**
+     * Sol r8: a bound probe's answer that asks to be asked again later leaves that to the probe's own remaining ticks. Only the
+     * floor is recorded; the shared schedule is not armed with it, so once the binding ends nothing more starts or is sent.
+     */
+    @Test
+    fun aBoundProbeAnsweredPending_leavesItsRetryToItsOwnTicks() = runTest {
+        try {
+            for (retireBinding in listOf(true, false)) {
+                val store = FakeStore(ids())
+                val fence = ownerFence(OWNER)
+                val starts = mutableListOf<Pair<Long, QueryOrigin>>()
+                val sends = mutableListOf<Long>()
+                var ordinarySends = 0
+                val source = FakeSource { fresh ->
+                    if (fresh) sends += testScheduler.currentTime else ordinarySends += 1
+                    answer(EntitlementsOutcome.Pending(krxVisible = false, retryAfterSeconds = 30))
+                }
+                val coordinator = build(store, source, live = { fence })
+                coordinator.onQueryStartedForTest = { _, at, origin, intent, _ ->
+                    if (intent == RefreshIntent.FORCE_PREMIUM) starts += at to origin
+                }
+                coordinator.onIdentityChanged(fence)
+                runCurrent()
+                val signalledAt = testScheduler.currentTime
+                var current = true
+                coordinator.onLocalPremiumSignal(EmptyCoroutineContext) { current }
+                runCurrent()
+                assertEquals("premise: the first tick started once", listOf(signalledAt to QueryOrigin.CALLER), starts)
+                assertEquals("premise: and sent once", listOf(signalledAt), sends)
+
+                // The answer is settled; the binding ends inside its 30 s floor (a deletion hold and reopen, the same uid).
+                if (retireBinding) current = false
+                advanceUntilIdle()
+
+                // The ticks at +2, +7 and +17 s fall inside the floor. The one at +37 s runs only for a current binding.
+                val expected = if (retireBinding) listOf(signalledAt) else listOf(signalledAt, signalledAt + 37_000L)
+                assertEquals("FORCE_PREMIUM starts", expected.map { it to QueryOrigin.CALLER }, starts)
+                assertEquals("FORCE_PREMIUM sends", expected, sends)
+                assertEquals("no ordinary query", 0, ordinarySends)
+            }
+        } finally {
+            processJob.cancel()
+        }
+    }
+
+    /**
+     * Sol r8: a bound probe's answer held back because the live identity could not be read is retried by the probe's own
+     * remaining ticks, not by the shared schedule, so once the binding ends nothing more starts or is sent.
+     */
+    @Test
+    fun aBoundProbeAnswerHeldBackForItsLiveIdentity_leavesItsRetryToItsOwnTicks() = runTest {
+        try {
+            for (retireBinding in listOf(true, false)) {
+                val store = FakeStore(ids())
+                val fence = ownerFence(OWNER)
+                val starts = mutableListOf<Pair<Long, QueryOrigin>>()
+                val sends = mutableListOf<Long>()
+                var ordinarySends = 0
+                lateinit var source: FakeSource
+                source = FakeSource { fresh ->
+                    if (fresh) sends += testScheduler.currentTime else ordinarySends += 1
+                    // The first answer's live identity lookup finds no credential.
+                    if (sends.size == 1) source.identity = null
+                    answer(EntitlementsOutcome.StableInactive(krxVisible = false))
+                }
+                val coordinator = build(store, source, live = { fence })
+                coordinator.onQueryStartedForTest = { _, at, origin, intent, _ ->
+                    if (intent == RefreshIntent.FORCE_PREMIUM) starts += at to origin
+                }
+                coordinator.onIdentityChanged(fence)
+                runCurrent()
+                val stateBefore = coordinator.state.value
+                val signalledAt = testScheduler.currentTime
+                var current = true
+                coordinator.onLocalPremiumSignal(EmptyCoroutineContext) { current }
+                runCurrent()
+                assertEquals("premise: the first tick started once", listOf(signalledAt to QueryOrigin.CALLER), starts)
+                assertEquals("premise: and sent once", listOf(signalledAt), sends)
+                assertEquals("premise: its answer was held back, not decided", stateBefore, coordinator.state.value)
+                source.identity = EntitlementsIdentity(OWNER, 1L)
+
+                if (retireBinding) current = false
+                advanceUntilIdle()
+
+                // The tick at +2 s falls inside the default 5 s floor; +7, +17 and +37 s run only for a current binding.
+                val expected = if (retireBinding) {
+                    listOf(signalledAt)
+                } else {
+                    listOf(signalledAt, signalledAt + 7_000L, signalledAt + 17_000L, signalledAt + 37_000L)
+                }
+                assertEquals("FORCE_PREMIUM starts", expected.map { it to QueryOrigin.CALLER }, starts)
+                assertEquals("FORCE_PREMIUM sends", expected, sends)
+                assertEquals("no ordinary query", 0, ordinarySends)
+            }
+        } finally {
+            processJob.cancel()
+        }
+    }
+
+    /**
+     * Sol r9: a bound probe's query can reach the topic re-approval. Its tick reads the state before another query confirms
+     * premium and a refusal is reported, and on the production dispatcher's other thread only reaches [refresh] after both.
+     * Started here through [refresh] with the binding predicate, the path a tick takes once its state check has passed. The
+     * re-approval checks the transaction's binding after its last suspended read.
+     */
+    @Test
+    fun aBoundProbesReapproval_issuesNothingOnceItsBindingEndsDuringTheLastRead() = runTest {
+        try {
+            for (retireBinding in listOf(true, false)) {
+                val store = FakeStore(ids())
+                var fetchGate: CompletableDeferred<Unit>? = null
+                val source = FakeSource { _ ->
+                    fetchGate?.let { gate -> fetchGate = null; gate.await() }
+                    answer(EntitlementsOutcome.StableActive(krxVisible = false))
+                }
+                val coordinator = build(store, source)
+                coordinator.onIdentityChanged(ownerFence(OWNER))
+                coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+                advanceUntilIdle()
+                assertEquals(PremiumAccessState.PremiumConfirmed, coordinator.state.value.state)
+                val grant = coordinator.issuedGrant()
+
+                // The session reports a premium refusal of the grant; the coordinator has not taken it over yet.
+                val reservation = coordinator.reserveRejection(grant, PREMIUM_REFUSAL)
+                // The bound query starts after that report and before the refusal's floor exists. Its answer is held.
+                var boundOrder: Long? = null
+                coordinator.onQueryStartedForTest = { order, _, _, intent, _ ->
+                    if (intent == RefreshIntent.FORCE_PREMIUM) boundOrder = order
+                }
+                val heldFetch = CompletableDeferred<Unit>()
+                fetchGate = heldFetch
+                var current = true
+                val bound = launch { coordinator.refresh(RefreshIntent.FORCE_PREMIUM, requireProbeCurrent = { current }) }
+                runCurrent()
+                val started = checkNotNull(boundOrder) { "premise: the bound query started" }
+                assertTrue("premise: it started after the report", started > reservation.order)
+                assertNull("premise: its fetch is held", fetchGate)
+
+                // Taken over while the live identity cannot be read: the refusal stands with its 5 s floor; so does the grant.
+                source.identity = null
+                coordinator.onTopicRejected(reservation)
+                source.identity = EntitlementsIdentity(OWNER, 1L)
+                assertEquals("premise: the grant stands", grant, coordinator.accessSnapshot.facts.token)
+                assertNotNull("premise: the refusal is on the grant", coordinator.rejectionView(grant).latestCurrent)
+
+                // The answer arrives. The apply's identity read is parked, then the re-approval's store read.
+                val firstRead = CompletableDeferred<Unit>()
+                source.identityGate = firstRead
+                heldFetch.complete(Unit)
+                runCurrent()
+                assertNull("premise: the apply's identity read is parked", source.identityGate)
+                val lastRead = CompletableDeferred<Unit>()
+                store.blockNextLoadOn = lastRead
+                firstRead.complete(Unit)
+                runCurrent()
+                assertNull("premise: the re-approval's store read is parked", store.blockNextLoadOn)
+                assertEquals("premise: nothing rotated yet", grant, coordinator.accessSnapshot.facts.token)
+
+                // The binding ends during that read: the Firebase fence and the stored context are unchanged.
+                if (retireBinding) current = false
+                lastRead.complete(Unit)
+                // Asserted before virtual time moves, so the refusal's own scheduled re-query cannot be what answers.
+                runCurrent()
+                assertTrue("the bound query finished", bound.isCompleted)
+
+                if (retireBinding) {
+                    assertEquals("a retired binding's answer re-approved", grant, coordinator.accessSnapshot.facts.token)
+                    assertNotNull("the refusal is kept", coordinator.rejectionView(grant).latestCurrent)
+                } else {
+                    val reapproved = checkNotNull(coordinator.accessSnapshot.facts.token)
+                    assertNotEquals("the current binding's answer re-approves", grant, reapproved)
+                    val cause = coordinator.topicGrantResult().cause as TopicGrantCause.RefusalReapproval
+                    assertEquals(grant, cause.from)
+                    assertEquals("re-approved by the bound query", started, cause.queryOrder)
+                }
+            }
+        } finally {
+            processJob.cancel()
+        }
     }
 
     @Test

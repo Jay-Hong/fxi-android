@@ -1,15 +1,19 @@
 package com.jay.fxi.data.remote
 
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthIdentity
 import com.jay.fxi.data.auth.AuthIdentityChangedException
+import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthSnapshot
 import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.auth.AuthTokenSource
+import com.jay.fxi.data.entitlements.DeletionSnapshot
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -241,6 +245,76 @@ class AuthenticatedTransportTest {
             assertEquals(0, server.requestCount)
         } finally {
             server.shutdown()
+        }
+    }
+
+    @Test
+    fun permitSendCheckGuardsTheFirstReadAnd401ReplayAtTheNetworkBoundary() = runTest {
+        for (retireBeforeSend in listOf(1, 2, null)) {
+            val source = FakeAuthTokenSource()
+            val provider = AuthTokenProvider(source, backgroundScope, AccessOrderSequence())
+            val transport = AuthenticatedTransport(provider, admitted = { true })
+            val gate = DeletionGate().apply { restored(DeletionSnapshot.Empty) }
+            val gateState = gate.state.value
+            val fence = checkNotNull(provider.currentIdentityFence())
+            var current = true
+            val permit = checkNotNull(gate.capture()).forOwner(fence).withSendCheck { current }
+            val attempted = mutableListOf<String?>()
+            val client = OkHttpClient.Builder()
+                .retryOnConnectionFailure(false)
+                .addInterceptor(AuthSnapshotInterceptor(provider))
+                .addNetworkInterceptor { chain ->
+                    val request = chain.request()
+                    assertSame(permit, request.tag(DeletionGate.Permit::class.java))
+                    assertEquals(fence, request.tag(AuthIdentityFence::class.java))
+                    attempted += request.header("Authorization")
+                    // executeBound has admitted this attempt. Change only the predicate just
+                    // before TopicUseNetworkInterceptor checks the permit for the actual send.
+                    if (attempted.size == retireBeforeSend) current = false
+                    chain.proceed(request)
+                }
+                .addNetworkInterceptor(TopicUseNetworkInterceptor(provider))
+                .build()
+            val server = MockWebServer()
+            server.enqueue(MockResponse().setResponseCode(401))
+            server.enqueue(MockResponse().setResponseCode(200))
+            server.start()
+            try {
+                val result = runCatching {
+                    withContext(permit) {
+                        val snapshot = transport.captureSnapshot()
+                        transport.executeRead<Unit>(snapshot) { tag ->
+                            val request = Request.Builder()
+                                .url(server.url("/protected"))
+                                .tag(AuthRequestTag::class.java, tag)
+                                .build()
+                            client.newCall(request).execute().use { wire ->
+                                if (wire.isSuccessful) Response.success(Unit)
+                                else errorResponse(wire.code, "expired")
+                            }
+                        }
+                    }
+                }
+
+                val expectedSends = if (retireBeforeSend == null) 2 else retireBeforeSend - 1
+                assertEquals("HTTP sends when retiring before send $retireBeforeSend", expectedSends, server.requestCount)
+                assertEquals(
+                    listOf("Bearer old-token", "Bearer fresh-token").take(retireBeforeSend ?: 2),
+                    attempted
+                )
+                assertEquals(if (retireBeforeSend == 1) 0 else 1, source.forceRefreshCount)
+                assertEquals(gateState, gate.state.value)
+                assertTrue(permit.current())
+                assertEquals(fence, provider.currentIdentityFence())
+                if (retireBeforeSend == null) {
+                    assertEquals(200, result.getOrThrow().code())
+                } else {
+                    val failure = result.exceptionOrNull()
+                    assertTrue("expected DeletionGate.Refused, got $failure", failure is DeletionGate.Refused)
+                }
+            } finally {
+                server.shutdown()
+            }
         }
     }
 

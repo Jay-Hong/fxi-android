@@ -80,6 +80,20 @@ internal object DeletionFileSerializer : Serializer<DeletionFile> {
 
 private fun fileStorage(file: File): Storage<DeletionFile> = FileStorage(DeletionFileSerializer) { file }
 
+/** One confirmed publication and its process-wide order. Every gate reflection carries the pair it was given. */
+internal data class DeletionPublication(val snapshot: DeletionSnapshot, val sequence: Long)
+
+/**
+ * Receives the publication made inside the writer's serial section by the store call it wraps. Installed in the
+ * caller's coroutine context, so the existing call signatures are unchanged; a call that publishes nothing leaves
+ * the previous publication of the process.
+ */
+internal class DeletionPublicationSink : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<DeletionPublicationSink>
+    @Volatile var last: DeletionPublication? = null
+        internal set
+}
+
 internal class DeletionRecordStore(
     private val noBackupRoot: () -> File,
     private val admission: DeletionProjection,
@@ -88,6 +102,10 @@ internal class DeletionRecordStore(
     companion object {
         private val mutex = Mutex()
         private var processOwner: DeletionRecordStore? = null
+
+        // Guarded by [mutex]: the order of every publication made in this process.
+        private var sequence = 0L
+        private var lastPublication = DeletionPublication(DeletionSnapshot.Closed, 0)
 
         @Synchronized
         fun forInstallation(context: Context, admission: DeletionProjection): DeletionRecordStore {
@@ -99,6 +117,19 @@ internal class DeletionRecordStore(
             val app = context.applicationContext
             return openInstallation(app, admission).also { processOwner = it }
         }
+
+        /**
+         * A failure before the writer could run (the installation's store could not be opened): published in order, like
+         * the writer's own failures, so every gate reflection stays sequenced.
+         */
+        internal suspend fun publishUnavailable(admission: DeletionProjection?): DeletionPublication =
+            withContext(Dispatchers.IO) {
+                mutex.withLock {
+                    sequence = Math.addExact(sequence, 1L)
+                    admission?.publishConfirmed(DeletionSnapshot.IoFailure)
+                    DeletionPublication(DeletionSnapshot.IoFailure, sequence).also { lastPublication = it }
+                }
+            }
 
         internal fun openInstallation(
             context: Context,
@@ -127,33 +158,68 @@ internal class DeletionRecordStore(
     }
 
     private fun publish(file: DeletionFile) {
-        admission.publishConfirmed(file.record?.let { DeletionSnapshot.Active(it) } ?: DeletionSnapshot.Empty)
+        publishLocked(file.record?.let { DeletionSnapshot.Active(it) } ?: DeletionSnapshot.Empty)
     }
 
-    private suspend fun <T> serialized(block: suspend () -> T): T? = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            try {
-                block()
-            } catch (bad: CorruptionException) {
-                admission.publishConfirmed(DeletionSnapshot.Corrupt(bad.message ?: "invalid deletion file"))
-                null
-            } catch (failure: IOException) {
-                admission.publishConfirmed(DeletionSnapshot.IoFailure)
-                null
-            } catch (failure: java.nio.file.DirectoryIteratorException) {
-                admission.publishConfirmed(DeletionSnapshot.IoFailure)
-                null
-            } catch (failure: SecurityException) {
-                admission.publishConfirmed(DeletionSnapshot.IoFailure)
-                null
-            } catch (cancelled: CancellationException) {
-                admission.publishConfirmed(DeletionSnapshot.IoFailure)
-                throw cancelled
-            } catch (failure: RuntimeException) {
-                admission.publishConfirmed(DeletionSnapshot.IoFailure)
-                throw failure
+    /** Called with [mutex] held: the projection and the ordered publication move together. */
+    private fun publishLocked(snapshot: DeletionSnapshot) {
+        sequence = Math.addExact(sequence, 1L)
+        admission.publishConfirmed(snapshot)
+        lastPublication = DeletionPublication(snapshot, sequence)
+    }
+
+    private suspend fun <T> serialized(block: suspend () -> T): T? {
+        val sink = kotlinx.coroutines.currentCoroutineContext()[DeletionPublicationSink]
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                try {
+                    block()
+                } catch (bad: CorruptionException) {
+                    publishLocked(DeletionSnapshot.Corrupt(bad.message ?: "invalid deletion file"))
+                    null
+                } catch (failure: IOException) {
+                    publishLocked(DeletionSnapshot.IoFailure)
+                    null
+                } catch (failure: java.nio.file.DirectoryIteratorException) {
+                    publishLocked(DeletionSnapshot.IoFailure)
+                    null
+                } catch (failure: SecurityException) {
+                    publishLocked(DeletionSnapshot.IoFailure)
+                    null
+                } catch (cancelled: CancellationException) {
+                    publishLocked(DeletionSnapshot.IoFailure)
+                    throw cancelled
+                } catch (failure: RuntimeException) {
+                    publishLocked(DeletionSnapshot.IoFailure)
+                    throw failure
+                } finally {
+                    sink?.last = lastPublication
+                }
             }
         }
+    }
+
+    /**
+     * A read whose result and gate reflection are one ordered publication, failures included: the caller decides on
+     * [DeletionPublication.snapshot], never on a projection read afterwards.
+     */
+    internal suspend fun readPublished(): DeletionPublication {
+        val sink = DeletionPublicationSink()
+        try {
+            withContext(sink) { read() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: RuntimeException) {
+            // The writer published the failure in order before rethrowing; the sink holds it.
+        }
+        return sink.last ?: publishUnavailable(admission)
+    }
+
+    /** Runs [call] and returns its value with the publication its own serial section made (or the latest one). */
+    internal suspend fun <T> published(call: suspend DeletionRecordStore.() -> T): Pair<T, DeletionPublication> {
+        val sink = DeletionPublicationSink()
+        val value = withContext(sink) { call() }
+        return value to checkNotNull(sink.last)
     }
 
     suspend fun read(): DeletionSnapshot {
@@ -190,16 +256,44 @@ internal class DeletionRecordStore(
         }
     }
 
+    /** The S10-4/S10-5 isolated seed: a fresh operation, or the owner's existing record. */
     suspend fun begin(owner: AuthIdentityFence): DeletionRecord? = update { active ->
         if (active != null) active to active.takeIf { it.ownerUid == owner.uid }
-        else {
-            val now = System.currentTimeMillis()
-            val record = DeletionRecord(owner.uid, owner.authGeneration, UUID.randomUUID().toString(),
-                DeletionPhase.REQUESTING_SERVER, 1, now, now, owner.uid, AuthObservation.OWNER, false, null,
-                0, owner.authGeneration, 0, false, null, null)
-            record to record
+        else newRecord(owner, UUID.randomUUID().toString()).let { it to it }
+    }
+
+    /**
+     * S10-6: the operation reserved before the first suspension. An empty file gets exactly that operation; the same
+     * owner's unsent request of that operation is returned as it is (a re-read after an uncertain save joins it); any
+     * other record — another UID, the same UID's other operation, or a request already marked sending — is refused.
+     */
+    suspend fun begin(owner: AuthIdentityFence, operationId: String): DeletionRecord? {
+        require(UUID.fromString(operationId).toString() == operationId)
+        return update { active ->
+            when {
+                active == null -> newRecord(owner, operationId).let { it to it }
+                active.ownerUid == owner.uid && active.operationId == operationId &&
+                    active.phase == DeletionPhase.REQUESTING_SERVER && active.serverAttempt == 0L -> active to active
+                else -> active to null
+            }
         }
     }
+
+    private fun newRecord(owner: AuthIdentityFence, operationId: String): DeletionRecord {
+        val now = System.currentTimeMillis()
+        return DeletionRecord(owner.uid, owner.authGeneration, operationId,
+            DeletionPhase.REQUESTING_SERVER, 1, now, now, owner.uid, AuthObservation.OWNER, false, null,
+            0, owner.authGeneration, 0, false, null, null)
+    }
+
+    /**
+     * The finalizer's one write: the exact FIREBASE_DELETED record (UID, operation and revision) becomes empty. Any
+     * other current record — a later revision, another operation or phase — is left as it is.
+     */
+    suspend fun finalizeEmpty(expected: DeletionRecord): Boolean = update { current ->
+        val clear = current == expected && expected.phase == DeletionPhase.FIREBASE_DELETED
+        (if (clear) null else current) to clear
+    } == true
 
     private suspend fun advance(expected: DeletionRecord, change: (DeletionRecord) -> DeletionRecord?): DeletionRecord? =
         update { current ->
