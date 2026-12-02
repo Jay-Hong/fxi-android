@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "83aea94a0adb5cfd1847704e55a9fc6d5619096dea4572baead52ca8a26857f6"
+    const val APPROVED_SHA256 = "319b83a627a62585cc72b94e3ae45af441340e09f2d2cf799802e37c24dcbcd7"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -119,6 +119,10 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "16c70a58612eb218e256cba9af338503783325070e52dcdef80ecd410a6b9dca", // P3i-2: CacheService.kt
+        "7f9af54c77279d2f7c36a187eba40f14195f072b9e8c45b11a15d31a31cd16c5", // P3i-2: GraphCacheMigration.kt
+        "406880ab25ebfdc0ab2263e1180731698521697bf21a40b7a95178c939e1ac58", // P3i-2: LastBankSelectionMigration.kt
+        "6768b018b58cb809a9d3c30a34d6ffb617dcc23739755c7e3f5da59f709972d8", // P3i-2: RatesCacheMigration.kt
         "6a96f3e97c5affcbab3a1d005b8ab993349e16cc6d0644c73426765e6c468092", // S10-7: AuthViewModel.kt
         "dc307960d21fa48f7e0ca450fefc0cc59447c2d1fd7541e0f8c00c018e12f11c", // S10-7: FreeSnapshotRoute.kt
         "45df86ccc37fb7892c39de8b6aef220056a1d0a4c59bad3d73e14ace0d38af9a", // S10-7: FreeSnapshotScreen.kt
@@ -264,6 +268,8 @@ internal object PostS6ApprovedDelta {
     /** P3i-1's parent, the S10-8 land commit, and its scope decision (R4c/S10/p3i/decision_p3i1_s6_added_krx.r1.md). */
     internal const val P3I1_PARENT = "3ee378447f51956a40269177414b3ca6b9e67f3b"
     internal const val P3I1_DECISION = "75690094c9475a39b35dda6bfd43563d28ad375d0a19c8abd026c62fc37530b8"
+    internal const val P3I2_PARENT = "e33e2752e03fed813007f88758f2c2623cd7dc3b"
+    internal const val P3I2_DECISION = "1811801098db731f2998f79402526a9ec9048b92a5e8620327ab3ede474af053"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

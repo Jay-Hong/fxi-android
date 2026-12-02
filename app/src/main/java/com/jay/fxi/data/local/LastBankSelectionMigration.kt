@@ -2,6 +2,7 @@ package com.jay.fxi.data.local
 
 import android.content.Context
 import android.util.Log
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -21,6 +22,9 @@ internal class LastBankSelectionMigration(
     private val deleteLegacy: suspend () -> Unit
 ) {
     private val mutex = Mutex()
+
+    internal suspend fun settleLastBank(cache: CacheService.RetiredKeys, cause: PurgeCause, ready: suspend () -> Boolean) =
+        mutex.withLock { journal.settleCutover(LegacyMigrationTarget.LAST_BANK_SELECTION, cause, ready, cache::removeBanks) }
 
     suspend fun run() = mutex.withLock {
         val target = LegacyMigrationTarget.LAST_BANK_SELECTION

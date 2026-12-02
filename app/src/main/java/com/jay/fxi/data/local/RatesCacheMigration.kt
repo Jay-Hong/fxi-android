@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -31,6 +32,9 @@ internal class RatesCacheMigration(
     private val deleteLegacy: suspend () -> Unit
 ) {
     private val mutex = Mutex()
+
+    internal suspend fun settleRates(cache: CacheService.RetiredKeys, cause: PurgeCause, ready: suspend () -> Boolean) =
+        mutex.withLock { journal.settleCutover(LegacyMigrationTarget.RATES_CACHE, cause, ready, cache::removeRates) }
 
     /** [cutover] is the new store's commit and the consumer switch; it runs at most until it has once returned. */
     suspend fun run(cutover: suspend () -> Unit) = mutex.withLock {

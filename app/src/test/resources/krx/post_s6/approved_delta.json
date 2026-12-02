@@ -939,6 +939,33 @@
       "added": {
         "src/main/java/com/jay/fxi/data/entitlements/purge/PurgeSettlementEngine.kt": "ddb010bc315e84c4c6023646df6e59585956feb1f6167d3990e9138f086b9e91"
       }
+    },
+    {
+      "id": "P3i-2",
+      "source_parent": "e33e2752e03fed813007f88758f2c2623cd7dc3b",
+      "approval_record_sha256": "1811801098db731f2998f79402526a9ec9048b92a5e8620327ab3ede474af053",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/local/CacheService.kt": {
+          "from": "16c70a58612eb218e256cba9af338503783325070e52dcdef80ecd410a6b9dca",
+          "to": "02820fd4c0b411a46160a8ff19f573b7d970165ed85a43c33fe82e8832113ef3"
+        },
+        "src/main/java/com/jay/fxi/data/local/GraphCacheMigration.kt": {
+          "from": "7f9af54c77279d2f7c36a187eba40f14195f072b9e8c45b11a15d31a31cd16c5",
+          "to": "35e9424af960b6a9f61c1bcc519573bdb6e5ce0e03f249e8d2451397749fe2cf"
+        },
+        "src/main/java/com/jay/fxi/data/local/LastBankSelectionMigration.kt": {
+          "from": "406880ab25ebfdc0ab2263e1180731698521697bf21a40b7a95178c939e1ac58",
+          "to": "a63aa30e498729f2fbc5062fd2f8d1b66a4511c76af5eb4ca997cc1909d6af88"
+        },
+        "src/main/java/com/jay/fxi/data/local/RatesCacheMigration.kt": {
+          "from": "6768b018b58cb809a9d3c30a34d6ffb617dcc23739755c7e3f5da59f709972d8",
+          "to": "534ad86ef6239b92500b3feb3b02a6f40004bc5b2d25a41fe1b91e9e4ef37c15"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/data/local/CutoverSettlement.kt": "2add4ed40d37e0fb72775e67e2a6ed134d23a6995e8611ed550dd632540ed13f",
+        "src/main/java/com/jay/fxi/data/local/NewsCacheRetention.kt": "c7b346f517deec2f71e79e3634ddb0bbed424564a9219456fd011a8a8ae46d3d"
+      }
     }
   ]
 }

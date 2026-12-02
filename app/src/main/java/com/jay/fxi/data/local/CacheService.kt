@@ -43,6 +43,28 @@ class CacheService @Inject constructor(
         private const val NEWS_CACHE_FILE = "news_cache.json"
     }
 
+    /** Key-scoped operations over the service's existing store. Each sweep verifies its committed edit. */
+    internal class RetiredKeys(private val store: DataStore<Preferences>) {
+        suspend fun removeRates() =
+            removeAndVerify { it == LegacyRateCacheKeys.RATES.name || it == LegacyRateCacheKeys.RATES_TIMESTAMP.name }
+
+        suspend fun removeBanks() =
+            removeAndVerify { it.startsWith(KEY_LAST_BANK_PREFIX) }
+
+        private suspend fun removeAndVerify(matches: (String) -> Boolean): Boolean {
+            var removed = false
+            store.edit { preferences ->
+                val keys = preferences.asMap().keys.filter { matches(it.name) }
+                removed = keys.isNotEmpty()
+                keys.forEach { preferences.remove(it) }
+            }
+            check(store.data.first().asMap().keys.none { matches(it.name) }) { "Legacy cache keys remain after removal" }
+            return removed
+        }
+    }
+
+    internal val retiredKeys get() = RetiredKeys(context.dataStore)
+
     /** Deletes only retired rate keys through this service's existing fxi_cache instance. */
     internal suspend fun deleteRetiredRateKeys() = deleteLegacyRateKeys(context.dataStore)
 

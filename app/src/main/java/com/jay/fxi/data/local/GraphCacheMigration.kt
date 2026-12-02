@@ -1,5 +1,6 @@
 package com.jay.fxi.data.local
 
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -86,6 +87,16 @@ internal class GraphCacheMigration(
         }
     }
 
+    internal suspend fun settleGraph(target: LegacyMigrationTarget, cause: PurgeCause, ready: suspend () -> Boolean) =
+        mutex.withLock {
+            require(target in TARGETS)
+            journal.settleCutover(target, cause, ready) {
+                val result = sweep(target, verifyDirectory = true)
+                result.requireClean(target)
+                result.deleted.isNotEmpty()
+            }
+        }
+
     private suspend fun migrate(target: LegacyMigrationTarget) {
         when (journal.stage(target)) {
             null -> {
@@ -118,24 +129,35 @@ internal class GraphCacheMigration(
         if (!clean) throw IllegalStateException("Legacy ${target.key} not removed: $this")
     }
 
-    private fun sweep(target: LegacyMigrationTarget): GraphLegacySweep {
+    private fun sweep(target: LegacyMigrationTarget, verifyDirectory: Boolean = false): GraphLegacySweep {
         val dir = if (target == LegacyMigrationTarget.GRAPH_CACHE_FILES) filesDir else File(filesDir, DATASTORE_DIR)
         val matches: (String) -> Boolean = if (target == LegacyMigrationTarget.GRAPH_CACHE_FILES) {
             { it.startsWith(CACHE_PREFIX) && it.endsWith(CACHE_SUFFIX) }
         } else {
             { it == PREFERENCES_BASE || it.startsWith("$PREFERENCES_BASE.") }
         }
-        if (!dir.exists()) return GraphLegacySweep()
-        val present = dir.listFiles() ?: return GraphLegacySweep(unreadableDir = dir.path)
+        if (!verifyDirectory && !dir.exists()) return GraphLegacySweep()
+        fun list(): Array<File>? {
+            dir.listFiles()?.let { return it }
+            if (verifyDirectory && confirmedMissing(dir)) return emptyArray()
+            return null
+        }
+        val present = list() ?: return GraphLegacySweep(unreadableDir = dir.path)
         val deleted = mutableListOf<String>()
         val refused = mutableListOf<String>()
         present.filter { matches(it.name) }.forEach { file ->
             // A directory under a legacy name is not the legacy file; deleting it, or into it, is not this sweep's to do.
             if (file.isDirectory || !delete(file)) refused += file.name else deleted += file.name
         }
-        val remaining = dir.listFiles()?.map { it.name }?.filter(matches)
+        val remaining = list()?.map { it.name }?.filter(matches)
             ?: return GraphLegacySweep(deleted, refused, dir.path)
         return GraphLegacySweep(deleted, (refused + remaining).distinct())
+    }
+
+    private fun confirmedMissing(dir: File): Boolean {
+        val parent = dir.absoluteFile.parentFile ?: return false
+        val siblings = parent.list() ?: return dir != filesDir && parent == filesDir && confirmedMissing(filesDir)
+        return dir.name !in siblings
     }
 
     private companion object {
