@@ -19,7 +19,8 @@ import org.junit.Test
  * opened for; the app's own sign-out ends on the journey identity through the bound port. Same ledger and setup as S10-6.
  *
  * D1 entry, policy and return; D3 cancels and the two positive paths; D4 another account and the overlap with preview and
- * paywall. D2 (permission and rating rows per caller) is the component test S107SettingsPolicyTest.
+ * paywall. D2 (permission and rating rows per caller) is the component test S107SettingsPolicyTest. S10-8 adds D5: one system
+ * Back at a time takes only the top layer (plan record `s10_8_plan.agreed.record.r1.md`).
  */
 class S107FreeSettingsJourneyTest {
     private val run = E5dJourneyRun()
@@ -240,6 +241,59 @@ class S107FreeSettingsJourneyTest {
         SystemClock.sleep(2_000)
         assertTrue("no settings after signing in again", !shown(SETTINGS_MAIN_MARKER) && !shown("계정"))
         assertTrue("no confirmation after signing in again", !shown(LOGOUT_QUESTION))
+    }
+
+    /**
+     * S10-8 (plan `s10_8_plan.codex.r1.from_log.md` §3): one system Back at a time takes only the top layer. In the sign-out
+     * confirmation it takes the dialog only and leaves the same owner's profile; on the settings' main page it closes the
+     * settings and leaves the free page where it was, its bank preview entry expanded, with neither a preview nor a paywall
+     * open; in a preview sheet with the keyboard closed it takes the sheet only, opening neither the settings nor a paywall.
+     */
+    @Test fun s108D5oneSystemBackTakesOnlyTheTopLayer() {
+        preview.choose(other = "달러", target = "엔화")
+        revealPreviewOpen()
+        val before = run.onScreen(By.res(E5dJourneyPreview.OPEN)).single().visibleBounds.top
+
+        openFreeProfile()
+        run.tapText("로그아웃")
+        run.waitText(LOGOUT_QUESTION)
+        run.device.pressBack()
+        run.waitGoneText(LOGOUT_QUESTION)
+        SystemClock.sleep(1_000)
+        assertTrue("Back took the dialog only: the profile is still shown", shown("계정") && shown("로그아웃"))
+        assertEquals("the same owner after the dialog's Back", OWNER, inspect().optString("fenceUid"))
+
+        run.onScreen(By.desc("뒤로")).first().click()
+        run.waitText(SETTINGS_MAIN_MARKER)
+        run.device.pressBack()
+        run.waitGoneText(SETTINGS_MAIN_MARKER)
+        SystemClock.sleep(1_000)
+        assertEquals("Back on the settings left the page in its place", before,
+            run.onScreen(By.res(E5dJourneyPreview.OPEN)).single().visibleBounds.top)
+        assertTrue("no preview after the settings' Back", preview.sheetOrNull() == null)
+        assertTrue("no paywall after the settings' Back", !preview.paywallShown())
+
+        preview.pageShown("엔화")
+        run.reveal(E5dJourneyPreview.OPEN).click()
+        preview.sheet()
+        run.waitText(E5dJourneyPreview.CTA_TEXT)
+        assertTrue("premise: the keyboard is closed in the sheet", !imeShown())
+        run.device.pressBack()
+        run.waitGoneText(E5dJourneyPreview.CTA_TEXT)
+        preview.sheetGone()
+        SystemClock.sleep(1_000)
+        assertTrue("the preview stayed closed after one Back",
+            !shown(E5dJourneyPreview.CTA_TEXT) && preview.sheetOrNull() == null)
+        assertTrue("no settings after the sheet's Back", !shown(SETTINGS_MAIN_MARKER))
+        assertTrue("no paywall after the sheet's Back", !preview.paywallShown())
+        preview.pageShown("엔화")
+    }
+
+    /** Whether the input method window is shown, from the system's own record (`mInputShown` in `dumpsys input_method`). */
+    private fun imeShown(): Boolean {
+        val dump = run.device.executeShellCommand("dumpsys input_method")
+        val shown = Regex("""mInputShown=(true|false)""").find(dump) ?: error("premise: no mInputShown in dumpsys input_method")
+        return shown.groupValues[1] == "true"
     }
 
     /** No effect of a cancel, checked before the next action: no lock screen, no DELETE, the same owner. */
