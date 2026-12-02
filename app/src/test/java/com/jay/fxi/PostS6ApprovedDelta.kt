@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "14192c8c7aab73003d16c70dd07ccffdf84f846b1a0723042f05d38d1526b19a"
+    const val APPROVED_SHA256 = "83aea94a0adb5cfd1847704e55a9fc6d5619096dea4572baead52ca8a26857f6"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -261,6 +261,9 @@ internal object PostS6ApprovedDelta {
     internal const val S106_PARENT = "85d7a0910476ac3a03a091e887bc9c6d637b8e5f"
     /** S10-7's parent, the S10-6 land commit. A placeholder in the reference tree; the land rebinds it to the real commit. */
     internal const val S107_PARENT = "a86e9d456c926530d142b97f3309cfdeabebbb00"
+    /** P3i-1's parent, the S10-8 land commit, and its scope decision (R4c/S10/p3i/decision_p3i1_s6_added_krx.r1.md). */
+    internal const val P3I1_PARENT = "3ee378447f51956a40269177414b3ca6b9e67f3b"
+    internal const val P3I1_DECISION = "75690094c9475a39b35dda6bfd43563d28ad375d0a19c8abd026c62fc37530b8"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -279,14 +282,22 @@ internal object PostS6ApprovedDelta {
         return manifestRecord == scope && exceptionRecord in decisions
     }
 
+    /**
+     * A forbidden-path addition this ledger may carry, in its one unit only. A null [krxLinesSha256] keeps the KRX-free rule;
+     * a non-null one pins the comment-free KRX lines instead, and only while this addition is the path's last link
+     * (P3i-1 decision `R4c/S10/p3i/decision_p3i1_s6_added_krx.r1.md`: one link, PurgeSettlementEngine.kt).
+     */
     data class AddedException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String,
-        val path: String, val to: String) {
+        val path: String, val to: String, val krxLinesSha256: String? = null) {
         fun matches(id: String, unit: JsonObject, candidate: String, hash: String, existed: Boolean): Boolean =
             !existed && id == unitId && sourceParent == unit.string("source_parent") && candidate == path &&
                 hash == to && approvalMatches(id, unit.string("approval_record_sha256"), approvalRecordSha256)
     }
 
     val ADDED_EXCEPTIONS = setOf(
+        AddedException("P3i-1", P3I1_PARENT, P3I1_DECISION, BASE + "data/entitlements/purge/PurgeSettlementEngine.kt",
+            "ddb010bc315e84c4c6023646df6e59585956feb1f6167d3990e9138f086b9e91",
+            krxLinesSha256 = "0b5b33a769c80a55a53f93911c465d14a83d27d12982db1ea8eefaf4754674f2"),
         AddedException("S10-6", S106_PARENT, S104_DECISION, BASE + "data/auth/FirebaseDeletionAdapter.kt",
             "1fe8b99ddee5d946d83683abd8a3a8e098d45c9cad8c56ec6345a2352c8dec78"),
         AddedException("S10-6", S106_PARENT, S104_DECISION, BASE + "data/entitlements/AccountDeletionCoordinator.kt",
@@ -498,7 +509,9 @@ internal object PostS6ApprovedDelta {
     class Ledger(
         val original: Map<String, String?>,
         val final: Map<String, String>,
-        val lastFrom: Map<String, String?> = original
+        val lastFrom: Map<String, String?> = original,
+        /** Paths whose last link is an addition carrying pinned KRX lines, with that addition's exception. */
+        val lastAddedKrx: Map<String, AddedException> = emptyMap()
     ) {
         val changed: Set<String> get() = original.filterValues { it != null }.keys
         val added: Set<String> get() = original.filterValues { it == null }.keys
@@ -617,6 +630,7 @@ internal object PostS6ApprovedDelta {
         s64b.getValue("added").jsonObject.forEach { (path, hash) -> current[path] = hash.jsonPrimitive.content }
         val original = linkedMapOf<String, String?>()
         val lastFrom = linkedMapOf<String, String?>()
+        val lastAddedKrx = linkedMapOf<String, AddedException>()
         val ids = mutableSetOf<String>()
         for ((index, element) in units.withIndex()) {
             val unit = element as? JsonObject ?: run { out += "unit-$index not an object"; null } ?: continue
@@ -648,19 +662,22 @@ internal object PostS6ApprovedDelta {
                 if (from !in NO_KRX_REVIEWED && coreException(id, unit, path, e) == null) out += "krx-before-unreviewed $path"
                 if (!original.containsKey(path)) original[path] = before
                 lastFrom[path] = from
+                lastAddedKrx.remove(path)
                 current[path] = to
             }
             for ((path, hash) in added) {
                 val h = (hash as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
                 if (!h.matches(HEX64)) { out += "hash-form $path"; continue }
                 if (path in current) out += "added-existing $path"
+                val addedRule = ADDED_EXCEPTIONS.singleOrNull { it.matches(id, unit, path, h, path in current) }
+                if (addedRule?.krxLinesSha256 != null) lastAddedKrx[path] = addedRule
                 if (!original.containsKey(path)) original[path] = null
                 lastFrom[path] = null
                 current[path] = h
             }
         }
         if (out.isNotEmpty()) return out to null
-        return out to Ledger(original, original.keys.associateWith { current.getValue(it) }, lastFrom)
+        return out to Ledger(original, original.keys.associateWith { current.getValue(it) }, lastFrom, lastAddedKrx.toMap())
     }
 
     /** Error codes for the actual sources against [ledger]: every approved path present, regular, at its final bytes, with its comment-free KRX lines pinned when its last link is a core exception and no KRX reference outside comments otherwise. */
@@ -676,9 +693,14 @@ internal object PostS6ApprovedDelta {
             val text = bytes.toString(Charsets.UTF_8)
             // parse validates every unit and predecessor; only the last exact pair gets its pinned KRX lines.
             val core = CORE_EXCEPTIONS.firstOrNull { it.path == path && ledger.lastFrom[path] == it.from && want == it.to }
-            if (core != null) {
-                if (krxLinesSha256(text) != core.krxLinesSha256) out += "core-krx-lines $path"
-            } else if (KRX.containsMatchIn(codeAndStrings(text))) out += "krx-reference $path"
+            val addedPin = ledger.lastAddedKrx[path]?.takeIf {
+                path in ledger.lastFrom && ledger.lastFrom[path] == null && it.path == path && it.to == want
+            }?.krxLinesSha256
+            when {
+                core != null -> if (krxLinesSha256(text) != core.krxLinesSha256) out += "core-krx-lines $path"
+                addedPin != null -> if (krxLinesSha256(text) != addedPin) out += "added-krx-lines $path"
+                KRX.containsMatchIn(codeAndStrings(text)) -> out += "krx-reference $path"
+            }
         }
         return out
     }

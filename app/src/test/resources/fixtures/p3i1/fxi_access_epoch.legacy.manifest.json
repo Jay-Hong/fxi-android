@@ -1,0 +1,123 @@
+{
+ "label": "운영 writer가 JVM 실제 파일 store에 기록한 4필드 journal 파일 — 가상 UID·epoch만 사용, 배포본 아님",
+ "scope": "P3i-1 R4 구버전 입력(일곱 제어 키 부재 + 4필드 journal 원문·순서). 미증명: 실제 앱 첫 실행·중단·재시작·fresh 승인 전체 업그레이드(계획서 동결 후 17번, P3-i 순서 6)",
+ "source_commit": "3ee378447f51956a40269177414b3ca6b9e67f3b",
+ "writer": {
+  "path": "app/src/main/java/com/jay/fxi/data/entitlements/DataStoreAccessEpochStore.kt",
+  "sha256": "e351c4da9442753aab7f4f22213e547a70277240898b2d6edb29d8d67c910db9",
+  "line_shape": "write(record) → PendingPurge.encode(): owner|userEpoch|krxEpoch|scopes(정렬), 행 구분 LF"
+ },
+ "transitions": {
+  "path": "app/src/main/java/com/jay/fxi/data/entitlements/AccessEpochStore.kt",
+  "sha256": "99b30f7f09d2ea48eab90bb0db89acd0039d69b2007938fd91f286af37d13caa"
+ },
+ "generator": {
+  "file": "P3i1LegacyFixtureGeneratorTest.kt",
+  "sha256": "37a606794cb941d3d9bc3036b427026b692f9707590b6f11d9a04e51f1c793b7",
+  "committed": false,
+  "app_source_changes": "none (3ee37844 트리에 이 시험 파일 하나만 추가; 실행 전후 status 기록)",
+  "factory": "PreferenceDataStoreFactory.create(corruptionHandler = accessEpochCorruptionHandler(ids), produceFile) — 운영 preferencesDataStore 위임이 쓰는 공개 factory, datastore 1.1.7",
+  "run": "./gradlew --no-daemon :app:testDebugUnitTest --tests com.jay.fxi.data.entitlements.P3i1LegacyFixtureGeneratorTest (2026-12-02 13:43:20–13:47:26 KST, rc 0, tests=1 failures=0)"
+ },
+ "minted_ids_in_order": [
+  "00000000-0000-4000-8000-00000000c001",
+  "00000000-0000-4000-8000-00000000a001",
+  "00000000-0000-4000-8000-00000000a002",
+  "00000000-0000-4000-8000-00000000c002"
+ ],
+ "steps": [
+  "1 beginRotation(rotateUser=false, rotateKrx=true) — 빈 store: 행 0 |||CAPABILITY, krx epoch c001 발급",
+  "2 bindOwner(\"p3i1-fixture-uid-a\") — 이전 owner·marker 없음: 회전 없이 ensureNamespace가 user epoch a001 발급",
+  "3 beginRotation(rotateUser=true, rotateKrx=true) — 행 1 uid-a|a001|c001|CAPABILITY,USER, a002·c002 발급",
+  "4 load() 뒤 store scope 취소(close), 닫힌 파일 복사"
+ ],
+ "raw_file": {
+  "name": "fxi_access_epoch.legacy.preferences_pb",
+  "bytes": 372,
+  "sha256": "c57d76f8f5fba592c0767db754edf722fe6314b0f2cddf4cd425624c658afce6"
+ },
+ "independent_decode": {
+  "tool": "R4c/S10/tools/p3i1_prefs_decode.r1.py",
+  "tool_sha256": "abeb88c6752bbc9d78d9194339a0ed49d4e014bfd557f45b72891ad252a788a6",
+  "positive_control": "fixtures/v122/fxi_cache.v122.preferences_pb → 354 bytes, d91a05a9…, 4 keys (manifest와 일치)",
+  "entries_in_file_order": [
+   {
+    "key": "krx_capability_epoch",
+    "type": "string",
+    "value": "00000000-0000-4000-8000-00000000c002"
+   },
+   {
+    "key": "may_contain_premium_data",
+    "type": "boolean",
+    "value": false
+   },
+   {
+    "key": "may_contain_krx_data",
+    "type": "boolean",
+    "value": false
+   },
+   {
+    "key": "pending_purge_journal",
+    "type": "string",
+    "value": "|||CAPABILITY\np3i1-fixture-uid-a|00000000-0000-4000-8000-00000000a001|00000000-0000-4000-8000-00000000c001|CAPABILITY,USER"
+   },
+   {
+    "key": "owner_uid",
+    "type": "string",
+    "value": "p3i1-fixture-uid-a"
+   },
+   {
+    "key": "user_access_epoch",
+    "type": "string",
+    "value": "00000000-0000-4000-8000-00000000a002"
+   }
+  ]
+ },
+ "control_keys_absent": [
+  "control_schema",
+  "seal_v1",
+  "demand_v1",
+  "hold_v1",
+  "recovery_intent_v1",
+  "command_evidence_v2",
+  "scope_fence_v2"
+ ],
+ "journal_lines": [
+  {
+   "index": 0,
+   "raw": "|||CAPABILITY",
+   "fields": 4,
+   "owner_uid": null,
+   "user_access_epoch": null,
+   "krx_capability_epoch": null,
+   "scopes": [
+    "CAPABILITY"
+   ]
+  },
+  {
+   "index": 1,
+   "raw": "p3i1-fixture-uid-a|00000000-0000-4000-8000-00000000a001|00000000-0000-4000-8000-00000000c001|CAPABILITY,USER",
+   "fields": 4,
+   "owner_uid": "p3i1-fixture-uid-a",
+   "user_access_epoch": "00000000-0000-4000-8000-00000000a001",
+   "krx_capability_epoch": "00000000-0000-4000-8000-00000000c001",
+   "scopes": [
+    "CAPABILITY",
+    "USER"
+   ]
+  }
+ ],
+ "recovery_coverage": {
+  "current_namespace": {
+   "owner_uid": "p3i1-fixture-uid-a",
+   "user_access_epoch": "00000000-0000-4000-8000-00000000a002",
+   "krx_capability_epoch": "00000000-0000-4000-8000-00000000c002"
+  },
+  "line_0": "CAPABILITY를 덮는다 — RecoverSchemaAbsentLegacy.covers: owner null 허용, 행 epoch null = 불명이므로 덮음",
+  "line_1": "어느 축도 덮지 않는다 — epoch a001/c001 ≠ 현재 a002/c002",
+  "expected_missing": [
+   "USER"
+  ],
+  "note": "행 0의 owner는 '같은 옛 owner'가 아니라 불명(null)이다. 운영 API로는 owner A와 null epoch를 함께 가진 행을 만들 수 없다(bindOwner가 두 epoch를 발급). 원문 사후 편집·epoch 재사용 0."
+ }
+}
