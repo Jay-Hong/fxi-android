@@ -159,7 +159,7 @@ class S6KrxDesiredProducerContractTest {
                     r.start(visible=true,open=false)
                     if (visible) {
                         val watermark = r.runtimeReadWatermark()
-                        r.publishOnWorker(false)
+                        r.publishFromDriver(false)
                         val target = r.snapshot.revision
                         r.bridgeWorkerRuntime("runtime read false publication target=$target",watermark) {
                             synchronized(r.world.reads) { r.world.reads.drop(watermark).any { it.revision >= target && !it.facts.capabilityAllowed } }

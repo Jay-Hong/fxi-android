@@ -427,6 +427,28 @@ internal class S6Krx4Rig(test: TestScope, val id: String, val subcase: String,
         }
         wire.deliver(ack.toString()); world.drain()
     }
+    // Driver preparation only. A grant pull may own the PAC mutex on the test dispatcher.
+    fun publishFromDriver(visible: Boolean) {
+        val worker = checkNotNull(publicationWorker)
+        val revision = snapshot.revision
+        val virtualAt = world.clock.nowMillis()
+
+        runBlocking {
+            withTimeout(5_000) {
+                val publication = async(worker) { world.publish(visible) }
+                while (!publication.isCompleted) {
+                    world.drain()
+                    withContext(worker) { }
+                }
+                publication.await()
+                withContext(worker) { }
+            }
+        }
+
+        pre("driver publication leaves virtual clock unchanged", world.clock.nowMillis() == virtualAt)
+        pre("worker publication completed revision=$revision -> ${snapshot.revision}", snapshot.revision > revision)
+    }
+
     fun publishOnWorker(visible: Boolean) {
         val worker = checkNotNull(publicationWorker)
         val revision = snapshot.revision
