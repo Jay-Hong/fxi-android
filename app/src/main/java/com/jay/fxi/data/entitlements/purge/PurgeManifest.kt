@@ -82,9 +82,8 @@ data class PurgeTarget(
  * The list also holds process-memory targets, which are not storage surfaces: the test's source
  * walk cannot see them, so it pins them by name.
  *
- * The S3 topic last-known store is classified as `DERIVED_HERE`, but its deletion adapter is not
- * wired. A user-axis purge therefore remains Deferred until that adapter exists; see
- * [com.jay.fxi.data.entitlements.purge.ManifestScopePurger].
+ * The topic, graph disk and recorder adapters have a dormant registration. Both production
+ * axes still use the placeholder and leave the journal entry deferred.
  */
 object PurgeManifest {
 
@@ -217,7 +216,7 @@ object PurgeManifest {
             classification = PurgeClassification.DERIVED_HERE,
             scopes = setOf(PurgeScope.USER),
             owner = "S3",
-            note = "FX/Tether/DXY display seeds per UID and user epoch; deletion adapter TODO(S3-R2), so purge remains Deferred"
+            note = "FX/Tether/DXY display seeds per UID and user epoch; adapter registration is dormant and the production purger remains Deferred"
         ),
         PurgeTarget(
             id = "prefs:alert_prefs",

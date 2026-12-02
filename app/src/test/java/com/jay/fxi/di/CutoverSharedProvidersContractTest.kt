@@ -630,7 +630,7 @@ class CutoverSharedProvidersContractTest {
             stripped.mapValues { (_, text) ->
                 Regex("""(?<!class )\b(DeletionAdmissionStore|BackupableUserIntentStore|FileGraphV2DiskStore)\s*\(""").findAll(text).count()
             }.filterValues { it > 0 })
-        // The dormant classes that take them are constructed nowhere in production, their own files included, and carry no binding.
+        // Pin constructor sites for each consumer, including both components in the dormant disk adapter registration.
         // S4 CUT-CC4b: the process graph builder constructs the admission and the cache ports, once each, inside build().
         // S4 CUT-CC5-2: and, in its holder factory, one selection session per holder.
         // S7-c: the bank history's production wiring constructs one more admission over the same shared store.
@@ -640,6 +640,7 @@ class CutoverSharedProvidersContractTest {
             val expected = when (type) {
                 "GraphProtectedAdmission" -> mapOf(main("data/graph/ProcessGraphBuilder.kt") to 1, main("ui/alert/BankHistoryEntry.kt") to 1,
                     main("data/alerts/AlertSettingsAccess.kt") to 1, main("data/alerts/ComparisonAlertSettingsOwner.kt") to 1)
+                "GraphV2PurgeAdapter" -> mapOf(main("data/entitlements/purge/DerivedHereAdapters.kt") to 2)
                 "GraphV2CachePorts", "GraphSeriesSelectionSession" -> mapOf(main("data/graph/ProcessGraphBuilder.kt") to 1)
                 else -> emptyMap()
             }

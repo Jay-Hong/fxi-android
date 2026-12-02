@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "319b83a627a62585cc72b94e3ae45af441340e09f2d2cf799802e37c24dcbcd7"
+    const val APPROVED_SHA256 = "ca1bb674a99570cfbb1aa630131b57963ffd86236dbc0670d1a6ed8c3b0764e8"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -270,6 +270,9 @@ internal object PostS6ApprovedDelta {
     internal const val P3I1_DECISION = "75690094c9475a39b35dda6bfd43563d28ad375d0a19c8abd026c62fc37530b8"
     internal const val P3I2_PARENT = "e33e2752e03fed813007f88758f2c2623cd7dc3b"
     internal const val P3I2_DECISION = "1811801098db731f2998f79402526a9ec9048b92a5e8620327ab3ede474af053"
+    // P3i-3 design agreement K4 (R4c/S10/p3i/p3i3_design.agreed.record.r1.md).
+    internal const val P3I3_PARENT = "7cccafd2ac3e5acd65e1ce0966cdd1bb36942466"
+    internal const val P3I3_DECISION = "aeaafd9542f01f46f383b7a041200ff53dd3de06f6e5ecc04b4f2851f3fb69c9"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -301,6 +304,9 @@ internal object PostS6ApprovedDelta {
     }
 
     val ADDED_EXCEPTIONS = setOf(
+        AddedException("P3i-3", P3I3_PARENT, P3I3_DECISION, BASE + "data/entitlements/purge/DerivedHereAdapters.kt",
+            "66b666e8a9e2f934c49d5c0ea6a38adfe64c9b93110708917729883ec99bae11",
+            krxLinesSha256 = "3d9b9dea2fd4cf05ad93f7dff168c10f916fdcd60b66b9282b8f1382470b1e58"),
         AddedException("P3i-1", P3I1_PARENT, P3I1_DECISION, BASE + "data/entitlements/purge/PurgeSettlementEngine.kt",
             "ddb010bc315e84c4c6023646df6e59585956feb1f6167d3990e9138f086b9e91",
             krxLinesSha256 = "0b5b33a769c80a55a53f93911c465d14a83d27d12982db1ea8eefaf4754674f2"),
@@ -321,6 +327,14 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("P3i-3", P3I3_PARENT, P3I3_DECISION, BASE + "data/entitlements/purge/PurgeManifest.kt",
+            "40a2dcf92bfe6710cd0cf652957f11d016ab36133d25cb2d465bd7db6af19dc6",
+            "5401f578256f4cade294c18d0a8578819e067e6e07ad2ca310bd0a22c92e2920",
+            "fae192d5611381d98365749407ccf3b6e9482717a72bf023c688d92effbd8b96"),
+        CoreException("P3i-3", P3I3_PARENT, P3I3_DECISION, BASE + "data/remote/TopicSessionCoordinator.kt",
+            "318580988673345564a64ea08480256d57a7074c8574e1686519ec935c1736ff",
+            "aacc1f52e4d42b8912f4348465f713657ea70c070fb377d8ea06b2768e5a989a",
+            "690b22bfe66f49caf36fcb7577443c3aa83d7e19deaee6dfbc26015c5497219f"),
         CoreException("S10-6", S106_PARENT, S104_DECISION, BASE + "ui/screen/RootScreen.kt",
             "7bd4d6e36d168759badce84baad552b2aecb2b6406ce592aab626bb640825406",
             "6b401e9fc4a00a42dd7309a59540122684b4617728739dd3814971dbfa27e23d",

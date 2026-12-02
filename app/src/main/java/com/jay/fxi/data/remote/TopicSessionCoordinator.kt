@@ -373,11 +373,13 @@ private sealed interface SessionInput {
     class GraphLossPurge(
         val selects: (GraphDataScope) -> Boolean,
         val retirement: GraphLossRetirement,
-        val reply: CompletableDeferred<Boolean>
+        val reply: CompletableDeferred<GraphLossReceipt>
     ) : SessionInput
 
     data object Stop : SessionInput
 }
+
+internal enum class GraphLossReceipt { Removed, CheckedEmpty, NotHandled }
 
 /**
  * The one owner of a topic session: the socket, what is subscribed on it, and when to open another.
@@ -1578,7 +1580,7 @@ class TopicSessionCoordinator(
     }
 
     /**
-     * A retirement the loop never handles is answered false here, from whatever context undelivers it: one still queued when
+     * A retirement the loop never handles is marked undelivered here, from whatever context undelivers it: one still queued when
      * the loop's ending cancels the channel, or one taken off it while the loop was being cancelled. Nothing else is done
      * there (S4 CUT-CC2a).
      */
@@ -1586,7 +1588,7 @@ class TopicSessionCoordinator(
         capacity = Channel.UNLIMITED,
         onUndeliveredElement = { input ->
             when (input) {
-                is SessionInput.GraphLossPurge -> input.reply.complete(false)
+                is SessionInput.GraphLossPurge -> input.reply.complete(GraphLossReceipt.NotHandled)
                 is SessionInput.KrxReprepare -> input.ready.cancel()
                 else -> Unit
             }
@@ -1820,7 +1822,7 @@ class TopicSessionCoordinator(
                     // the process, and nothing else would close an automatic permit then (S4 CUT-CC2b).
                     publishPermit()
                     // Every ending cancels the queue, not only Stop's close: each input still in it goes to the undelivered
-                    // handler, which answers a retirement false, and a later post is refused instead of held (S4 CUT-CC2a).
+                    // handler, which reports a retirement as undelivered, and a later post is refused instead of held (S4 CUT-CC2a).
                     inputs.cancel()
                 }
             }
@@ -1904,13 +1906,19 @@ class TopicSessionCoordinator(
      * may still run. [selects] must return promptly and must not mutate the ledger or re-enter it, and the loop's own turn must
      * not wait for this answer. Dormant: no production caller until P3-i registers the topic purger.
      */
-    internal suspend fun purgeGraphLoss(selects: (GraphDataScope) -> Boolean, retirement: GraphLossRetirement): Boolean {
+    internal suspend fun purgeGraphLoss(selects: (GraphDataScope) -> Boolean, retirement: GraphLossRetirement): Boolean =
+        purgeGraphLossReceipt(selects, retirement) == GraphLossReceipt.Removed
+
+    internal suspend fun purgeGraphLossReceipt(
+        selects: (GraphDataScope) -> Boolean,
+        retirement: GraphLossRetirement
+    ): GraphLossReceipt {
         val request = SessionInput.GraphLossPurge(
             selects,
             GraphLossRetirement(retirement.retiredScopes.toSet(), retirement.endedUseFloors.toMap()),
             CompletableDeferred()
         )
-        if (!purgeOpen || inputs.trySend(request).isFailure) return false
+        if (!purgeOpen || inputs.trySend(request).isFailure) return GraphLossReceipt.NotHandled
         return request.reply.await()
     }
 
@@ -1923,7 +1931,7 @@ class TopicSessionCoordinator(
     private suspend fun handle(input: SessionInput) {
         if (stopped) {
             // Drained after Stop: answered, not dropped, so no caller waits on a loop that has ended.
-            if (input is SessionInput.GraphLossPurge) input.reply.complete(false)
+            if (input is SessionInput.GraphLossPurge) input.reply.complete(GraphLossReceipt.NotHandled)
             if (input is SessionInput.KrxReprepare) input.ready.cancel()
             return
         }
@@ -3177,7 +3185,7 @@ class TopicSessionCoordinator(
             return
         }
         _graphLoss.value = graphLossLedger.view
-        input.reply.complete(removed)
+        input.reply.complete(if (removed) GraphLossReceipt.Removed else GraphLossReceipt.CheckedEmpty)
     }
 
     private fun purgeKrxGraphLossOnLoop(plan: KrxGraphPurgePlan) {

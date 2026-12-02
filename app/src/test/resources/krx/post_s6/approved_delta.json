@@ -966,6 +966,24 @@
         "src/main/java/com/jay/fxi/data/local/CutoverSettlement.kt": "2add4ed40d37e0fb72775e67e2a6ed134d23a6995e8611ed550dd632540ed13f",
         "src/main/java/com/jay/fxi/data/local/NewsCacheRetention.kt": "c7b346f517deec2f71e79e3634ddb0bbed424564a9219456fd011a8a8ae46d3d"
       }
+    },
+    {
+      "id": "P3i-3",
+      "source_parent": "7cccafd2ac3e5acd65e1ce0966cdd1bb36942466",
+      "approval_record_sha256": "aeaafd9542f01f46f383b7a041200ff53dd3de06f6e5ecc04b4f2851f3fb69c9",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/entitlements/purge/PurgeManifest.kt": {
+          "from": "40a2dcf92bfe6710cd0cf652957f11d016ab36133d25cb2d465bd7db6af19dc6",
+          "to": "5401f578256f4cade294c18d0a8578819e067e6e07ad2ca310bd0a22c92e2920"
+        },
+        "src/main/java/com/jay/fxi/data/remote/TopicSessionCoordinator.kt": {
+          "from": "318580988673345564a64ea08480256d57a7074c8574e1686519ec935c1736ff",
+          "to": "aacc1f52e4d42b8912f4348465f713657ea70c070fb377d8ea06b2768e5a989a"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/data/entitlements/purge/DerivedHereAdapters.kt": "66b666e8a9e2f934c49d5c0ea6a38adfe64c9b93110708917729883ec99bae11"
+      }
     }
   ]
 }
