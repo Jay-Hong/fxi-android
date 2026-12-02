@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "2202da5de8056c218a2b10e52a2b8cc28d235139589c4738166c24c1de8ea71c"
+    const val APPROVED_SHA256 = "14192c8c7aab73003d16c70dd07ccffdf84f846b1a0723042f05d38d1526b19a"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,12 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-7 predecessors at [S107_PARENT] (the S10-6 land), with no KRX reference anywhere, comments included:
+     * - 6a96f3e9… AuthViewModel.kt.
+     * - dc307960… FreeSnapshotRoute.kt.
+     * - 45df86cc… FreeSnapshotScreen.kt.
+     * - 9ab5c15f… SettingsScreen.kt.
+     * - 5bad97a6… SettingsViewModel.kt.
      * S10-6 predecessors at 85d7a091 (S10-3 fix; tools only since 2e7e533b), comment-free text with no KRX reference:
      * - 25d793c1… FXiApplication.kt, no KRX references.
      * - d423d71a… PushRegistrationCoordinator.kt, no KRX references.
@@ -113,6 +119,11 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "6a96f3e97c5affcbab3a1d005b8ab993349e16cc6d0644c73426765e6c468092", // S10-7: AuthViewModel.kt
+        "dc307960d21fa48f7e0ca450fefc0cc59447c2d1fd7541e0f8c00c018e12f11c", // S10-7: FreeSnapshotRoute.kt
+        "45df86ccc37fb7892c39de8b6aef220056a1d0a4c59bad3d73e14ace0d38af9a", // S10-7: FreeSnapshotScreen.kt
+        "9ab5c15f8a78e83f834e3d1837147f5b511522825ef7c7c00dce7555bca7b063", // S10-7: SettingsScreen.kt
+        "5bad97a61b69832c6157b8e616047b46c4072e8ca520497b311349fcd46b25eb", // S10-7: SettingsViewModel.kt
         "25d793c1589ed2cfd2b7b0b4fb156043cdd7584463e3d1dfa3b277611e47bc22", // S10-6: FXiApplication.kt
         "d423d71a6028c2985fa3b06f477060d562fee8549043fa627e7c08e7ed060a98", // S10-6: PushRegistrationCoordinator.kt
         "26eba5b9e456bc50802d51b97285e3aa5b5aa10574446d31cfeb35abc4a3fa9c", // S10-6: SubscriptionManager.kt
@@ -248,6 +259,8 @@ internal object PostS6ApprovedDelta {
 
     internal const val S105_PARENT = "59e04df294e9bbd97c448c322c07afaf5ea7ad07"
     internal const val S106_PARENT = "85d7a0910476ac3a03a091e887bc9c6d637b8e5f"
+    /** S10-7's parent, the S10-6 land commit. A placeholder in the reference tree; the land rebinds it to the real commit. */
+    internal const val S107_PARENT = "a86e9d456c926530d142b97f3309cfdeabebbb00"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

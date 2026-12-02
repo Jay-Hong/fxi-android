@@ -4343,7 +4343,7 @@ class PostS6ApprovedDeltaContractTest {
 
     /** The sources as S10-3 landed them: S10-6's additions removed and each change taken back to its from bytes. */
     private val sources103 by lazy {
-        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        val files = sources106.toMutableMap()
         for ((path, hash) in s106Added) assertEquals(hash, PostS6ApprovedDelta.sha(checkNotNull(files.remove(path)) { "missing $path" }))
         fun restore(path: String, edits: MutableList<String>.() -> Unit) {
             val link = s106Changed.getValue(base + path)
@@ -4561,18 +4561,18 @@ class PostS6ApprovedDeltaContractTest {
         .with("added", JsonObject(s106Added.mapValues { JsonPrimitive(it.value) }))
 
     @Test fun S106_F01_exactManifestLedgerAndSources() {
-        val latest = Json.parseToJsonElement(PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)).jsonObject
+        val latest = json106
         assertEquals(json103.with("units", JsonArray(json103.getValue("units").jsonArray + expected106)), latest)
         assertEquals(expected106, latest.getValue("units").jsonArray.last())
-        val ledger = PostS6ApprovedDelta.ledger()
+        val ledger = ledger106
         assertEquals(ledger103.original + (s106Changed.keys - ledger103.original.keys).associateWith { s106Changed.getValue(it).str("from") } +
             s106Added.keys.associateWith { null }, ledger.original)
         assertEquals(ledger103.final + s106Changed.mapValues { it.value.str("to") } + s106Added, ledger.final)
         assertEquals(ledger103.lastFrom + s106Changed.mapValues { it.value.str("from") } + s106Added.keys.associateWith { null }, ledger.lastFrom)
         assertEquals(ledger103.added + s106Added.keys, ledger.added)
-        val actual = PostS6ApprovedDelta.actualSources()
+        val actual = sources106
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
-        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(PostS6ApprovedDelta.raw()))
+        assertEquals(pin106, PostS6ApprovedDelta.sha(raw106))
         fun forbidden(path: String) = path in PostS6ApprovedDelta.FORBIDDEN_PATHS || PostS6ApprovedDelta.FORBIDDEN_PREFIXES.any { path.startsWith(it) }
         for ((path, link) in s106Changed) {
             assertEquals(link.str("to"), PostS6ApprovedDelta.sha(actual.getValue(path)))
@@ -4596,8 +4596,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun S106_F02_pinFailsFirstForEveryChangedTail() {
-        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
-        assertEquals(emptyList<String>(), errorsRaw(text, PostS6ApprovedDelta.APPROVED_SHA256))
+        val text = raw106.toString(Charsets.UTF_8)
+        assertEquals(emptyList<String>(), errorsRaw(text, pin106))
         val start = text.lastIndexOf("\"id\": \"S10-6\"")
         assertTrue(start >= 0)
         val prefix = text.take(start)
@@ -4605,9 +4605,9 @@ class PostS6ApprovedDeltaContractTest {
         for (value in listOf("S10-6", PostS6ApprovedDelta.S106_PARENT, expected106.str("approval_record_sha256")) + s106Changed.keys +
             s106Added.keys + s106Changed.values.flatMap { listOf(it.str("from"), it.str("to")) } + s106Added.values) {
             assertTrue(value in tail)
-            assertEquals("approval-pin", errorsRaw(prefix + tail.replace(value, someHash), PostS6ApprovedDelta.APPROVED_SHA256).first())
+            assertEquals("approval-pin", errorsRaw(prefix + tail.replace(value, someHash), pin106).first())
         }
-        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", PostS6ApprovedDelta.APPROVED_SHA256))
+        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", pin106))
     }
 
     @Test fun S106_pathExceptionsBindTheirRecordTheExactParentAndLink() {
@@ -4622,7 +4622,7 @@ class PostS6ApprovedDeltaContractTest {
         val gateLink = s106Changed.getValue(base + "admission/DeletionGate.kt")
         assertTrue("forbidden $outside" in validate(last.with("changed",
             JsonObject(last.getValue("changed").jsonObject + (outside to gateLink)))))
-        val actual = PostS6ApprovedDelta.actualSources()
+        val actual = sources106
         for (rule in rules) {
             val entry = s106Changed.getValue(rule.path)
             assertEquals(listOf(entry.str("from"), entry.str("to"), PostS6ApprovedDelta.S106_PARENT), listOf(rule.from, rule.to, rule.sourceParent))
@@ -4778,5 +4778,151 @@ class PostS6ApprovedDeltaContractTest {
             assertEquals("approval-pin", errorsRaw(prefix + tail.replace(value, someHash), pin103).first())
         }
         assertEquals(listOf("approval-pin"), errorsRaw(text + " ", pin103))
+    }
+
+    // --- S10-7: the free settings' entry, policy, owner gate and coordinated deletion; the app's own sign-out port ---------
+    private val s107Changed get() = mapOf(
+        base + "ui/auth/AuthViewModel.kt" to changedEntry(
+            "6a96f3e97c5affcbab3a1d005b8ab993349e16cc6d0644c73426765e6c468092",
+            "a54148623de5d9d2c81e39ba49d8249d8a27ba72592a6815fdfd31a9573a888d"),
+        base + "ui/free/FreeSnapshotRoute.kt" to changedEntry(
+            "dc307960d21fa48f7e0ca450fefc0cc59447c2d1fd7541e0f8c00c018e12f11c",
+            "50837949e8310efa8103b7ae085d5b233eba50b696a1521eb8c3b68dcae0fb8c"),
+        base + "ui/free/FreeSnapshotScreen.kt" to changedEntry(
+            "45df86ccc37fb7892c39de8b6aef220056a1d0a4c59bad3d73e14ace0d38af9a",
+            "56897ea9ee73cd8b0f024c4dc84de65f891253601151a54b3d5532592e011540"),
+        base + "ui/settings/SettingsScreen.kt" to changedEntry(
+            "9ab5c15f8a78e83f834e3d1837147f5b511522825ef7c7c00dce7555bca7b063",
+            "9c19961a2bf7ccbd1408eb9e1a7fb5d1742560735ad5b7a5cdc94fe28cc4764c"),
+        base + "ui/settings/SettingsViewModel.kt" to changedEntry(
+            "5bad97a61b69832c6157b8e616047b46c4072e8ca520497b311349fcd46b25eb",
+            "ab0c6778fc65624c912151059f7a1a730ff77e9e0e58a24870af62449a575894")
+    )
+    private val s107Added get() = mapOf(
+        base + "ui/auth/AuthSdkSignOut.kt" to "53576a32c7f77ca351b9a1355acbe5e15dbc68d4e5338c40c4e2e795890b2a29"
+    )
+    private val pin106 = "2202da5de8056c218a2b10e52a2b8cc28d235139589c4738166c24c1de8ea71c"
+    private val raw106: ByteArray by lazy {
+        (PostS6ApprovedDelta.raw().toString(Charsets.UTF_8).substringBeforeLast(",\n    {\n      \"id\": \"S10-7\"") + "\n  ]\n}\n")
+            .toByteArray().also { assertEquals(pin106, PostS6ApprovedDelta.sha(it)) }
+    }
+    private val json106 by lazy { Json.parseToJsonElement(raw106.toString(Charsets.UTF_8)).jsonObject }
+    private val ledger106 by lazy {
+        val (found, ledger) = PostS6ApprovedDelta.parse(raw106, inventory, s64b, pin106)
+        assertEquals(emptyList<String>(), found)
+        checkNotNull(ledger)
+    }
+
+    /** The sources as S10-6 landed them: S10-7's addition removed and each change taken back to its from bytes. */
+    private val sources106 by lazy {
+        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        for ((path, hash) in s107Added) assertEquals(hash, PostS6ApprovedDelta.sha(checkNotNull(files.remove(path)) { "missing $path" }))
+        fun restore(path: String, edits: MutableList<String>.() -> Unit) {
+            val link = s107Changed.getValue(base + path)
+            val bytes = files.getValue(base + path)
+            assertEquals(link.str("to"), PostS6ApprovedDelta.sha(bytes))
+            files[base + path] = bytes.restoreLines(edits).also { assertEquals(link.str("from"), PostS6ApprovedDelta.sha(it)) }
+        }
+        restore("ui/auth/AuthViewModel.kt") {
+            replaceLines(249, 256)
+            replaceLines(226, 231, "                signOut = { auth.signOut() }")
+            replaceLines(204, 218)
+            replaceLines(56, 59, "    private val premiumAccessCoordinator: PremiumAccessCoordinator")
+        }
+        restore("ui/free/FreeSnapshotRoute.kt") {
+            replaceLines(194, 245, "    FreeSnapshotScreen(", "        state = shown,", "        userInfo = userInfo?.takeIf { it.uid == uid },", "        onSelectTab = viewModel::selectTab,", "        onSelectPeriod = viewModel::selectPeriod,", "        onToggleSeries = viewModel::toggleSeries,", "        onApplyRowPreference = viewModel::applyRowPreference,", "        onSignOut = onSignOut,", "        onSubscribe = onSubscribe,", "        modifier = modifier", "    )")
+            replaceLines(149, 158, "    modifier: Modifier = Modifier")
+            replaceLines(145, 146, "    onSignOut: () -> Unit,")
+            replaceLines(42, 142, "/** Root retains ownership of auth/access and overlays; no premium services are resolved here. */")
+            replaceLines(26, 41)
+            replaceLines(22, 25)
+            replaceLines(17, 18)
+            replaceLines(11, 16)
+            replaceLines(2, 6)
+        }
+        restore("ui/free/FreeSnapshotScreen.kt") {
+            replaceLines(679, 685)
+            replaceLines(159, 162, "            TextButton(onClick = onSignOut) { Text(\"로그아웃\") }")
+            replaceLines(95, 96, "    onSignOut: () -> Unit,")
+            replaceLines(82, 88, "/** Renders sanitized hourly data only. No live tail, request status inference, or premium VM. */")
+            replaceLines(60, 61)
+            replaceLines(40, 42)
+            replaceLines(35, 37)
+        }
+        restore("ui/settings/SettingsScreen.kt") {
+            replaceLines(496, 497, "                    if (serverDeletedButFirebaseFailed) {")
+            replaceLines(472, 483, "                        SectionDivider()", "                        SettingsRow(", "                            icon = Icons.Filled.PersonOff,", "                            iconColor = SecondaryText,", "                            label = \"계정삭제\",", "                            labelColor = SecondaryText,", "                            onClick = { if (!isDeleting) onDeleteAccount() }", "                        )")
+            replaceLines(437, 438, "    onDeleteAccount: () -> Unit")
+            replaceLines(435, 436, "    serverDeletedButFirebaseFailed: Boolean,")
+            replaceLines(356, 360, "        val notificationAction = rememberNotificationPermissionAction()", "        if (notificationAction.needsAction) {")
+            replaceLines(336, 338, "    onNavigatePrivacyPolicy: () -> Unit")
+            replaceLines(310, 313, "                    if (activity != null) {", "                        settingsViewModel.deleteAccount(activity)", "                    }")
+            replaceLines(236, 241, "                        onDeleteAccount = { deleteConfirmStep = 1 }")
+            replaceLines(234, 235, "                        serverDeletedButFirebaseFailed = serverDeletedButFirebaseFailed,")
+            replaceLines(215, 216)
+            replaceLines(172, 174)
+            replaceLines(160, 164)
+            replaceLines(110, 158)
+        }
+        restore("ui/settings/SettingsViewModel.kt") {
+            replaceLines(125, 146)
+        }
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger106, files))
+        files
+    }
+
+    private val expected107 get() = expectedS104.with("id", JsonPrimitive("S10-7"))
+        .with("source_parent", JsonPrimitive(PostS6ApprovedDelta.S107_PARENT))
+        .with("changed", JsonObject(s107Changed))
+        .with("added", JsonObject(s107Added.mapValues { JsonPrimitive(it.value) }))
+
+    @Test fun S107_F01_exactManifestLedgerAndSources() {
+        val latest = Json.parseToJsonElement(PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)).jsonObject
+        assertEquals(json106.with("units", JsonArray(json106.getValue("units").jsonArray + expected107)), latest)
+        assertEquals(expected107, latest.getValue("units").jsonArray.last())
+        val ledger = PostS6ApprovedDelta.ledger()
+        assertEquals(ledger106.original + (s107Changed.keys - ledger106.original.keys).associateWith { s107Changed.getValue(it).str("from") } +
+            s107Added.keys.associateWith { null }, ledger.original)
+        assertEquals(ledger106.final + s107Changed.mapValues { it.value.str("to") } + s107Added, ledger.final)
+        assertEquals(ledger106.lastFrom + s107Changed.mapValues { it.value.str("from") } + s107Added.keys.associateWith { null }, ledger.lastFrom)
+        assertEquals(ledger106.added + s107Added.keys, ledger.added)
+        val actual = PostS6ApprovedDelta.actualSources()
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
+        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(PostS6ApprovedDelta.raw()))
+        fun forbidden(path: String) = path in PostS6ApprovedDelta.FORBIDDEN_PATHS || PostS6ApprovedDelta.FORBIDDEN_PREFIXES.any { path.startsWith(it) }
+        for ((path, link) in s107Changed) {
+            assertEquals(link.str("to"), PostS6ApprovedDelta.sha(actual.getValue(path)))
+            assertEquals(ledger106.final[path] ?: productBase.getValue(path), link.str("from"))
+            assertFalse(path, forbidden(path))
+            assertTrue(path, link.str("from") in PostS6ApprovedDelta.NO_KRX_REVIEWED)
+            assertFalse(path, PostS6ApprovedDelta.CORE_EXCEPTIONS.any { it.path == path })
+            for (bytes in listOf(sources106.getValue(path), actual.getValue(path))) {
+                assertFalse(path, Regex("(?i)krx").containsMatchIn(bytes.toString(Charsets.UTF_8)))
+            }
+        }
+        for ((path, hash) in s107Added) {
+            assertEquals(hash, PostS6ApprovedDelta.sha(actual.getValue(path)))
+            assertFalse(path in sources106)
+            assertFalse(path, forbidden(path))
+            assertFalse(path, Regex("(?i)krx").containsMatchIn(actual.getValue(path).toString(Charsets.UTF_8)))
+        }
+        assertFalse(PostS6ApprovedDelta.CORE_EXCEPTIONS.any { it.unitId == "S10-7" })
+        assertFalse(PostS6ApprovedDelta.ADDED_EXCEPTIONS.any { it.unitId == "S10-7" })
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger106, sources106))
+    }
+
+    @Test fun S107_F02_pinFailsFirstForEveryChangedTail() {
+        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        assertEquals(emptyList<String>(), errorsRaw(text, PostS6ApprovedDelta.APPROVED_SHA256))
+        val start = text.lastIndexOf("\"id\": \"S10-7\"")
+        assertTrue(start >= 0)
+        val prefix = text.take(start)
+        val tail = text.drop(start)
+        for (value in listOf("S10-7", PostS6ApprovedDelta.S107_PARENT, expected107.str("approval_record_sha256")) + s107Changed.keys +
+            s107Added.keys + s107Changed.values.flatMap { listOf(it.str("from"), it.str("to")) } + s107Added.values) {
+            assertTrue(value in tail)
+            assertEquals("approval-pin", errorsRaw(prefix + tail.replace(value, someHash), PostS6ApprovedDelta.APPROVED_SHA256).first())
+        }
+        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", PostS6ApprovedDelta.APPROVED_SHA256))
     }
 }

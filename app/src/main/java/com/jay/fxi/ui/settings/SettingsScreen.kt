@@ -108,8 +108,60 @@ private enum class SettingsPage {
     Main, ProfileDetail, AppInfo, Notices, AppRating, PrivacyPolicy
 }
 
+/** S10-7: how one settings instance reaches account deletion. Fixed for that instance's lifetime. */
+sealed interface SettingsDeletion {
+    /** The premium settings, unchanged: [SettingsViewModel.deleteAccount] and its Firebase retry. */
+    data object Legacy : SettingsDeletion
+
+    /**
+     * The free settings. Shown only where the coordinator is bound, with no in-process path and no Firebase retry. The second
+     * confirmation reaches [SettingsViewModel.startCoordinatedDeletion] for [owner] only while [stillValid] holds; otherwise
+     * [onInvalid] runs instead and nothing is started.
+     */
+    class Coordinated(
+        val owner: com.jay.fxi.data.auth.AuthIdentityFence,
+        val stillValid: () -> Boolean,
+        val onInvalid: () -> Unit
+    ) : SettingsDeletion
+}
+
+/** S10-7: the permission row shows only where the caller shows it (never in the free settings) and the action is owed. */
+internal fun notificationRowShown(showNotificationRow: Boolean, needsAction: Boolean): Boolean =
+    showNotificationRow && needsAction
+
+/** S10-7: whether the profile shows the deletion row (and the divider above it). */
+internal fun deletionRowShown(deletion: SettingsDeletion, hasDeletionCoordinator: Boolean): Boolean = when (deletion) {
+    SettingsDeletion.Legacy -> true
+    is SettingsDeletion.Coordinated -> hasDeletionCoordinator
+}
+
+/** S10-7: whether the in-process path's Firebase retry may show. Never for the free settings. */
+internal fun legacyRetryShown(deletion: SettingsDeletion, serverDeletedButFirebaseFailed: Boolean): Boolean =
+    deletion == SettingsDeletion.Legacy && serverDeletedButFirebaseFailed
+
+/**
+ * S10-7: the second confirmation. The free settings never reach [SettingsViewModel.deleteAccount]; their owner is checked
+ * at this moment and passed on, so the attempt is for the account the settings were opened for.
+ */
+internal fun confirmDeletion(
+    deletion: SettingsDeletion,
+    activity: Activity?,
+    deleteLegacy: (Activity) -> Unit,
+    startCoordinated: (com.jay.fxi.data.auth.AuthIdentityFence) -> Boolean
+) {
+    when (deletion) {
+        SettingsDeletion.Legacy -> if (activity != null) deleteLegacy(activity)
+        is SettingsDeletion.Coordinated ->
+            if (deletion.stillValid()) startCoordinated(deletion.owner) else deletion.onInvalid()
+    }
+}
+
 /**
  * 설정 화면 (ModalBottomSheet, 전체화면) - iOS SettingsView 스타일
+ *
+ * S10-7: [showNotificationRow] and [deletion] are the caller's fixed policy. The free settings pass
+ * `showRatingOption = false, showNotificationRow = false` and a [SettingsDeletion.Coordinated]; the premium caller keeps the
+ * defaults.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,6 +170,8 @@ fun SettingsScreen(
     onSignOut: (() -> Unit)? = null,
     showRatingOption: Boolean = true,
     onDismiss: () -> Unit,
+    showNotificationRow: Boolean = true,
+    deletion: SettingsDeletion = SettingsDeletion.Legacy,
     settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -159,6 +213,7 @@ fun SettingsScreen(
                     SettingsPage.Main -> SettingsMainContent(
                         userInfo = userInfo,
                         showRatingOption = showRatingOption,
+                        showNotificationRow = showNotificationRow,
                         onDismiss = { if (!isDeleting) onDismiss() },
                         onNavigateProfile = { currentPage = SettingsPage.ProfileDetail },
                         onNavigateAppInfo = { currentPage = SettingsPage.AppInfo },
@@ -177,9 +232,13 @@ fun SettingsScreen(
                         isDeleting = isDeleting,
                         deletionStep = deletionStep,
                         errorMessage = errorMessage,
-                        serverDeletedButFirebaseFailed = serverDeletedButFirebaseFailed,
+                        showRetry = legacyRetryShown(deletion, serverDeletedButFirebaseFailed),
                         onRetryFirebaseDelete = { activity?.let { settingsViewModel.retryFirebaseDelete(it) } },
-                        onDeleteAccount = { deleteConfirmStep = 1 }
+                        onDeleteAccount = if (deletionRowShown(deletion, settingsViewModel.hasDeletionCoordinator)) {
+                            { deleteConfirmStep = 1 }
+                        } else {
+                            null
+                        }
                     )
                     SettingsPage.AppInfo -> AppInfoScreen(onBack = { currentPage = SettingsPage.Main })
                     SettingsPage.Notices -> NoticesScreen(onBack = { currentPage = SettingsPage.Main })
@@ -249,9 +308,9 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     deleteConfirmStep = 0
-                    if (activity != null) {
-                        settingsViewModel.deleteAccount(activity)
-                    }
+                    confirmDeletion(
+                        deletion, activity, settingsViewModel::deleteAccount, settingsViewModel::startCoordinatedDeletion
+                    )
                 }) {
                     Text("삭제", color = StatusError, fontWeight = FontWeight.Bold)
                 }
@@ -275,7 +334,8 @@ internal fun SettingsMainContent(
     onNavigateAppInfo: () -> Unit,
     onNavigateNotices: () -> Unit,
     onNavigateAppRating: () -> Unit,
-    onNavigatePrivacyPolicy: () -> Unit
+    onNavigatePrivacyPolicy: () -> Unit,
+    showNotificationRow: Boolean = true
 ) {
     val context = LocalContext.current
 
@@ -294,8 +354,10 @@ internal fun SettingsMainContent(
             ProfileCard(userInfo = userInfo, onClick = onNavigateProfile)
         }
 
-        val notificationAction = rememberNotificationPermissionAction()
-        if (notificationAction.needsAction) {
+        // S10-7: the permission action (its lane and dialog host included) is built only where the caller shows the row. The
+        // flag is fixed for this settings instance, and nothing remembered follows this block.
+        val notificationAction = if (showNotificationRow) rememberNotificationPermissionAction() else null
+        if (notificationAction != null && notificationRowShown(showNotificationRow, notificationAction.needsAction)) {
             NotificationSettingsRow(onClick = { notificationAction.run() })
         }
 
@@ -371,9 +433,9 @@ private fun ProfileDetailScreen(
     isDeleting: Boolean,
     deletionStep: DeletionStep?,
     errorMessage: String?,
-    serverDeletedButFirebaseFailed: Boolean,
+    showRetry: Boolean,
     onRetryFirebaseDelete: () -> Unit,
-    onDeleteAccount: () -> Unit
+    onDeleteAccount: (() -> Unit)?
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -408,14 +470,17 @@ private fun ProfileDetailScreen(
                             labelColor = SecondaryText,
                             onClick = { if (!isDeleting) onSignOut() }
                         )
-                        SectionDivider()
-                        SettingsRow(
-                            icon = Icons.Filled.PersonOff,
-                            iconColor = SecondaryText,
-                            label = "계정삭제",
-                            labelColor = SecondaryText,
-                            onClick = { if (!isDeleting) onDeleteAccount() }
-                        )
+                        // S10-7: no deletion row (nor its divider) where this settings instance has no deletion path.
+                        if (onDeleteAccount != null) {
+                            SectionDivider()
+                            SettingsRow(
+                                icon = Icons.Filled.PersonOff,
+                                iconColor = SecondaryText,
+                                label = "계정삭제",
+                                labelColor = SecondaryText,
+                                onClick = { if (!isDeleting) onDeleteAccount() }
+                            )
+                        }
                     }
                 }
 
@@ -429,7 +494,7 @@ private fun ProfileDetailScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp)
                     )
-                    if (serverDeletedButFirebaseFailed) {
+                    if (showRetry) {
                         TextButton(
                             onClick = onRetryFirebaseDelete,
                             modifier = Modifier.align(Alignment.CenterHorizontally)

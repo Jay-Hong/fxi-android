@@ -51,6 +51,7 @@ class S7E5B2B1StructureTest {
         val BASE = S6Krx3bOffWiringContractTest.BASE
         val HELPER = BASE + "ui/alert/NotificationPermissionAction.kt"
         val SETTINGS = BASE + "ui/settings/SettingsScreen.kt"
+        val FREE_ROUTE = BASE + "ui/free/FreeSnapshotRoute.kt"
         val BANK_HOLDER = BASE + "ui/alert/BankAlertSection.kt"
         val COMPARISON = BASE + "ui/alert/ComparisonAlertSection.kt"
         val SOURCE_HOLDER = BASE + "ui/alert/SourceAlertSection.kt"
@@ -144,9 +145,12 @@ class S7E5B2B1StructureTest {
             "seam" to """\bNotificationPermissionEnvironment\b|\bLocalNotificationPermissionEnvironment\b|\bNotificationPermissionLane\b|\bNotificationPermissionOs\b|\bNotificationPermissionDialog\b""",
             "storage" to """\balert_prefs\b|\bhas_requested_notification_permission\b""")
 
-        /** The row's use of the helper, squashed: one remembered action, shown on needsAction, run on a click. */
-        val ROW_BLOCK = squash("""val notificationAction = rememberNotificationPermissionAction()
-            if (notificationAction.needsAction) {
+        /**
+         * The row's use of the helper, squashed: one remembered action, built only where the caller shows the row (S10-7: never
+         * in the free settings), shown on needsAction, run on a click.
+         */
+        val ROW_BLOCK = squash("""val notificationAction = if (showNotificationRow) rememberNotificationPermissionAction() else null
+            if (notificationAction != null && notificationRowShown(showNotificationRow, notificationAction.needsAction)) {
                 NotificationSettingsRow(onClick = { notificationAction.run() })
             }""")
         const val PROFILE = "ProfileCard(userInfo = userInfo, onClick = onNavigateProfile) }"
@@ -159,15 +163,42 @@ class S7E5B2B1StructureTest {
             SETTINGS_FORBIDDEN.filter { (_, p) -> Regex(p).containsMatchIn(settings) }.forEach { (tag, _) -> v += "S-name $tag" }
             val flat = squash(settings)
             if (count(settings, CALL) != 1) v += "S-calls"
-            if (count(flat, Regex.escape(ROW_BLOCK)) != 1) v += "S-row"
+            // One declaration and one call, inside ROW_BLOCK.
+            if (count(flat, Regex.escape(ROW_BLOCK)) != 1 ||
+                count(settings, """\bNotificationSettingsRow\b""") != 2) v += "S-row"
+            val actionName = """\bnotificationAction\b"""
+            val rowBody = body(settings, "NotificationSettingsRow").orEmpty()
+            if (count(settings, actionName) != count(ROW_BLOCK, actionName) ||
+                count(rowBody, """\bonClick\b""") != 2 ||
+                ".clickable(onClick = onClick)" !in squash(rowBody)) v += "S-click"
             if (count(flat, Regex.escape(SEAM)) != 1) v += "S-seam"
-            val main = flat.indexOf(SEAM)
-            val profile = flat.indexOf(PROFILE, main)
-            val row = flat.indexOf(ROW_BLOCK, main)
-            val general = flat.indexOf(GENERAL, main)
-            if (main < 0 || profile < 0 || row < 0 || general < 0 || !(profile < row && row < general)) v += "S-place"
+            val main = squash(body(settings, "SettingsMainContent").orEmpty())
+            val profile = main.indexOf(PROFILE)
+            val row = main.indexOf(ROW_BLOCK)
+            val general = main.indexOf(GENERAL)
+            fun sameBlock(from: Int, to: Int): Boolean {
+                var depth = 0
+                for (i in from until to) {
+                    when (main[i]) {
+                        '{' -> depth++
+                        '}' -> if (--depth < 0) return false
+                    }
+                }
+                return depth == 0
+            }
+            if (profile < 0 || row < 0 || general < 0 || !(profile < row && row < general) ||
+                !sameBlock(profile + PROFILE.length, row) ||
+                !sameBlock(row + ROW_BLOCK.length, general)) v += "S-place"
             val members = Regex("""\bnotificationAction\s*\.\s*(\w+)""").findAll(settings).map { it.groupValues[1] }.toSet()
             if (members != setOf("needsAction", "run")) v += "S-members $members"
+
+            val free = squash(code[FREE_ROUTE].orEmpty())
+            val screen = flat.substringAfter("fun SettingsScreen(", "").substringBefore("val sheetState")
+            val mainCall = flat.substringAfter("SettingsPage.Main -> SettingsMainContent(", "")
+                .substringBefore("SettingsPage.ProfileDetail ->")
+            if (count(free, """\bSettingsScreen\([^)]*\bshowNotificationRow = false\s*[,)]""") != 1 ||
+                "showNotificationRow: Boolean = true," !in screen ||
+                "showNotificationRow = showNotificationRow," !in mainCall) v += "S-policy"
             return v
         }
 
@@ -284,7 +315,24 @@ class S7E5B2B1StructureTest {
     }
 
     @Test fun `S7E5B2B1_S04 the settings lock catches OS monitor push seam and storage names a second call a moved or ungated row and other members`() {
+        val rowEnd = "NotificationSettingsRow(onClick = { notificationAction.run() })\n        }"
+        val rowDeclaration = "private fun NotificationSettingsRow(onClick: () -> Unit) {"
         for ((label, tree, tag) in listOf(
+            Triple("a second ungated row", edited(SETTINGS, rowEnd,
+                "$rowEnd\n        NotificationSettingsRow(onClick = {})"), "S-row"),
+            Triple("a second ungated row with a trailing lambda", edited(SETTINGS, rowEnd,
+                "$rowEnd\n        NotificationSettingsRow { }"), "S-row"),
+            Triple("an added run outside the click", edited(SETTINGS, rowEnd,
+                "$rowEnd\n        notificationAction?.run()"), "S-click"),
+            Triple("an eager row callback", edited(SETTINGS, rowDeclaration, "$rowDeclaration onClick()"), "S-click"),
+            Triple("the free caller enables the action", edited(FREE_ROUTE,
+                "showNotificationRow = false", "showNotificationRow = true"), "S-policy"),
+            Triple("the free flag expression evaluates to true", edited(FREE_ROUTE,
+                "showNotificationRow = false", "showNotificationRow = false || true"), "S-policy"),
+            Triple("the premium default disables the action", edited(SETTINGS,
+                "showNotificationRow: Boolean = true,", "showNotificationRow: Boolean = false,"), "S-policy"),
+            Triple("the caller flag is dropped", edited(SETTINGS,
+                "                        showNotificationRow = showNotificationRow,\n", ""), "S-policy"),
             Triple("an OS request", appended(SETTINGS, "private val s = android.Manifest.permission.POST_NOTIFICATIONS"), "S-name os"),
             Triple("the monitor", appended(SETTINGS, "private val s: com.jay.fxi.service.NotificationCapabilityMonitor? = null"), "S-name monitor"),
             Triple("a capability read", appended(SETTINGS, "private fun s(c: Context) = com.jay.fxi.service.readNotificationCapability(c)"), "S-name os"),
@@ -292,7 +340,8 @@ class S7E5B2B1StructureTest {
             Triple("the seam", appended(SETTINGS, "private val s = com.jay.fxi.ui.alert.LocalNotificationPermissionEnvironment"), "S-name seam"),
             Triple("the store", appended(SETTINGS, "private const val S = \"alert_prefs\""), "S-name storage"),
             Triple("a second call", appended(SETTINGS, "@Composable private fun s() = rememberNotificationPermissionAction()"), "S-calls"),
-            Triple("an ungated row", edited(SETTINGS, "if (notificationAction.needsAction) {", "if (true) {"), "S-row"),
+            Triple("an ungated row", edited(SETTINGS, "if (notificationAction != null && notificationRowShown(showNotificationRow, notificationAction.needsAction)) {", "if (notificationAction != null) {"), "S-row"),
+            Triple("the action built for every caller", edited(SETTINGS, "val notificationAction = if (showNotificationRow) rememberNotificationPermissionAction() else null", "val notificationAction = rememberNotificationPermissionAction()"), "S-row"),
             Triple("a run without a click", edited(SETTINGS, "NotificationSettingsRow(onClick = { notificationAction.run() })", "NotificationSettingsRow(onClick = {}).also { notificationAction.run() }"), "S-row"),
             Triple("a private screen", edited(SETTINGS, "internal fun SettingsMainContent(", "private fun SettingsMainContent("), "S-seam"),
             Triple("another member", appended(SETTINGS, "@Composable private fun s() { val notificationAction = NotificationPermissionAction.INERT; notificationAction.dialog }"), "S-members"))) {
@@ -305,6 +354,8 @@ class S7E5B2B1StructureTest {
         assertCaught("a row moved above the profile", "S-place", sVerdicts(code + (SETTINGS to moved)))
         val after = flat.replaceFirst("$ROW_BLOCK ", "").replaceFirst(GENERAL, "$GENERAL $ROW_BLOCK")
         assertCaught("a row moved into the general section", "S-place", sVerdicts(code + (SETTINGS to after)))
+        val gated = flat.replaceFirst(ROW_BLOCK, "if (userInfo == null) { $ROW_BLOCK }")
+        assertCaught("a row moved into a conditional block", "S-place", sVerdicts(code + (SETTINGS to gated)))
     }
 
     @Test fun `S8_5B_T01 the tether section calls the helper once and continues only an add's open and a save`() {

@@ -33,9 +33,13 @@ import com.jay.fxi.ui.theme.RateLayoutMetrics
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,6 +58,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -75,7 +80,12 @@ import com.jay.fxi.ui.theme.SecondaryText
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 
-/** Renders sanitized hourly data only. No live tail, request status inference, or premium VM. */
+/**
+ * Renders sanitized hourly data only. No live tail, request status inference, or premium VM.
+ *
+ * S10-7: [onOpenSettings] is the header's settings button. Sign-out is reached through settings → profile, as on iOS; the
+ * header has no sign-out of its own.
+ */
 @Composable
 fun FreeSnapshotScreen(
     state: FreeSnapshotUiState,
@@ -83,7 +93,7 @@ fun FreeSnapshotScreen(
     onSelectPeriod: (GraphPeriod) -> Unit,
     onToggleSeries: (String) -> Unit,
     onApplyRowPreference: (RateRowList, List<String>, List<String>, Set<String>) -> Unit,
-    onSignOut: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSubscribe: () -> Unit,
     userInfo: UserInfo? = null,
     modifier: Modifier = Modifier
@@ -147,7 +157,9 @@ fun FreeSnapshotScreen(
                     Text(it, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            TextButton(onClick = onSignOut) { Text("로그아웃") }
+            IconButton(onClick = onOpenSettings, modifier = Modifier.testTag(FreeSnapshotTags.SETTINGS)) {
+                Icon(Icons.Default.Settings, contentDescription = "설정")
+            }
         }
         // The row and the pager come up with the restored selection, and not one frame before it.
         // `rememberPagerState` captures its initial page exactly once: built while the selection is
@@ -664,3 +676,9 @@ internal object NoPreviewHostHooks : PreviewHostHooks {
 
 /** One composition of a data tab's page, by identity: a new one for each mount, so two mounts of the same tab never match. */
 internal class PreviewPageMount(val tab: FreeTab)
+
+/** S10-7: test tags of the free surface. */
+internal object FreeSnapshotTags {
+    /** The header's settings button, the free surface's only way to settings, profile and sign-out. */
+    const val SETTINGS = "free-settings"
+}

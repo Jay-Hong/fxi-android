@@ -120,8 +120,11 @@ class S106DeletionRecoveryJourneyTest {
     /** Settings' two confirmations, as the user taps them; the lock screen takes over. */
     private fun startFromSettings(withPremium: Boolean = true) {
         if (withPremium) premium()
-        assertTrue("settings entry", run.device.wait(Until.hasObject(By.desc("설정")), 30_000))
-        run.device.findObject(By.desc("설정")).click()
+        // S10-7 (Sol pre r1 Q2): the free header has its own "설정" button now; the premium one is waited for and tapped by its
+        // marker, so a tap during the switch cannot land on the free settings.
+        val premiumSettings = By.res(E5dJourneyPreview.PREMIUM_MARKER)
+        assertTrue("premium settings entry", run.device.wait(Until.hasObject(premiumSettings), 30_000))
+        run.device.findObject(premiumSettings).click()
         // The account rows live on the profile's own screen ("계정"), opened from the profile card.
         run.tapText("E5d journey", 20_000)
         run.waitText("계정")
@@ -322,6 +325,10 @@ class S106DeletionRecoveryJourneyTest {
             assertTrue(server.sdkAttempts().isEmpty())
             assertFalse("not the old settings path", shown("로그인 상태가 아닙니다"))
             restart()
+            // The control answers only once the new process's activity is up (S10-7 regression run, DROP iteration: "not-ready"
+            // 0.9 s after the restart). Which screen comes up is not this test's concern, so it waits on that readiness through
+            // the read-only access reading that premium() also polls.
+            until("the restarted process is ready") { runCatching { run.client.ack("access", nonce) }.isSuccess }
         }
         // Positive control: the same start with the ledger's evidence begins and deletes.
         server.orderingMode = S10DeletionFixture.OrderingMode.ANSWER

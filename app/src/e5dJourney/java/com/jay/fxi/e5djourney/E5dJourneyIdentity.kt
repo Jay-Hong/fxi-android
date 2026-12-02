@@ -46,6 +46,26 @@ internal class E5dJourneyIdentity(
     /** Signs [account] in, replacing whoever was signed in (S10-6 recovery sign-in). */
     fun signInAs(account: String) = transition(to = true, account = account)
 
+    /**
+     * S10-7 (Sol pre r1 Q1): the app-owned sign-out's last step, for [expected] only. Under the lock the current session must be
+     * the one [expected]'s successful retire left — the same account, signed in, at exactly the next generation (a retire moves
+     * the generation by one and announces nothing). Only then are the sign-out and its stored session applied, inside the same
+     * lock, so an account signed in around this step keeps both its identity and its stored session. Returns whether it did.
+     */
+    fun signOutRetired(expected: AuthIdentityFence): Boolean {
+        synchronized(lock) {
+            if (!signedIn || uid != expected.uid) return false
+            if (observedIdentity() != AuthIdentity(expected.uid, expected.authGeneration + 1)) return false
+            signedIn = false
+            observedIdentity()
+            persist(null)
+        }
+        pump.run()
+        E5dJourneyRecord.add("auth", "signed-out")
+        for (listener in listeners) post(Runnable { if (listener in listeners) listener() })
+        return true
+    }
+
     fun isSignedIn(): Boolean = synchronized(lock) { signedIn }
 
     /** The signed-in account, or null. */

@@ -900,6 +900,36 @@
         "src/main/java/com/jay/fxi/subscription/RevenueCatIdentity.kt": "a5928b0afbceec41dd421564c88fe61ff3c5a4435993bc2a605d23fc34bc76df",
         "src/main/java/com/jay/fxi/subscription/RevenueCatSessions.kt": "f95c7a2db406c75281f0b224c98e06ccb78018fdecea54f0b2ff6b92172cc349"
       }
+    },
+    {
+      "id": "S10-7",
+      "source_parent": "a86e9d456c926530d142b97f3309cfdeabebbb00",
+      "approval_record_sha256": "3cb46222283dd95946fff5bf708672f63588cd43e363e624c7daf675824daa54",
+      "changed": {
+        "src/main/java/com/jay/fxi/ui/auth/AuthViewModel.kt": {
+          "from": "6a96f3e97c5affcbab3a1d005b8ab993349e16cc6d0644c73426765e6c468092",
+          "to": "a54148623de5d9d2c81e39ba49d8249d8a27ba72592a6815fdfd31a9573a888d"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotRoute.kt": {
+          "from": "dc307960d21fa48f7e0ca450fefc0cc59447c2d1fd7541e0f8c00c018e12f11c",
+          "to": "50837949e8310efa8103b7ae085d5b233eba50b696a1521eb8c3b68dcae0fb8c"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotScreen.kt": {
+          "from": "45df86ccc37fb7892c39de8b6aef220056a1d0a4c59bad3d73e14ace0d38af9a",
+          "to": "56897ea9ee73cd8b0f024c4dc84de65f891253601151a54b3d5532592e011540"
+        },
+        "src/main/java/com/jay/fxi/ui/settings/SettingsScreen.kt": {
+          "from": "9ab5c15f8a78e83f834e3d1837147f5b511522825ef7c7c00dce7555bca7b063",
+          "to": "9c19961a2bf7ccbd1408eb9e1a7fb5d1742560735ad5b7a5cdc94fe28cc4764c"
+        },
+        "src/main/java/com/jay/fxi/ui/settings/SettingsViewModel.kt": {
+          "from": "5bad97a61b69832c6157b8e616047b46c4072e8ca520497b311349fcd46b25eb",
+          "to": "ab0c6778fc65624c912151059f7a1a730ff77e9e0e58a24870af62449a575894"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/ui/auth/AuthSdkSignOut.kt": "53576a32c7f77ca351b9a1355acbe5e15dbc68d4e5338c40c4e2e795890b2a29"
+      }
     }
   ]
 }

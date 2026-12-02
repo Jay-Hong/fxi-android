@@ -104,7 +104,7 @@ class S96PreviewDeviceTest {
             onSelectPeriod = { period -> state.value = stateFor(state.value.selectedTab!!, period) },
             onToggleSeries = {},
             onApplyRowPreference = { _, _, _, _ -> },
-            onSignOut = {},
+            onOpenSettings = {},
             onSubscribe = { paywalls += 1 }
         )
     }

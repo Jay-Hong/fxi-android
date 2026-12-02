@@ -110,7 +110,7 @@ class FreeFullscreenZoomTest {
                 onSelectPeriod = { state = uiState(it) },
                 onToggleSeries = {},
                 onApplyRowPreference = { _, _, _, _ -> },
-                onSignOut = {},
+                onOpenSettings = {},
                 onSubscribe = {}
             )
         }
@@ -232,7 +232,7 @@ class FreeFullscreenZoomTest {
                 onSelectPeriod = { period = it },
                 onToggleSeries = { id -> visible = if (id in visible) visible - id else visible + id },
                 onApplyRowPreference = { _, _, _, _ -> },
-                onSignOut = {},
+                onOpenSettings = {},
                 onSubscribe = {}
             )
         }

@@ -102,7 +102,7 @@ class S7E5DScreenDeviceTest {
             onSelectPeriod = {},
             onToggleSeries = {},
             onApplyRowPreference = { _, _, _, _ -> },
-            onSignOut = {},
+            onOpenSettings = {},
             onSubscribe = { paywalls += 1 }
         )
     }

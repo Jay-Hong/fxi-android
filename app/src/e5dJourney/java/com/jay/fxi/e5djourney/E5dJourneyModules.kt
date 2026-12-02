@@ -51,6 +51,18 @@ internal object E5dJourneyBindingsModule {
     @Singleton
     fun provideAuthFenceStream(identity: E5dJourneyIdentity): AuthFenceStream = identity
 
+    /**
+     * S10-7 (Sol pre r1 Q1): the app-owned sign-out ends on this identity, for the owner the hand-off started with only. A
+     * refusal is a CancellationException, which the hand-off stops on.
+     */
+    @Provides
+    fun provideAuthSdkSignOut(identity: E5dJourneyIdentity): com.jay.fxi.ui.auth.AuthSdkSignOut =
+        com.jay.fxi.ui.auth.AuthSdkSignOut { expected ->
+            if (!identity.signOutRetired(expected)) {
+                throw kotlinx.coroutines.CancellationException("S10-7: the current session is not the one the retire left")
+            }
+        }
+
     @Provides
     @GraphWallClock
     fun provideGraphWallClock(): AppClock = SystemAppClock

@@ -78,7 +78,9 @@ class AuthViewModelObservationAndroidTest {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T = AuthViewModel(
                     placeholderAuth, users, probe.authTokenProvider(), probe.authTransitionCoordinator(), probe.subscriptionManager(),
-                    probe.pushNotificationManager(), probe.authAccessBinder(), probe.premiumAccessCoordinator()
+                    probe.pushNotificationManager(), probe.authAccessBinder(), probe.premiumAccessCoordinator(),
+                    // S10-7: as in every build but the journey, no sign-out port is bound.
+                    java.util.Optional.empty()
                 ) as T
             })[AuthViewModel::class.java]
         }

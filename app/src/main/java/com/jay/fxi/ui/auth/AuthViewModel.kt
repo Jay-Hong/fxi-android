@@ -54,7 +54,9 @@ class AuthViewModel @Inject internal constructor(
     private val subscriptionManager: SubscriptionManager,
     private val pushNotificationManager: PushNotificationManager,
     private val authAccessBinder: AuthAccessBinder,
-    private val premiumAccessCoordinator: PremiumAccessCoordinator
+    private val premiumAccessCoordinator: PremiumAccessCoordinator,
+    /** S10-7: present only in the journey build; empty, the sign-out ends with FirebaseAuth as before. */
+    private val sdkSignOut: java.util.Optional<AuthSdkSignOut>
 ) : ViewModel() {
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.Unknown)
@@ -200,6 +202,20 @@ class AuthViewModel @Inject internal constructor(
 
     fun signOut() {
         val owner = authTokenProvider.currentIdentityFence() ?: return
+        launchSignOut(owner)
+    }
+
+    /**
+     * S10-7: a sign-out bound to the owner the caller confirmed it for. Nothing happens unless that owner is the current one
+     * here, and the whole hand-off then runs for it; it never reads the current owner again. The no-argument [signOut]
+     * captures whoever is current, which another thread may already have replaced after the caller's own check.
+     */
+    fun signOut(expectedOwner: AuthIdentityFence) {
+        val owner = ownerBoundSignOutOwner(expectedOwner, authTokenProvider.currentIdentityFence()) ?: return
+        launchSignOut(owner)
+    }
+
+    private fun launchSignOut(owner: AuthIdentityFence) {
         viewModelScope.launch {
             handedOffSignOut(
                 coordinator = authTransitionCoordinator,
@@ -208,7 +224,11 @@ class AuthViewModel @Inject internal constructor(
                 stopDriver = { ticket -> premiumAccessCoordinator.stopDriver(ticket) },
                 unregister = pushNotificationManager::unregisterDeviceFromServer,
                 invalidate = authTokenProvider::invalidateCurrentSession,
-                signOut = { auth.signOut() }
+                // S10-7: the journey's fixture signs out the owner this hand-off started with, and no one else.
+                signOut = {
+                    val sdk = sdkSignOut.orElse(null)
+                    if (sdk != null) sdk.signOut(owner) else auth.signOut()
+                }
             )
         }
     }
@@ -227,6 +247,13 @@ class AuthViewModel @Inject internal constructor(
         }
     }
 }
+
+/**
+ * S10-7: the owner an owner-bound sign-out runs for — [expected] when it is the [current] one, otherwise none. Never
+ * [current] itself: a caller that confirmed for A must not sign out a B that replaced A after its check.
+ */
+internal fun ownerBoundSignOutOwner(expected: AuthIdentityFence, current: AuthIdentityFence?): AuthIdentityFence? =
+    expected.takeIf { it == current }
 
 /** How long sign-out waits to unregister this device, credential acquisition included, before going on. */
 internal const val UNREGISTER_DEADLINE_MILLIS = 10_000L

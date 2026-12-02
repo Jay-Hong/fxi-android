@@ -126,6 +126,27 @@ class SettingsViewModel @Inject internal constructor(
     }
 
     /**
+     * S10-7: whether the free settings may show account deletion at all. Only a build with the coordinator bound has a
+     * deletion path free settings may reach; without it the row, its divider and the retry are not there.
+     */
+    val hasDeletionCoordinator: Boolean get() = deletionCoordinator.isPresent
+
+    /**
+     * S10-7: the free settings' second confirmation, for the owner those settings were opened for. The only deletion entry the
+     * free settings have: it never reaches the in-process path of [deleteAccount], with or without a coordinator. Returns
+     * whether the coordinator took (or joined) the attempt; false means no effect.
+     */
+    fun startCoordinatedDeletion(expectedOwner: AuthIdentityFence): Boolean {
+        val coordinator = deletionCoordinator.orElse(null) ?: return false
+        if (!com.jay.fxi.admission.ReleaseAdmission.isOpen) return false
+        // The coordinator checks the owner again inside its own section; this read starts no effect.
+        if (authTokenProvider.currentIdentityFence() != expectedOwner) return false
+        if (coordinator.start(expectedOwner)) return true
+        _errorMessage.value = "계정 삭제를 시작할 수 없습니다. 잠시 후 다시 시도해주세요"
+        return false
+    }
+
+    /**
      * 계정 삭제 5단계 플로우 (CLAUDE.md 순서)
      * Activity는 재인증에 필요 → ViewModel에 보관하지 않고 파라미터로 전달
      */
