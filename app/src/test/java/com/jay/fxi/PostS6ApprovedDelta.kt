@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "913d5a8276874d1b211e2119208e32a674527f47350ed5450e7ebf5fefdc8535"
+    const val APPROVED_SHA256 = "4d8b631b1a45d1f278ae2235fc1ec26c0e125f10c353be9c8c8299ba2b11aeda"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -280,6 +280,10 @@ internal object PostS6ApprovedDelta {
     // P3i-4b design agreement (R4c/S10/p3i/p3i4b_design.agreed.record.r1.md). Outside the forbidden scope: no path exception.
     internal const val P3I4B_PARENT = "329e835b8060a427609dfa79e17443ca9a027b86"
     internal const val P3I4B_DECISION = "21cb6e39759bbfbb5a27a009a42991db40039bd64875b98d88708e12d0d91e12"
+    // P3i-5a design agreement (R4c/S10/p3i/p3i5a_design.agreed.record.r2.md). One addition under a forbidden prefix: an exact,
+    // KRX-free path exception.
+    internal const val P3I5A_PARENT = "4ca4ef6d5dcdbf921a6df0bd8bb002dd5bfe28f1"
+    internal const val P3I5A_DECISION = "396ff17f8fd8ffd6e5328dbf42f580badcb49d63fd4e55bdfb839f857b44f16f"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -311,6 +315,8 @@ internal object PostS6ApprovedDelta {
     }
 
     val ADDED_EXCEPTIONS = setOf(
+        AddedException("P3i-5a", P3I5A_PARENT, P3I5A_DECISION, BASE + "data/entitlements/purge/DeletionPreferencePurge.kt",
+            "94e44efb50ff3942a7a3031db9c634ebcb675bb827fa61953ec42635c142deb1"),
         AddedException("P3i-3", P3I3_PARENT, P3I3_DECISION, BASE + "data/entitlements/purge/DerivedHereAdapters.kt",
             "66b666e8a9e2f934c49d5c0ea6a38adfe64c9b93110708917729883ec99bae11",
             krxLinesSha256 = "3d9b9dea2fd4cf05ad93f7dff168c10f916fdcd60b66b9282b8f1382470b1e58"),
