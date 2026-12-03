@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "4d8b631b1a45d1f278ae2235fc1ec26c0e125f10c353be9c8c8299ba2b11aeda"
+    const val APPROVED_SHA256 = "48c4b50f5316faf89890480bf49e8f97a864bde95871afb0c1e820b0bae0dfe0"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -284,6 +284,10 @@ internal object PostS6ApprovedDelta {
     // KRX-free path exception.
     internal const val P3I5A_PARENT = "4ca4ef6d5dcdbf921a6df0bd8bb002dd5bfe28f1"
     internal const val P3I5A_DECISION = "396ff17f8fd8ffd6e5328dbf42f580badcb49d63fd4e55bdfb839f857b44f16f"
+    // P3i-5b design agreement (R4c/S10/p3i/p3i5b_design.agreed.record.r2.md). Two additions under a forbidden prefix: one exact,
+    // KRX-free path exception each.
+    internal const val P3I5B_PARENT = "12aad3a2a537518f5c8313fa0344a1554a14e372"
+    internal const val P3I5B_DECISION = "b5ac387cad261e2fb89eedd0f5c2714ac46cc68f1aae6fee746bdeea684e6249"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -315,6 +319,10 @@ internal object PostS6ApprovedDelta {
     }
 
     val ADDED_EXCEPTIONS = setOf(
+        AddedException("P3i-5b", P3I5B_PARENT, P3I5B_DECISION, BASE + "data/entitlements/purge/GraphSelectionDeletionPurge.kt",
+            "64f740ce0776342c7df3c7de5e0287a4e12012918663861538718c0d453cdc55"),
+        AddedException("P3i-5b", P3I5B_PARENT, P3I5B_DECISION, BASE + "data/entitlements/purge/OwnedPreferenceDeletionPurge.kt",
+            "bfe45be0dc85e7aead3f583d4292a10657be67c55f0eb9c9773b44f785b880fc"),
         AddedException("P3i-5a", P3I5A_PARENT, P3I5A_DECISION, BASE + "data/entitlements/purge/DeletionPreferencePurge.kt",
             "94e44efb50ff3942a7a3031db9c634ebcb675bb827fa61953ec42635c142deb1"),
         AddedException("P3i-3", P3I3_PARENT, P3I3_DECISION, BASE + "data/entitlements/purge/DerivedHereAdapters.kt",

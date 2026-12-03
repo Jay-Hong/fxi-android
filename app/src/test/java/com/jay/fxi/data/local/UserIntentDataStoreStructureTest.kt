@@ -46,16 +46,16 @@ class UserIntentDataStoreStructureTest {
      *
      * Any literal holding the name counts — a bare name, a path, a file name — so a second store or a
      * direct file writer cannot reach the file under a literal that merely contains the name. The
-     * purge manifest's target id is the one other literal, and it is pinned as written.
+     * purge manifest and the deletion implementation each name the pinned target ID once.
      */
     @Test
     fun theFileHasOneDeclaration() {
         assertEquals(
             "fxi_user_intent 를 담은 문자열이 선언과 purge id 외에 있다",
-            mapOf(DECLARING to 1, PURGE_MANIFEST to 1),
+            mapOf(DECLARING to 1, PURGE_MANIFEST to 1, DELETION to 1),
             sites(NAME_IN_A_LITERAL)
         )
-        assertEquals("purge id 가 합의 형태가 아니다", mapOf(PURGE_MANIFEST to 1), sites(literal("datastore:fxi_user_intent")))
+        assertEquals("purge id 가 합의 형태가 아니다", mapOf(PURGE_MANIFEST to 1, DELETION to 1), sites(literal("datastore:fxi_user_intent")))
         assertTrue(
             "선언이 합의 형태가 아니다",
             squash(code.getValue(DECLARING)).contains(DECLARATION)
@@ -72,18 +72,21 @@ class UserIntentDataStoreStructureTest {
     }
 
     /**
-     * Each concern's keys are named in its own file and nowhere else.
-     *
-     * A key written from a second file would be a second writer the owner checks know nothing about.
+     * The key table pins the agreed writer and the deletion implementation for each concern.
      */
     @Test
     fun eachConcernOwnsItsKeys() {
-        assertEquals(mapOf(LAST_BANK to 1), sites(literal("last_selected_bank_owner_uid")))
-        assertEquals(mapOf(LAST_BANK to 1), sites(literal("last_selected_bank")))
-        assertEquals(mapOf(RATE_ROW to 1), sites(literal("rate_row_owner_uid")))
-        // S8-5b: the last added exchange's one key per UID, in the source store only.
+        assertEquals(mapOf(LAST_BANK to 1, DELETION to 1), sites(literal("last_selected_bank_owner_uid")))
+        assertEquals(mapOf(LAST_BANK to 1, DELETION to 1), sites(literal("last_selected_bank")))
+        assertEquals(mapOf(RATE_ROW to 1, DELETION to 1), sites(literal("rate_row_owner_uid")))
+        for (prefix in listOf("rate_row_order_", "rate_row_hidden_")) {
+            assertEquals(prefix, mapOf(RATE_ROW to 1, DELETION to 1), sites(literal(prefix + "\${list.storageValue}")))
+        }
+        assertEquals(mapOf(LAST_SOURCE to 1, DELETION to 1), sites("""last_selected_source_uid_"""))
+        assertEquals(mapOf(DELETION to 1), sites(literal("last_selected_source_uid_")))
+        // The writer's full template and the deletion selector's standalone prefix are pinned separately.
         assertEquals(mapOf(LAST_SOURCE to 1), sites(literal("last_selected_source_uid_\$uid")))
-        assertEquals(mapOf(LAST_SOURCE to 1), sites("""last_selected_source"""))
+        assertEquals(mapOf(LAST_SOURCE to 1, DELETION to 1), sites("""last_selected_source"""))
     }
 
     /**
@@ -234,6 +237,7 @@ class UserIntentDataStoreStructureTest {
         val RATE_ROW = BASE + "data/local/RateRowPreferenceStore.kt"
         val LAST_BANK = BASE + "data/local/LastSelectedBankStore.kt"
         val LAST_SOURCE = BASE + "data/local/LastSelectedSourceMemory.kt"
+        val DELETION = BASE + "data/entitlements/purge/OwnedPreferenceDeletionPurge.kt"
         val PURGE_MANIFEST = BASE + "data/entitlements/purge/PurgeManifest.kt"
 
         /** A string literal holding the file's name as a whole word, anywhere in it. */

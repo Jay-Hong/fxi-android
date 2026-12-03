@@ -581,6 +581,7 @@ class CutoverSharedProvidersContractTest {
         // S7 N1: the bank settings access takes the same shared store by injection (one constructor parameter).
         // S9-2a: The comparison settings owner also takes the shared store by injection.
         // S10-5: Application imports and injects the store for restoration, and the journey entry point names it once.
+        val graphDeletion = main("data/entitlements/purge/GraphSelectionDeletionPurge.kt")
         val allowed = mapOf(
             "DeletionAdmissionStore" to setOf(main("data/entitlements/DeletionAdmissionStore.kt"), main("data/graph/GraphProtectedAdmission.kt"), graphModule,
                 main("ui/settings/SettingsViewModel.kt"), main("data/graph/ProcessGraphBuilder.kt"), main("ui/alert/BankHistoryEntry.kt"),
@@ -588,7 +589,7 @@ class CutoverSharedProvidersContractTest {
                 main("FXiApplication.kt"), journeyModules),
             "GraphSelectionStore" to setOf(main("data/local/BackupableUserIntentStore.kt"), main("data/graph/GraphSeriesSelectionSession.kt"), graphModule,
                 main("data/graph/ProcessGraphBuilder.kt"), S5_SEEDER),
-            "BackupableUserIntentStore" to setOf(main("data/local/BackupableUserIntentStore.kt"), main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt"), graphModule),
+            "BackupableUserIntentStore" to setOf(main("data/local/BackupableUserIntentStore.kt"), main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt"), graphDeletion, graphModule),
             "FileGraphV2DiskStore" to setOf(main("data/graph/GraphV2DiskStore.kt"), graphModule, main("data/graph/ProcessGraphBuilder.kt"))
         )
         for ((type, files) in allowed) {
@@ -605,7 +606,7 @@ class CutoverSharedProvidersContractTest {
                 main("FXiApplication.kt") to 2, journeyModules to 1),
             "GraphSelectionStore" to mapOf(main("data/graph/GraphSeriesSelectionSession.kt") to 2, main("data/local/BackupableUserIntentStore.kt") to 2, graphModule to 2,
                 main("data/graph/ProcessGraphBuilder.kt") to 2, S5_SEEDER to 2),
-            "BackupableUserIntentStore" to mapOf(main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt") to 2, main("data/local/BackupableUserIntentStore.kt") to 1, graphModule to 2),
+            "BackupableUserIntentStore" to mapOf(main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt") to 2, graphDeletion to 2, main("data/local/BackupableUserIntentStore.kt") to 1, graphModule to 2),
             "FileGraphV2DiskStore" to mapOf(main("data/graph/GraphV2DiskStore.kt") to 1, graphModule to 4, main("data/graph/ProcessGraphBuilder.kt") to 1)
         )
         for ((type, expected) in counts) {
@@ -640,11 +641,12 @@ class CutoverSharedProvidersContractTest {
             val expected = when (type) {
                 "GraphProtectedAdmission" -> mapOf(main("data/graph/ProcessGraphBuilder.kt") to 1, main("ui/alert/BankHistoryEntry.kt") to 1,
                     main("data/alerts/AlertSettingsAccess.kt") to 1, main("data/alerts/ComparisonAlertSettingsOwner.kt") to 1)
+                "GraphSelectionPurgeAdapter" -> mapOf(graphDeletion to 1)
                 "GraphV2PurgeAdapter" -> mapOf(main("data/entitlements/purge/DerivedHereAdapters.kt") to 2)
                 "GraphV2CachePorts", "GraphSeriesSelectionSession" -> mapOf(main("data/graph/ProcessGraphBuilder.kt") to 1)
                 else -> emptyMap()
             }
-            assertEquals("$type is constructed only where CC4b builds the graph", expected,
+            assertEquals("$type has exactly the approved construction sites", expected,
                 stripped.mapValues { (_, text) -> Regex("""(?<!class )\b$type\s*\(""").findAll(text).count() }.filterValues { it > 0 })
         }
         for (path in listOf("data/graph/GraphProtectedAdmission.kt", "data/graph/GraphSeriesSelectionSession.kt",
