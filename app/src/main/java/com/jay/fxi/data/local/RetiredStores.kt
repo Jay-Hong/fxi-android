@@ -60,11 +60,18 @@ internal object RetiredStores {
         val deleted = mutableListOf<String>()
         val failed = mutableListOf<String>()
         NAMES.forEach { name ->
-            val base = "$name.preferences_pb"
-            present.filter { it.name == base || it.name.startsWith("$base.") }
+            present.filter { backs(name, it.name) }
                 .forEach { (if (it.delete()) deleted else failed) += it.name }
         }
         return RetiredStoreSweep(deleted, failed)
+    }
+
+    /** Whether [fileName] backs a retired store — the same rule [purge] deletes by. */
+    fun isRetiredStoreFile(fileName: String): Boolean = NAMES.any { name -> backs(name, fileName) }
+
+    private fun backs(name: String, fileName: String): Boolean {
+        val base = "$name.preferences_pb"
+        return fileName == base || fileName.startsWith("$base.")
     }
 }
 

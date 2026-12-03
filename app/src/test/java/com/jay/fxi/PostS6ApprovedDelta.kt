@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "ca1bb674a99570cfbb1aa630131b57963ffd86236dbc0670d1a6ed8c3b0764e8"
+    const val APPROVED_SHA256 = "dfa852bd648c12427c26b1a01fed13e9f5e0884fabf9c9f4a24b79e3109ec710"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -119,6 +119,7 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "fa136d33ac8c826c7bdf50efca1c0735c07c571be12ea2261955139a9b033c0a", // P3i-4: RetiredStores.kt
         "16c70a58612eb218e256cba9af338503783325070e52dcdef80ecd410a6b9dca", // P3i-2: CacheService.kt
         "7f9af54c77279d2f7c36a187eba40f14195f072b9e8c45b11a15d31a31cd16c5", // P3i-2: GraphCacheMigration.kt
         "406880ab25ebfdc0ab2263e1180731698521697bf21a40b7a95178c939e1ac58", // P3i-2: LastBankSelectionMigration.kt
@@ -273,6 +274,9 @@ internal object PostS6ApprovedDelta {
     // P3i-3 design agreement K4 (R4c/S10/p3i/p3i3_design.agreed.record.r1.md).
     internal const val P3I3_PARENT = "7cccafd2ac3e5acd65e1ce0966cdd1bb36942466"
     internal const val P3I3_DECISION = "aeaafd9542f01f46f383b7a041200ff53dd3de06f6e5ecc04b4f2851f3fb69c9"
+    // P3i-4 design agreement K7 (R4c/S10/p3i/p3i4_design.agreed.record.r1.md). Outside the forbidden scope: no path exception.
+    internal const val P3I4_PARENT = "88cdd51dc3b8ff8c53b48c7212f4b2f1dde30668"
+    internal const val P3I4_DECISION = "15027698f25948c15a5160e4f6e0f003942433cb1f0d1d7f548c43af5e293c68"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

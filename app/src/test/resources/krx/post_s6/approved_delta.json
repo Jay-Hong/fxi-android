@@ -984,6 +984,20 @@
       "added": {
         "src/main/java/com/jay/fxi/data/entitlements/purge/DerivedHereAdapters.kt": "66b666e8a9e2f934c49d5c0ea6a38adfe64c9b93110708917729883ec99bae11"
       }
+    },
+    {
+      "id": "P3i-4",
+      "source_parent": "88cdd51dc3b8ff8c53b48c7212f4b2f1dde30668",
+      "approval_record_sha256": "15027698f25948c15a5160e4f6e0f003942433cb1f0d1d7f548c43af5e293c68",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/local/RetiredStores.kt": {
+          "from": "fa136d33ac8c826c7bdf50efca1c0735c07c571be12ea2261955139a9b033c0a",
+          "to": "ff2a71eb73eb2d077011a19519cbfe6d10792ca85acb2e0d439637afef1fabf1"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/data/local/RetiredStoresPurgeAdapter.kt": "98cc89bbbd5461e41ddb759e12b51d6183605a96d4a23cfa0e5befea3e34dbf0"
+      }
     }
   ]
 }

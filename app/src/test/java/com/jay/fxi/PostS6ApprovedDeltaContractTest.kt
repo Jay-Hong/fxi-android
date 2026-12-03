@@ -5226,7 +5226,7 @@ class PostS6ApprovedDeltaContractTest {
 
     /** Reconstruct P3i-2 from the verified successors using the parent lines at 7cccafd2. */
     private val sourcesP3i2 by lazy {
-        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        val files = sourcesP3i3.toMutableMap()
         assertEquals(p3i3RegistryHash, PostS6ApprovedDelta.sha(checkNotNull(files.remove(p3i3Registry))))
         fun restore(path: String, edits: MutableList<String>.() -> Unit) {
             val link = p3i3Changed.getValue(path)
@@ -5254,13 +5254,13 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I3_F01_exactManifestLedgerAndSources() {
-        val raw = PostS6ApprovedDelta.raw()
-        val latest = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).jsonObject
+        val raw = rawP3i3
+        val latest = jsonP3i3
         assertEquals(jsonP3i2.with("units", JsonArray(jsonP3i2.getValue("units").jsonArray + expectedP3i3)), latest)
-        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(raw))
+        assertEquals(pinP3i3, PostS6ApprovedDelta.sha(raw))
 
         val before = ledgerP3i2
-        val ledger = PostS6ApprovedDelta.ledger()
+        val ledger = ledgerP3i3
         val from = p3i3Changed.mapValues { it.value.str("from") }
         val finalHashes = p3i3Changed.mapValues { it.value.str("to") } + (p3i3Registry to p3i3RegistryHash)
         assertEquals(before.original + from + (p3i3Registry to null), ledger.original)
@@ -5284,7 +5284,7 @@ class PostS6ApprovedDeltaContractTest {
                 listOf(rule.sourceParent, rule.approvalRecordSha256, rule.from, rule.to, rule.krxLinesSha256))
         }
 
-        val actual = PostS6ApprovedDelta.actualSources()
+        val actual = sourcesP3i3
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
         assertFalse(p3i3Registry in sourcesP3i2)
         val krx = Regex("(?i)krx")
@@ -5307,8 +5307,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I3_F02_pinFailsFirstForEveryChangedTail() {
-        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
-        val pin = PostS6ApprovedDelta.APPROVED_SHA256
+        val text = rawP3i3.toString(Charsets.UTF_8)
+        val pin = pinP3i3
         assertEquals(emptyList<String>(), errorsRaw(text, pin))
         val start = text.lastIndexOf("\"id\": \"P3i-3\"")
         assertTrue(start >= 0)
@@ -5324,8 +5324,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I3_F03_theRegistryKrxLinesArePinnedApartFromTheFileHash() {
-        val ledger = PostS6ApprovedDelta.ledger()
-        val actual = PostS6ApprovedDelta.actualSources()
+        val ledger = ledgerP3i3
+        val actual = sourcesP3i3
         val registry = actual.getValue(p3i3Registry).toString(Charsets.UTF_8)
         val token = "\"file:graph_v2_krx\""
         assertTrue(token in registry)
@@ -5335,7 +5335,7 @@ class PostS6ApprovedDeltaContractTest {
         assertEquals(listOf("actual-hash $p3i3Registry", "added-krx-lines $p3i3Registry"),
             PostS6ApprovedDelta.actualErrors(ledger, alteredSources))
 
-        val replacedTo = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8).replace(p3i3RegistryHash, hash)
+        val replacedTo = rawP3i3.toString(Charsets.UTF_8).replace(p3i3RegistryHash, hash)
         assertEquals(listOf("forbidden $p3i3Registry"), errorsRaw(replacedTo))
         val newFinal = ledger.final + (p3i3Registry to hash)
         val unapproved = PostS6ApprovedDelta.Ledger(ledger.original, newFinal, ledger.lastFrom, ledger.lastAddedKrx)
@@ -5351,8 +5351,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I3_F04_contaminatedSourcesAreRejectedAndStayVisible() {
-        val actual = PostS6ApprovedDelta.actualSources()
-        val ledger = PostS6ApprovedDelta.ledger()
+        val actual = sourcesP3i3
+        val ledger = ledgerP3i3
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
         for ((path, lineError) in mapOf(p3i3Manifest to "core-krx-lines", p3i3Session to "core-krx-lines",
             p3i3Registry to "added-krx-lines")) {
@@ -5387,5 +5387,118 @@ class PostS6ApprovedDeltaContractTest {
         val moved = p3i3Registry.removeSuffix(".kt") + "Probe.kt"
         val movedAdded = JsonObject(mapOf(moved to JsonPrimitive(p3i3RegistryHash)))
         assertEquals(listOf("forbidden $moved"), validate(unit.with("added", movedAdded)))
+    }
+
+    // P3i-4 settles the retired v1 bank order: one change and one addition, both outside the forbidden scope.
+    private val p3i4Retired = base + "data/local/RetiredStores.kt"
+    private val p3i4Adapter = base + "data/local/RetiredStoresPurgeAdapter.kt"
+    private val p3i4AdapterHash = "98cc89bbbd5461e41ddb759e12b51d6183605a96d4a23cfa0e5befea3e34dbf0"
+    private val p3i4Changed = mapOf(
+        p3i4Retired to changedEntry(
+            "fa136d33ac8c826c7bdf50efca1c0735c07c571be12ea2261955139a9b033c0a",
+            "ff2a71eb73eb2d077011a19519cbfe6d10792ca85acb2e0d439637afef1fabf1")
+    )
+    private val expectedP3i4 get() = JsonObject(mapOf(
+        "id" to JsonPrimitive("P3i-4"),
+        "source_parent" to JsonPrimitive(PostS6ApprovedDelta.P3I4_PARENT),
+        "approval_record_sha256" to JsonPrimitive(PostS6ApprovedDelta.P3I4_DECISION),
+        "changed" to JsonObject(p3i4Changed),
+        "added" to JsonObject(mapOf(p3i4Adapter to JsonPrimitive(p3i4AdapterHash)))))
+
+    private val pinP3i3 = "ca1bb674a99570cfbb1aa630131b57963ffd86236dbc0670d1a6ed8c3b0764e8"
+    private val rawP3i3 by lazy {
+        (PostS6ApprovedDelta.raw().toString(Charsets.UTF_8).substringBeforeLast(",\n    {\n      \"id\": \"P3i-4\"") + "\n  ]\n}\n")
+            .toByteArray().also { assertEquals(pinP3i3, PostS6ApprovedDelta.sha(it)) }
+    }
+    private val jsonP3i3 by lazy { Json.parseToJsonElement(rawP3i3.toString(Charsets.UTF_8)).jsonObject }
+    private val ledgerP3i3 by lazy {
+        val (found, ledger) = PostS6ApprovedDelta.parse(rawP3i3, inventory, s64b, pinP3i3)
+        assertEquals(emptyList<String>(), found)
+        checkNotNull(ledger)
+    }
+
+    /** Reconstruct P3i-3 from the checkout: drop the adapter and restore the sweep's inline matching rule. */
+    private val sourcesP3i3 by lazy {
+        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        assertEquals(p3i4AdapterHash, PostS6ApprovedDelta.sha(checkNotNull(files.remove(p3i4Adapter))))
+        val link = p3i4Changed.getValue(p3i4Retired)
+        val bytes = files.getValue(p3i4Retired)
+        assertEquals(p3i4Retired, link.str("to"), PostS6ApprovedDelta.sha(bytes))
+        files[p3i4Retired] = bytes.restoreLines {
+            replaceLines(67, 75)
+            replaceLines(62, 63, "            val base = \"\$name.preferences_pb\"",
+                "            present.filter { it.name == base || it.name.startsWith(\"\$base.\") }")
+        }.also { assertEquals(p3i4Retired, link.str("from"), PostS6ApprovedDelta.sha(it)) }
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledgerP3i3, files))
+        files
+    }
+
+    @Test fun P3I4_F01_exactManifestLedgerAndSources() {
+        val raw = PostS6ApprovedDelta.raw()
+        val latest = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).jsonObject
+        assertEquals(jsonP3i3.with("units", JsonArray(jsonP3i3.getValue("units").jsonArray + expectedP3i4)), latest)
+        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(raw))
+
+        val before = ledgerP3i3
+        val ledger = PostS6ApprovedDelta.ledger()
+        val from = p3i4Changed.mapValues { it.value.str("from") }
+        val finalHashes = p3i4Changed.mapValues { it.value.str("to") } + (p3i4Adapter to p3i4AdapterHash)
+        assertFalse("P3I4 premise: a first change", p3i4Retired in before.original)
+        assertEquals(before.original + from + (p3i4Adapter to null), ledger.original)
+        assertEquals(before.final + finalHashes, ledger.final)
+        assertEquals(before.lastFrom + from + (p3i4Adapter to null), ledger.lastFrom)
+        assertEquals(before.changed + p3i4Changed.keys, ledger.changed)
+        assertEquals(before.added + p3i4Adapter, ledger.added)
+        assertEquals(before.lastAddedKrx, ledger.lastAddedKrx)
+        assertFalse(PostS6ApprovedDelta.CORE_EXCEPTIONS.any { it.unitId == "P3i-4" })
+        assertFalse(PostS6ApprovedDelta.ADDED_EXCEPTIONS.any { it.unitId == "P3i-4" })
+
+        val actual = PostS6ApprovedDelta.actualSources()
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
+        assertFalse(p3i4Adapter in sourcesP3i3)
+        val krx = Regex("(?i)krx")
+        for ((path, hash) in from) {
+            val parent = sourcesP3i3.getValue(path)
+            assertEquals(path, hash, PostS6ApprovedDelta.sha(parent))
+            assertTrue(path, hash in PostS6ApprovedDelta.NO_KRX_REVIEWED)
+            assertFalse(path, krx.containsMatchIn(parent.toString(Charsets.UTF_8)))
+        }
+        for ((path, hash) in finalHashes) {
+            assertFalse(path, path in PostS6ApprovedDelta.FORBIDDEN_PATHS || PostS6ApprovedDelta.FORBIDDEN_PREFIXES.any { path.startsWith(it) })
+            val bytes = actual.getValue(path)
+            assertEquals(path, hash, PostS6ApprovedDelta.sha(bytes))
+            assertFalse(path, krx.containsMatchIn(PostS6ApprovedDelta.codeAndStrings(bytes.toString(Charsets.UTF_8))))
+        }
+        assertEquals(from, PostS6ApprovedDelta.project(finalHashes, ledger))
+    }
+
+    @Test fun P3I4_F02_pinFailsFirstForEveryChangedTail() {
+        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        val pin = PostS6ApprovedDelta.APPROVED_SHA256
+        assertEquals(emptyList<String>(), errorsRaw(text, pin))
+        val start = text.lastIndexOf("\"id\": \"P3i-4\"")
+        assertTrue(start >= 0)
+        val prefix = text.take(start)
+        val tail = text.drop(start)
+        val fields = listOf("P3i-4", PostS6ApprovedDelta.P3I4_PARENT, PostS6ApprovedDelta.P3I4_DECISION) +
+            p3i4Changed.keys + p3i4Changed.values.flatMap { listOf(it.str("from"), it.str("to")) } + listOf(p3i4Adapter, p3i4AdapterHash)
+        for (field in fields) {
+            assertTrue(field, field in tail)
+            assertEquals(field, "approval-pin", errorsRaw(prefix + tail.replace(field, someHash), pin).firstOrNull())
+        }
+        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", pin))
+    }
+
+    @Test fun P3I4_F03_contaminatedSourcesAreRejectedAndStayVisible() {
+        val actual = PostS6ApprovedDelta.actualSources()
+        val ledger = PostS6ApprovedDelta.ledger()
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
+        for (path in p3i4Changed.keys + p3i4Adapter) {
+            val bytes = actual.getValue(path) + "\nprivate const val P3I4_PROBE = \"krx\"\n".toByteArray()
+            assertEquals(path, listOf("actual-hash $path", "krx-reference $path"),
+                PostS6ApprovedDelta.actualErrors(ledger, actual + (path to bytes)))
+            val hash = PostS6ApprovedDelta.sha(bytes)
+            assertEquals(path, hash, PostS6ApprovedDelta.project(mapOf(path to hash), ledger)[path])
+        }
     }
 }
