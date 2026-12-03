@@ -1,12 +1,10 @@
 package com.jay.fxi.data.local
 
-import com.jay.fxi.PostS6ApprovedDelta
-import com.jay.fxi.data.entitlements.PendingPurge
-import com.jay.fxi.data.entitlements.PurgeNamespace
-import com.jay.fxi.data.entitlements.PurgeResult
 import com.jay.fxi.data.entitlements.PurgeScope
-import com.jay.fxi.data.entitlements.UnimplementedScopePurger
 import com.jay.fxi.data.entitlements.control.SealSourceTripwire
+import com.jay.fxi.data.entitlements.purge.DormantAdapterSourceChecks
+import com.jay.fxi.PostS6ApprovedDelta
+import com.jay.fxi.data.entitlements.purge.PurgeAdapterContract
 import com.jay.fxi.data.entitlements.purge.PurgeCause
 import com.jay.fxi.data.entitlements.purge.PurgeManifest
 import com.jay.fxi.data.entitlements.purge.PurgeRequest
@@ -32,8 +30,8 @@ import java.nio.file.Files
 
 /**
  * P3-i step 4: the retired v1 bank order settles as removed or verified absent, never as done while a
- * copy is still readable or the directory could not be seen, and nothing in production can write it back
- * or reach the adapter yet.
+ * copy is still readable or the directory could not be seen. The source checks detect a change to the
+ * reviewed retired writer and to the named direct references to it and to the adapter.
  */
 class RetiredStoresSettlementContractTest {
 
@@ -51,20 +49,9 @@ class RetiredStoresSettlementContractTest {
         axes: Set<PurgeScope> = setOf(PurgeScope.USER),
         owner: String? = "uid-a",
         epochs: Boolean = true,
-        target: PurgeTarget = this.target
-    ): PurgeRequest {
-        val pending = PendingPurge(
-            ownerUid = owner, userAccessEpoch = if (epochs) "u-old" else null, krxCapabilityEpoch = null, scopes = axes
-        )
-        return PurgeRequest(
-            target = target,
-            scope = scope,
-            cause = PurgeCause.SIGN_OUT,
-            namespace = PurgeNamespace(
-                owner, currentUserAccessEpoch = if (epochs) "u-new" else null, currentKrxCapabilityEpoch = null, pending = pending
-            )
-        )
-    }
+        target: PurgeTarget = this.target,
+        cause: PurgeCause = PurgeCause.SIGN_OUT
+    ): PurgeRequest = PurgeAdapterContract.request(target, scope, axes, owner, epochs, cause)
 
     /** Counts sweeps and lets a test replace one call's answer; a `null` answer runs the real sweep. */
     private class Sweeps(private val replace: (call: Int, dir: File) -> RetiredStoreSweep? = { _, _ -> null }) {
@@ -78,13 +65,9 @@ class RetiredStoresSettlementContractTest {
     private fun purge(dir: File, sweeps: Sweeps = Sweeps(), request: PurgeRequest = request()): TargetOutcome =
         runBlocking { RetiredStoresPurgeAdapter(dir, Dispatchers.IO, sweeps.sweep).purge(request) }
 
-    private fun failure(outcome: TargetOutcome): TargetOutcome.Failed {
-        assertTrue("expected Failed, got $outcome", outcome is TargetOutcome.Failed)
-        return outcome as TargetOutcome.Failed
-    }
-
+    private fun failure(outcome: TargetOutcome) = PurgeAdapterContract.failure(outcome)
     private fun chainHas(failure: Throwable?, type: Class<out Throwable>, message: String) =
-        generateSequence(failure) { it.cause }.any { type.isInstance(it) && it.message == message }
+        PurgeAdapterContract.chainHas(failure, type, message)
 
     @Test fun R01_theStoreAndItsSiblingsGoAndSettleAsRemoved() {
         val dir = dir()
@@ -280,11 +263,17 @@ class RetiredStoresSettlementContractTest {
         }
     }
 
-    @Test fun R08c_noOwnerAndNoEpochStillSettle() {
-        for (request in listOf(request(owner = null), request(epochs = false))) {
+    @Test fun R08c_aUserRequestSettlesWithoutOwnerOrEpochWhateverElseIsOwedAndWhateverTheCause() {
+        val requests = listOf(
+            request(owner = null), request(epochs = false), request(owner = null, epochs = false),
+            request(axes = setOf(PurgeScope.USER, PurgeScope.CAPABILITY)),
+            // The shape a damaged legacy row decodes to: no owner, no epoch, both axes, cause unknown.
+            request(axes = setOf(PurgeScope.USER, PurgeScope.CAPABILITY), owner = null, epochs = false, cause = PurgeCause.UNKNOWN)
+        ) + PurgeCause.entries.map { request(cause = it) }
+        for (request in requests) {
             val dir = dir()
             val gone = write(dir, base)
-            assertEquals(TargetOutcome.Removed, purge(dir, request = request))
+            assertEquals("${request.cause} ${request.namespace.pending}", TargetOutcome.Removed, purge(dir, request = request))
             assertFalse(gone.exists())
         }
     }
@@ -313,30 +302,14 @@ class RetiredStoresSettlementContractTest {
         }
     }
 
-    private val main = "main/java/com/jay/fxi/"
-    private val sources by lazy {
-        SealSourceTripwire.read(
-            SealSourceTripwire.sourceRoot(File(checkNotNull(System.getProperty("user.dir"))), System.getProperty("fxi.seal.sourceRoot"))
-        )
-    }
+    private val main = DormantAdapterSourceChecks.MAIN
+    private val sources get() = DormantAdapterSourceChecks.sources
+    private fun probe(symbol: String) = DormantAdapterSourceChecks.probe("com.jay.fxi.data.local", symbol)
+    private fun code(input: Map<String, String>) = DormantAdapterSourceChecks.code(input)
+    private fun refuses(table: Map<String, Map<String, Int>>, label: String, edit: (Map<String, String>) -> Map<String, String>) =
+        DormantAdapterSourceChecks.refuses(table, label, edit)
 
-    /** Positive control: the token rule sees aliases and qualified uses, so a zero below means none exist. */
-    private fun probe(symbol: String) {
-        for (text in listOf("import com.jay.fxi.data.local.$symbol as Alias", "typealias Alias = $symbol", "val k = $symbol::class")) {
-            assertEquals(text, mapOf("probe" to 1), SealSourceTripwire.occurrences(mapOf("probe" to text), symbol))
-        }
-    }
-
-    /** Comments removed, strings kept: a mention in a KDoc is not a use, and cannot hide one either. */
-    private fun code(input: Map<String, String>) = input.mapValues { (_, text) -> PostS6ApprovedDelta.codeAndStrings(text) }
-
-    /** Negative control: the same table refuses sources with [edit] applied. */
-    private fun refuses(table: Map<String, Map<String, Int>>, label: String, edit: (Map<String, String>) -> Map<String, String>) {
-        val changed = code(edit(sources))
-        assertTrue(label, runCatching { SealSourceTripwire.verify(changed, table) }.exceptionOrNull() is AssertionError)
-    }
-
-    @Test fun W01_nothingInProductionCanWriteTheRetiredStoreBack() {
+    @Test fun W01_theRetiredWriterIsTheReviewedOneAndItsNamedReferencesAreCounted() {
         val manager = main + "data/local/BankPreferenceManager.kt"
         val viewModel = main + "ui/viewmodel/BankPreferenceViewModel.kt"
         val sheet = main + "ui/components/BankCustomizeSheet.kt"
@@ -355,6 +328,16 @@ class RetiredStoresSettlementContractTest {
             "RetiredStores" to mapOf(retired to 2, adapter to 2, manifest to 1)
         )
         SealSourceTripwire.verify(code(sources), table)
+        // The counts cannot see a writer made callable from elsewhere; the reviewed bytes of the retired writer can.
+        val reviewedManager = "4c2a9243eb852aea88fb8912b3262ebee00dc88d91880396a7b94efb332b7328"
+        fun bytesOf(text: String) = PostS6ApprovedDelta.sha(text.toByteArray(Charsets.UTF_8))
+        assertEquals("the retired writer is the reviewed one", reviewedManager, bytesOf(sources.getValue(manager)))
+        val opened = sources.getValue(manager).let { text ->
+            check(text.split("    private fun save(").size == 2)
+            text.replace("    private fun save(", "    fun save(")
+        }
+        SealSourceTripwire.verify(code(sources + (manager to opened)), table)
+        assertFalse("a writer opened to other callers keeps every count and is not the reviewed one", bytesOf(opened) == reviewedManager)
         val sheetLines = sources.getValue(sheet).lines().map { it.trim() }
         assertEquals(1, sheetLines.count { it == "import com.jay.fxi.data.local.BankPreferenceManager" })
         assertEquals(1, sheetLines.count { it == "draftItems = BankPreferenceManager.defaultOrder" })
@@ -387,39 +370,10 @@ class RetiredStoresSettlementContractTest {
         val added = main + "di/Added.kt"
         refuses(table, "alias import") { it + (added to "import com.jay.fxi.data.local.RetiredStoresPurgeAdapter as A") }
         refuses(table, "constructor reference") { it + (added to "val f = ::RetiredStoresPurgeAdapter") }
-        val module = sources.getValue(main + "di/EntitlementsModule.kt").replace(Regex("""\s+"""), " ")
-        assertTrue("provideUserScopePurger(purger: UnimplementedScopePurger): UserScopePurger = purger" in module)
-        assertTrue("provideCapabilityScopePurger( purger: UnimplementedScopePurger ): CapabilityScopePurger = purger" in module)
-        val placeholder = UnimplementedScopePurger()
-        runBlocking {
-            assertTrue("placeholder user purge stays Deferred", placeholder.purgeUserScope(request().namespace) is PurgeResult.Deferred)
-            val capability = request(scope = PurgeScope.CAPABILITY, axes = setOf(PurgeScope.CAPABILITY))
-            assertTrue(
-                "placeholder capability purge stays Deferred",
-                placeholder.purgeCapabilityScope(capability.namespace) is PurgeResult.Deferred
-            )
-        }
-        val diName = "(?:Provides|Binds|Inject|AssistedInject|Singleton|Module|InstallIn|EntryPoint)"
-        val di = Regex("""(?m)@(?:\w+:)?(?:[\w.]+\.)?$diName\b|@(?:\w+:)?\[[\s\S]*?\b$diName\b|^[ \t]*import[ \t]+[\w.]+\.$diName\b""")
-        val quotedIdentifier = Regex("""`(\w+)`""")
-        val dot = Regex("""\s*\.\s*""")
-        // Comments are not wiring; a string that looks like it fails this test, which is the safe direction.
-        fun wired(text: String): Boolean {
-            val code = PostS6ApprovedDelta.codeAndStrings(text)
-            val unquoted = quotedIdentifier.replace(code) { it.groupValues[1] }
-            return di.containsMatchIn(dot.replace(unquoted, "."))
-        }
-        for (sample in listOf(
-            "@dagger.Provides fun x() = 1", "@Singleton class X", "import javax.inject.Inject as I",
-            "@field:Inject lateinit var x: X", "@[Inject] class X", "@set:[Inject] var x: X",
-            "@javax.inject.`Inject` constructor()",
-            "@javax.inject./* qualifier */Inject constructor()",
-            "@[Suppress(\"]\") javax.inject.Inject] constructor()",
-            "@javax.inject.\n    Inject constructor()"
-        )) {
-            assertTrue(sample, wired(sample))
-        }
-        assertFalse("a KDoc mention is not wiring", wired("/** Wire later with @Inject. */\nclass X"))
-        assertFalse("adapter has no DI annotation or annotation alias", wired(sources.getValue(adapter)))
+        DormantAdapterSourceChecks.assertProductionPurgersAreThePlaceholder(
+            user = request().namespace,
+            capability = request(scope = PurgeScope.CAPABILITY, axes = setOf(PurgeScope.CAPABILITY)).namespace
+        )
+        DormantAdapterSourceChecks.assertNotWired(sources.getValue(adapter))
     }
 }

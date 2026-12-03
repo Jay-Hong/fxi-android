@@ -998,6 +998,15 @@
       "added": {
         "src/main/java/com/jay/fxi/data/local/RetiredStoresPurgeAdapter.kt": "98cc89bbbd5461e41ddb759e12b51d6183605a96d4a23cfa0e5befea3e34dbf0"
       }
+    },
+    {
+      "id": "P3i-4b",
+      "source_parent": "329e835b8060a427609dfa79e17443ca9a027b86",
+      "approval_record_sha256": "21cb6e39759bbfbb5a27a009a42991db40039bd64875b98d88708e12d0d91e12",
+      "changed": {},
+      "added": {
+        "src/main/java/com/jay/fxi/service/PushPrefsPurgeAdapter.kt": "9e157043f659fab43dcb319cf7913a5da7a76d80e13140d93b112f571fc8c52e"
+      }
     }
   ]
 }

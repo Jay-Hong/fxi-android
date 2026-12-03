@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "dfa852bd648c12427c26b1a01fed13e9f5e0884fabf9c9f4a24b79e3109ec710"
+    const val APPROVED_SHA256 = "913d5a8276874d1b211e2119208e32a674527f47350ed5450e7ebf5fefdc8535"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -277,6 +277,9 @@ internal object PostS6ApprovedDelta {
     // P3i-4 design agreement K7 (R4c/S10/p3i/p3i4_design.agreed.record.r1.md). Outside the forbidden scope: no path exception.
     internal const val P3I4_PARENT = "88cdd51dc3b8ff8c53b48c7212f4b2f1dde30668"
     internal const val P3I4_DECISION = "15027698f25948c15a5160e4f6e0f003942433cb1f0d1d7f548c43af5e293c68"
+    // P3i-4b design agreement (R4c/S10/p3i/p3i4b_design.agreed.record.r1.md). Outside the forbidden scope: no path exception.
+    internal const val P3I4B_PARENT = "329e835b8060a427609dfa79e17443ca9a027b86"
+    internal const val P3I4B_DECISION = "21cb6e39759bbfbb5a27a009a42991db40039bd64875b98d88708e12d0d91e12"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -749,7 +752,12 @@ internal object PostS6ApprovedDelta {
     private val KRX = Regex("(?i)krx")
 
     /** Kotlin source with comments removed and every string or char literal kept, so a reference cannot hide in either. */
-    fun codeAndStrings(source: String): String {
+    fun codeAndStrings(source: String): String = scanCode(source, keepLiterals = true)
+
+    /** The same scan with every string and char literal emptied: only code is left to match a shape against. */
+    fun codeWithoutLiterals(source: String): String = scanCode(source, keepLiterals = false)
+
+    private fun scanCode(source: String, keepLiterals: Boolean): String {
         class Scanner {
             val out = StringBuilder(source.length)
             var i = 0
@@ -775,6 +783,14 @@ internal object PostS6ApprovedDelta {
                 }
             }
             fun quoted(quote: Char, raw: Boolean = false) {
+                val start = out.length
+                copyQuoted(quote, raw)
+                if (!keepLiterals && quote != '\u0060') {
+                    out.setLength(start)
+                    out.append(quote).append(quote)
+                }
+            }
+            fun copyQuoted(quote: Char, raw: Boolean) {
                 val delimiter = if (raw) "\"\"\"" else quote.toString()
                 copy(delimiter.length)
                 while (i < source.length) {
