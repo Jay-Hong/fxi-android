@@ -10,10 +10,10 @@ import com.jay.fxi.data.entitlements.control.ControlRecordRead
 /**
  * Settles purge journal lines against one confirmed snapshot (P3-i step 1, design P3i-1 r1·r2).
  *
- * **Dormant.** Nothing in production calls this: the access-epoch record keeps its typed four-field
- * `completePurges`, which rewrites every remaining line in the old shape, until P3-i step 6 wires this
- * engine together with the writer, restart restore, the real purgers and protected admission. A
- * structure test pins the zero-caller state.
+ * **Dormant.** The settlement runner is the only production source file that references this engine.
+ * The runner has no production entry point. The access-epoch record keeps its typed four-field
+ * `completePurges`, which rewrites every remaining line in the old shape, until P3-i step 6b wires
+ * settlement together with the writer, restart restore, the real purgers and protected admission.
  *
  * The engine only decides. It never reads or writes a store, never runs a purger and never opens an
  * entry. The caller confirms a snapshot with the record's single owner, asks [work] which lines may be

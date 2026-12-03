@@ -528,7 +528,7 @@ class PostS6ApprovedDeltaContractTest {
     private fun unitsWithN1(changedN1: JsonObject) = withUnits(unit(0), unit(1), unit(2), changedN1)
 
     @Test fun E11_theN1CoreExceptionValidates_andItsKrxLinesAreTheReviewedOnes() {
-        val separatelyCheckedUnits = setOf("S10-5", "S10-6", "P3i-3")
+        val separatelyCheckedUnits = setOf("S10-5", "S10-6", "P3i-3", "P3i-6a")
         assertEquals("the exceptions in unit order: S7-E5c continues the service and first changes the activity, S8-6 continues both",
             listOf("S7-c" to owner, "S7-N1" to messaging, "S7-E5a2" to transport, "S7-E5c" to messaging, "S7-E5c" to activity,
                 "S8-6" to messaging, "S8-6" to activity, "S9-5" to messaging, "S9-5" to activity,
@@ -5725,7 +5725,7 @@ class PostS6ApprovedDeltaContractTest {
 
     private val pinP3i5a = "4d8b631b1a45d1f278ae2235fc1ec26c0e125f10c353be9c8c8299ba2b11aeda"
     private val rawP3i5a by lazy {
-        (PostS6ApprovedDelta.raw().toString(Charsets.UTF_8).substringBeforeLast(",\n    {\n      \"id\": \"P3i-5b\"") + "\n  ]\n}\n")
+        (rawP3i5b.toString(Charsets.UTF_8).substringBeforeLast(",\n    {\n      \"id\": \"P3i-5b\"") + "\n  ]\n}\n")
             .toByteArray().also { assertEquals(pinP3i5a, PostS6ApprovedDelta.sha(it)) }
     }
     private val jsonP3i5a by lazy { Json.parseToJsonElement(rawP3i5a.toString(Charsets.UTF_8)).jsonObject }
@@ -5737,20 +5737,20 @@ class PostS6ApprovedDeltaContractTest {
 
     /** Reconstruct P3i-5a from the checkout: drop the two deletion files, the unit's only files. */
     private val sourcesP3i5a by lazy {
-        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        val files = sourcesP3i5b.toMutableMap()
         for ((path, hash) in p3i5bAdded) assertEquals(path, hash, PostS6ApprovedDelta.sha(checkNotNull(files.remove(path)) { "missing $path" }))
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledgerP3i5a, files))
         files
     }
 
     @Test fun P3I5B_F01_exactManifestLedgerAndSources() {
-        val raw = PostS6ApprovedDelta.raw()
-        val latest = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).jsonObject
+        val raw = rawP3i5b
+        val latest = jsonP3i5b
         assertEquals(jsonP3i5a.with("units", JsonArray(jsonP3i5a.getValue("units").jsonArray + expectedP3i5b)), latest)
-        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(raw))
+        assertEquals(pinP3i5b, PostS6ApprovedDelta.sha(raw))
 
         val before = ledgerP3i5a
-        val ledger = PostS6ApprovedDelta.ledger()
+        val ledger = ledgerP3i5b
         for (path in p3i5bAdded.keys) assertFalse("P3I5B premise: a new path $path", path in before.final)
         assertEquals(before.original + p3i5bAdded.keys.associateWith { null }, ledger.original)
         assertEquals(before.final + p3i5bAdded, ledger.final)
@@ -5771,7 +5771,7 @@ class PostS6ApprovedDeltaContractTest {
         }
         assertFalse(PostS6ApprovedDelta.CORE_EXCEPTIONS.any { it.unitId == "P3i-5b" })
 
-        val actual = PostS6ApprovedDelta.actualSources()
+        val actual = sourcesP3i5b
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
         assertEquals(actual.keys - p3i5bAdded.keys, sourcesP3i5a.keys)
         for ((path, hash) in p3i5bAdded) {
@@ -5787,8 +5787,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I5B_F02_pinFailsFirstForEveryChangedTail() {
-        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
-        val pin = PostS6ApprovedDelta.APPROVED_SHA256
+        val text = rawP3i5b.toString(Charsets.UTF_8)
+        val pin = pinP3i5b
         assertEquals(emptyList<String>(), errorsRaw(text, pin))
         val start = text.lastIndexOf("\"id\": \"P3i-5b\"")
         assertTrue(start >= 0)
@@ -5804,7 +5804,7 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I5B_F03_withoutTheFilePinEachFieldStillBindsBothExceptions() {
-        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        val text = rawP3i5b.toString(Charsets.UTF_8)
         assertEquals(emptyList<String>(), errorsRaw(text))
         val start = text.lastIndexOf("\"id\": \"P3i-5b\"")
         assertTrue(start >= 0)
@@ -5850,8 +5850,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I5B_F04_contaminatedSourcesAreRejectedAndStayVisible() {
-        val actual = PostS6ApprovedDelta.actualSources()
-        val ledger = PostS6ApprovedDelta.ledger()
+        val actual = sourcesP3i5b
+        val ledger = ledgerP3i5b
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
         for (path in p3i5bAdded.keys) {
             val bytes = actual.getValue(path) + "\nprivate const val P3I5B_PROBE = \"krx\"\n".toByteArray()
@@ -5864,8 +5864,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I5B_F05_aLedgerNamingOneOfTheTwoFilesFailsThePinAndLeavesTheOtherVisible() {
-        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
-        val pin = PostS6ApprovedDelta.APPROVED_SHA256
+        val text = rawP3i5b.toString(Charsets.UTF_8)
+        val pin = pinP3i5b
         val graphLine = "        \"$p3i5bGraph\": \"${p3i5bAdded.getValue(p3i5bGraph)}\",\n"
         val ownedLine = ",\n        \"$p3i5bOwned\": \"${p3i5bAdded.getValue(p3i5bOwned)}\""
         for ((missing, line) in listOf(p3i5bGraph to graphLine, p3i5bOwned to ownedLine)) {
@@ -5878,5 +5878,214 @@ class PostS6ApprovedDeltaContractTest {
             assertEquals(missing, mapOf(missing to p3i5bAdded.getValue(missing)),
                 PostS6ApprovedDelta.project(p3i5bAdded, checkNotNull(ledger)))
         }
+    }
+    // P3i-6a adds the dormant settlement runner and corrects the engine's dormancy paragraph: one addition under the forbidden
+    // prefix data/entitlements/, carried by an exact path exception that pins no KRX lines, and one KDoc change to the engine,
+    // carried by an exact core exception that keeps the KRX lines P3i-1 pinned.
+    private val p3i6aRunner = base + "data/entitlements/purge/PurgeSettlementRunner.kt"
+    private val p3i6aRunnerHash = "2d1766c0aa272d7dfee4ca5dd7c75ecc5ff550318c6c257d653e2db308fc3ce0"
+    private val p3i6aEngineKrx = "0b5b33a769c80a55a53f93911c465d14a83d27d12982db1ea8eefaf4754674f2"
+    private val p3i6aChanged get() = mapOf(p3i1Engine to changedEntry(
+        "ddb010bc315e84c4c6023646df6e59585956feb1f6167d3990e9138f086b9e91",
+        "4e9bcf1d067deab9eec7d6c299be15a4ce9cb42aea48ccee711ec31179787ad0"))
+    private val expectedP3i6a get() = JsonObject(mapOf(
+        "id" to JsonPrimitive("P3i-6a"),
+        "source_parent" to JsonPrimitive(PostS6ApprovedDelta.P3I6A_PARENT),
+        "approval_record_sha256" to JsonPrimitive(PostS6ApprovedDelta.P3I6A_DECISION),
+        "changed" to JsonObject(p3i6aChanged),
+        "added" to JsonObject(mapOf(p3i6aRunner to JsonPrimitive(p3i6aRunnerHash)))))
+
+    private val pinP3i5b = "48c4b50f5316faf89890480bf49e8f97a864bde95871afb0c1e820b0bae0dfe0"
+    private val rawP3i5b by lazy {
+        (PostS6ApprovedDelta.raw().toString(Charsets.UTF_8).substringBeforeLast(",\n    {\n      \"id\": \"P3i-6a\"") + "\n  ]\n}\n")
+            .toByteArray().also { assertEquals(pinP3i5b, PostS6ApprovedDelta.sha(it)) }
+    }
+    private val jsonP3i5b by lazy { Json.parseToJsonElement(rawP3i5b.toString(Charsets.UTF_8)).jsonObject }
+    private val ledgerP3i5b by lazy {
+        val (found, ledger) = PostS6ApprovedDelta.parse(rawP3i5b, inventory, s64b, pinP3i5b)
+        assertEquals(emptyList<String>(), found)
+        checkNotNull(ledger)
+    }
+
+    /** Reconstruct P3i-5b from the checkout: drop the settlement runner and restore the engine's dormancy paragraph at cb49c643. */
+    private val sourcesP3i5b by lazy {
+        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        assertEquals(p3i6aRunnerHash, PostS6ApprovedDelta.sha(checkNotNull(files.remove(p3i6aRunner))))
+        val link = p3i6aChanged.getValue(p3i1Engine)
+        val bytes = files.getValue(p3i1Engine)
+        assertEquals(p3i1Engine, link.str("to"), PostS6ApprovedDelta.sha(bytes))
+        files[p3i1Engine] = bytes.restoreLines {
+            replaceLines(12, 16,
+                " * **Dormant.** Nothing in production calls this: the access-epoch record keeps its typed four-field",
+                " * `completePurges`, which rewrites every remaining line in the old shape, until P3-i step 6 wires this",
+                " * engine together with the writer, restart restore, the real purgers and protected admission. A",
+                " * structure test pins the zero-caller state.")
+        }.also { assertEquals(p3i1Engine, link.str("from"), PostS6ApprovedDelta.sha(it)) }
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledgerP3i5b, files))
+        files
+    }
+
+    @Test fun P3I6A_F01_exactManifestLedgerAndSources() {
+        val raw = PostS6ApprovedDelta.raw()
+        val latest = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).jsonObject
+        assertEquals(jsonP3i5b.with("units", JsonArray(jsonP3i5b.getValue("units").jsonArray + expectedP3i6a)), latest)
+        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(raw))
+
+        val before = ledgerP3i5b
+        val ledger = PostS6ApprovedDelta.ledger()
+        val from = p3i6aChanged.mapValues { it.value.str("from") }
+        val finalHashes = p3i6aChanged.mapValues { it.value.str("to") } + (p3i6aRunner to p3i6aRunnerHash)
+        assertFalse("P3I6A premise: a new path", p3i6aRunner in before.final)
+        assertEquals("P3I6A premise: the engine was at its P3i-1 addition", from.getValue(p3i1Engine), before.final.getValue(p3i1Engine))
+        assertTrue("P3I6A premise: and that addition was its last link", p3i1Engine in before.lastFrom && before.lastFrom[p3i1Engine] == null)
+        assertEquals("P3I6A premise: with its KRX lines pinned", p3i6aEngineKrx, before.lastAddedKrx.getValue(p3i1Engine).krxLinesSha256)
+        assertEquals("P3I6A: the engine stays an added path of this ledger", before.original + (p3i6aRunner to null), ledger.original)
+        assertEquals(before.final + finalHashes, ledger.final)
+        assertEquals(before.lastFrom + from + (p3i6aRunner to null), ledger.lastFrom)
+        assertEquals(before.changed, ledger.changed)
+        assertEquals(before.added + p3i6aRunner, ledger.added)
+        assertEquals("P3I6A: the engine's pin leaves its addition; the runner's exception pins no KRX lines",
+            before.lastAddedKrx - p3i1Engine, ledger.lastAddedKrx)
+        for (path in listOf(p3i6aRunner, p3i1Engine)) {
+            assertTrue("P3I6A premise: under a forbidden prefix, not a listed path: $path",
+                path !in PostS6ApprovedDelta.FORBIDDEN_PATHS && PostS6ApprovedDelta.FORBIDDEN_PREFIXES.any { path.startsWith(it) })
+        }
+        val added = PostS6ApprovedDelta.ADDED_EXCEPTIONS.single { it.unitId == "P3i-6a" }
+        assertEquals(
+            listOf(PostS6ApprovedDelta.P3I6A_PARENT, PostS6ApprovedDelta.P3I6A_DECISION, p3i6aRunner, p3i6aRunnerHash, null),
+            listOf(added.sourceParent, added.approvalRecordSha256, added.path, added.to, added.krxLinesSha256))
+        val core = PostS6ApprovedDelta.CORE_EXCEPTIONS.single { it.unitId == "P3i-6a" }
+        assertEquals(
+            listOf(PostS6ApprovedDelta.P3I6A_PARENT, PostS6ApprovedDelta.P3I6A_DECISION, p3i1Engine, from.getValue(p3i1Engine),
+                finalHashes.getValue(p3i1Engine), p3i6aEngineKrx),
+            listOf(core.sourceParent, core.approvalRecordSha256, core.path, core.from, core.to, core.krxLinesSha256))
+
+        val actual = PostS6ApprovedDelta.actualSources()
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
+        assertFalse(p3i6aRunner in sourcesP3i5b)
+        assertEquals(actual.keys - p3i6aRunner, sourcesP3i5b.keys)
+        val runner = actual.getValue(p3i6aRunner)
+        assertEquals(p3i6aRunnerHash, PostS6ApprovedDelta.sha(runner))
+        assertFalse("no KRX at all, comments included", Regex("(?i)krx").containsMatchIn(runner.toString(Charsets.UTF_8)))
+        val krx = Regex("(?i)krx")
+        fun krxLines(bytes: ByteArray) =
+            PostS6ApprovedDelta.codeAndStrings(bytes.toString(Charsets.UTF_8)).split("\n").filter { krx.containsMatchIn(it) }
+        val engine = actual.getValue(p3i1Engine)
+        val parent = sourcesP3i5b.getValue(p3i1Engine)
+        assertEquals(finalHashes.getValue(p3i1Engine), PostS6ApprovedDelta.sha(engine))
+        assertEquals(from.getValue(p3i1Engine), PostS6ApprovedDelta.sha(parent))
+        assertEquals(p3i6aEngineKrx, PostS6ApprovedDelta.krxLinesSha256(engine.toString(Charsets.UTF_8)))
+        assertTrue("P3I6A premise: the engine names KRX outside comments", krxLines(engine).isNotEmpty())
+        assertEquals("P3I6A: the change leaves every KRX line as it was", krxLines(parent), krxLines(engine))
+        assertEquals("P3I6A: both paths were added after the freeze, so neither goes back to a history hash",
+            emptyMap<String, String>(), PostS6ApprovedDelta.project(finalHashes, ledger))
+    }
+
+    @Test fun P3I6A_F02_pinFailsFirstForEveryChangedTail() {
+        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        val pin = PostS6ApprovedDelta.APPROVED_SHA256
+        assertEquals(emptyList<String>(), errorsRaw(text, pin))
+        val start = text.lastIndexOf("\"id\": \"P3i-6a\"")
+        assertTrue(start >= 0)
+        val prefix = text.take(start)
+        val tail = text.drop(start)
+        val fields = listOf("P3i-6a", PostS6ApprovedDelta.P3I6A_PARENT, PostS6ApprovedDelta.P3I6A_DECISION) +
+            p3i6aChanged.keys + p3i6aChanged.values.flatMap { listOf(it.str("from"), it.str("to")) } + listOf(p3i6aRunner, p3i6aRunnerHash)
+        for (field in fields) {
+            assertTrue(field, field in tail)
+            assertEquals(field, "approval-pin", errorsRaw(prefix + tail.replace(field, someHash), pin).firstOrNull())
+        }
+        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", pin))
+    }
+
+    @Test fun P3I6A_F03_withoutTheFilePinEachFieldStillBindsBothExceptions() {
+        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        assertEquals(emptyList<String>(), errorsRaw(text))
+        val start = text.lastIndexOf("\"id\": \"P3i-6a\"")
+        assertTrue(start >= 0)
+        val prefix = text.take(start)
+        val tail = text.drop(start)
+        val link = p3i6aChanged.getValue(p3i1Engine)
+        val movedRunner = base + "data/entitlements/purge/PurgeSettlementRunner2.kt"
+        val movedEngine = base + "data/entitlements/purge/PurgeSettlementEngine2.kt"
+        for ((label, edit) in listOf(
+            "unit" to ("\"id\": \"P3i-6a\"" to "\"id\": \"P3i-6a-probe\""),
+            "parent" to (PostS6ApprovedDelta.P3I6A_PARENT to "0".repeat(39) + "1"),
+            "approval" to (PostS6ApprovedDelta.P3I6A_DECISION to someHash)
+        )) {
+            assertEquals("P3I6A premise: $label occurs once in the unit", 2, tail.split(edit.first).size)
+            val errors = errorsRaw(prefix + tail.replace(edit.first, edit.second))
+            for (path in listOf(p3i1Engine, p3i6aRunner)) {
+                assertTrue("P3I6A: a different $label is not excepted for $path, got $errors", "forbidden $path" in errors)
+            }
+        }
+        for ((label, edit, path) in listOf(
+            Triple("runner to", p3i6aRunnerHash to someHash, p3i6aRunner),
+            Triple("runner path", p3i6aRunner to movedRunner, movedRunner),
+            Triple("engine from", link.str("from") to someHash, p3i1Engine),
+            Triple("engine to", link.str("to") to someHash, p3i1Engine),
+            Triple("engine path", p3i1Engine to movedEngine, movedEngine)
+        )) {
+            assertEquals("P3I6A premise: $label occurs once in the unit", 2, tail.split(edit.first).size)
+            val errors = errorsRaw(prefix + tail.replace(edit.first, edit.second))
+            assertTrue("P3I6A: a different $label is not excepted, got $errors", "forbidden $path" in errors)
+        }
+        val existing = base + "data/entitlements/DeletionRecord.kt"
+        assertTrue("P3I6A premise: an existing path", existing in ledgerP3i5b.final)
+        assertTrue(errorsRaw(prefix + tail.replace(p3i6aRunner, existing)).contains("added-existing $existing"))
+        // With all five values right, the addition's exception still covers a new path only.
+        val exception = PostS6ApprovedDelta.ADDED_EXCEPTIONS.single { it.unitId == "P3i-6a" }
+        assertTrue(exception.matches("P3i-6a", expectedP3i6a, p3i6aRunner, p3i6aRunnerHash, existed = false))
+        assertFalse(exception.matches("P3i-6a", expectedP3i6a, p3i6aRunner, p3i6aRunnerHash, existed = true))
+    }
+
+    @Test fun P3I6A_F04_contaminatedSourcesAreRejectedAndStayVisible() {
+        val actual = PostS6ApprovedDelta.actualSources()
+        val ledger = PostS6ApprovedDelta.ledger()
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
+        for ((path, lineError) in mapOf(p3i6aRunner to "krx-reference", p3i1Engine to "core-krx-lines")) {
+            val bytes = actual.getValue(path) + "\nprivate const val P3I6A_PROBE = \"krx\"\n".toByteArray()
+            assertEquals(path, listOf("actual-hash $path", "$lineError $path"),
+                PostS6ApprovedDelta.actualErrors(ledger, actual + (path to bytes)))
+            val hash = PostS6ApprovedDelta.sha(bytes)
+            assertEquals(path, mapOf(path to hash), PostS6ApprovedDelta.project(mapOf(path to hash), ledger))
+        }
+    }
+
+    @Test fun P3I6A_F05_theEnginePinnedLinesFollowTheCoreException() {
+        val ledger = PostS6ApprovedDelta.ledger()
+        val actual = PostS6ApprovedDelta.actualSources()
+        val engine = actual.getValue(p3i1Engine).toString(Charsets.UTF_8)
+        fun errors(text: String) = PostS6ApprovedDelta.actualErrors(ledger, actual + (p3i1Engine to text.toByteArray()))
+        val key = "\"krx_capability_epoch\""
+        assertTrue("P3I6A premise: the key line", engine.contains(key))
+        for ((label, text) in listOf(
+            "a KRX code line changed" to engine.replace(key, "\"krx_capability_epoch_v2\""),
+            "a KRX code line removed" to engine.lines().filterNot { it.contains(key) }.joinToString("\n"),
+            "a KRX string line added" to engine + "\nprivate const val P3I6A_PROBE = \"krx\"\n"
+        )) assertEquals("P3I6A: $label", listOf("actual-hash $p3i1Engine", "core-krx-lines $p3i1Engine"), errors(text))
+        val plainCode = "\"read_barrier\""
+        assertTrue("P3I6A premise: a code line without KRX", engine.contains(plainCode))
+        for ((label, text) in listOf(
+            "a code change without KRX" to engine.replace(plainCode, "\"read_barrier_v2\""),
+            "a KRX word in a comment only" to engine + "\n// krx\n"
+        )) assertEquals("P3I6A: $label", listOf("actual-hash $p3i1Engine"), errors(text))
+        // Without this unit's exact from/to pair no rule vouches for the engine's KRX lines: P3i-1's addition is no longer its last link.
+        val otherFrom = PostS6ApprovedDelta.Ledger(ledger.original, ledger.final, ledger.lastFrom + (p3i1Engine to someHash),
+            ledger.lastAddedKrx)
+        assertEquals("P3I6A: the pin binds through the exact last link only", listOf("krx-reference $p3i1Engine"),
+            PostS6ApprovedDelta.actualErrors(otherFrom, actual))
+        // The same holds for the pair's other half and for the path: a file at another final hash, or another path at the engine's exact pair.
+        val otherToBytes = engine.replace(plainCode, "\"read_barrier_v2\"").toByteArray()
+        val otherToHash = PostS6ApprovedDelta.sha(otherToBytes)
+        assertFalse(otherToHash == ledger.final.getValue(p3i1Engine))
+        val otherTo = PostS6ApprovedDelta.Ledger(ledger.original, ledger.final + (p3i1Engine to otherToHash), ledger.lastFrom,
+            ledger.lastAddedKrx)
+        assertEquals("P3I6A: another final hash does not carry the core pin", listOf("krx-reference $p3i1Engine"),
+            PostS6ApprovedDelta.actualErrors(otherTo, actual + (p3i1Engine to otherToBytes)))
+        val otherPath = PostS6ApprovedDelta.Ledger(mapOf(p3i6aRunner to null), mapOf(p3i6aRunner to ledger.final.getValue(p3i1Engine)),
+            mapOf(p3i6aRunner to ledger.lastFrom.getValue(p3i1Engine)))
+        assertEquals("P3I6A: the exact pair does not carry the core pin to another path", listOf("krx-reference $p3i6aRunner"),
+            PostS6ApprovedDelta.actualErrors(otherPath, mapOf(p3i6aRunner to actual.getValue(p3i1Engine))))
     }
 }

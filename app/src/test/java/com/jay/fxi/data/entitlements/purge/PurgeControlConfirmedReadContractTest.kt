@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.jay.fxi.data.entitlements.control.ControlRecordRead
 import com.jay.fxi.data.entitlements.control.ControlStoreTestStorage
 import com.jay.fxi.data.entitlements.control.RestartRead
+import com.jay.fxi.data.entitlements.control.SealSourceTripwire
 import com.jay.fxi.data.entitlements.purge.PurgeControlSnapshotRead.ClosedReason
 import java.io.File
 import java.io.IOException
@@ -22,8 +23,8 @@ import org.junit.Test
  * The seam reads the control record and the purge journal through the single owner's transaction with an unchanged
  * Confirm candidate, so a pending read-back barrier is confirmed in the same update, and publishes only the snapshot
  * the owner returned. The result is the P2-M [RestartRead]; it never opens anything. A storage IOException is
- * [RestartRead.Unconfirmed]; any other failure is not swallowed. Nothing in production calls the seam (P3-i wires it).
- * The implementation reads but does not edit this file.
+ * [RestartRead.Unconfirmed]; any other failure is not swallowed. The dormant restart and settlement
+ * runners are the only production source files that reference this seam.
  */
 class PurgeControlConfirmedReadContractTest {
     private val journalKey = stringPreferencesKey("pending_purge_journal")
@@ -101,11 +102,13 @@ class PurgeControlConfirmedReadContractTest {
         }
     }
 
-    @Test fun A07_lock_onlyTheUnconnectedRunnerCallsTheSeam() {
-        val callers = File("src/main/java").walkTopDown().filter { it.isFile && it.extension == "kt" && it.name != "PurgeControlConfirmedRead.kt" }
-            .filter { it.readText().contains("PurgeControlConfirmedRead") }.map { it.name }.toList()
-        // P3-d's runner is the sole allowed caller; its D12 keeps production from reaching it.
-        assertEquals("A07", listOf("ControlRestartRunner.kt"), callers)
+    @Test fun A07_lock_onlyTheTwoUnconnectedRunnersReferenceTheSeam() {
+        val root = SealSourceTripwire.sourceRoot(File(checkNotNull(System.getProperty("user.dir"))), System.getProperty("fxi.seal.sourceRoot"))
+        val base = "main/java/com/jay/fxi/data/entitlements/"
+        val callers = SealSourceTripwire.read(root).filter { (path, text) ->
+            path != base + "purge/PurgeControlConfirmedRead.kt" && text.contains("PurgeControlConfirmedRead")
+        }.keys
+        assertEquals("A07", setOf(base + "control/ControlRestartRunner.kt", base + "purge/PurgeSettlementRunner.kt"), callers)
     }
 
 }

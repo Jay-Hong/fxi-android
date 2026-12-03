@@ -75,14 +75,15 @@ class PurgeSettlementContractTest {
     private val userPreference =
         PurgeTarget("test:user-preference", PurgeClassification.ACCOUNT_DELETION_ONLY, setOf(PurgeScope.USER), "test", "")
 
-    @Test fun S01_theEngineHasNoProductionCallerAndNoWiring() {
+    @Test fun S01_onlyTheDormantRunnerReferencesTheEngineAndTheEngineHasNoWiring() {
         val root = SealSourceTripwire.sourceRoot(File(checkNotNull(System.getProperty("user.dir"))), System.getProperty("fxi.seal.sourceRoot"))
         val sources = SealSourceTripwire.read(root)
         val declaration = "main/java/com/jay/fxi/data/entitlements/purge/PurgeSettlementEngine.kt"
         assertTrue("S01 premise: the walk sees the engine", declaration in sources)
         assertTrue("S01 premise: the walk sees other production code", sources.keys.any { it.endsWith("ManifestScopePurger.kt") })
         val callers = sources.filter { (path, text) -> path != declaration && Regex("\\bPurgeSettlementEngine\\b").containsMatchIn(text) }.keys
-        assertEquals("S01: no production file may reach the dormant engine", emptySet<String>(), callers)
+        assertEquals("S01: only the settlement runner reaches the engine",
+            setOf("main/java/com/jay/fxi/data/entitlements/purge/PurgeSettlementRunner.kt"), callers)
         val engine = sources.getValue(declaration)
         for (wiring in listOf("@Inject", "@Provides", "@Module", "@Binds", "transactRecord", "updateData", "purgeUserScope", "purgeCapabilityScope"))
             assertFalse("S01: the engine decides only; found $wiring", engine.contains(wiring))
@@ -434,10 +435,11 @@ internal class P3i1Record(val file: File) {
 }
 
 /**
- * The caller the dormant engine will have in P3-i step 6, written out for the contract tests: confirm a snapshot
- * with the record's owner, work every line, plan, apply inside the owner's transaction, and confirm the outcome
- * from that transaction's snapshot or — after an abnormal return — from a fresh owner-confirmed read. A plan the
- * transaction refused as stale is never confirmed. The first read must confirm; step 6's caller returns instead.
+ * Test driver for the settlement sequence used by [PurgeSettlementRunner] in P3-i step 6a.
+ * It confirms a snapshot with the record's owner, runs eligible axes, and builds a plan. It applies
+ * removal plans inside the owner's transaction and confirms non-stale removals from the transaction's
+ * snapshot or, after a save [IOException], from a fresh owner-confirmed read. The driver requires a
+ * confirmed initial read. The runner returns [PurgeSettlementRunner.Result.Unconfirmed] if that read is unconfirmed.
  */
 internal object P3i1Settle {
     data class Run(

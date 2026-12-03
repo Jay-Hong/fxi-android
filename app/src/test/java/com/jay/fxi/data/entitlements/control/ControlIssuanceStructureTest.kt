@@ -192,7 +192,8 @@ class ControlIssuanceStructureTest {
             // 6-4bC2b: the settlement handoff branch adds five more; calls stay 7.
             // 6-4bC3a: the Lifecycle handoff branch adds five more; calls stay 7.
             "transactRecord" to mapOf(ent + "DataStoreAccessEpochStore.kt" to 1, control + "ControlRecordStore.kt" to 45,
-                ent + "purge/PurgeControlConfirmedRead.kt" to 1), // P3-a confirms one unchanged owner snapshot.
+                ent + "purge/PurgeControlConfirmedRead.kt" to 1, // P3-a confirms one unchanged owner snapshot.
+                ent + "purge/PurgeSettlementRunner.kt" to 1), // P3i-6a applies one planned removal in the owner's transaction.
             // Identifier rows include declarations, types, imports, comments and references.
             "RotateAndSettleNamespaces" to mapOf(control + "NamespaceSettlement.kt" to 1,
                 control + "ControlCommand.kt" to 1, control + "ControlRecordStore.kt" to 1,

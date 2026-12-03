@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "48c4b50f5316faf89890480bf49e8f97a864bde95871afb0c1e820b0bae0dfe0"
+    const val APPROVED_SHA256 = "c0128db17d38b615c762ffeee02031e2478e69021c0f417dd598f3e8c41607d3"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -288,6 +288,11 @@ internal object PostS6ApprovedDelta {
     // KRX-free path exception each.
     internal const val P3I5B_PARENT = "12aad3a2a537518f5c8313fa0344a1554a14e372"
     internal const val P3I5B_DECISION = "b5ac387cad261e2fb89eedd0f5c2714ac46cc68f1aae6fee746bdeea684e6249"
+    // P3i-6a design agreement (R4c/S10/p3i/p3i6a_design.agreed.record.r2.md). One addition under a forbidden prefix: one exact,
+    // KRX-free path exception. One KDoc change to PurgeSettlementEngine.kt, the second link after its P3i-1 addition: one exact
+    // core exception whose pinned KRX lines are the ones P3i-1 pinned.
+    internal const val P3I6A_PARENT = "cb49c64347fd239c857f5a6036bac20060c4eb61"
+    internal const val P3I6A_DECISION = "bd7083e5c5a6819b5b95e4245159f84b095371a1b31045687413675831d2a606"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -319,6 +324,8 @@ internal object PostS6ApprovedDelta {
     }
 
     val ADDED_EXCEPTIONS = setOf(
+        AddedException("P3i-6a", P3I6A_PARENT, P3I6A_DECISION, BASE + "data/entitlements/purge/PurgeSettlementRunner.kt",
+            "2d1766c0aa272d7dfee4ca5dd7c75ecc5ff550318c6c257d653e2db308fc3ce0"),
         AddedException("P3i-5b", P3I5B_PARENT, P3I5B_DECISION, BASE + "data/entitlements/purge/GraphSelectionDeletionPurge.kt",
             "64f740ce0776342c7df3c7de5e0287a4e12012918663861538718c0d453cdc55"),
         AddedException("P3i-5b", P3I5B_PARENT, P3I5B_DECISION, BASE + "data/entitlements/purge/OwnedPreferenceDeletionPurge.kt",
@@ -348,6 +355,10 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("P3i-6a", P3I6A_PARENT, P3I6A_DECISION, BASE + "data/entitlements/purge/PurgeSettlementEngine.kt",
+            "ddb010bc315e84c4c6023646df6e59585956feb1f6167d3990e9138f086b9e91",
+            "4e9bcf1d067deab9eec7d6c299be15a4ce9cb42aea48ccee711ec31179787ad0",
+            "0b5b33a769c80a55a53f93911c465d14a83d27d12982db1ea8eefaf4754674f2"),
         CoreException("P3i-3", P3I3_PARENT, P3I3_DECISION, BASE + "data/entitlements/purge/PurgeManifest.kt",
             "40a2dcf92bfe6710cd0cf652957f11d016ab36133d25cb2d465bd7db6af19dc6",
             "5401f578256f4cade294c18d0a8578819e067e6e07ad2ca310bd0a22c92e2920",

@@ -71,6 +71,10 @@ class ControlOwnerStructureTest {
                 "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore",
                 "private val owner: DataStoreAccessEpochStore,",
             ),
+            "main/java/com/jay/fxi/data/entitlements/purge/PurgeSettlementRunner.kt" to listOf(
+                "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore",
+                "private val owner: DataStoreAccessEpochStore,",
+            ),
             "main/java/com/jay/fxi/data/entitlements/control/ControlCommandTracking.kt" to listOf(
                 "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore",
                 "private val collected = ReferenceQueue<DataStoreAccessEpochStore>()",
