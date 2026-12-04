@@ -163,7 +163,7 @@ class SourceHistoryEntryRouteTest {
             if (mounted) {
                 PremiumTopicRoute(consumer = consumer, identity = a1, isActive = active, newsViewModel = vm,
                     userInfo = UserInfo("A", null, null, null, AuthProvider.entries.first()), onSignOut = {},
-                    settingsContent = { _, _, _ -> }, bankHistoryWiring = bankHistory,
+                    settingsContent = { _, _, _, _ -> }, bankHistoryWiring = bankHistory,
                     bankAlertSectionSourceFactory = Bank(), sourceAlertSectionSourceFactory = CountingSourceAlertSection(),
                     sourceHistoryWiring = history,
                     comparisonAlertSectionSourceFactory = comparisonTestFactory(consumer))

@@ -8,8 +8,6 @@ import okio.buffer
 import okio.sink
 import okio.source
 import com.jay.fxi.FXiApplication
-import com.jay.fxi.data.auth.AuthTokenProvider
-import com.jay.fxi.data.auth.AuthTransitionCoordinator
 import com.jay.fxi.data.auth.DeletionAuthPort
 import com.jay.fxi.data.auth.DeletionUiHost
 import com.jay.fxi.data.auth.RecoveryProvider
@@ -17,24 +15,19 @@ import com.jay.fxi.data.auth.RecoverySignIn
 import com.jay.fxi.data.auth.RestoredUser
 import com.jay.fxi.data.auth.SdkOutcome
 import com.jay.fxi.data.entitlements.AccountDeletionCoordinator
-import com.jay.fxi.data.entitlements.AuthenticatedDeletionServer
-import com.jay.fxi.data.entitlements.DeletionFinalizer
 import com.jay.fxi.data.entitlements.DeletionOrdering
 import com.jay.fxi.data.entitlements.DeletionRecord
-import com.jay.fxi.data.entitlements.DeletionRecordStore
 import com.jay.fxi.data.entitlements.DeletionRetirementPort
 import com.jay.fxi.data.entitlements.DeletionServerApi
 import com.jay.fxi.data.entitlements.DeletionServerOrdering
 import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.Obligation
 import com.jay.fxi.data.entitlements.ObligationState
-import com.jay.fxi.data.entitlements.OwnedAuthTransitions
 import com.jay.fxi.data.entitlements.TerminalObligations
 import com.jay.fxi.data.entitlements.purge.PurgeControlSnapshotRead
 import com.jay.fxi.data.entitlements.referencedRow
 import com.jay.fxi.data.entitlements.retirementObservation
-import com.jay.fxi.data.remote.AuthenticatedApiClient
-import com.jay.fxi.di.ServerEndpoints
+import com.jay.fxi.di.DeletionPortOverrides
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -51,9 +44,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * S10-6 ②-B (design record `s10_6_b2b_design.record.r1.md` §1–§3): the journey's account-deletion coordinator, on the app's
- * own writer, process gate, auth fence, owned auth transitions and authenticated transport. Only the server and the Firebase
- * SDK are fixtures, answered by the test APK's ledger, which survives the replacement of this PID.
+ * S10-6 ②-B (design record `s10_6_b2b_design.record.r1.md` §1–§3): the journey's fixture ports for the application's own
+ * account-deletion coordinator (`di/AccountDeletionModule.kt`), which keeps the app's writer, process gate, auth fence, owned
+ * auth transitions, authenticated transport and ordered route. Only the Firebase SDK and the ordering evidence are fixtures;
+ * the server is the real transport, logged, answered by the test APK's ledger, which survives the replacement of this PID.
  *
  * P3i-6c (design r2 §4): the record store, the retirement port and the terminal obligations are the application graph's own —
  * the one settlement owner the app binds. The journey only observes them, and can name one obligation as unfinished.
@@ -63,27 +57,15 @@ import org.json.JSONObject
 internal object E5dJourneyDeletionModule {
     @Provides
     @Singleton
-    fun provideAccountDeletionCoordinator(
+    fun provideDeletionPortOverrides(
         @ApplicationContext context: Context,
-        tokens: AuthTokenProvider,
-        api: AuthenticatedApiClient,
-        transitions: AuthTransitionCoordinator,
-        endpoints: ServerEndpoints,
-        identity: E5dJourneyIdentity,
-        store: DeletionRecordStore,
-        obligations: TerminalObligations,
-        retirement: DeletionRetirementPort
-    ): AccountDeletionCoordinator {
-        val app = context.applicationContext as FXiApplication
-        val gate = app.deletionGate
-        val owned = object : OwnedAuthTransitions {
-            override suspend fun <T> run(block: suspend () -> T): T = transitions.withOwnedTransition(block)
-        }
-        val auth = S106DeletionAuth(context, identity)
-        val finalizer = DeletionFinalizer(store, gate, S106ObservedObligations(context, obligations), owned, auth)
-        return AccountDeletionCoordinator(store, gate, tokens::currentIdentityFence, S106LoggedServer(AuthenticatedDeletionServer(api)), auth,
-            owned, S106Control.ordering(context), S106ObservedRetirement(retirement), finalizer,
-            endpoints.restBaseUrl.trimEnd('/') + "/api/user/me", CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        identity: E5dJourneyIdentity
+    ): DeletionPortOverrides = object : DeletionPortOverrides {
+        override val auth: DeletionAuthPort = S106DeletionAuth(context, identity)
+        override val ordering: DeletionServerOrdering = S106Control.ordering(context)
+        override fun server(real: DeletionServerApi): DeletionServerApi = S106LoggedServer(real)
+        override fun retirement(real: DeletionRetirementPort): DeletionRetirementPort = S106ObservedRetirement(real)
+        override fun obligations(real: TerminalObligations): TerminalObligations = S106ObservedObligations(context, real)
     }
 }
 
@@ -342,6 +324,10 @@ internal object S106Control {
 
     fun point(context: Context, key: String) {
         points.getOrPut(key) { AtomicInteger() }.incrementAndGet()
+        // The deletion's progress in this PID's record, in order with its http lines (the 404 journey reads it).
+        when (key) {
+            "s106-204", "s106-s-saved", "s106-sdk-remote-committed" -> E5dJourneyRecord.add("s106", key)
+        }
         val stored = prefs(context)
         if (stored.getString("armed", null) != key) return
         // The admission projection, not the writer: the observer never re-enters the store.

@@ -235,7 +235,7 @@ class SourceAlertSectionRouteTest {
                 if (mounted) {
                     PremiumTopicRoute(consumer = consumer, identity = a1, isActive = active, newsViewModel = vm,
                         userInfo = UserInfo("A", null, null, null, AuthProvider.entries.first()), onSignOut = {},
-                        settingsContent = { _, _, _ -> settingsShown += 1 }, graphHost = host, bankHistoryWiring = history,
+                        settingsContent = { _, _, _, _ -> settingsShown += 1 }, graphHost = host, bankHistoryWiring = history,
                         bankAlertSectionSourceFactory = bank, sourceAlertSectionSourceFactory = sources,
                         sourceHistoryWiring = sourceHistory,
                         comparisonAlertSectionSourceFactory = comparisonTestFactory(consumer))

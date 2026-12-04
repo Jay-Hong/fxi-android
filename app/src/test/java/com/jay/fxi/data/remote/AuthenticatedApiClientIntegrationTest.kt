@@ -164,7 +164,7 @@ class AuthenticatedApiClientIntegrationTest {
         val owner = apiClient.captureSnapshot()
         source.identity = AuthIdentity("user-b", 2)
 
-        val failure = runCatching { apiClient.deleteUser(owner) }.exceptionOrNull()
+        val failure = runCatching { apiClient.deleteNotificationSetting(owner, 1) }.exceptionOrNull()
 
         assertTrue(failure is AuthIdentityChangedException)
         assertEquals(0, server.requestCount)
@@ -175,7 +175,7 @@ class AuthenticatedApiClientIntegrationTest {
         val owner = apiClient.captureSnapshot()
         source.identity = AuthIdentity("user-a", 2)
 
-        val failure = runCatching { apiClient.deleteUser(owner) }.exceptionOrNull()
+        val failure = runCatching { apiClient.deleteNotificationSetting(owner, 1) }.exceptionOrNull()
 
         assertTrue(failure is AuthIdentityChangedException)
         assertEquals(0, server.requestCount)
@@ -223,7 +223,7 @@ class AuthenticatedApiClientIntegrationTest {
         )
         val owner = racingApi.captureSnapshot()
 
-        val failure = runCatching { racingApi.deleteUser(owner) }.exceptionOrNull()
+        val failure = runCatching { racingApi.deleteNotificationSetting(owner, 1) }.exceptionOrNull()
 
         assertTrue(failure is AuthIdentityChangedException)
         assertEquals(0, server.requestCount)

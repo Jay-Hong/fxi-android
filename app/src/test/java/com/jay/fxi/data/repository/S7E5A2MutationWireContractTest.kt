@@ -315,7 +315,6 @@ class S7E5A2MutationWireContractTest {
             Triple("client full omitted", ok) { client.updateNotificationSetting(snapshot, 7, create) },
             Triple("client partial omitted", ok) { client.updateNotificationSettingPartial(snapshot, 7, AlertSettingUpdateRequest(isEnabled = false)) },
             Triple("client delete omitted", none) { client.deleteNotificationSetting(snapshot, 7) },
-            Triple("client delete user", none) { client.deleteUser(snapshot) },
             Triple("client delete comparison", none) { client.deleteComparisonAlert(snapshot, 7) },
             Triple("client delete source", none) { client.deleteSourceNotificationSetting(snapshot, 7) },
             Triple("client unregister device", none) { client.unregisterDevice(snapshot, "device-token") })

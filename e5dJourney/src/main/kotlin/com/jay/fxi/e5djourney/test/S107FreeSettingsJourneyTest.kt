@@ -166,10 +166,19 @@ class S107FreeSettingsJourneyTest {
         run.reveal(By.text("계정삭제"), "계정삭제", Direction.DOWN).click()
         run.tapText("계속")
         run.waitText(SECOND_QUESTION)
+        assertTrue(server.accountDeletionWire(run.client.dump(nonce).lines).isEmpty())
         dialogButton("삭제").click()
         lockShown()
         until("server and Firebase deletion for the owner") { inspect().optString("phase") == "FIREBASE_DELETED" }
-        assertEquals("one DELETE", 1, server.accountDeletes().size)
+        val delete = "DELETE /api/user/me/ordered"
+        val (attempt, before, after) = server.accountDeletes().single()
+        assertEquals(1 to 0, before to after)
+        assertEquals(listOf("A"), server.deleteUids())
+        assertEquals(listOf(attempt to nonce), server.deleteCallers())
+        assertEquals(listOf(attempt to "received", attempt to "commit", attempt to "response-204"), server.phases(delete))
+        assertEquals(listOf("$delete -> external 204"), server.accountDeletionWire(run.client.dump(nonce).lines))
+        assertEquals(setOf("B"), server.accountRows())
+        assertEquals("sentinel", server.deviceOf("B"))
         assertEquals(listOf("$OWNER:DELETED"), server.sdkAttempts())
     }
 

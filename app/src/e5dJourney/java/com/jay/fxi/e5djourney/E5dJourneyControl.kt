@@ -463,7 +463,7 @@ internal object S105Control {
     }
 
     fun external(method: String, path: String, authorization: String?, body: ByteArray?): Int {
-        require(port in 1..65535 && path in setOf("/api/register-device", "/api/user/me"))
+        require(port in 1..65535 && path in setOf("/api/register-device", "/api/user/me/ordered"))
         val connection = java.net.URL("http://127.0.0.1:$port$path").openConnection() as java.net.HttpURLConnection
         return try {
             connection.requestMethod = method
@@ -603,7 +603,7 @@ internal object S105Control {
                 pending = jobs.async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                         val allowed = com.jay.fxi.service.PushRegistrationCoordinator.drainDeletion(gate, token, fence, ordered, priorSettled)
                         if (allowed && fence == owner()) {
-                            check(external("DELETE", "/api/user/me", "Bearer " + E5dJourneyIdentity.TOKEN, null) == 204)
+                            check(external("DELETE", "/api/user/me/ordered", "Bearer " + E5dJourneyIdentity.TOKEN, null) == 204)
                         }
                         allowed
                 }

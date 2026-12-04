@@ -28,7 +28,8 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
     @Volatile var ordered = false
 
     /** S10-6: how the next account DELETE is answered, once; then back to [DeleteMode.COMMIT_204]. */
-    enum class DeleteMode { COMMIT_204, HOLD_THEN_503, STATUS_503, COMMIT_THEN_DROP, DROP_BEFORE_COMMIT, COMMIT_200, STATUS_401 }
+    /** STATUS_404 answers as a server without the ordered route (no SV-G) would: nothing is committed. */
+    enum class DeleteMode { COMMIT_204, HOLD_THEN_503, STATUS_503, COMMIT_THEN_DROP, DROP_BEFORE_COMMIT, COMMIT_200, STATUS_401, STATUS_404 }
     @Volatile var nextDelete = DeleteMode.COMMIT_204
     val deleteReceived = java.util.concurrent.Semaphore(0)
     val deleteRelease = java.util.concurrent.Semaphore(0)
@@ -232,7 +233,7 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
                 log(attempt, request, "response-204", uid, countA(), countA())
                 reply("204 No Content")
             }
-            "DELETE /api/user/me" -> {
+            "DELETE /api/user/me/ordered" -> {
                 val mode = nextDelete
                 nextDelete = DeleteMode.COMMIT_204
                 deleteReceived.release()
@@ -260,6 +261,10 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
                         log(attempt, request, "401", uid, countA(), countA())
                         return reply("401 Unauthorized")
                     }
+                    DeleteMode.STATUS_404 -> {
+                        log(attempt, request, "response-404", uid, countA(), countA())
+                        return reply("404 Not Found")
+                    }
                     else -> Unit
                 }
                 commitDelete()
@@ -285,11 +290,25 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
 
     /** The account DELETEs that reached a commit: (attempt, rows of A before, after). */
     fun accountDeletes(): List<Triple<Int, Int, Int>> = db.rawQuery(
-        "SELECT attempt, before_rows, after_rows FROM requests WHERE method_path='DELETE /api/user/me' AND phase='commit' ORDER BY seq",
+        "SELECT attempt, before_rows, after_rows FROM requests WHERE method_path='DELETE /api/user/me/ordered' AND phase='commit' ORDER BY seq",
         null).use { c -> buildList { while (c.moveToNext()) add(Triple(c.getInt(0), c.getInt(1), c.getInt(2))) } }
 
     fun deleteRequests(): Int = android.database.DatabaseUtils.longForQuery(db,
-        "SELECT count(*) FROM requests WHERE method_path='DELETE /api/user/me' AND phase='received'", null).toInt()
+        "SELECT count(*) FROM requests WHERE method_path='DELETE /api/user/me/ordered' AND phase='received'", null).toInt()
+
+    /** The account DELETEs in one PID's record ([lines]): the app's `http` lines for the ordered route or the legacy one. */
+    fun accountDeletionWire(lines: List<String>): List<String> =
+        E5dJourneyTraffic.server(lines, 0).filter { line ->
+            line.stream == "http" && line.text.substringBefore(" q=").substringBefore(" -> ") in
+                setOf("DELETE /api/user/me", "DELETE /api/user/me/ordered")
+        }.map { it.text }
+
+    /** Each received ordered DELETE: (attempt, the sending process's nonce), in order. */
+    fun deleteCallers(): List<Pair<Int, String>> = db.rawQuery(
+        "SELECT r.attempt, c.nonce FROM requests r JOIN callers c ON c.attempt=r.attempt " +
+            "WHERE r.method_path='DELETE /api/user/me/ordered' AND r.phase='received' ORDER BY r.seq",
+        null
+    ).use { c -> buildList { while (c.moveToNext()) add(c.getInt(0) to c.getString(1)) } }
 
     fun sdkAttempts(): List<String> = db.rawQuery("SELECT uid || ':' || outcome FROM sdk ORDER BY seq", null).use { c ->
         buildList { while (c.moveToNext()) add(c.getString(0)) }
@@ -303,7 +322,7 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
 
     /** The account each received account DELETE was authorized as, in order (null for an unknown bearer). */
     fun deleteUids(): List<String?> = db.rawQuery(
-        "SELECT uid FROM requests WHERE method_path='DELETE /api/user/me' AND phase='received' ORDER BY seq", null)
+        "SELECT uid FROM requests WHERE method_path='DELETE /api/user/me/ordered' AND phase='received' ORDER BY seq", null)
         .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
 
     /** The deletion flow's sign-outs: (target, session before, session after). */

@@ -216,8 +216,6 @@ class PremiumGraphCutoverAcceptanceTest {
     /** While set, each entitlements answer waits for this gate (B1); [entitlementsHeld] counts the requests that waited. */
     @Volatile private var entitlementsGate: java.util.concurrent.CountDownLatch? = null
     private val entitlementsHeld = AtomicInteger()
-    /** The account deletion route (B1 DeletionPending): 404 until a row scripts it. */
-    @Volatile private var onDelete: (RecordedRequest) -> MockResponse = { MockResponse().setResponseCode(404) }
 
     /** Every topic named by a subscription the server received, in order (B06b). */
     private val subscribed: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -289,7 +287,6 @@ class PremiumGraphCutoverAcceptanceTest {
                         entitlementsGate?.let { gate -> entitlementsHeld.incrementAndGet(); gate.await(30, java.util.concurrent.TimeUnit.SECONDS) }
                         entitlements.poll() ?: ok(PREMIUM_HIDDEN)
                     }
-                    "/api/user/me" -> onDelete(request)
                     "/api/v2/topics/snapshot" ->
                         if (url.queryParameter("topic") == "fx:usd-krw" && usdSnapshotLive) {
                             usdBootstrapHold?.await(30, java.util.concurrent.TimeUnit.SECONDS)
@@ -2732,7 +2729,6 @@ class PremiumGraphCutoverAcceptanceTest {
         val deadline = start + 50_000
         entitlements += ok(premiumKrxVisible)
         val hold3m = java.util.concurrent.CountDownLatch(1)
-        val holdDelete = java.util.concurrent.CountDownLatch(1)
         onCatalog = { ok(fixture("catalog-krx-visible.json")) }
         val rigRef = java.util.concurrent.atomic.AtomicReference<Rig?>(null)
         val catalogSeen = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -2755,7 +2751,7 @@ class PremiumGraphCutoverAcceptanceTest {
         }
         val rig = Rig()
         rigRef.set(rig)
-        val deletion = java.util.concurrent.atomic.AtomicReference<Job?>(null)
+        val priorGate = com.jay.fxi.admission.DeletionGate.process
         val resolving = java.util.concurrent.atomic.AtomicReference<Job?>(null)
         val sealFailure = java.io.IOException("access record write failed")
         try {
@@ -2840,17 +2836,31 @@ class PremiumGraphCutoverAcceptanceTest {
                             assertEquals("$label: premise: the grant is kept", PremiumAccessState.PremiumConfirmed, rig.coordinator.state.value.state)
                         }
                         AccessCase.DELETION_REQUESTING, AccessCase.DELETION_DELETED -> {
-                            onDelete = {
-                                if (case == AccessCase.DELETION_REQUESTING) holdDelete.await(30, java.util.concurrent.TimeUnit.SECONDS)
-                                MockResponse().setResponseCode(204)
-                            }
+                            // `/ordered` activation: deletion runs only through the coordinator. Its saved record is what the process gate
+                            // reflects, and the gate (not the in-memory admission) closes every graph use. The row reflects the
+                            // record the writer publishes in each phase.
                             val owner = checkNotNull(rig.provider.currentIdentityFence())
-                            deletion.set(CoroutineScope(rig.ioJob + Dispatchers.IO).launch {
-                                runCatching { com.jay.fxi.ui.settings.AccountDeletionServerStage(rig.api, rig.deletions).execute(owner) { it } }
-                            })
-                            val phase = if (case == AccessCase.DELETION_REQUESTING) com.jay.fxi.data.entitlements.DeletionAdmissionPhase.REQUESTING_SERVER
-                            else com.jay.fxi.data.entitlements.DeletionAdmissionPhase.SERVER_DELETED
-                            awaitTrue("$label: the deletion admission is $phase", deadline) { rig.deletions.records.any { it.phase == phase } }
+                            val requesting = case == AccessCase.DELETION_REQUESTING
+                            val record = com.jay.fxi.data.entitlements.DeletionRecord(
+                                ownerUid = owner.uid, ownerGeneration = owner.authGeneration,
+                                operationId = "01234567-89ab-4def-8123-456789abcdef",
+                                phase = if (requesting) com.jay.fxi.data.entitlements.DeletionPhase.REQUESTING_SERVER
+                                else com.jay.fxi.data.entitlements.DeletionPhase.SERVER_DELETED,
+                                revision = if (requesting) 2 else 3,
+                                createdUtcMillis = 0, updatedUtcMillis = 0, lastAuthUid = owner.uid,
+                                observation = com.jay.fxi.data.entitlements.AuthObservation.OWNER, externalIdentityChange = false,
+                                lastExternalChangeRevision = null, serverAttempt = 1, attemptGeneration = owner.authGeneration,
+                                sdkAttempt = 0, sdkPending = false, retirement = null, journalReference = null
+                            )
+                            val gate = com.jay.fxi.admission.DeletionGate.install()
+                            // A new gate is Reading, which admits nothing either: open it first, so the record is what closes it.
+                            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Empty)
+                            checkNotNull(gate.capture()) { "$label: premise: the process gate starts open" }
+                            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Active(record))
+                            assertEquals("$label: premise: the record moved the process gate to Active",
+                                com.jay.fxi.admission.DeletionGate.Destination.Active, gate.state.value.destination)
+                            assertEquals("$label: premise: the process gate reflects the deletion and admits nothing",
+                                null, gate.capture())
                         }
                         AccessCase.USER_P4, AccessCase.CAPABILITY_P4 -> {
                             val failure = java.io.IOException("access record unreadable")
@@ -3018,17 +3028,14 @@ class PremiumGraphCutoverAcceptanceTest {
                 }
                 // Release what the state held before the row's close joins the IO work.
                 entitlementsGate?.countDown(); entitlementsGate = null
-                holdDelete.countDown()
-                deletion.get()?.join()
                 resolving.get()?.join()
             }
         } finally {
             hold3m.countDown()
-            holdDelete.countDown()
             entitlementsGate?.countDown(); entitlementsGate = null
             rig.storeRotationFault.disarm()
-            deletion.get()?.join()
             resolving.get()?.join()
+            com.jay.fxi.admission.DeletionGate::class.java.getDeclaredField("process").apply { isAccessible = true }.set(null, priorGate)
         }
         assertTrue("within the row deadline", nowMillis() - start <= 50_000)
         ColdStartBudget.assertWithin(judgeRow(label))

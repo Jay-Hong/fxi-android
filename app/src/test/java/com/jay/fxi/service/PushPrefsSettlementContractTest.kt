@@ -593,7 +593,6 @@ class PushPrefsSettlementContractTest {
     private val settlementOwner = main + "data/entitlements/DeletionSettlementOwner.kt"
 
     private val alertViewModel = main + "ui/viewmodel/AlertViewModel.kt"
-    private val settingsViewModel = main + "ui/settings/SettingsViewModel.kt"
     private val journey = "e5dJourney/java/com/jay/fxi/e5djourney/"
 
     /** The file's name, its keys and its writers' entry points, in code or strings, wherever production has them. */
@@ -616,7 +615,8 @@ class PushPrefsSettlementContractTest {
         // Who may raise the flag or clear the file: a new caller changes what the purge has to be ordered against.
         "shouldRegisterForPush" to mapOf(manager to 5),
         "setPushRegistrationIntent" to mapOf(manager to 2, alertViewModel to 4),
-        "clearLocalRegistrationState" to mapOf(manager to 2, settingsViewModel to 2, manifest to 1)
+        // `/ordered` activation: settings no longer clear it; the deletion terminal's purge does (DeletionTerminalWiringLockTest).
+        "clearLocalRegistrationState" to mapOf(manager to 2, manifest to 1)
     )
 
     private fun count(text: String, pattern: String): Int = Regex(pattern).findAll(text).count()

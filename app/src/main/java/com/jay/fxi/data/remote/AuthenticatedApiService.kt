@@ -35,6 +35,12 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.Tag
 
+/**
+ * The one account-deletion route this client sends (server SV-G: UID lock, deletion marker and the eight deletions commit
+ * together). Relative to the protected REST base; the deletion coordinator resolves its expected URL from the same constant.
+ */
+internal const val ORDERED_DELETE_PATH = "api/user/me/ordered"
+
 /** Protected REST surface. Every method requires a captured [AuthRequestTag]. */
 internal interface AuthenticatedApiService {
     @GET("api/v2/free/snapshot")
@@ -182,8 +188,8 @@ internal interface AuthenticatedApiService {
         @Path("id") id: Int
     ): Response<ResponseBody>
 
-    @DELETE("api/user/me")
-    suspend fun deleteUser(
+    @DELETE(ORDERED_DELETE_PATH)
+    suspend fun deleteOrderedUser(
         @Tag auth: AuthRequestTag
     ): Response<ResponseBody>
 
@@ -462,21 +468,16 @@ class AuthenticatedApiClient internal constructor(
             .preserve(AuthenticatedEndpoint.DELETE_NOTIFICATION_SETTING)
             .asUnit()
 
-    suspend fun deleteUser(owner: AuthSnapshot): AuthenticatedHttpResponse<Unit> =
-        transport.executeMutation(owner) { service.deleteUser(it) }
-            .preserve(AuthenticatedEndpoint.DELETE_USER)
-            .asUnit()
-
     /** S10-6: the credential for one saved account-deletion attempt (see [AuthenticatedTransport.captureDeletionSnapshot]). */
     internal suspend fun captureDeletionSnapshot(attempt: com.jay.fxi.admission.DeletionGate.SendAttempt): AuthSnapshot =
         transport.captureDeletionSnapshot(attempt)
 
-    /** S10-6: that attempt's one DELETE /api/user/me. Only the status code is kept; bodies are closed here. */
+    /** S10-6: that attempt's one DELETE [ORDERED_DELETE_PATH]. Only the status code is kept; bodies are closed here. */
     internal suspend fun deleteUserForDeletion(
         snapshot: AuthSnapshot,
         send: com.jay.fxi.admission.DeletionGate.DeletionSend
     ): Int {
-        val response = transport.executeDeletion(snapshot, send) { service.deleteUser(it) }
+        val response = transport.executeDeletion(snapshot, send) { service.deleteOrderedUser(it) }
         response.body()?.close()
         response.errorBody()?.close()
         return response.code()

@@ -26,7 +26,10 @@ internal data class DeletionOrdering(val orderedServer: Boolean, val priorMutati
     val admitsDelete get() = orderedServer || priorMutationsSettled
 }
 
-/** The source of [DeletionOrdering]. The prepared release build has none, so its new path never sends a DELETE. */
+/**
+ * The source of [DeletionOrdering]. Production sends only to the ordered route and takes its server ordering as evidence
+ * (`di/AccountDeletionModule.kt`); [NONE] is the negative control, under which no DELETE is sent.
+ */
 internal fun interface DeletionServerOrdering {
     fun evidence(owner: AuthIdentityFence): DeletionOrdering
 
@@ -50,8 +53,8 @@ internal interface OwnedAuthTransitions {
 }
 
 /**
- * The access owner's ACCOUNT_DELETION retirement (contract §4). Absent from the prepared release build: P3-i wires the
- * real owner. When present, the reservation is confirmed before the Firebase phase.
+ * The access owner's ACCOUNT_DELETION retirement (contract §4). The application binds the settlement owner's port.
+ * The coordinator confirms the reservation before entering the Firebase phase.
  */
 internal interface DeletionRetirementPort {
     /** Inside the access owner's serial section: reserve the plan for [record] (SERVER_DELETED). The saved record or null. */
@@ -78,7 +81,8 @@ internal sealed interface DeletionNotice {
 
 /**
  * S10-6: the single owner of one installation's account deletion (contract r2 §1–§4, amendment r3 §D, design record
- * `s10_6_design.record.r1.md`). The prepared release build binds no coordinator; only the journey build starts one.
+ * `s10_6_design.record.r1.md`). Bound in the release build types and the journey build (`di/AccountDeletionModule.kt`);
+ * the free and the paid settings share it, and it is the only account-deletion path.
  *
  * Every decision is taken on one ordered publication of the deletion writer, and that publication is reflected into the
  * gate — a failing write's included. A write loop retries only a compare conflict with a newer confirmed record; a write

@@ -48,6 +48,7 @@ import com.jay.fxi.ui.premium.graph.GraphV2ScreenStateHolder
 import com.jay.fxi.ui.premium.graph.GraphV2UiActions
 import com.jay.fxi.ui.screen.NewsDetailOverlay
 import com.jay.fxi.ui.screen.NewsTabContent
+import com.jay.fxi.ui.settings.SettingsDeletion
 import com.jay.fxi.ui.settings.SettingsScreen
 import com.jay.fxi.ui.theme.Background
 import com.jay.fxi.ui.theme.PrimaryText
@@ -75,8 +76,10 @@ internal fun PremiumTopicRoute(
     userInfo: UserInfo?,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
-    settingsContent: @Composable (userInfo: UserInfo?, onSignOut: () -> Unit, onDismiss: () -> Unit) -> Unit = { u, s, d ->
-        SettingsScreen(userInfo = u, onSignOut = s, onDismiss = d)
+    settingsContent: @Composable (
+        userInfo: UserInfo?, onSignOut: () -> Unit, onDismiss: () -> Unit, deletion: SettingsDeletion.Coordinated
+    ) -> Unit = { u, s, d, del ->
+        SettingsScreen(userInfo = u, onSignOut = s, onDismiss = d, deletion = del)
     },
     graphHost: GraphScreenHost? = null,
     bankHistoryWiring: BankHistoryWiringFactory = ProductionBankHistoryWiring,
@@ -295,7 +298,12 @@ internal fun PremiumTopicRoute(
                         settingsContent(
                             userInfo?.takeIf { it.uid == owner.identity.uid },
                             { if (allowed() && userNow?.uid == owner.identity.uid) signOutNow() },
-                            { settingsOpen = false }
+                            { settingsOpen = false },
+                            SettingsDeletion.Coordinated(
+                                owner.identity,
+                                stillValid = { settingsOpen && allowed() && userNow?.uid == owner.identity.uid },
+                                onInvalid = { settingsOpen = false }
+                            )
                         )
                     }
                 }

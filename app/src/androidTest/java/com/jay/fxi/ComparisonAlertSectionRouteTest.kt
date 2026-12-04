@@ -312,7 +312,7 @@ class ComparisonAlertSectionRouteTest {
     private var restoration: androidx.compose.ui.test.junit4.StateRestorationTester? = null
     @Composable internal fun RouteContent() {
         if (mounted) PremiumTopicRoute(consumer, liveAccount, active, news, null, {},
-                settingsContent = { _, _, _ -> settingsShown++ }, graphHost = host, bankHistoryWiring = history,
+                settingsContent = { _, _, _, _ -> settingsShown++ }, graphHost = host, bankHistoryWiring = history,
                 bankAlertSectionSourceFactory = bank, sourceAlertSectionSourceFactory = sources,
                 sourceHistoryWiring = sourceHistory, comparisonAlertSectionSourceFactory = factory)
     }

@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "eac0425001d32ea630a8d535ed0a4d2fb14a6a84cdab70ae2d3ca9e7e6c9126c"
+    const val APPROVED_SHA256 = "f46f782484674f29cc7f49e078c23db54abdd591328fe424fde13c6cd33b1eec"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,16 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * `/ordered` activation predecessors at [ORDERED_PARENT] (the P3i-6c land), comment-free text with no KRX reference:
+     * - bd2d30eb… data/remote/AuthenticatedApiService.kt, KRX only in comments.
+     * - dd4758ba… data/remote/AuthenticatedHttpResponse.kt, no KRX references.
+     * - b1f04816… data/repository/DeletionAdmissionRevisions.kt, no KRX references.
+     * - 6d4034c8… ui/alert/BankHistoryEntry.kt, no KRX references.
+     * - 847bd61e… ui/alert/ComparisonAlertHistorySession.kt, no KRX references.
+     * - cd7ed112… ui/alert/SourceHistoryEntry.kt, no KRX references.
+     * - 264fde2d… ui/premium/view/PremiumTopicRoute.kt, no KRX references.
+     * - 9c19961a… ui/settings/SettingsScreen.kt, no KRX references.
+     * - 57fce7eb… ui/settings/SettingsViewModel.kt, no KRX references.
      * P3i-6c predecessors at [P3I6C_PARENT] (the P3i-6b land), comment-free text with no KRX reference:
      * - f64c9ec8… data/local/BackupableUserIntentStore.kt, no KRX references.
      * - 02820fd4… data/local/CacheService.kt, no KRX references.
@@ -151,6 +161,15 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "bd2d30eb91775148716e22eb7f280f4bfe8419e10058e1607eba0c1cd0e642c5", // Ordered-Activation: AuthenticatedApiService.kt
+        "dd4758ba986f9df35339ef3813d86ae4cfdbc672dd29928caf259209d132f0b7", // Ordered-Activation: AuthenticatedHttpResponse.kt
+        "b1f04816a7476c073eefc692dd76d5fefe27165bdb46b7f291b49f4f27c91434", // Ordered-Activation: DeletionAdmissionRevisions.kt
+        "6d4034c847d240ea5bf4874f343925794737b77c1f523a2b16113ace76496377", // Ordered-Activation: BankHistoryEntry.kt
+        "847bd61ea117ebf825a4ab212140cf0548494a13c92e3566143e42f6e3cf911b", // Ordered-Activation: ComparisonAlertHistorySession.kt
+        "cd7ed1124eee385dd923381c3b239e33876fe0061ffb96be408af60415ae0e89", // Ordered-Activation: SourceHistoryEntry.kt
+        "264fde2d4f414b1bb074a6cda87df2705e572dd578e29c8034448d2f192250ce", // Ordered-Activation: PremiumTopicRoute.kt
+        "9c19961a2bf7ccbd1408eb9e1a7fb5d1742560735ad5b7a5cdc94fe28cc4764c", // Ordered-Activation: SettingsScreen.kt
+        "57fce7ebb45f9c256bb57d85317ce0324217747ad25ccedb4cbd1130c311ce84", // Ordered-Activation: SettingsViewModel.kt
         "f64c9ec886048bb6ee968861a0d03d6a008f5a3f5e097f1cab76bebb4c365b2a", // P3i-6c: BackupableUserIntentStore.kt
         "02820fd4c0b411a46160a8ff19f573b7d970165ed85a43c33fe82e8832113ef3", // P3i-6c: CacheService.kt
         "4c683bde3fc2d886f63cd9ca641a89ea9a6aea4842c8a49ce71d6412a462d1c0", // P3i-6c: PurgeWriterLifetime.kt
@@ -319,6 +338,8 @@ internal object PostS6ApprovedDelta {
      *   settlement's production wiring — restart restore, the settlement owner and its ports, the writer boundary.
      * - P3i-6c (`R4c/S10/p3i/decision_p3i6c_s6_scope.r1.md`, Claude·Codex under the user's standing delegation): the
      *   deletion terminal's binding — the writers closed per operation, the push and cache obligations, the runtime's absence.
+     * - `/ordered` activation (`R4c/S10/deletion_open/decision_ordered_s6_scope.r2.md`, Claude·Codex under the user's standing delegation): account
+     *   deletion in the release builds — one coordinator provider, the ordered route, the settings' coordinator-only start.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -370,6 +391,11 @@ internal object PostS6ApprovedDelta {
     // 0 of them). Its other 6 changes lie outside the forbidden scope; no path is added.
     internal const val P3I6C_PARENT = "6c8164e61554ddff71c01d9e3b75ab0efb307ec0"
     internal const val P3I6C_DECISION = "096c7b6824f1f8eda9a227f79d22146b7c2f30d72f6fdb85e7c899fd95bff998"
+    // `/ordered` activation S6 scope decision (R4c/S10/deletion_open/decision_ordered_s6_scope.r2.md). Account deletion opens in the release builds:
+    // 2 changes to forbidden S6 surfaces, one exact core exception each with its comment-free KRX lines pinned
+    // (the lines themselves change in 0 of them). Its other 9 changes lie outside the forbidden scope; 1 additions under a forbidden prefix, one exact path exception each, and 0 additions outside it.
+    internal const val ORDERED_PARENT = "6d483c6922579cfd1e3cd94f6c8cc389f955a495"
+    internal const val ORDERED_DECISION = "04261c6338f1f83760318c7676c30b7f45ba6ababd57141e781de736871fb268"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -401,6 +427,8 @@ internal object PostS6ApprovedDelta {
     }
 
     val ADDED_EXCEPTIONS = setOf(
+        AddedException("Ordered-Activation", ORDERED_PARENT, ORDERED_DECISION, BASE + "di/AccountDeletionModule.kt",
+            "c91a5c16a161abb0c646f2300cc5d7a47288124fded63e23047979ced1dcbb32"),
         AddedException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/AccessRestartCoordinator.kt",
             "febd1314e69b086d5ff6402ee12f3f2c617f8c5b5990b9b270015eb39903b5f8",
             krxLinesSha256 = "e9edbe66e8ce4fcb5e43cfee5e1490bbd9c86624cdc443f8c1e8943782b9170e"),
@@ -451,6 +479,14 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("Ordered-Activation", ORDERED_PARENT, ORDERED_DECISION, BASE + "data/entitlements/AccountDeletionCoordinator.kt",
+            "9f5c80a065e9946b747b30c8c78c8b491e860246231f644719ce1e448cec982d",
+            "4ddb3535963cdd2fdc2b2b069aaa231388220facaff5baec763c11b00cfac63e",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("Ordered-Activation", ORDERED_PARENT, ORDERED_DECISION, BASE + "di/EntitlementsModule.kt",
+            "b55a39608f33c923b1112653a22bc8908685df8a92b7bc466917a8bae2d25db9",
+            "bef9b1b6773fb4d02849268906c417bd86c12d0140ce097f1254c115bc7709be",
+            "5f4c513bf47f5f3d8275f977cacf867009fd00d2dddd8ccb64411734c13aaa62"),
         CoreException("P3i-6c", P3I6C_PARENT, P3I6C_DECISION, BASE + "admission/DeletionGate.kt",
             "6fcc983c7d03c3052c022a00fda2d2d0fcaef1ad07f9133eb9c2b23e170ebef6",
             "99bca694ba613cdfe890746d698716bfcb84ee42d5f2af02e136c64296293d48",

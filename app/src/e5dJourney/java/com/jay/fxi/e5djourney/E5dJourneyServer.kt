@@ -746,7 +746,7 @@ internal class E5dJourneyServer(
         val SOURCE_EXCHANGES = setOf("upbit", "bithumb", "coinone", "korbit", "gopax")
         val JSON_NUMBER = Regex("""-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?""")
         const val REGISTER_DEVICE = "/api/register-device"
-        const val USER_ME = "/api/user/me"
+        const val USER_ME = "/api/user/me/ordered"
         const val ALERT_LIST = "bank-settings-list.json"
         const val ALERT_ROW = "bank-setting-response.json"
 

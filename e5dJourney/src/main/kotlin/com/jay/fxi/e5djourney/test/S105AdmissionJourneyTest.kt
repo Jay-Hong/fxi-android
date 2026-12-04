@@ -515,7 +515,7 @@ class S105AdmissionJourneyTest {
         assertEquals(expectedRows, server.rows())
         assertEquals(expectedRows, server.accountRows())
         val post = "POST /api/register-device"
-        val delete = "DELETE /api/user/me"
+        val delete = "DELETE /api/user/me/ordered"
         val expected = when {
             !ordered -> listOf(post)
             commitFirst -> listOf(post, delete)

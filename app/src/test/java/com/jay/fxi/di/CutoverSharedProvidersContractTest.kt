@@ -589,7 +589,7 @@ class CutoverSharedProvidersContractTest {
         val settlementOwner = main("data/entitlements/DeletionSettlementOwner.kt")
         val allowed = mapOf(
             "DeletionAdmissionStore" to setOf(main("data/entitlements/DeletionAdmissionStore.kt"), main("data/graph/GraphProtectedAdmission.kt"), graphModule,
-                main("ui/settings/SettingsViewModel.kt"), main("data/graph/ProcessGraphBuilder.kt"), main("ui/alert/BankHistoryEntry.kt"),
+                main("data/graph/ProcessGraphBuilder.kt"), main("ui/alert/BankHistoryEntry.kt"),
                 main("data/alerts/AlertSettingsAccess.kt"), main("data/alerts/ComparisonAlertSettingsOwner.kt"),
                 main("FXiApplication.kt"), journeyModules, settlementModule),
             "GraphSelectionStore" to setOf(main("data/local/BackupableUserIntentStore.kt"), main("data/graph/GraphSeriesSelectionSession.kt"), graphModule,
@@ -608,7 +608,7 @@ class CutoverSharedProvidersContractTest {
         // parameter or its provider needs, so a further field, parameter, Provider or resolution in that file shows up.
         val counts = mapOf(
             "DeletionAdmissionStore" to mapOf(main("data/entitlements/DeletionAdmissionStore.kt") to 1, main("data/graph/GraphProtectedAdmission.kt") to 2, graphModule to 3,
-                main("ui/settings/SettingsViewModel.kt") to 4, main("data/graph/ProcessGraphBuilder.kt") to 2, main("ui/alert/BankHistoryEntry.kt") to 2,
+                main("data/graph/ProcessGraphBuilder.kt") to 2, main("ui/alert/BankHistoryEntry.kt") to 2,
                 main("data/alerts/AlertSettingsAccess.kt") to 2, main("data/alerts/ComparisonAlertSettingsOwner.kt") to 2,
                 main("FXiApplication.kt") to 2, journeyModules to 1, settlementModule to 3),
             "GraphSelectionStore" to mapOf(main("data/graph/GraphSeriesSelectionSession.kt") to 2, main("data/local/BackupableUserIntentStore.kt") to 2, graphModule to 2,
@@ -689,34 +689,35 @@ class CutoverSharedProvidersContractTest {
     // --- CUT-CC3 ----------------------------------------------------------------------------------------------------------
 
     /**
-     * CC3-W01/W03: the settings screen takes the injected deletion store through an internal @Inject constructor and hands that
-     * same instance to its deletion stage; nothing in production releases a request, and the only reader of the store remains
-     * the dormant graph admission, which is still constructed nowhere (CC1-D). A regression device on the source; real DI
-     * identity stays with CUT-C03.
+     * CC3-W01/W03, the `/ordered` activation: the settings screen no longer touches the deletion store. Its one deletion
+     * effect is the coordinator start for the owner the settings were opened for, and no in-process stage remains. Nothing in
+     * production releases a request or advances the in-memory admission, and its only reader remains the graph admission. A
+     * regression device on the source.
      */
-    @Test fun CC3_W01_W03_theSettingsScreenPublishesThroughTheInjectedStoreAndReleasesNothing() {
+    @Test fun CC3_W01_W03_theSettingsScreenStartsOnlyTheCoordinatorAndReleasesNothing() {
         val all = production().mapValues { (_, text) -> stripComments(text) }
         val vm = all.getValue(main("ui/settings/SettingsViewModel.kt"))
-        assertTrue("CC3-W01 the screen's constructor takes the store",
-            Regex("""class SettingsViewModel @Inject internal constructor\([^)]*\bdeletions: DeletionAdmissionStore\s*\)""").containsMatchIn(vm))
-        // S7-c: and the deletion revisions, told after each publication.
-        assertTrue("CC3-W01 and hands that store to the stage",
-            vm.contains("private val accountDeletionServerStage = AccountDeletionServerStage(apiService, deletions, revisions::published)"))
-        assertEquals("CC3-W01 the stage is built only there", mapOf(main("ui/settings/SettingsViewModel.kt") to 1),
-            all.mapValues { (_, text) -> Regex("""(?<!class )\bAccountDeletionServerStage\(""").findAll(text).count() }.filterValues { it > 0 })
+        assertTrue("CC3-W01 the screen's constructor takes the optional coordinator and the token provider only", Regex(
+            """class SettingsViewModel @Inject internal constructor\(\s*private val deletionCoordinator: Optional<AccountDeletionCoordinator>,""" +
+                """\s*private val authTokenProvider: AuthTokenProvider\s*\)"""
+        ).containsMatchIn(vm))
+        assertEquals("CC3-W01 the screen's one deletion effect is the coordinator start for the opened owner",
+            listOf("coordinator.start(expectedOwner)"), Regex("""\bcoordinator\.\w+\([^)]*\)""").findAll(vm).map { it.value }.toList())
+        assertEquals("CC3-W01 no in-process stage remains", emptyMap<String, Int>(),
+            all.mapValues { (_, text) -> Regex("""\bAccountDeletionServerStage\b""").findAll(text).count() }.filterValues { it > 0 })
         // Counted on the raw text too: a string holding "//" would hide the rest of its line from the stripped copy.
         val raw = production()
         assertEquals("CC3-W03 no production call releases a request", mapOf(main("data/entitlements/DeletionAdmissionStore.kt") to 1),
             raw.mapValues { (_, text) -> Regex("""\breleaseUnsent\b""").findAll(text).count() }.filterValues { it > 0 })
-        assertEquals("CC3-W02 the only blocks call is the dormant graph admission's", mapOf(
+        // The record store's own `serverDeleted` and the coordinator's one call to it share the name; any further call shows up.
+        assertEquals("CC3-W03 no production call advances the in-memory admission", mapOf(
+            main("data/entitlements/DeletionAdmissionStore.kt") to 1, main("data/entitlements/DeletionRecordStore.kt") to 1,
+            main("data/entitlements/AccountDeletionCoordinator.kt") to 1
+        ), raw.mapValues { (_, text) -> Regex("""\bserverDeleted\s*\(""").findAll(text).count() }.filterValues { it > 0 })
+        assertEquals("CC3-W02 the only blocks call is the graph admission's", mapOf(
             main("data/entitlements/DeletionAdmissionStore.kt") to 1, main("data/graph/GraphProtectedAdmission.kt") to 1
         ), raw.mapValues { (_, text) -> Regex("""\bblocks\s*\(|::blocks\b""").findAll(text).count() }.filterValues { it > 0 })
         assertEquals("CC3-W02 nothing in production reads the diagnostic records", emptyMap<String, Int>(),
             raw.mapValues { (_, text) -> Regex("""\.records\b""").findAll(text).count() }.filterValues { it > 0 })
-        // The screen's file names its store exactly where the wiring needs it, and touches it only through the stage's three writes.
-        assertEquals("CC3-W02 the screen's file names `deletions` as often as the wiring needs", 9,
-            Regex("""\bdeletions\b""").findAll(vm).count())
-        assertEquals("CC3-W02 the screen's file writes the store only through the stage", listOf("begin", "serverDeleted", "serverDeleted"),
-            Regex("""\bdeletions\s*(?:\.|::)\s*(\w+)""").findAll(vm).map { it.groupValues[1] }.toList())
     }
 }

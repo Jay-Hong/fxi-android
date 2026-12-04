@@ -29,7 +29,7 @@ import org.junit.Test
 class DeletionSendTest {
     private val owner = AuthIdentityFence("A", 1)
     private val operation = "01234567-89ab-4def-8123-456789abcdef"
-    private val url = "https://fixture.invalid/api/user/me"
+    private val url = "https://fixture.invalid/api/user/me/ordered"
 
     private fun record(revision: Long, attempt: Long, phase: DeletionPhase = DeletionPhase.REQUESTING_SERVER) =
         DeletionRecord(
@@ -132,7 +132,7 @@ class DeletionSendTest {
         try {
             server.enqueue(MockResponse().setResponseCode(401))
             server.start()
-            val target = server.url("/api/user/me").toString()
+            val target = server.url("/api/user/me/ordered").toString()
             val saved = record(revision = 2, attempt = 1)
             val gate = gateWith(saved)
             val snapshot = AuthSnapshot("A", 1, "token")

@@ -6,10 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
-import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
-import com.jay.fxi.MainActivity
 import com.jay.fxi.data.alerts.AlertLoadPhase
 import com.jay.fxi.data.alerts.BankAlertSettingsState
 import com.jay.fxi.data.alerts.ManualRefreshState
@@ -32,7 +29,6 @@ import com.jay.fxi.domain.repository.NewsRepository
 import com.jay.fxi.ui.premium.PremiumTopicConsumer
 import com.jay.fxi.ui.premium.view.PremiumTopicRoute
 import com.jay.fxi.ui.screen.PremiumTopicOwnerEntryPoint
-import com.jay.fxi.ui.settings.SettingsViewModel
 import com.jay.fxi.ui.viewmodel.NewsViewModel
 import dagger.hilt.android.EntryPointAccessors
 import javax.inject.Provider
@@ -41,11 +37,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -57,7 +54,7 @@ import org.junit.Test
  * bank history wiring at the user's first open and not before, once; what it consumes — the issuer's access revisions, the
  * deletion revisions, the topic use authority, the deletion store, the graph bridge's fence supplier and the identity — is the
  * very object the producers hold: the topic runtime and the graph builder share the authority and the store, and the account
- * deletion stage writes the store and publishes the revisions. The D24 release admission is off in this build and the owner is
+ * deletion revisions follow the process deletion gate. The D24 release admission is off in this build and the owner is
  * not started, so the open acquires nothing and reads nothing over the network.
  *
  * Claude-owned S7 E5a1 contract (R4c/S7/s7e5 API r2 §5, harness row): this test is about the history wiring, not the settings
@@ -160,7 +157,7 @@ class BankHistoryWiringIdentityAndroidTest {
         rule.setContent {
             PremiumTopicRoute(consumer = consumer, identity = a1, isActive = true, newsViewModel = vm,
                 userInfo = UserInfo("A", null, null, null, AuthProvider.entries.first()), onSignOut = {},
-                settingsContent = { _, _, _ -> }, bankHistoryWiring = counting, bankAlertSectionSourceFactory = bankAlerts,
+                settingsContent = { _, _, _, _ -> }, bankHistoryWiring = counting, bankAlertSectionSourceFactory = bankAlerts,
                 sourceAlertSectionSourceFactory = sourceAlerts, sourceHistoryWiring = sourceHistory,
                 comparisonAlertSectionSourceFactory = com.jay.fxi.comparisonTestFactory(consumer))
         }
@@ -202,23 +199,16 @@ class BankHistoryWiringIdentityAndroidTest {
     }
 
     /**
-     * S7C_W03 (production): the settings screen's account deletion stage, built by Hilt for the real activity, writes the very
-     * deletion store the wiring admits by, and its publication advances the very deletion revisions the wiring rechecks on.
+     * S7C_W03 (production, `/ordered` activation): the deletion revisions the wiring rechecks on are read from the process deletion gate, the
+     * gate the graph's protected admission captures and the account deletion coordinator publishes on. Read only: the real
+     * app's gate is not moved here.
      */
-    @Test fun s7c_w03_theDeletionStageWritesTheSameStoreAndPublishesTheSameRevisions() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val settings = ViewModelProvider(activity)[SettingsViewModel::class.java]
-                val stage = checkNotNull(settings.field("accountDeletionServerStage")) { "premise: the stage" }
-                assertSame("the stage writes the process deletion store", singletons.deletionAdmissionStore(), stage.field("deletions"))
-                val revisions = singletons.deletionAdmissionRevisions().revisions
-                val before = revisions.value
-                @Suppress("UNCHECKED_CAST")
-                val published = checkNotNull(stage.field("onPublished") as? () -> Unit) { "premise: the stage's publication" }
-                published()
-                assertEquals("its publication advances the revisions the wiring rechecks on", before + 1, revisions.value)
-                assertNotNull(activity)
-            }
-        }
+    @Test fun s7c_w03_theDeletionRevisionsFollowTheProcessGate() {
+        val gate = (app as com.jay.fxi.FXiApplication).deletionGate
+        assertSame("the graph's admission captures the application's gate", gate, com.jay.fxi.admission.DeletionGate.process)
+        val before = gate.state.value.revision
+        val seen = runBlocking { singletons.deletionAdmissionRevisions().revisions.first() }
+        val after = gate.state.value.revision
+        assertTrue("the revisions read the gate's state ($before <= $seen <= $after)", seen in before..after)
     }
 }
