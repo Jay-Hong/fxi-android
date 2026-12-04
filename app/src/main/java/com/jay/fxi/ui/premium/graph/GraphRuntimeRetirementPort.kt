@@ -1,5 +1,10 @@
 package com.jay.fxi.ui.premium.graph
 
+import com.jay.fxi.data.entitlements.PurgeResult
+import com.jay.fxi.data.entitlements.PurgeScope
+import com.jay.fxi.data.entitlements.purge.SettlementKeep
+import com.jay.fxi.data.entitlements.purge.keepPremiseChanged
+import com.jay.fxi.data.entitlements.purge.selectsUser
 import com.jay.fxi.data.graph.GraphCapabilityScope
 import com.jay.fxi.data.graph.GraphDataScope
 import com.jay.fxi.data.graph.GraphRuntimeRetirement
@@ -8,7 +13,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 
 /**
- * S4 RT01-B3 dormant port: retires coordinator memory first, then the screen holders supplied by the
+ * S4 RT01-B3: the named retirement methods retire coordinator memory first, then the screen holders supplied by the
  * mount, in one block without suspension on [main]. LIVE_SCOPE_SELECTED returns without accessing
  * [holders]. Otherwise it walks a copy of the holder collection and returns the coordinator's result
  * unchanged. NOTHING_TO_REMOVE means only that the coordinator newly removed nothing; the holders'
@@ -32,6 +37,27 @@ internal class GraphRuntimeRetirementPort(
     private val holders: () -> Collection<GraphV2ScreenStateHolder>,
     private val main: CoroutineDispatcher
 ) {
+    /** After the confirmed read, retire and republish in one turn on the mount's dispatcher. */
+    suspend fun retireOutside(keep: SettlementKeep, confirm: suspend () -> Boolean): PurgeResult = withContext(main) {
+        if (!confirm()) return@withContext keepPremiseChanged()
+        // Listed after the confirmation returns, so a holder mounted while it was suspended is handed over too.
+        // Nothing below suspends: no holder can mount between this list and the answer.
+        val mounted = holders().toList()
+        val user = keep.axis == PurgeScope.USER
+        val result = if (user) coordinator.retireScopes(keep::selectsUser)
+            else coordinator.retireCapabilityOutside(keep)
+        if (result == GraphRuntimeRetirement.LIVE_SCOPE_SELECTED) {
+            return@withContext PurgeResult.Deferred("Graph runtime has a live selected scope")
+        }
+        for (holder in mounted) {
+            if (user) holder.retireScopes(keep::selectsUser)
+            else holder.republishAfterCapabilityRetirement()
+        }
+        if (result == GraphRuntimeRetirement.UNRESOLVED_SCOPE) {
+            PurgeResult.Deferred("Graph runtime has unresolved originals")
+        } else PurgeResult.Completed
+    }
+
     suspend fun retireScopes(selects: (GraphDataScope) -> Boolean): GraphRuntimeRetirement = withContext(main) {
         val result = coordinator.retireScopes(selects)
         if (result != GraphRuntimeRetirement.LIVE_SCOPE_SELECTED) {

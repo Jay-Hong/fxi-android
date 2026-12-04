@@ -3,7 +3,6 @@ package com.jay.fxi.data.entitlements.control
 import androidx.datastore.preferences.core.Preferences
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.ENTRY_SEPARATOR
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.FIELD_SEPARATOR
-import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.SCOPE_SEPARATOR
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.KRX_EPOCH
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.MAY_CONTAIN_KRX
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.MAY_CONTAIN_PREMIUM
@@ -16,6 +15,9 @@ import com.jay.fxi.data.entitlements.PendingPurge
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.RecordTransactionDecision
 import com.jay.fxi.data.entitlements.control.ControlRecordStore.Outcome
+import com.jay.fxi.data.entitlements.purge.PurgeCause
+import com.jay.fxi.data.entitlements.purge.PurgeJournalCodec
+import com.jay.fxi.data.entitlements.purge.JournalEntry
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -47,7 +49,7 @@ internal class NamespaceSettlementTransition(private val codec: ControlPayloadCo
             TargetExpectation(command, input.seals.map { it.id }), read))
         fun recovery(reason: RecoveryReason) = negative(ControlStoreResult.RecoveryRequired(command, emptySet(), emptySet(), reason, read))
         fun receipt(snapshot: ControlRecordRead.Supported): SettlementReceipt {
-            val journal = canonicalJournal(snapshot.original)
+            val journal = canonicalJournal(snapshot.original, PurgeCause.UNKNOWN)
             val demand = snapshot.locations(input.demandId)
             val demandEntry = demand.singleOrNull()?.takeIf { it.first == ControlKind.DEMAND }?.second as? ControlEntryRead.Interpreted
             val demandObservation = when {
@@ -153,6 +155,8 @@ internal class NamespaceSettlementTransition(private val codec: ControlPayloadCo
         ControlAppliedEvidence.append(candidate, read, evidence, codec)?.let {
             return negative(ControlStoreResult.Rejected(command, emptySet(), emptySet(), it, read))
         }
+        val expectedRaw = listOfNotNull(raw[PURGE_JOURNAL], input.journal.encode(PurgeCause.UNKNOWN)).joinToString(ENTRY_SEPARATOR)
+        if (candidate[PURGE_JOURNAL] != expectedRaw) return reject("InvalidCandidate")
         val complete = ControlRecordReader(codec).read(candidate)
         if (!validCandidate(complete, built.expected) || (complete as? ControlRecordRead.Supported)?.hasUninterpretableMetadata != false) return reject("InvalidCandidate")
         return RecordTransactionDecision.Confirm(candidate,
@@ -184,7 +188,7 @@ internal class NamespaceSettlementTransition(private val codec: ControlPayloadCo
             candidate[KRX_EPOCH] = checkNotNull(input.newKrxEpoch)
             candidate[MAY_CONTAIN_KRX] = false
         }
-        candidate[PURGE_JOURNAL] = listOfNotNull(raw[PURGE_JOURNAL], input.journal.encode()).joinToString(ENTRY_SEPARATOR)
+        candidate[PURGE_JOURNAL] = listOfNotNull(raw[PURGE_JOURNAL], input.journal.encode(PurgeCause.UNKNOWN)).joinToString(ENTRY_SEPARATOR)
         for (kind in listOf(ControlKind.SEAL, ControlKind.DEMAND)) {
             when (val encoded = encodeChanged(kind, arrays.getValue(kind))) {
                 is ChangedPayload.Rejected -> return CandidateBuild.Rejected(encoded.reason)
@@ -329,18 +333,16 @@ internal class NamespaceSettlementTransition(private val codec: ControlPayloadCo
         (ownerUid == null || ownerUid == key.ownerUid) &&
         (if (key.axis == PurgeScope.USER) userAccessEpoch else krxCapabilityEpoch).let { it == null || it == key.epoch }
 
-    /** Accept only byte-for-byte canonical four-field legacy lines. Null key is the empty journal. */
-    internal fun canonicalJournal(raw: Preferences): List<PendingPurge>? {
+    /** Coverage requires a valid row. A damaged legacy row still blocks typed access. */
+    internal fun canonicalJournal(raw: Preferences, cause: PurgeCause? = null): List<PendingPurge>? {
         if (!raw.validType<String>(PURGE_JOURNAL)) return null
         val value = raw[PURGE_JOURNAL] ?: return emptyList()
-        return value.split(ENTRY_SEPARATOR).map { line ->
-            val parts = line.split(FIELD_SEPARATOR)
-            if (parts.size != 4) return null
-            val names = parts[3].split(SCOPE_SEPARATOR)
-            val scopes = names.map { name -> PurgeScope.entries.find { it.name == name } ?: return null }.toSet()
-            val entry = PendingPurge(parts[0].ifEmpty { null }, parts[1].ifEmpty { null }, parts[2].ifEmpty { null }, scopes)
-            if (entry.encode() != line) return null
-            entry
+        return value.split(ENTRY_SEPARATOR).mapNotNull { line ->
+            val fields = line.split(FIELD_SEPARATOR)
+            if (fields.size < 4) return null
+            val current = if (fields.size == 4) line + FIELD_SEPARATOR + PurgeCause.UNKNOWN.name else line
+            val entry = PurgeJournalCodec.decode(current) as? JournalEntry.Owed ?: return null
+            entry.pending.takeIf { cause == null || cause == entry.cause }
         }
     }
 }

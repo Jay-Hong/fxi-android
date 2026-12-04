@@ -126,14 +126,18 @@ class AlertViewModel @Inject constructor(
         // 권한 회수 시 푸시 등록 의도 플래그 초기화 (iOS 동작과 일치)
         // Android 12 이하에서도 시스템 설정으로 알림 끈 경우 처리
         if (!current) {
-            pushNotificationManager.shouldRegisterForPush = false
+            val owner = repository.captureOwnerOrNull()
+            val writer = pushNotificationManager.capturePushWriter()
+            viewModelScope.launch { pushNotificationManager.setPushRegistrationIntent(writer, owner, false) }
         }
 
         // 권한 복구 시 토큰 재등록 (capability 등록: 알림 설정 유무와 무관)
         if (!previous && current) {
+            val owner = repository.captureOwnerOrNull() ?: return
+            val writer = pushNotificationManager.capturePushWriter()
             viewModelScope.launch {
-                pushNotificationManager.shouldRegisterForPush = true
-                pushNotificationManager.registerIfNeeded()
+                pushNotificationManager.setPushRegistrationIntent(writer, owner, true)
+                pushNotificationManager.registerIfNeeded(owner)
             }
         }
     }
@@ -247,6 +251,7 @@ class AlertViewModel @Inject constructor(
             _state.value = AlertState.Loading
         }
 
+        val writer = pushNotificationManager.capturePushWriter()
         viewModelScope.launch {
             var shouldRegisterPush = false
             var shouldRetry = false
@@ -270,7 +275,7 @@ class AlertViewModel @Inject constructor(
                     }
                 )
                 if (shouldRegisterPush) {
-                    pushNotificationManager.shouldRegisterForPush = true
+                    pushNotificationManager.setPushRegistrationIntent(writer, owner, true)
                     pushNotificationManager.registerIfNeeded(owner)
                 }
 
@@ -383,11 +388,12 @@ class AlertViewModel @Inject constructor(
             return
         }
 
+        val writer = pushNotificationManager.capturePushWriter()
         viewModelScope.launch {
             _isOperationInProgress.value = true
             try {
                 // 권한 승인됨 → 푸시 등록
-                pushNotificationManager.shouldRegisterForPush = true
+                pushNotificationManager.setPushRegistrationIntent(writer, intentOwner, true)
                 pushNotificationManager.registerIfNeeded(intentOwner)
 
                 val request = AlertSettingRequest(

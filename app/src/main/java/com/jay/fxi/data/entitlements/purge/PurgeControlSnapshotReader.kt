@@ -10,8 +10,8 @@ import java.util.Collections
  *
  * Neither side's failure becomes the other side's "clean": the result is the union of the blocking reasons both
  * reads found. There is no `Open` variant — opening a protected entry also needs durable confirmation, settled
- * obligations, a finished purge and a fresh server approval, which are P3's. **Nothing in production calls this yet**:
- * the access-epoch store keeps its own four-field decoder and writer until P3 switches both together.
+ * obligations, a finished purge and a fresh server approval, which are P3's. The disk owner uses this reader for
+ * confirmed observations under writer exclusion.
  */
 class PurgeControlSnapshotReader(
     private val controlReader: ControlRecordReader = ControlRecordReader()

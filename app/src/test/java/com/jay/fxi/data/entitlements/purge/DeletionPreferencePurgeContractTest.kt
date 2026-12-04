@@ -2,6 +2,7 @@ package com.jay.fxi.data.entitlements.purge
 
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.jay.fxi.admission.DeletionGate
+import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.DeletionAuthPort
 import com.jay.fxi.data.auth.DeletionUiHost
 import com.jay.fxi.data.auth.RecoveryProvider
@@ -248,14 +249,16 @@ internal class DeletionPreferencePurgeContractTest : DeletionPreferenceFixture()
         val release = CompletableDeferred<Unit>()
         val events = java.util.Collections.synchronizedList(mutableListOf<String>())
         val decorated = object : GraphSelectionStore by opened.store {
-            override suspend fun writeGraphSelection(key: GraphSelectionKey, selection: GraphSeriesSelection): GraphSelectionWriteResult {
+            override suspend fun writeGraphSelection(
+                owner: AuthIdentityFence, key: GraphSelectionKey, selection: GraphSeriesSelection
+            ): GraphSelectionWriteResult {
                 val id = selection.visibleSeriesIds.single()
                 events += "enter $id"
                 if (id == "started") {
                     started.complete(Unit)
                     release.await()
                 }
-                return opened.store.writeGraphSelection(key, selection).also { events += "finish $id" }
+                return opened.store.writeGraphSelection(owner, key, selection).also { events += "finish $id" }
             }
         }
         val workers = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -584,12 +587,13 @@ internal class DeletionPreferencePurgeContractTest : DeletionPreferenceFixture()
     private val entryName = "executePreferencePurge"
     private val graphDeletion = main + "data/entitlements/purge/GraphSelectionDeletionPurge.kt"
     private val ownedDeletion = main + "data/entitlements/purge/OwnedPreferenceDeletionPurge.kt"
+    private val settlementOwner = main + "data/entitlements/DeletionSettlementOwner.kt"
     private val entryTable get() = mapOf(
-        entryName to mapOf(boundary to 1),
-        "DeletionPreferencePurge" to mapOf(boundary to 1, graphDeletion to 1, ownedDeletion to 1),
-        "DeletionPreferenceAccess" to mapOf(boundary to 2),
-        "DeletionAuthorizationSource" to mapOf(main + "data/entitlements/DeletionAuthorizationSource.kt" to 1, boundary to 3),
-        "GraphSelectionPurgeAdapter" to mapOf(adapterFile to 1, graphDeletion to 2),
+        entryName to mapOf(boundary to 1, settlementOwner to 1),
+        "DeletionPreferencePurge" to mapOf(boundary to 1, graphDeletion to 1, ownedDeletion to 1, settlementOwner to 1),
+        "DeletionPreferenceAccess" to mapOf(boundary to 2, settlementOwner to 1),
+        "DeletionAuthorizationSource" to mapOf(main + "data/entitlements/DeletionAuthorizationSource.kt" to 1, boundary to 3, settlementOwner to 2),
+        "GraphSelectionPurgeAdapter" to mapOf(adapterFile to 1, graphDeletion to 2, settlementOwner to 1),
         "GraphSeriesSelectionSession" to mapOf(sessionFile to 1, builder to 1, holder to 2)
     )
 
@@ -622,7 +626,77 @@ internal class DeletionPreferencePurgeContractTest : DeletionPreferenceFixture()
             (main + "di/Moved.kt" to "val session = $symbol::class")
     }
 
-    /** Counts the specified writer types, calls and seeder method references in the scanned source sets. */
+    @Test fun b6ProductionWritersUseFileLifetimes() {
+        val main = DormantAdapterSourceChecks.MAIN
+        val sources = DormantAdapterSourceChecks.sources
+        val assemblies = mapOf(
+            "data/local/LastSelectedBankMemory.kt" to """
+                @Inject constructor(store: DataStoreLastSelectedBankStore) : this(
+                    store,
+                    Dispatchers.Main.immediate,
+                    CoroutineScope(Dispatchers.IO + SupervisorJob()),
+                    userIntentWriters,
+            """.trimIndent().prependIndent("    "),
+            "data/local/LastSelectedSourceMemory.kt" to """
+                @Inject constructor(store: DataStoreLastSelectedSourceStore) : this(
+                    store,
+                    Dispatchers.Main.immediate,
+                    CoroutineScope(Dispatchers.IO + SupervisorJob()),
+                    userIntentWriters,
+            """.trimIndent().prependIndent("    "),
+            "data/remote/TopicFocusProvider.kt" to
+                "    private val tabWriter = if (tabs is DataStoreFreeTabStore) freeTabWriters else DirectPreferenceWriter",
+            "ui/premium/PremiumTopicConsumer.kt" to
+                "    private val rowWriter = if (rowPreferenceStore is DataStoreRateRowPreferenceStore) userIntentWriters else DirectPreferenceWriter",
+            "ui/free/FreeSnapshotViewModel.kt" to """
+                    tabStore,
+                    seriesStore,
+                    rowStore,
+                    freeTabWriters,
+                    freeGraphWriters,
+                    userIntentWriters,
+                    { uid -> tokens.get().currentIdentityFence()?.takeIf { it.uid == uid } },
+            """.trimIndent().prependIndent("        "),
+            "data/local/BackupableUserIntentStore.kt" to
+                "    constructor(@ApplicationContext context: Context) : this(context.applicationContext.backupableUserIntentDataStore, graphSelectionWriters)",
+            "di/GraphRuntimeModule.kt" to
+                "    fun provideGraphSelectionStore(store: BackupableUserIntentStore): GraphSelectionStore = store",
+            "data/graph/ProcessGraphBuilder.kt" to
+                "            val session = GraphSeriesSelectionSession(selectionStore, GraphSelectionAudience.PREMIUM, tab, scope, Dispatchers.Main)"
+        )
+        for ((file, form) in assemblies) {
+            assertEquals("B6_PRODUCTION_WRITERS $file", 1, sources.getValue(main + file).split(form).size - 1)
+        }
+        val module = sources.getValue(main + "di/FreeSnapshotSchedulerModule.kt")
+        val providers = """
+            @Provides
+            @Singleton
+            fun provideFreeTabStore(store: DataStoreFreeTabStore): FreeTabStore = store
+
+            @Provides
+            @Singleton
+            fun provideFreeVisibleSeriesStore(
+                store: DataStoreFreeVisibleSeriesStore
+            ): FreeVisibleSeriesStore = store
+
+            @Provides
+            @Singleton
+            fun provideRateRowPreferenceStore(
+                store: DataStoreRateRowPreferenceStore
+            ): RateRowPreferenceStore = store
+        """.trimIndent().prependIndent("    ").lines().joinToString("\n") { it.trimEnd() }
+        assertEquals("B6_PRODUCTION_WRITERS DataStore providers", 1, module.split(providers).size - 1)
+        assertEquals("B6_PRODUCTION_WRITERS topic tab assembly", 1,
+            sources.getValue(main + "data/remote/TopicRuntime.kt").lines().count {
+                it == "        val focus = TopicFocusProvider(scope, fences, liveFence, tabs, session::setFocus)"
+            })
+        assertEquals("B6_PRODUCTION_WRITERS topic row assembly", 1,
+            sources.getValue(main + "data/remote/TopicRuntimeOwner.kt").lines().count {
+                it == "            rowPreferenceStore = rowPreferenceStore,"
+            })
+    }
+
+    /** Counts the writer types, calls and seeder method references in the scanned source sets. */
     @Test fun W02() {
         val store = main + "data/local/BackupableUserIntentStore.kt"
         val bank = main + "data/local/LastSelectedBankMemory.kt"
@@ -634,22 +708,22 @@ internal class DeletionPreferencePurgeContractTest : DeletionPreferenceFixture()
         val journey = "e5dJourney/java/com/jay/fxi/e5djourney/"
         val seeder = "s5Benchmark/java/com/jay/fxi/s5fixture/S5FixtureSelectionSeeder.kt"
         val table = mapOf(
-            "writeGraphSelection" to mapOf(store to 2, sessionFile to 1, seeder to 1),
+            "writeGraphSelection" to mapOf(store to 6, sessionFile to 1, seeder to 1),
             "store::writeGraphSelection" to mapOf(seeder to 1),
             "store::confirmGraphSelection" to mapOf(seeder to 1),
             "backupableUserIntentDataStore" to mapOf(store to 2),
-            "userIntentDataStore" to mapOf(main + "data/local/UserIntentDataStore.kt" to 1,
+            "userIntentDataStore" to mapOf(main + "data/local/UserIntentDataStore.kt" to 2,
                 main + "data/local/LastSelectedBankStore.kt" to 3, sourceMemory to 2,
                 main + "data/local/RateRowPreferenceStore.kt" to 2),
-            "freeTabDataStore" to mapOf(main + "data/local/FreeTabStore.kt" to 2),
+            "freeTabDataStore" to mapOf(main + "data/local/FreeTabStore.kt" to 3),
             "freeGraphDataStore" to mapOf(main + "data/local/FreeVisibleSeriesStore.kt" to 3),
-            "store.read(E5dJourneyIdentity.UID)" to mapOf(journey + "E5dJourneyControl.kt" to 1),
+            "store.read(owner.uid)" to mapOf(journey + "E5dJourneyControl.kt" to 1),
             "deleteGraphSelections" to mapOf(store to 1, adapterFile to 1),
             "FreeTabStore" to mapOf(scheduler to 2, main + "data/local/FreeTabStore.kt" to 2,
-                main + "data/remote/TopicRuntime.kt" to 4, focus to 2, screen to 3),
-            "FreeVisibleSeriesStore" to mapOf(scheduler to 2, main + "data/local/FreeVisibleSeriesStore.kt" to 2, screen to 3),
+                main + "data/remote/TopicRuntime.kt" to 4, focus to 2, screen to 4),
+            "FreeVisibleSeriesStore" to mapOf(scheduler to 2, main + "data/local/FreeVisibleSeriesStore.kt" to 2, screen to 4),
             "RateRowPreferenceStore" to mapOf(scheduler to 2, main + "data/local/RateRowPreferenceStore.kt" to 2,
-                main + "data/remote/TopicRuntimeOwner.kt" to 3, screen to 3, consumer to 2, journey + "E5dJourneyDeletion.kt" to 2),
+                main + "data/remote/TopicRuntimeOwner.kt" to 3, screen to 4, consumer to 2, journey + "E5dJourneyDeletion.kt" to 2),
             "LastSelectedBankStore" to mapOf(main + "data/local/LastSelectedBankStore.kt" to 2, bank to 1),
             "LastSelectedSourceStore" to mapOf(sourceMemory to 3),
             "store.remember" to mapOf(bank to 1, sourceMemory to 1, journey + "E5dJourneyControl.kt" to 1),
@@ -659,7 +733,8 @@ internal class DeletionPreferencePurgeContractTest : DeletionPreferenceFixture()
             "rowStore.remember" to mapOf(screen to 1),
             "seriesStore.remember" to mapOf(screen to 1),
             "tabStore.remember" to mapOf(screen to 1),
-            "tabs.remember" to mapOf(focus to 1)
+            "tabs.remember" to mapOf(focus to 1),
+            "DirectPreferenceWriter" to mapOf(main + "data/local/PurgeWriterLifetime.kt" to 1, focus to 2, consumer to 2, screen to 4)
         )
         val actual = checks.code(checks.sources)
         SealSourceTripwire.verify(actual, table)

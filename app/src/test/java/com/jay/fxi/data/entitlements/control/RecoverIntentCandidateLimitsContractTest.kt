@@ -86,7 +86,7 @@ class RecoverIntentCandidateLimitsContractTest {
     private fun good(raw: Preferences, c: CommandRef, demandRows: List<ControlNode>, evidencePrefix: List<String> = emptyList(),
         intents: String = payload(listOf(sibling))): Preferences = raw.toMutablePreferences().apply {
         this[KRX_EPOCH] = krxFresh; this[MAY_CONTAIN_KRX] = false
-        this[PURGE_JOURNAL] = "A||k|CAPABILITY"
+        this[PURGE_JOURNAL] = "A||k|CAPABILITY|UNKNOWN"
         this[intentKey] = intents
         this[demandKey] = payload(demandRows + newRequest)
         this[evidenceKey] = (evidencePrefix + applied(c.id, c.ownerTrackingLifetimeId.value)).joinToString(",", "[", "]")

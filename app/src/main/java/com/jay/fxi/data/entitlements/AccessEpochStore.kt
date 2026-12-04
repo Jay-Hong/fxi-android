@@ -1,5 +1,6 @@
 package com.jay.fxi.data.entitlements
 
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import java.util.UUID
 
 /** Which namespace an outstanding purge still owes work to. */
@@ -374,11 +375,18 @@ interface AccessEpochStore {
      */
     suspend fun beginRotation(rotateUser: Boolean, rotateKrx: Boolean): AccessEpochRecord
 
-    /** Step three: drop exactly the journal entries whose purge actually completed. */
+    /** New writes retain the cause observed by the caller. */
+    suspend fun beginRotation(rotateUser: Boolean, rotateKrx: Boolean, cause: PurgeCause): AccessEpochRecord =
+        beginRotation(rotateUser, rotateKrx)
+
+    /** Compatibility surface for older stores. The disk owner refuses typed removal. */
     suspend fun completePurges(completed: Collection<PendingPurge>): AccessEpochRecord
 
     /** Restores a remembered cleanup obligation inside one atomic edit; see [AccessEpochTransitions.journalRetired]. */
     suspend fun journalRetired(obligation: LossObligation): AccessEpochRecord
+
+    suspend fun journalRetired(obligation: LossObligation, cause: PurgeCause): AccessEpochRecord =
+        journalRetired(obligation)
 
     /**
      * Records that protected data may now exist in the *current* namespace. Must be persisted

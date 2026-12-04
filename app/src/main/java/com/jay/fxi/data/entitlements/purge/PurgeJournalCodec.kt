@@ -32,10 +32,8 @@ sealed interface JournalEntry {
 /**
  * The purge journal's line format, in both directions.
  *
- * **Nothing in production reads or writes through this yet** (purger 설계 v3 final §9, P2a).
- * `DataStoreAccessEpochStore` keeps its own four-field decoder, which turns any line that is not
- * four fields into the widest possible obligation — the very collapse this codec exists to stop.
- * Replacing that decoder is P2's later slice, and switching the writer is P3.
+ * The disk owner projects both versions and appends only new five-field rows.
+ * Surviving occurrences retain the original bytes, including legacy and opaque rows.
  *
  * The line is `owner|userEpoch|krxEpoch|scopes` with an optional fifth `cause`. Four fields is the
  * shape written before causes existed, and it reads as [PurgeCause.UNKNOWN] — a record of derived
@@ -104,7 +102,7 @@ object PurgeJournalCodec {
      * unrecognised for the same reason — `USER,` is not a USER-only entry.
      *
      * `isNotEmpty()` is implied by the size comparison, because `split` never returns nothing: it
-     * is kept so this reads the same as the shipped decoder it will one day replace.
+     * keeps the legacy decoder's explicit empty-scope check.
      */
     private fun scopesOf(field: String): Set<PurgeScope>? {
         val names = field.split(SCOPE_SEPARATOR)

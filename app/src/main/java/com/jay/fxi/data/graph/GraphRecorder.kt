@@ -1,6 +1,7 @@
 package com.jay.fxi.data.graph
 
 import com.jay.fxi.data.entitlements.PurgeNamespace
+import com.jay.fxi.data.entitlements.purge.SettlementKeep
 import com.jay.fxi.data.entitlements.TopicAccessSnapshot
 import com.jay.fxi.data.remote.TopicGraphInput
 import com.jay.fxi.data.remote.TopicSessionFence
@@ -276,6 +277,14 @@ internal class GraphRecorder(
 
     fun captureKrxMemoryPurgePlan(namespace: PurgeNamespace): KrxGraphPurgePlan? =
         if (closed) null else KrxGraphPurgePlan.forCapability(namespace, accessSnapshot())
+
+    fun captureKrxMemoryPurgePlan(keep: SettlementKeep): KrxGraphPurgePlan? =
+        KrxGraphPurgePlan.forKeep(keep, accessSnapshot())
+
+    fun hasOutsideOriginals(plan: KrxGraphPurgePlan): Boolean {
+        val remainder = GraphRecorderReducer.purgeKrxMemory(mutableState.value, plan).second
+        return remainder.removed || remainder.unresolved
+    }
 
     fun purgeKrxMemory(plan: KrxGraphPurgePlan): KrxGraphPurgeOutcome {
         if (closed) return KrxGraphPurgeOutcome(false, false)

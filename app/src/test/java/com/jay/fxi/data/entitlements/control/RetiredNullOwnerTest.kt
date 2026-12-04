@@ -140,7 +140,7 @@ class RetiredNullOwnerTest : RetiredNullOwnerBase() {
         assertEquals(current[OWNER_UID], disk()[OWNER_UID]); assertEquals(current[USER_EPOCH], disk()[USER_EPOCH])
         assertEquals(current[KRX_EPOCH], disk()[KRX_EPOCH]); assertEquals(current[MAY_CONTAIN_PREMIUM], disk()[MAY_CONTAIN_PREMIUM])
         assertEquals(current[MAY_CONTAIN_KRX], disk()[MAY_CONTAIN_KRX])
-        assertTrue(disk()[PURGE_JOURNAL]!!.split('\n').contains("A|||USER"))
+        assertTrue(disk()[PURGE_JOURNAL]!!.split('\n').contains("A|||USER|UNKNOWN"))
         assertTrue(disk()[PURGE_JOURNAL]!!.contains(current[PURGE_JOURNAL].orEmpty()))
     }
     @Test fun G15_abaRejectsLAndFreshBindingNSettles() = runReleaseTest {

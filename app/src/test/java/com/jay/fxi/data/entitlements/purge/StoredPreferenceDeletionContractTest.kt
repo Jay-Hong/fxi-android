@@ -121,6 +121,235 @@ internal class StoredPreferenceDeletionContractTest : DeletionPreferenceFixture(
         }
     }
 
+    @Test fun b6OnlyAAndLateWriter() = runBlocking {
+        prepare()
+        val cases = listOf(false to false, false to true, true to false)
+        for (target in targets) for ((foreignOnly, freshAfter) in cases) {
+            val surface = open(target)
+            val opened = surface.opened
+            val writer = PurgeWriterLifetime()
+            val old = AuthIdentityFence("A", 1L)
+            val fresh = AuthIdentityFence("A", 3L)
+            val foreign = AuthIdentityFence("AB", 2L)
+            val label = "B6_ONLY_A ${target.id} foreignOnly=$foreignOnly freshAfter=$freshAfter"
+            val binding = BoundPreferenceFile(opened.dataStore, surface.harness.file, writer)
+            val inputs = binding.inputs(opened.dataStore, opened.dataStore, surface.harness.file, old)
+            val graphStore = BackupableUserIntentStore(opened.dataStore, writer)
+            val tabStore = DataStoreFreeTabStore(opened.dataStore)
+            val seriesStore = DataStoreFreeVisibleSeriesStore(opened.dataStore)
+
+            suspend fun put(owner: AuthIdentityFence, value: String) {
+                when (target) {
+                    graph -> graphStore.writeGraphSelection(owner, key(owner.uid), selection(value))
+                    freeTab -> writer.write(owner) { tabStore.remember(owner.uid, FreeTab.fromStorageValue(value)) }
+                    freeGraph -> writer.write(owner) { seriesStore.remember(owner.uid, FreeTab.USD, setOf(value)) }
+                    else -> writer.write(owner) {
+                        opened.dataStore.edit { prefs ->
+                            for ((name, _) in surface.owned(owner.uid)) {
+                                prefs[stringPreferencesKey(name)] = if (name == "owner_uid") owner.uid else value
+                            }
+                        }
+                    }
+                }
+            }
+
+            val before = opened.storage.writes
+            if (target != freeGraph || foreignOnly) put(foreign, FreeTab.EUR.storageValue)
+            val kept = inputs.readPersisted().named()
+            if (!foreignOnly) put(old, FreeTab.JPY.storageValue)
+            assertTrue("$label positive physical write", opened.storage.writes > before)
+
+            val parked = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val delayed = launch(start = CoroutineStart.UNDISPATCHED) {
+                parked.complete(Unit)
+                release.await()
+                put(old, FreeTab.TETHER.storageValue)
+            }
+            parked.await()
+            val predicate = if (target == graph) GraphSelectionDeletionPurge(graphStore, inputs.drain, inputs.readPersisted)
+                else surface.work(inputs.store, inputs.drain, inputs.readPersisted)
+            try {
+                assertEquals("$label deletion", if (foreignOnly) TargetOutcome.NothingToRemove else TargetOutcome.Removed,
+                    surface.execute(predicate))
+                assertEquals("$label retained keys and values", kept, inputs.readPersisted().named())
+                if (freshAfter) {
+                    val beforeFresh = opened.storage.writes
+                    put(fresh, FreeTab.USD.storageValue)
+                    assertTrue("B6_LATE_WRITER ${target.id} fresh generation wrote", opened.storage.writes > beforeFresh)
+                }
+                val saved = inputs.readPersisted().named()
+                val writes = opened.storage.writes
+                release.complete(Unit)
+                delayed.join()
+                assertEquals("B6_LATE_WRITER ${target.id} retired write count", writes, opened.storage.writes)
+                assertEquals("B6_LATE_WRITER ${target.id} reopened", saved, surface.reopen())
+            } finally {
+                release.complete(Unit)
+                delayed.join()
+            }
+        }
+    }
+
+    @Test fun b6DrainsAStartedEditBeforeReading() = runBlocking {
+        prepare()
+        val surface = open(other)
+        val writer = PurgeWriterLifetime()
+        val owner = AuthIdentityFence("A", 1L)
+        val opened = surface.opened
+        val file = surface.harness.file
+        val inputs = BoundPreferenceFile(opened.dataStore, file, writer).inputs(opened.dataStore, opened.dataStore, file, owner)
+        var reads = 0
+        val read: suspend () -> Preferences = { reads++; inputs.readPersisted() }
+        read()
+        assertEquals("B6_LATE_WRITER positive reader count", 1, reads)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val store = object : LastSelectedBankStore {
+            override suspend fun read(uid: String): String? = error("unexpected bank read")
+            override suspend fun verifyReadable() = Unit
+            override suspend fun remember(uid: String, bankCode: String) {
+                opened.dataStore.edit {
+                    entered.complete(Unit)
+                    release.await()
+                    it[stringPreferencesKey("last_selected_bank_owner_uid")] = uid
+                    it[stringPreferencesKey("last_selected_bank")] = bankCode
+                }
+            }
+        }
+        val writerScope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
+        val memory = LastSelectedBankMemory(store, Dispatchers.Unconfined, writerScope, writer) { throw it }
+        memory.acceptAddedBank(owner, "started")
+        entered.await()
+        writerScope.cancel()
+        val drained = async(start = CoroutineStart.UNDISPATCHED) { inputs.drain(request.copy(target = other)) }
+        val work = surface.work(inputs.store, inputs.drain, read)
+        val ticket = issue(target = other)
+        val deletion = async(start = CoroutineStart.UNDISPATCHED) {
+            runTarget(work, ticket, request.copy(target = other))
+        }
+        try {
+            assertFalse("B6_LATE_WRITER drain waits for physical edit", drained.isCompleted)
+            assertEquals("B6_LATE_WRITER drain before first persisted read", 1, reads)
+            release.complete(Unit)
+            assertEquals("B6_LATE_WRITER positive drained deletion", TargetOutcome.Removed, deletion.await())
+            assertEquals("B6_LATE_WRITER positive persisted reads", 3, reads)
+            assertTrue("B6_LATE_WRITER physical edit and delete", opened.storage.writes >= 2)
+        } finally {
+            release.complete(Unit)
+            writerScope.coroutineContext.job.join()
+        }
+    }
+
+    @Test fun b6BenchmarkPreSignInWriterSharesSelectionBoundary() = runBlocking {
+        val surface = open(graph)
+        val writer = PurgeWriterLifetime()
+        val store = BackupableUserIntentStore(surface.opened.dataStore, writer)
+        val write: suspend (AuthIdentityFence, GraphSelectionKey, GraphSeriesSelection) -> GraphSelectionWriteResult =
+            store::writeGraphSelection
+        // The frozen S5 seeder's call: the unfenced write, which the store runs through the same lifetime as generation 0.
+        val seed: suspend (GraphSelectionKey, GraphSeriesSelection) -> GraphSelectionWriteResult = store::writeGraphSelection
+        val owner = AuthIdentityFence("fixture-owner", 0L)
+        val key = key(owner.uid)
+        assertEquals("B6_LATE_WRITER benchmark positive", GraphSelectionWriteResult.Committed,
+            seed(key, selection("seed")))
+        val parked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val old = async(start = CoroutineStart.UNDISPATCHED) {
+            parked.complete(Unit)
+            release.await()
+            seed(key, selection("old"))
+        }
+        try {
+            parked.await()
+            writer.closeAndDrain(AuthIdentityFence(owner.uid, 1L))
+            assertEquals("B6_LATE_WRITER benchmark fresh", GraphSelectionWriteResult.Committed,
+                write(AuthIdentityFence(owner.uid, 3L), key, selection("fresh")))
+            val writes = surface.opened.storage.writes
+            release.complete(Unit)
+            assertTrue("B6_LATE_WRITER benchmark old refused", old.await() is GraphSelectionWriteResult.NotCommitted)
+            assertEquals("B6_LATE_WRITER benchmark retired physical writes", writes, surface.opened.storage.writes)
+            surface.reopen()
+            assertEquals("B6_LATE_WRITER benchmark reopened", selection("fresh"),
+                (surface.opened.store.readGraphSelection(key) as GraphSelectionReadResult.Present).record.selection)
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test fun b6PairRejectsDifferentStoreOrFile() = runBlocking {
+        val first = open(other)
+        val second = open(other)
+        val store = first.opened.dataStore
+        val path = first.harness.file
+        val binding = BoundPreferenceFile(store, path, PurgeWriterLifetime())
+        val owner = AuthIdentityFence("A", 1L)
+        assertSame("B6_LATE_WRITER paired store positive", store, binding.inputs(store, store, path, owner).store)
+        assertTrue("B6_LATE_WRITER different file rejected",
+            runCatching { binding.inputs(store, store, second.harness.file, owner) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue("B6_LATE_WRITER different store rejected",
+            runCatching { binding.inputs(store, second.opened.dataStore, path, owner) }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun b6BankReadQueuedBeforeRetirement() = kotlinx.coroutines.test.runTest {
+        val surface = open(other)
+        val opened = surface.opened
+        val bankOwner = stringPreferencesKey("last_selected_bank_owner_uid")
+        val bank = stringPreferencesKey("last_selected_bank")
+        val old = AuthIdentityFence("bank-lifetime-test", 1L)
+        val fresh = AuthIdentityFence(old.uid, 3L)
+        val foreign = "bank-fixture"
+        var reads = 0
+
+        val freshWrite = CompletableDeferred<Unit>()
+        val store = object : LastSelectedBankStore {
+            override suspend fun read(uid: String): String? {
+                reads++
+                return opened.dataStore.edit { prefs ->
+                    if (prefs[bankOwner] != uid) {
+                        prefs.remove(bankOwner)
+                        prefs.remove(bank)
+                    }
+                }[bank]
+            }
+            override suspend fun remember(uid: String, bankCode: String) {
+                opened.dataStore.edit { prefs ->
+                    prefs[bankOwner] = uid
+                    prefs[bank] = bankCode
+                }
+                if (uid == fresh.uid) freshWrite.complete(Unit)
+            }
+            override suspend fun verifyReadable() = Unit
+        }
+        val writerScope = CoroutineScope(backgroundScope.coroutineContext + kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
+        val writer = PurgeWriterLifetime()
+        val inputs = BoundPreferenceFile(opened.dataStore, surface.harness.file, writer)
+            .inputs(opened.dataStore, opened.dataStore, surface.harness.file, old)
+        val memory = LastSelectedBankMemory(store, Dispatchers.Unconfined, writerScope, writer) { throw it }
+        store.remember(foreign, "fixture")
+        val before = opened.storage.writes
+        memory.prepare(AuthIdentityFence(old.uid, 0L))
+        assertEquals("B6_LATE_WRITER bank read positive invocation", 1, reads)
+        assertTrue("B6_LATE_WRITER bank read positive edit", opened.storage.writes > before)
+
+        store.remember(foreign, "kept")
+        val queued = async(start = CoroutineStart.UNDISPATCHED) { memory.prepare(old) }
+        inputs.drain(request.copy(target = other,
+            namespace = request.namespace.copy(ownerUid = old.uid)))
+        val writes = opened.storage.writes
+        queued.await()
+        assertEquals("B6_LATE_WRITER bank queued read count", 1, reads)
+        assertEquals("B6_LATE_WRITER bank queued read edits", writes, opened.storage.writes)
+        assertEquals("B6_LATE_WRITER bank persisted after retired read",
+            mapOf(bankOwner.name to foreign, bank.name to "kept"), inputs.readPersisted().named())
+        memory.acceptAddedBank(fresh, "fresh")
+        // A prepare for another revision would itself edit the file. Instead let the worker run
+        // and wait for its real store's acknowledgement before independently reopening the file.
+        freshWrite.await()
+        assertEquals("B6_LATE_WRITER bank reopened", mapOf(bankOwner.name to fresh.uid, bank.name to "fresh"), surface.reopen())
+    }
+
     private fun Preferences.named() = asMap().mapKeys { it.key.name }
 
     @Test fun requestMatrix() = runBlocking {
@@ -468,10 +697,12 @@ internal class StoredPreferenceDeletionContractTest : DeletionPreferenceFixture(
             var late: suspend () -> Unit = {}
             if (target == graph) {
                 val decorated = object : GraphSelectionStore by s.opened.store {
-                    override suspend fun writeGraphSelection(key: GraphSelectionKey, selection: GraphSeriesSelection): GraphSelectionWriteResult {
+                    override suspend fun writeGraphSelection(
+                        owner: AuthIdentityFence, key: GraphSelectionKey, selection: GraphSeriesSelection
+                    ): GraphSelectionWriteResult {
                         entered.complete(Unit)
                         release.await()
-                        return s.opened.store.writeGraphSelection(key, selection)
+                        return s.opened.store.writeGraphSelection(owner, key, selection)
                     }
                 }
                 val bindings = listOf("usd", "jpy").map { tab ->
@@ -682,13 +913,14 @@ internal class StoredPreferenceDeletionContractTest : DeletionPreferenceFixture(
         val writer = local + "BackupableUserIntentStore.kt"
         val tab = local + "FreeTabStore.kt"
         val series = local + "FreeVisibleSeriesStore.kt"
+        val settlementOwner = checks.MAIN + "data/entitlements/DeletionSettlementOwner.kt"
         val table = mapOf(
-            "GraphSelectionDeletionPurge" to mapOf(g to 1),
-            "OwnedPreferenceDeletionPurge" to mapOf(owned to 4),
-            "forUserIntent" to mapOf(owned to 1),
-            "forFreeGraph" to mapOf(owned to 1),
-            "forFreeTab" to mapOf(owned to 1),
-            "readPersisted" to mapOf(g to 2, owned to 8),
+            "GraphSelectionDeletionPurge" to mapOf(g to 1, settlementOwner to 1),
+            "OwnedPreferenceDeletionPurge" to mapOf(owned to 4, settlementOwner to 3),
+            "forUserIntent" to mapOf(owned to 1, settlementOwner to 1),
+            "forFreeGraph" to mapOf(owned to 1, settlementOwner to 1),
+            "forFreeTab" to mapOf(owned to 1, settlementOwner to 1),
+            "readPersisted" to mapOf(g to 2, owned to 8, local + "PurgeWriterLifetime.kt" to 2, settlementOwner to 4),
             "readPersisted()" to mapOf(g to 1, owned to 1),
             "GraphSelectionPurgeAdapter(store) { authorization }.purge(request)" to mapOf(g to 1),
             "select(current, authorization.ownerUid)" to mapOf(owned to 1),
@@ -697,7 +929,8 @@ internal class StoredPreferenceDeletionContractTest : DeletionPreferenceFixture(
             "GraphSelectionPreferencesCodec" to mapOf(writer to 7, g to 3),
             "keyFromName" to mapOf(writer to 2, g to 1),
             "isGraphNamespace" to mapOf(writer to 2, g to 1),
-            "\"owner_uid\"" to mapOf(tab to 1, series to 1, owned to 1, checks.MAIN + "data/entitlements/DataStoreAccessEpochStore.kt" to 1),
+            "\"owner_uid\"" to mapOf(tab to 1, series to 1, owned to 1, checks.MAIN + "data/entitlements/DataStoreAccessEpochStore.kt" to 1,
+                purge + "PurgeSettlementEngine.kt" to 1, purge + "KnownRowKeepSettlement.kt" to 1),
             "\"visible_series_\${tab.storageValue}\"" to mapOf(series to 1, owned to 1),
             "\"last_tab_uid_\"" to mapOf(tab to 1, owned to 1),
             "\"last_tab\"" to mapOf(tab to 1, owned to 1)

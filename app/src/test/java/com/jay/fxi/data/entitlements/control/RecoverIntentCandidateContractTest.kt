@@ -88,7 +88,7 @@ class RecoverIntentCandidateContractTest {
         "[" + ControlLifecycleEvidenceFixtures.wire(transition, wireTargets, c.id, c.ownerTrackingLifetimeId.value) + "]"
     private fun good(c: CommandRef): Preferences = before().toMutablePreferences().apply {
         this[KRX_EPOCH] = krxFresh; this[MAY_CONTAIN_KRX] = false
-        this[PURGE_JOURNAL] = "A||k|CAPABILITY"
+        this[PURGE_JOURNAL] = "A||k|CAPABILITY|UNKNOWN"
         this[intentKey] = payload(listOf(sibling, otherSession))
         this[demandKey] = payload(listOf(guard, old, foreign, newRequest))
         this[ControlLifecycleEvidenceFixtures.evidenceKey] = applied(c)
@@ -218,7 +218,7 @@ class RecoverIntentCandidateContractTest {
         val p = plan(departed); val c = command(p)
         val raw = before(departed)
         val ok = edit(raw) {
-            it[PURGE_JOURNAL] = "B|||CAPABILITY"
+            it[PURGE_JOURNAL] = "B|||CAPABILITY|UNKNOWN"
             it[intentKey] = payload(listOf(sibling, otherSession))
             it[ControlLifecycleEvidenceFixtures.evidenceKey] = applied(c, wireTargets = """{"kind":"RECOVERY_INTENT","id":"r","effect":"REMOVE"}""")
         }
@@ -241,7 +241,7 @@ class RecoverIntentCandidateContractTest {
         val raw = before(krxMarker = false)
         val ok = edit(raw) {
             it[KRX_EPOCH] = krxFresh; it[MAY_CONTAIN_KRX] = false
-            it[PURGE_JOURNAL] = "A||k|CAPABILITY"
+            it[PURGE_JOURNAL] = "A||k|CAPABILITY|UNKNOWN"
             it[intentKey] = payload(listOf(sibling, otherSession))
             it[demandKey] = demandWith(guard, old, foreign, newRequest)
             it[ControlLifecycleEvidenceFixtures.evidenceKey] = applied(c)
@@ -266,7 +266,7 @@ class RecoverIntentCandidateContractTest {
         val p = RecoverIntentPlan.prepare(i, noFresh, LifecycleOrderSource(newLife, 21)); val c = command(p)
         val raw = before(src)
         val ok = edit(raw) {
-            it[PURGE_JOURNAL] = "A||k0|CAPABILITY"
+            it[PURGE_JOURNAL] = "A||k0|CAPABILITY|UNKNOWN"
             it[intentKey] = payload(listOf(sibling, otherSession))
             it[demandKey] = demandWith(guard, old, foreign, newRequest)
             it[ControlLifecycleEvidenceFixtures.evidenceKey] = applied(c)

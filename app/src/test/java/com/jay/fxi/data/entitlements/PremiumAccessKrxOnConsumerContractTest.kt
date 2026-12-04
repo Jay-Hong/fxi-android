@@ -258,15 +258,8 @@ class PremiumAccessKrxOnConsumerContractTest {
     }
 
     private class Purger : UserScopePurger, CapabilityScopePurger {
-        /** Runs inside the issuer's capability purge, under its lock, before it completes (S4 RT01-B2b-2). */
-        var onCapability: suspend (PurgeNamespace) -> Unit = {}
-        /** Runs inside the issuer's user purge, under its lock, and answers it (S4 RT01-B3). */
-        var onUser: suspend (PurgeNamespace) -> PurgeResult = { PurgeResult.Completed }
-        override suspend fun purgeUserScope(namespace: PurgeNamespace) = onUser(namespace)
-        override suspend fun purgeCapabilityScope(namespace: PurgeNamespace): PurgeResult {
-            onCapability(namespace)
-            return PurgeResult.Completed
-        }
+        override suspend fun purgeUserScope(namespace: PurgeNamespace) = PurgeResult.Completed
+        override suspend fun purgeCapabilityScope(namespace: PurgeNamespace) = PurgeResult.Completed
     }
 
     private class Source(var next: () -> EntitlementsOutcome) : EntitlementsSource {
@@ -305,8 +298,7 @@ class PremiumAccessKrxOnConsumerContractTest {
         val store: Store,
         val source: Source,
         val coordinator: PremiumAccessCoordinator,
-        val hooks: Hooks,
-        val purger: Purger
+        val hooks: Hooks
     ) {
         val snapshot: TopicAccessSnapshot get() = coordinator.accessSnapshot
         val facts: TopicAccessFacts get() = snapshot.facts
@@ -340,7 +332,7 @@ class PremiumAccessKrxOnConsumerContractTest {
             orders = AccessOrderSequence()
         )
         checked += pac
-        return Harness(store, source, pac.coordinator, hooks, purger)
+        return Harness(store, source, pac.coordinator, hooks)
     }
 
     private suspend fun TestScope.granted(): Harness {
@@ -919,6 +911,20 @@ class PremiumAccessKrxOnConsumerContractTest {
         assertTrue(contract("reapproval capability allowed"), h.facts.capabilityAllowed && h.snapshot.krxPermitSeq >= 1)
     }
 
+    private fun retiredCapability(h: Harness, epoch: String?): PurgeNamespace {
+        val record = h.store.record
+        val pending = PendingPurge(OWNER, null, checkNotNull(epoch), setOf(PurgeScope.CAPABILITY))
+        assertEquals(contract("retired capability obligation"), listOf(pending), record.pendingPurges)
+        assertFalse(contract("capability closed before settlement"), h.facts.capabilityAllowed)
+        return PurgeNamespace(OWNER, record.userAccessEpoch, record.krxCapabilityEpoch, pending)
+    }
+
+    private suspend fun settleRetirements(h: Harness) {
+        h.store.record = settleIdentityFixture(folder.newFolder().resolve("access.preferences_pb"), h.store.record)
+        assertTrue(contract("retirement settlement saved"), h.store.record.pendingPurges.isEmpty())
+        assertFalse(contract("settlement alone does not approve capability"), h.facts.capabilityAllowed)
+    }
+
     @Test fun ON_P_realPacOpensAndCountsFirstCapabilityWithdrawal() = betaTest {
         row = "ON-P"
         val h = granted()
@@ -942,12 +948,6 @@ class PremiumAccessKrxOnConsumerContractTest {
         assertTrue("premise: P01 pending recovery and held old day", demand.isNotEmpty() && !a.day.tab.isCompleted)
         val pre = gate(); val landed = gate()
         h.store.rotationGate = pre; h.store.landedGate = landed
-        var atNotification = false
-        h.purger.onCapability = {
-            sameGeneral(h, before, "purge notification")
-            assertTrue(contract("GENERAL read at purge"), g.access.admits(a.capture, GraphV2DiskComponent.GENERAL))
-            atNotification = true
-        }
         h.source.next = { active(false) }
         val rotating = launch { h.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS) }
         runCurrent()
@@ -961,7 +961,9 @@ class PremiumAccessKrxOnConsumerContractTest {
         assertTrue(contract("old GENERAL io during rotation"), g.access.ioAdmission(a.capture).admits(GraphV2DiskComponent.GENERAL))
         landed.complete(Unit); runCurrent(); rotating.join()
         g.coordinator.onContextChanged(); runCurrent()
-        assertTrue(contract("purge callback observed"), atNotification)
+        retiredCapability(h, a.capture.krxCapabilityEpoch)
+        sameGeneral(h, before, "before settlement")
+        assertTrue(contract("GENERAL read at purge"), g.access.admits(a.capture, GraphV2DiskComponent.GENERAL))
         assertEquals(contract("C counts first capability withdrawal"), before.capabilityInvalidations + 1, h.snapshot.capabilityInvalidations)
         assertNotEquals(contract("real record K1 to K2"), a.capture.krxCapabilityEpoch, h.store.record.krxCapabilityEpoch)
         sameGeneral(h, before, "after notification")
@@ -975,6 +977,7 @@ class PremiumAccessKrxOnConsumerContractTest {
         assertTrue(contract("old valid GENERAL 200 adopted"), KEY_1D in g.coordinator.state.value.entries)
         assertTrue(contract("same kb and demand retained"), a.kb in g.series() && g.series().getValue(a.kb).pending.keys.containsAll(demand))
         assertSame(contract("catalog retained"), catalog, g.coordinator.state.value.catalog)
+        settleRetirements(h)
         reopen(h)
         sameGeneral(h, before, "K2 reapproved")
         assertTrue(contract("K2 open before old KRX negative"), h.facts.capabilityAllowed)
@@ -1195,14 +1198,17 @@ class PremiumAccessKrxOnConsumerContractTest {
             r.sent.single { it.kind == "tab" && it.key == KEY_3M }.tab.complete(ok(threeMonthTabAt(r.now()))); runCurrent()
             assertEquals(contract("$stage write requested K1"), listOf(k1 to true), prepareCalls)
             assertEquals("premise: P07 $stage precise write window", if (stage == "ready") 1 else 0, held.writesEntered)
-            var retired: GraphRuntimeRetirement? = null
-            if (retire) h.purger.onCapability = { namespace -> withContext(r.main) {
-                retired = r.a.coordinator.retireCapabilities {
+            val retired = withContext(r.main) {
+                h.source.next = { active(false) }
+                h.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+                val namespace = retiredCapability(h, k1)
+                if (retire) r.a.coordinator.retireCapabilities {
                     it.uid == namespace.ownerUid && it.krxCapabilityEpoch != namespace.currentKrxCapabilityEpoch
-                }
-            } }
-            rotate(h)
-            // With no explicit purge port, 3b-2 automatic cleanup withdraws K1 on confirmed rotation; B21/write-ready-withdraw-fails isolates commit-time admission when withdrawal has no effect.
+                } else null
+            }
+            runCurrent()
+            // Without the explicit port, automatic cleanup withdraws K1 on confirmed rotation.
+            settleRetirements(h)
             if (!retire) reopen(h)
             sameGeneral(h, before, "$stage retire=$retire")
             if (retire) assertEquals(contract("$stage port removed K1"), GraphRuntimeRetirement.REMOVED, retired)
@@ -1216,7 +1222,6 @@ class PremiumAccessKrxOnConsumerContractTest {
             assertTrue(contract("$stage GENERAL file exists"), held.readGeneral(GraphV2GeneralKey(OWNER, epoch, "usd", GraphPeriod.THREE_MONTHS.code), null) { true } is GraphV2DiskRead.Found)
             assertFalse(contract("$stage K1 file absent"), held.readKrx(GraphV2KrxKey(OWNER, epoch, k1, "usd", GraphPeriod.THREE_MONTHS.code), null) { true } is GraphV2DiskRead.Found)
             assertTrue(contract("$stage no failures"), r.failures.isEmpty())
-            h.purger.onCapability = {}
             withContext(r.main) { r.a.close() }
         }
     }
@@ -1242,24 +1247,18 @@ class PremiumAccessKrxOnConsumerContractTest {
         withContext(r.main) { ah.holder.enterFullscreen(checkNotNull(shown.inlineToken)) }; runCurrent()
         shown = withContext(r.main) { ah.holder.currentState() }
         assertTrue(contract("fullscreen open before rotation"), shown.fullscreenOpen)
-        val results = mutableListOf<GraphRuntimeRetirement>()
-        var atReturn: GraphV2ScreenState? = null
-        var entered = false
-        h.purger.onCapability = { namespace -> withContext(r.main) {
-            assertTrue("premise: P08 callback runs on marked Main", r.main.marked)
-            entered = true
-            results += ah.port.retireCapabilities {
+        val at = withContext(r.main) {
+            h.source.next = { active(false) }
+            h.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+            val namespace = retiredCapability(h, k1)
+            assertTrue("premise: P08 port runs on marked Main", r.main.marked)
+            assertEquals(contract("K1 retired"), GraphRuntimeRetirement.REMOVED, ah.port.retireCapabilities {
                 it.uid == namespace.ownerUid && it.krxCapabilityEpoch != namespace.currentKrxCapabilityEpoch
-            }
-            atReturn = ah.holder.state.value
-            sameGeneral(h, before, "inside issuer purge lock")
-        } }
-        rotate(h)
-        h.purger.onCapability = {}
-        assertTrue(contract("actual synchronous purge callback"), entered)
-        assertEquals(contract("K1 retired"), listOf(GraphRuntimeRetirement.REMOVED), results)
+            })
+            sameGeneral(h, before, "at port return")
+            ah.holder.state.value
+        }
         assertNotEquals(contract("record K2"), k1, h.store.record.krxCapabilityEpoch)
-        val at = checkNotNull(atReturn) { contract("port return state observed") }
         assertEquals(contract("GENERAL remains READY at return"), GraphV2Content.READY, at.content)
         assertNotNull(contract("GENERAL chart remains at return"), at.chart)
         assertEquals(contract("period preserved"), shown.activePeriod, at.activePeriod)
@@ -1270,6 +1269,7 @@ class PremiumAccessKrxOnConsumerContractTest {
         assertTrue(contract("no KRX toggle at return"), at.toggles.none { it.seriesId == KRX_SERIES })
         assertTrue(contract("no rendered KRX at return"), at.chart?.renderedIds?.contains(KRX_SERIES) != true)
         val completedBefore = r.sent.count { it.kind == "tab" && it.tab.isCompleted }
+        settleRetirements(h)
         reopen(h); sameGeneral(h, before, "K2 reapproved")
         val notFresh = withContext(r.main) { ah.holder.currentState() }
         assertEquals("premise: P08 no additional tab answer supplied before old-KRX negative", completedBefore,
@@ -1304,8 +1304,6 @@ class PremiumAccessKrxOnConsumerContractTest {
         run {
             val (h, fence, life) = markable(); val before = h.snapshot
             val k1 = checkNotNull(h.store.record.krxCapabilityEpoch)
-            val purged = mutableListOf<PurgeNamespace>()
-            h.purger.onCapability = { purged += it }
             val markGate = gate(); h.store.markGate = markGate
             var answer: GraphDataMarking? = null
             val marking = launch { answer = h.coordinator.markGraphData(fence, life, k1, krx = true) }
@@ -1314,14 +1312,15 @@ class PremiumAccessKrxOnConsumerContractTest {
             h.source.next = { active(false) }
             val rotation = launch { h.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS) }; runCurrent()
             assertEquals(contract("mark first: rotation waits"), k1, h.store.record.krxCapabilityEpoch)
-            assertTrue("premise: P09 marking still holds lock before no-purge assertion", !markGate.isCompleted && !marking.isCompleted)
-            assertTrue(contract("mark first: no premature purge"), purged.isEmpty())
+            assertTrue("premise: P09 marking still holds the lock", !markGate.isCompleted && !marking.isCompleted)
+            assertTrue(contract("mark first: no premature retirement obligation"), h.store.record.pendingPurges.isEmpty())
             markGate.complete(Unit); runCurrent(); marking.join(); rotation.join()
             assertTrue(contract("mark first: Marked"), answer is GraphDataMarking.Marked)
             val marked = (answer as GraphDataMarking.Marked).record
             assertEquals(contract("mark first: captured K1 namespace"), k1, marked.krxCapabilityEpoch)
             assertTrue(contract("mark first: K1 marker landed"), marked.mayContainPremiumData && marked.mayContainKrxData)
-            assertTrue(contract("mark first: old namespace purge obligation"), purged.isNotEmpty() && purged.all { it.pending.krxCapabilityEpoch == k1 })
+            retiredCapability(h, k1)
+            settleRetirements(h)
             sameGeneral(h, before, "mark first")
             assertFalse(contract("mark first: no KRX marker on new K2"), h.store.record.mayContainKrxData)
         }
@@ -1345,11 +1344,16 @@ class PremiumAccessKrxOnConsumerContractTest {
             assertTrue(contract("rotation first: GENERAL durable marker"), marked.mayContainPremiumData)
             assertTrue("premise: P09 mark operation returned within tested window", marking.isCompleted)
             assertFalse(contract("rotation first: no KRX marker"), marked.mayContainKrxData)
+            retiredCapability(h, k1)
+            settleRetirements(h)
         }
         run {
             val (h, fence, life) = markable()
             val k1 = checkNotNull(h.store.record.krxCapabilityEpoch)
-            rotate(h); reopen(h)
+            rotate(h)
+            retiredCapability(h, k1)
+            settleRetirements(h)
+            reopen(h)
             assertTrue(contract("old K1 marker supplied while new K2 is OPEN"), h.facts.capabilityAllowed && h.store.record.krxCapabilityEpoch != k1)
             val answer = h.coordinator.markGraphData(fence, life, k1, krx = true)
             assertTrue(contract("reapproved K2 still marks GENERAL for old capture"), answer is GraphDataMarking.Marked)

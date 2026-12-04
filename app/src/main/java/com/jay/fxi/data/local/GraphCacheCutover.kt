@@ -1,9 +1,12 @@
 package com.jay.fxi.data.local
 
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * S4 RT07: launches [GraphCacheMigration.run] at most once per GraphCacheCutover instance, returning the same Job after
@@ -18,7 +21,18 @@ internal class GraphCacheCutover(
     private val scope: CoroutineScope,
     private val report: (Throwable) -> Unit
 ) {
+    val retrySignal = CutoverRetrySignal()
     private var job: Job? = null
+
+    suspend fun settle(
+        target: LegacyMigrationTarget,
+        cause: PurgeCause,
+        deletion: ConfirmedDeletionCutover? = null
+    ): CutoverSettlement = withContext(Dispatchers.IO) {
+        migration.settleGraph(target, cause, deletion) {
+            retrySignal.probe { migration.checkConsumerReady() }
+        }
+    }
 
     @Synchronized
     fun launch(): Job = job ?: scope.launch {
@@ -29,5 +43,5 @@ internal class GraphCacheCutover(
         } catch (error: Throwable) {
             report(error)
         }
-    }.also { job = it }
+    }.also { job = it }.also(retrySignal::watch)
 }

@@ -152,8 +152,8 @@ class R4LegacySettlementContractTest {
     @Test fun R03_aRemovalIsSettledOnlyWhenTheDiskShowsIt() = settle {
         val normal = recovered("normal")
         val plain = P3i1Settle.once(normal.owner, onlyA002)
-        assertEquals("R03 premise: the unknown first line is held, the two known lines are worked",
-            listOf(Hold.UNKNOWN_OWNER, null, null), plain.work.map { it.hold })
+        assertEquals("R03 premise: all three lines are eligible",
+            listOf(null, null, null), plain.work.map { it.hold })
         assertEquals("R03 premise: only A's a002 line settles", listOf(2), (plain.plan as Plan.Remove).indices)
         assertEquals(Confirmation.SAVED, plain.confirmation)
         assertEquals("R03: only that line went", LEGACY_JOURNAL, journal(normal))
@@ -198,7 +198,7 @@ class R4LegacySettlementContractTest {
         assertEquals("R03 premise: the removal landed before the other writer", LEGACY_JOURNAL, checkNotNull(landed)[JOURNAL])
         assertEquals("R03 premise: the other writer changed only the journal", without(checkNotNull(landed)), without(now))
         assertEquals("R03 premise: a journal that is neither the plan's nor its premise",
-            "$LEGACY_JOURNAL\n$OWNER_A|$A000||USER", now[JOURNAL])
+            "$LEGACY_JOURNAL\n$OWNER_A|$A000||USER|UNKNOWN", now[JOURNAL])
         assertEquals("R03: it is not attributed", Confirmation.UNCONFIRMED, unattributable.confirmation)
 
         val last = open(File(folder.root, "last.preferences_pb"))
@@ -234,13 +234,59 @@ class R4LegacySettlementContractTest {
         val work = PurgeSettlementEngine.work(P3i1Settle.confirmedRead(switched.owner))
         val raws = work.map { it.raw }
         assertEquals("R05: A's old lines in their order, then A's switch line, then B's recovery line",
-            LEGACY_JOURNAL.lines() + "$OWNER_A|$A002|$C002|CAPABILITY,USER", raws.take(3))
-        assertTrue("R05 premise: B's line names B", raws[3].startsWith("$OWNER_B|") && raws[3].endsWith("|USER"))
-        assertEquals("R05: the unknown line stays unknown", Hold.UNKNOWN_OWNER, work[0].hold)
+            LEGACY_JOURNAL.lines() + "$OWNER_A|$A002|$C002|CAPABILITY,USER|IDENTITY_SWITCH", raws.take(3))
+        assertTrue("R05 premise: B's line names B", raws[3].startsWith("$OWNER_B|") && raws[3].endsWith("|USER|UNKNOWN"))
+        assertEquals("R05: the unknown line keeps B", OWNER_B, work[0].keepByAxis.getValue(PurgeScope.CAPABILITY).currentOwnerUid)
+        assertNull("R05: the unknown line carries no known retirement", work[0].namespace)
         assertEquals("R05: A's lines are A's, B's is B's", listOf(OWNER_A, OWNER_A, OWNER_B),
             work.drop(1).map { checkNotNull(it.namespace).ownerUid })
         assertEquals("R05: and so are the obligations they carry", listOf(OWNER_A, OWNER_A, OWNER_B),
             work.drop(1).map { checkNotNull(it.namespace).pending.ownerUid })
+    }
+
+    @Test fun B6_KEEP_ONLY_emptyKeepAfterRecovery() = settle {
+        for (case in listOf("v122", "replacement")) {
+            val dir = File(folder.root, case).also { check(it.mkdir()) }
+            val access = File(dir, "fxi_access_epoch.preferences_pb")
+            val cache = File(dir, "fxi_cache.preferences_pb")
+            if (case == "v122") {
+                val bytes = resource("fixtures/v122/fxi_cache.v122.preferences_pb")
+                assertEquals("B6_KEEP_ONLY v122 source", 354 to V122_SHA256, bytes.size to sha256(bytes))
+                cache.writeBytes(bytes)
+                assertFalse("B6_KEEP_ONLY v122 absent access", access.exists())
+            } else {
+                access.writeBytes(byteArrayOf(0x0f))
+            }
+            val record = open(access)
+            val files = SettlementKeepFiles(File(dir, "targets"), record.owner)
+            val retired = KeepDestination.entries.map { files.put(it, "previous", "U0", "C0") }
+            if (case == "replacement") {
+                val replaced = P3i1Settle.confirmedRead(record.owner)
+                assertEquals("B6_KEEP_ONLY replacement on disk", "|||CAPABILITY,USER|UNKNOWN", journal(record))
+                assertTrue("B6_KEEP_ONLY replacement needs recovery", replaced.control is ControlRecordRead.MigrationOrRecoveryRequired)
+            }
+            assertTrue("B6_KEEP_ONLY $case recovery", recover(record) is ControlSchemaUpgradeResult.Confirmed)
+            val raw = journal(record)
+            assertEquals("B6_KEEP_ONLY $case raw", "|||CAPABILITY,USER|UNKNOWN", raw)
+            val run = PurgeSettlementRunner(record.owner).runOnce(files.executor()::execute) as PurgeSettlementRunner.Result.Attempt
+            assertEquals("B6_KEEP_ONLY $case removed files", retired.size, files.removals)
+            assertTrue("B6_KEEP_ONLY $case no old files", retired.none { it.exists() })
+            assertTrue("B6_SCOPE $case empty keep", files.calls.all { (_, keep) ->
+                keep.source === run.read && keep.currentOwnerUid == null && keep.raw == raw && keep.cause == PurgeCause.UNKNOWN
+            })
+            val capability = listOf(KeepDestination.GRAPH_RECORDER, KeepDestination.GRAPH_V2_KRX, KeepDestination.RUNTIME)
+            assertEquals("B6_KEEP_ONLY $case C routing", capability,
+                files.calls.filter { it.second.axis == PurgeScope.CAPABILITY }.map { it.first })
+            assertEquals("B6_KEEP_ONLY $case U routing", KeepDestination.entries.toSet(),
+                files.calls.filter { it.second.axis == PurgeScope.USER }.map { it.first }.toSet())
+            assertEquals("B6_SCOPE $case owner routing", listOf("datastore:fxi_cache#rates", "datastore:fxi_cache#last_bank",
+                "datastore:fxi_graph_preferences", "file:graph_cache", "file:news_cache", "prefs:push_prefs",
+                "datastore:fxi_bank_preferences"), files.ownerCalls)
+            assertEquals("B6_KEEP_ONLY $case last occurrence", listOf(0), (run.plan as? Plan.Remove)?.indices)
+            assertEquals("B6_KEEP_ONLY $case saved", Confirmation.SAVED, run.confirmation)
+            assertNull("B6_KEEP_ONLY $case restarted", journal(restart(record)))
+            if (case == "v122") assertEquals("B6_KEEP_ONLY v122 cache", V122_SHA256, sha256(cache.readBytes()))
+        }
     }
 
     private suspend fun recover(record: P3i1Record) = record.store.control.recoverSchemaAbsentLegacy()
@@ -267,7 +313,7 @@ class R4LegacySettlementContractTest {
         const val C002 = "00000000-0000-4000-8000-00000000c002"
         const val LEGACY_JOURNAL = "|||CAPABILITY\n" +
             "p3i1-fixture-uid-a|00000000-0000-4000-8000-00000000a001|00000000-0000-4000-8000-00000000c001|CAPABILITY,USER"
-        const val RECOVERED_JOURNAL = "$LEGACY_JOURNAL\n$OWNER_A|$A002|$C002|USER"
+        const val RECOVERED_JOURNAL = "$LEGACY_JOURNAL\n$OWNER_A|$A002|$C002|USER|UNKNOWN"
         val OLD_EPOCHS = setOf(
             "00000000-0000-4000-8000-00000000a001", "00000000-0000-4000-8000-00000000c001", A002, C002)
     }

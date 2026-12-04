@@ -1,5 +1,15 @@
 package com.jay.fxi.data.entitlements
 
+import com.jay.fxi.data.entitlements.control.ControlRecordRead
+import com.jay.fxi.data.entitlements.control.ControlRecordReader
+import com.jay.fxi.data.entitlements.purge.JournalEntry
+import com.jay.fxi.data.entitlements.purge.PurgeCause
+import com.jay.fxi.data.entitlements.purge.PurgeControlSnapshotRead
+import com.jay.fxi.data.entitlements.purge.PurgeControlSnapshotReader
+import com.jay.fxi.data.entitlements.purge.PurgeJournalCodec
+import java.io.IOException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.util.Log
 import androidx.datastore.core.DataStore
@@ -86,9 +96,8 @@ private const val TAG = "AccessEpochStore"
  * leaves either the whole previous record or the whole new one. That is what makes the plan's
  * three-step teardown — persist new epoch and journal, purge, then clear that entry — resumable.
  *
- * All record semantics live in [AccessEpochTransitions]; this class only reads, transforms and
- * writes. Keeping the logic out of here is what lets it be unit tested without Android, and what
- * keeps a test fake from drifting away from production behaviour.
+ * [AccessEpochTransitions] decides namespace changes. The disk owner projects the stored journal
+ * for compatibility and applies only field changes and new rows to the original preferences.
  *
  * A write that throws can leave `data` showing a value that is not on disk. DataStore 1.1.7 updates
  * its in-memory copy inside the write scope and renames the scratch file after it
@@ -118,6 +127,30 @@ class DataStoreAccessEpochStore internal constructor(
     ) : this(context.accessEpochDataStore, ids)
 
     private val lock = Mutex()
+    private val journalOrders = PurgeScope.entries.associateWith { 0L }.toMutableMap()
+
+    /** Includes writes by an external deletion settlement between two coordinator observations. */
+    internal suspend fun queryJournalOrders(): Map<PurgeScope, Long> = locked {
+        confirmedPreferencesLocked()
+        journalOrders.toMap()
+    }
+
+    private fun noteJournalChange(before: Preferences, after: Preferences) {
+        val old = before.asMap()[PURGE_JOURNAL]
+        val new = after.asMap()[PURGE_JOURNAL]
+        if (old == new) return
+        fun rows(value: Any?, axis: PurgeScope): List<String>? {
+            if (value == null) return emptyList()
+            if (value !is String) return null
+            return value.split(ENTRY_SEPARATOR).filter {
+                axis in ((PurgeJournalCodec.decode(it) as? JournalEntry.Owed)?.pending ?: PurgeJournalCodec.WIDENED).scopes
+            }
+        }
+        for (axis in PurgeScope.entries) {
+            if (old !is String && old != null || new !is String && new != null || rows(old, axis) != rows(new, axis))
+                journalOrders[axis] = Math.incrementExact(journalOrders.getValue(axis))
+        }
+    }
 
     /**
      * Whether `data` may hold a write that never reached disk. Guarded by [lock].
@@ -142,13 +175,27 @@ class DataStoreAccessEpochStore internal constructor(
     }
 
     override suspend fun bindOwner(uid: String): AccessEpochRecord =
-        transform { AccessEpochTransitions.bindOwner(it, uid, ids) }
+        transform(cause = { prior ->
+            when {
+                prior.ownerUid == null -> PurgeCause.UNKNOWN
+                prior.ownerUid == uid && prior.teardownOwedFor == uid -> PurgeCause.SIGN_OUT
+                else -> PurgeCause.IDENTITY_SWITCH
+            }
+        }) { AccessEpochTransitions.bindOwner(it, uid, ids) }
 
     override suspend fun signOut(): AccessEpochRecord =
-        transform { AccessEpochTransitions.signOut(it, ids) }
+        locked {
+            val before = confirmedPreferencesLocked().toRecord()
+            before.ownerUid?.let { uid ->
+                if (before.teardownOwedFor != uid) {
+                    transformLocked { AccessEpochTransitions.beginSignOut(it, uid) }
+                }
+            }
+            transformLocked(cause = { PurgeCause.SIGN_OUT }) { AccessEpochTransitions.signOut(it, ids) }
+        }
 
     override suspend fun retireUnverifiedStart(): AccessEpochRecord =
-        transform { AccessEpochTransitions.retireUnverifiedStart(it, ids) }
+        transform(cause = { PurgeCause.UNVERIFIED_START }) { AccessEpochTransitions.retireUnverifiedStart(it, ids) }
 
     override suspend fun beginSignOut(uid: String): AccessEpochRecord =
         transform { AccessEpochTransitions.beginSignOut(it, uid) }
@@ -157,13 +204,21 @@ class DataStoreAccessEpochStore internal constructor(
         rotateUser: Boolean,
         rotateKrx: Boolean
     ): AccessEpochRecord =
-        transform { AccessEpochTransitions.rotate(it, rotateUser, rotateKrx, ids) }
+        beginRotation(rotateUser, rotateKrx, PurgeCause.UNKNOWN)
+
+    override suspend fun beginRotation(rotateUser: Boolean, rotateKrx: Boolean, cause: PurgeCause): AccessEpochRecord =
+        transform(cause = { cause }) { AccessEpochTransitions.rotate(it, rotateUser, rotateKrx, ids) }
 
     override suspend fun completePurges(completed: Collection<PendingPurge>): AccessEpochRecord =
-        transform { AccessEpochTransitions.completePurges(it, completed) }
+        throw UnsupportedOperationException("Removal requires a confirmed occurrence plan")
 
     override suspend fun journalRetired(obligation: LossObligation): AccessEpochRecord =
-        transform { AccessEpochTransitions.journalRetired(it, obligation) }
+        journalRetired(obligation, PurgeCause.UNKNOWN)
+
+    override suspend fun journalRetired(obligation: LossObligation, cause: PurgeCause): AccessEpochRecord =
+        locked {
+            transformLocked(cause = { cause }, skipExact = true) { AccessEpochTransitions.journalRetired(it, obligation) }
+        }
 
     override suspend fun markMayContainData(premium: Boolean, krx: Boolean): AccessEpochRecord =
         transform { AccessEpochTransitions.markMayContainData(it, premium, krx) }
@@ -208,21 +263,147 @@ class DataStoreAccessEpochStore internal constructor(
         result
     }
 
-    /** Read, transform and write inside one atomic update; retain the legacy confirmation policy. */
-    private suspend fun transform(
-        block: (AccessEpochRecord) -> AccessEpochRecord
-    ): AccessEpochRecord = locked {
-        updateRecordLocked(
-            transform = { prefs -> prefs.toMutablePreferences().apply { write(block(toRecord())) } },
-            read = { it.toRecord() }
+    private suspend fun confirmedPreferencesLocked(): Preferences {
+        val result = updateRecordLocked(
+            transform = { if (readBackUnverified) it.withReadBarrier() else it },
+            read = { it.toPreferences() }
         )
+        readBackUnverified = false
+        return result
     }
+
+    internal suspend fun underExclusion(
+        action: suspend (PurgeControlSnapshotRead?) -> PurgeResult
+    ): PurgeResult = locked {
+        val snapshot = try {
+            confirmedPreferencesLocked()
+        } catch (_: IOException) {
+            readBackUnverified = true
+            null
+        }
+        val reads = ExclusionReads().also { exclusionReads = it }
+        try {
+            action(snapshot?.let { PurgeControlSnapshotReader().read(it) })
+        } finally {
+            // Drain a read in flight and refuse later ones before the lock is released.
+            withContext(NonCancellable) { reads.lease.withLock { reads.active = false } }
+            exclusionReads = null
+        }
+    }
+
+    private class ExclusionReads {
+        val lease = Mutex()
+        var active = true
+    }
+
+    /** Set only while [underExclusion] runs its action. A target the action waits on reads it from its own coroutine. */
+    @Volatile private var exclusionReads: ExclusionReads? = null
+
+    /**
+     * A fresh confirmed observation for a target that [underExclusion]'s action is waiting on. The
+     * action already holds [lock], so this neither takes it nor outlives it. Null when no action
+     * holds the exclusion or the read cannot be confirmed.
+     */
+    internal suspend fun confirmedReadUnderExclusion(): PurgeControlSnapshotRead? {
+        val reads = exclusionReads ?: return null
+        return reads.lease.withLock {
+            if (!reads.active) return@withLock null
+            try {
+                PurgeControlSnapshotReader().read(confirmedPreferencesLocked())
+            } catch (_: IOException) {
+                readBackUnverified = true
+                null
+            }
+        }
+    }
+
+    /** Enter the deletion-record lock inside decide. Append is scoped to this access observation. */
+    internal suspend fun withDeletionAppend(
+        raw: String,
+        decide: suspend (PurgeControlSnapshotRead, suspend () -> Boolean) -> Boolean
+    ): Boolean = locked {
+        val owed = PurgeJournalCodec.decode(raw) as? JournalEntry.Owed ?: return@locked false
+        if (owed.cause != PurgeCause.ACCOUNT_DELETION || PurgeJournalCodec.encode(owed) != raw) return@locked false
+        val before = confirmedPreferencesLocked()
+        val snapshot = PurgeControlSnapshotReader().read(before)
+        val lease = Mutex()
+        var active = true
+        var saved = false
+        try {
+            val accepted = decide(snapshot) {
+                lease.withLock {
+                    if (!active) return@withLock false
+                    active = false
+                    if (!canAppendDeletionRow(snapshot, owed)) return@withLock false
+                    val candidate = before.toMutablePreferences().apply { appendRow(raw) }.toPreferences()
+                    // The deletion owner can absorb an IOException. Record uncertainty here, before that callback returns.
+                    readBackUnverified = true
+                    saved = updateRecordLocked(
+                        transform = { if (it == before) candidate else it },
+                        read = { it == candidate }
+                    )
+                    readBackUnverified = false
+                    saved
+                }
+            }
+            accepted && saved
+        } finally {
+            withContext(NonCancellable) { lease.withLock { active = false } }
+        }
+    }
+
+    private fun canAppendDeletionRow(snapshot: PurgeControlSnapshotRead, owed: JournalEntry.Owed): Boolean {
+        val supported = snapshot.control as? ControlRecordRead.Supported ?: return false
+        if (supported.schemaVersion != 2 || supported.blocksProtectedAdmission) return false
+        val rows = snapshot.journal
+        if (rows is PurgeControlSnapshotRead.Journal.WrongType) return false
+        if (rows is PurgeControlSnapshotRead.Journal.Present) {
+            if (rows.entries.any { it !is JournalEntry.Owed || it.pending == owed.pending }) return false
+            if (rows.raw.split(ENTRY_SEPARATOR).any { line ->
+                    val fields = line.split(FIELD_SEPARATOR)
+                    fields.size < 4 || fields.take(3).any { it.isNotEmpty() && it.isBlank() } ||
+                        (fields.size == 4 && PurgeJournalCodec.decode("$line|UNKNOWN") !is JournalEntry.Owed)
+                }) return false
+        }
+        return true
+    }
+
+    private suspend fun transform(
+        cause: (AccessEpochRecord) -> PurgeCause = { PurgeCause.UNKNOWN },
+        block: (AccessEpochRecord) -> AccessEpochRecord
+    ): AccessEpochRecord = locked { transformLocked(cause, block = block) }
+
+    private suspend fun transformLocked(
+        cause: (AccessEpochRecord) -> PurgeCause = { PurgeCause.UNKNOWN },
+        skipExact: Boolean = false,
+        block: (AccessEpochRecord) -> AccessEpochRecord
+    ): AccessEpochRecord = updateRecordLocked(
+        transform = { prefs ->
+            check(ControlRecordReader().read(prefs) !is ControlRecordRead.Unreadable) { "Unreadable control record" }
+            // Transitions see only the namespace. Their output journal consists solely of new obligations.
+            val before = prefs.toRecord().copy(pendingPurges = emptyList())
+            val after = block(before)
+            if (before == after) prefs else prefs.toMutablePreferences().apply {
+                writeDelta(before, after)
+                for (entry in after.pendingPurges) {
+                    val raw = entry.encode(cause(before))
+                    if (!skipExact || raw !in this[PURGE_JOURNAL]?.split(ENTRY_SEPARATOR).orEmpty()) appendRow(raw)
+                }
+            }
+        },
+        read = { it.toRecord() }
+    )
 
     /** All updates and their result decoding stay inside the owner's [lock]. */
     private suspend fun <T> updateRecordLocked(
         transform: (Preferences) -> Preferences,
         read: (Preferences) -> T
-    ): T = read(dataStore.updateData { transform(it) })
+    ): T = read(dataStore.updateData { original ->
+        transform(original).also { candidate ->
+            // An attempted write can land and lose its reply. Invalidating older starts early is conservative.
+            if (candidate !== original) noteJournalChange(original, candidate)
+        }
+    })
 
     private fun Preferences.withReadBarrier(): Preferences = toMutablePreferences().apply {
         this[READ_BARRIER] = (this[READ_BARRIER] ?: 0L) + 1L
@@ -262,64 +443,37 @@ class DataStoreAccessEpochStore internal constructor(
      *
      * Dropping it would forget a purge the last process owed, and the journal is the only record of
      * it. So a malformed entry — wrong field count, or a scope name this build does not know —
-     * becomes [UNKNOWN_OBLIGATION]: both axes, no owner, no past epoch. That is the widest form,
+     * becomes [PurgeJournalCodec.WIDENED]: both axes, no owner, no past epoch. That is the widest form,
      * and it still reaches only data outside the live namespace.
      *
      * A scope list this build only partly understands is widened rather than narrowed: keeping the
      * names it recognised would silently drop whatever the unrecognised one stood for. An empty name
      * counts as unrecognised for the same reason — `USER,` is not a USER-only entry.
      */
-    private fun decodeEntry(raw: String): PendingPurge {
-        val parts = raw.split(FIELD_SEPARATOR)
-        if (parts.size != 4) return UNKNOWN_OBLIGATION
-        val names = parts[3].split(SCOPE_SEPARATOR)
-        val scopes = names.mapNotNull { name -> PurgeScope.entries.firstOrNull { it.name == name } }.toSet()
-        if (scopes.isEmpty() || scopes.size != names.size) return UNKNOWN_OBLIGATION
-        return PendingPurge(
-            ownerUid = parts[0].ifEmpty { null },
-            userAccessEpoch = parts[1].ifEmpty { null },
-            krxCapabilityEpoch = parts[2].ifEmpty { null },
-            scopes = scopes
-        )
-    }
+    private fun decodeEntry(raw: String): PendingPurge =
+        (PurgeJournalCodec.decode(raw) as? JournalEntry.Owed)?.pending ?: PurgeJournalCodec.WIDENED
 
     internal companion object {
-
-        /** The replacement the corruption handler writes, encoded the way this store reads it. */
-        fun recoveryPreferences(ids: EpochIdGenerator): Preferences =
-            mutablePreferencesOf().apply { write(accessEpochRecoveryRecord(ids)) }
-
-        /**
-         * `owner|userEpoch|krxEpoch|scopes`, entries separated by newline.
-         *
-         * Firebase uids and the generated UUIDs contain neither separator; a value that somehow did
-         * would corrupt the journal, so it is rejected rather than written.
-         */
-        fun PendingPurge.encode(): String {
-            val parts = listOf(
-                ownerUid.orEmpty(),
-                userAccessEpoch.orEmpty(),
-                krxCapabilityEpoch.orEmpty(),
-                scopes.sortedBy { it.name }.joinToString(SCOPE_SEPARATOR) { it.name }
-            )
-            require(parts.none { it.contains(FIELD_SEPARATOR) || it.contains(ENTRY_SEPARATOR) }) {
-                "purge journal fields must not contain the separators"
-            }
-            return parts.joinToString(FIELD_SEPARATOR)
+        fun recoveryPreferences(ids: EpochIdGenerator): Preferences = mutablePreferencesOf().apply {
+            val record = accessEpochRecoveryRecord(ids)
+            writeDelta(AccessEpochRecord(), record)
+            appendRow(record.pendingPurges.single().encode(PurgeCause.UNKNOWN))
         }
 
-        fun MutablePreferences.write(record: AccessEpochRecord) {
-            putOrRemove(OWNER_UID, record.ownerUid)
-            putOrRemove(USER_EPOCH, record.userAccessEpoch)
-            putOrRemove(KRX_EPOCH, record.krxCapabilityEpoch)
-            putOrRemove(TEARDOWN_OWED_FOR, record.teardownOwedFor)
-            this[MAY_CONTAIN_PREMIUM] = record.mayContainPremiumData
-            this[MAY_CONTAIN_KRX] = record.mayContainKrxData
-            if (record.pendingPurges.isEmpty()) {
-                remove(PURGE_JOURNAL)
-            } else {
-                this[PURGE_JOURNAL] = record.pendingPurges.joinToString(ENTRY_SEPARATOR) { it.encode() }
-            }
+        fun PendingPurge.encode(cause: PurgeCause = PurgeCause.UNKNOWN): String =
+            PurgeJournalCodec.encode(JournalEntry.Owed(this, cause))
+
+        private fun MutablePreferences.appendRow(raw: String) {
+            this[PURGE_JOURNAL] = this[PURGE_JOURNAL]?.let { it + ENTRY_SEPARATOR + raw } ?: raw
+        }
+
+        private fun MutablePreferences.writeDelta(before: AccessEpochRecord, after: AccessEpochRecord) {
+            if (before.ownerUid != after.ownerUid) putOrRemove(OWNER_UID, after.ownerUid)
+            if (before.userAccessEpoch != after.userAccessEpoch) putOrRemove(USER_EPOCH, after.userAccessEpoch)
+            if (before.krxCapabilityEpoch != after.krxCapabilityEpoch) putOrRemove(KRX_EPOCH, after.krxCapabilityEpoch)
+            if (before.teardownOwedFor != after.teardownOwedFor) putOrRemove(TEARDOWN_OWED_FOR, after.teardownOwedFor)
+            if (before.mayContainPremiumData != after.mayContainPremiumData) this[MAY_CONTAIN_PREMIUM] = after.mayContainPremiumData
+            if (before.mayContainKrxData != after.mayContainKrxData) this[MAY_CONTAIN_KRX] = after.mayContainKrxData
         }
 
         private fun MutablePreferences.putOrRemove(key: Preferences.Key<String>, value: String?) {

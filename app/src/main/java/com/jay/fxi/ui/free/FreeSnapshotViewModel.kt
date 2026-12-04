@@ -2,11 +2,18 @@ package com.jay.fxi.ui.free
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.jay.fxi.data.auth.AuthIdentityFence
+import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.free.FreeSnapshotReadState
 import com.jay.fxi.data.free.FreeSnapshotScheduler
+import com.jay.fxi.data.local.DirectPreferenceWriter
 import com.jay.fxi.data.local.FreeTabStore
 import com.jay.fxi.data.local.FreeVisibleSeriesStore
+import com.jay.fxi.data.local.PreferenceWriter
 import com.jay.fxi.data.local.RateRowPreferenceStore
+import com.jay.fxi.data.local.freeGraphWriters
+import com.jay.fxi.data.local.freeTabWriters
+import com.jay.fxi.data.local.userIntentWriters
 import com.jay.fxi.domain.model.FreeSeriesVisibility
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.GraphPeriod
@@ -16,9 +23,11 @@ import com.jay.fxi.domain.model.RateRowRoster
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
+import javax.inject.Provider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 @HiltViewModel
@@ -27,9 +36,34 @@ class FreeSnapshotViewModel internal constructor(
     val activityCoordinator: FreeSnapshotActivityCoordinator,
     private val tabStore: FreeTabStore,
     private val seriesStore: FreeVisibleSeriesStore,
-    private val rowStore: RateRowPreferenceStore
+    private val rowStore: RateRowPreferenceStore,
+    private val tabWriter: PreferenceWriter,
+    private val seriesWriter: PreferenceWriter,
+    private val rowWriter: PreferenceWriter,
+    private val currentIdentity: (String) -> AuthIdentityFence? = { AuthIdentityFence(it, 0L) },
+    private val identityChanges: (() -> StateFlow<DeliveredFence?>)? = null
 ) : ViewModel() {
-    @Inject constructor(
+    @Inject internal constructor(
+        scheduler: FreeSnapshotScheduler,
+        tabStore: FreeTabStore,
+        seriesStore: FreeVisibleSeriesStore,
+        rowStore: RateRowPreferenceStore,
+        tokens: Provider<AuthTokenProvider>,
+        fences: Provider<FreeSettingsFenceFeed>
+    ) : this(
+        scheduler.readState,
+        FreeSnapshotActivityCoordinator(scheduler::onActivated, scheduler::onDeactivated),
+        tabStore,
+        seriesStore,
+        rowStore,
+        freeTabWriters,
+        freeGraphWriters,
+        userIntentWriters,
+        { uid -> tokens.get().currentIdentityFence()?.takeIf { it.uid == uid } },
+        { fences.get().fences }
+    )
+
+    internal constructor(
         scheduler: FreeSnapshotScheduler,
         tabStore: FreeTabStore,
         seriesStore: FreeVisibleSeriesStore,
@@ -39,10 +73,17 @@ class FreeSnapshotViewModel internal constructor(
         FreeSnapshotActivityCoordinator(scheduler::onActivated, scheduler::onDeactivated),
         tabStore,
         seriesStore,
-        rowStore
+        rowStore,
+        DirectPreferenceWriter,
+        DirectPreferenceWriter,
+        DirectPreferenceWriter
     )
 
-    private var uid: String? = null
+    private var requestedUid: String? = null
+    private var observingIdentity = false
+    private var bindRevision = 0L
+    private var identity: AuthIdentityFence? = null
+    private val uid: String? get() = identity?.uid
     private var tab: FreeTab? = null
     private var period = FreeSnapshotUiState.DEFAULT_PERIOD
 
@@ -67,12 +108,28 @@ class FreeSnapshotViewModel internal constructor(
      */
     suspend fun bind(uid: String) {
         require(uid.isNotBlank())
-        if (this.uid == uid) return
+        requestedUid = uid
+        restoreIdentity(uid)
+        if (!observingIdentity && identityChanges != null) {
+            observingIdentity = true
+            viewModelScope.launch {
+                identityChanges.invoke().collectLatest { change ->
+                    if (change != null) requestedUid?.let { restoreIdentity(it) }
+                }
+            }
+        }
+    }
+
+    private suspend fun restoreIdentity(uid: String) {
+        val owner = currentIdentity(uid)
+        if (owner != null && identity == owner) return
+        val revision = ++bindRevision
         // Drop the previous owner first: a suspension follows, and their values must not render
         // for even one frame under someone else's identity.
-        this.uid = null
+        identity = null
         this.tab = null
         _uiState.value = FreeSnapshotUiState()
+        if (owner == null) return
         val restored = try {
             tabStore.lastTab(uid)
         } catch (_: IOException) {
@@ -92,7 +149,8 @@ class FreeSnapshotViewModel internal constructor(
         } catch (_: IOException) {
             emptyMap()
         }
-        this.uid = uid
+        if (revision != bindRevision || requestedUid != uid || currentIdentity(uid) != owner) return
+        identity = owner
         this.tab = restored
         this.period = FreeSnapshotUiState.DEFAULT_PERIOD
         this.storedSeries = series
@@ -102,13 +160,16 @@ class FreeSnapshotViewModel internal constructor(
 
     /** Called by the surface for each settled selection. Persisting it is this class's business. */
     fun selectTab(tab: FreeTab) {
-        val owner = uid ?: return
+        val owner = identity ?: return
+        if (!tabWriter.accepts(owner)) return
         if (this.tab == tab) return
         this.tab = tab
         publish()
         viewModelScope.launch {
             try {
-                tabStore.remember(owner, tab)
+                tabWriter.write(owner) {
+                    if (currentIdentity(owner.uid) == owner) tabStore.remember(owner.uid, tab)
+                }
             } catch (_: IOException) {
                 // Losing the restore point is not worth taking the surface down for.
             }
@@ -123,7 +184,8 @@ class FreeSnapshotViewModel internal constructor(
      * explicit choice.
      */
     fun toggleSeries(seriesId: String) {
-        val owner = uid ?: return
+        val owner = identity ?: return
+        if (!seriesWriter.accepts(owner)) return
         val selected = tab?.takeIf { it.isData } ?: return
         val current = FreeSeriesVisibility.resolve(selected, storedSeries[selected])
         val next = FreeSeriesVisibility.toggle(selected, current, seriesId)
@@ -131,7 +193,9 @@ class FreeSnapshotViewModel internal constructor(
         publish()
         viewModelScope.launch {
             try {
-                seriesStore.remember(owner, selected, next)
+                seriesWriter.write(owner) {
+                    if (currentIdentity(owner.uid) == owner) seriesStore.remember(owner.uid, selected, next)
+                }
             } catch (_: IOException) {
                 // Losing the choice is not worth taking the surface down for.
             }
@@ -155,7 +219,8 @@ class FreeSnapshotViewModel internal constructor(
         order: List<String>,
         hidden: Set<String>
     ) {
-        val owner = uid ?: return
+        val owner = identity ?: return
+        if (!rowWriter.accepts(owner)) return
         val arrived = order.toSet()
         val stored = storedRows[list]
         val defaults = RateRowRoster.hiddenByDefault(list)
@@ -189,7 +254,9 @@ class FreeSnapshotViewModel internal constructor(
         publish()
         viewModelScope.launch {
             try {
-                rowStore.remember(owner, list, next)
+                rowWriter.write(owner) {
+                    if (currentIdentity(owner.uid) == owner) rowStore.remember(owner.uid, list, next)
+                }
             } catch (_: IOException) {
                 // Losing the choice is not worth taking the surface down for.
             }

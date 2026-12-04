@@ -50,14 +50,14 @@ class LastSelectedSourceMemoryTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
         val store = Store()
-        val memory = LastSelectedSourceMemory(store, dispatcher, scope) { }
+        val memory = LastSelectedSourceMemory(store, dispatcher, scope, DirectPreferenceWriter) { }
         launch { memory.prepare(alice) }; runCurrent()
         memory.acceptAddedSource(alice, "bithumb"); runCurrent()
         launch { memory.prepare(bob) }; runCurrent()
         assertEquals("B starts with nothing", SourceSelectionSnapshot.Ready(bob, 3, null), memory.selection.value)
         memory.acceptAddedSource(bob, "gopax"); runCurrent()
         // A fresh process for A reads its own key.
-        val again = LastSelectedSourceMemory(store, dispatcher, scope) { }
+        val again = LastSelectedSourceMemory(store, dispatcher, scope, DirectPreferenceWriter) { }
         launch { again.prepare(alice) }; runCurrent()
         assertEquals("bithumb", (again.selection.value as SourceSelectionSnapshot.Ready).code)
         assertEquals(listOf("user-a" to "bithumb", "user-b" to "gopax"), store.writes)
@@ -68,7 +68,7 @@ class LastSelectedSourceMemoryTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
         val store = Store().apply { values["user-a"] = "upbit"; readGate = CompletableDeferred() }
-        val memory = LastSelectedSourceMemory(store, dispatcher, scope) { }
+        val memory = LastSelectedSourceMemory(store, dispatcher, scope, DirectPreferenceWriter) { }
         launch { memory.prepare(alice) }; runCurrent()
         assertTrue(memory.selection.value is SourceSelectionSnapshot.Loading)
         memory.acceptAddedSource(alice, "korbit"); runCurrent()
@@ -82,7 +82,7 @@ class LastSelectedSourceMemoryTest {
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
         val reports = mutableListOf<Throwable>()
         val store = Store().apply { failRead = true }
-        val memory = LastSelectedSourceMemory(store, dispatcher, scope) { reports += it }
+        val memory = LastSelectedSourceMemory(store, dispatcher, scope, DirectPreferenceWriter) { reports += it }
         launch { memory.prepare(alice) }; runCurrent()
         assertTrue(memory.selection.value is SourceSelectionSnapshot.Failed)
         assertEquals("nothing written by a failed read", emptyList<Pair<String, String>>(), store.writes)
@@ -101,7 +101,7 @@ class LastSelectedSourceMemoryTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
         val store = Store().apply { values["user-a"] = "bithumb"; values["user-b"] = "gopax" }
-        val memory = LastSelectedSourceMemory(store, dispatcher, scope) { }
+        val memory = LastSelectedSourceMemory(store, dispatcher, scope, DirectPreferenceWriter) { }
         launch { memory.prepare(alice) }; runCurrent()
         launch { memory.prepare(alice) }; runCurrent()
         assertEquals("a warm prepare reads nothing", listOf("user-a"), store.reads)
@@ -121,7 +121,7 @@ class LastSelectedSourceMemoryTest {
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
         try {
             val store = Store().apply { values[alice.uid] = "upbit"; readGate = CompletableDeferred() }
-            val memory = LastSelectedSourceMemory(store, dispatcher, scope) { }
+            val memory = LastSelectedSourceMemory(store, dispatcher, scope, DirectPreferenceWriter) { }
             launch { memory.prepare(alice) }
             runCurrent()
             val next = AuthIdentityFence(alice.uid, 2)
@@ -146,7 +146,7 @@ class LastSelectedSourceMemoryTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
         val store = Store().apply { writeGate = CompletableDeferred() }
-        val memory = LastSelectedSourceMemory(store, dispatcher, scope) { }
+        val memory = LastSelectedSourceMemory(store, dispatcher, scope, DirectPreferenceWriter) { }
         launch { memory.prepare(alice) }; runCurrent()
         memory.acceptAddedSource(alice, "korbit")
         memory.acceptAddedSource(alice, "coinone")
@@ -155,7 +155,7 @@ class LastSelectedSourceMemoryTest {
         assertEquals("nothing persisted yet", emptyList<Pair<String, String>>(), store.writes)
         store.writeGate!!.complete(Unit); runCurrent()
         assertEquals("both, in order", listOf("user-a" to "korbit", "user-a" to "coinone"), store.writes)
-        val cold = LastSelectedSourceMemory(store, dispatcher, scope) { }
+        val cold = LastSelectedSourceMemory(store, dispatcher, scope, DirectPreferenceWriter) { }
         launch { cold.prepare(alice) }; runCurrent()
         assertEquals("a cold read sees the last", "coinone", (cold.selection.value as SourceSelectionSnapshot.Ready).code)
         scope.cancel()

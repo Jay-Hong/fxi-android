@@ -103,7 +103,7 @@ class LastSelectedBankMemoryTest {
         val store = GatedStore()
         val reports = mutableListOf<Throwable>()
         val worker = CoroutineScope(StandardTestDispatcher(scope.testScheduler) + SupervisorJob())
-        val memory = LastSelectedBankMemory(store, StandardTestDispatcher(scope.testScheduler), worker) { reports += it }
+        val memory = LastSelectedBankMemory(store, StandardTestDispatcher(scope.testScheduler), worker, DirectPreferenceWriter) { reports += it }
     }
 
     /** Main and the worker each on a scheduler of its own: a step runs only when the test runs that scheduler. */
@@ -113,7 +113,7 @@ class LastSelectedBankMemoryTest {
         val main = TestCoroutineScheduler()
         val work = TestCoroutineScheduler()
         val worker = CoroutineScope(StandardTestDispatcher(work) + SupervisorJob())
-        val memory = LastSelectedBankMemory(store, StandardTestDispatcher(main), worker) { reports += it }
+        val memory = LastSelectedBankMemory(store, StandardTestDispatcher(main), worker, DirectPreferenceWriter) { reports += it }
     }
 
     private fun revisionOf(snapshot: BankSelectionSnapshot): Long = when (snapshot) {

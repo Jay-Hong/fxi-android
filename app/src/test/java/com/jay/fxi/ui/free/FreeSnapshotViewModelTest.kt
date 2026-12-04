@@ -139,7 +139,10 @@ class FreeSnapshotViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val reads = MutableStateFlow(FreeSnapshotReadState())
         val vm = FreeSnapshotViewModel(
-            reads, FreeSnapshotActivityCoordinator({ _, _ -> }, {}), tabStore, seriesStore, rowStore
+            reads, FreeSnapshotActivityCoordinator({ _, _ -> }, {}), tabStore, seriesStore, rowStore,
+            com.jay.fxi.data.local.DirectPreferenceWriter,
+            com.jay.fxi.data.local.DirectPreferenceWriter,
+            com.jay.fxi.data.local.DirectPreferenceWriter
         )
         try {
             block(vm, reads)

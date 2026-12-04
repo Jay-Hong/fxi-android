@@ -75,15 +75,19 @@ class PurgeSettlementContractTest {
     private val userPreference =
         PurgeTarget("test:user-preference", PurgeClassification.ACCOUNT_DELETION_ONLY, setOf(PurgeScope.USER), "test", "")
 
-    @Test fun S01_onlyTheDormantRunnerReferencesTheEngineAndTheEngineHasNoWiring() {
+    @Test fun S01_settlementCallersAndUnwiredEngine() {
         val root = SealSourceTripwire.sourceRoot(File(checkNotNull(System.getProperty("user.dir"))), System.getProperty("fxi.seal.sourceRoot"))
         val sources = SealSourceTripwire.read(root)
         val declaration = "main/java/com/jay/fxi/data/entitlements/purge/PurgeSettlementEngine.kt"
         assertTrue("S01 premise: the walk sees the engine", declaration in sources)
         assertTrue("S01 premise: the walk sees other production code", sources.keys.any { it.endsWith("ManifestScopePurger.kt") })
         val callers = sources.filter { (path, text) -> path != declaration && Regex("\\bPurgeSettlementEngine\\b").containsMatchIn(text) }.keys
-        assertEquals("S01: only the settlement runner reaches the engine",
-            setOf("main/java/com/jay/fxi/data/entitlements/purge/PurgeSettlementRunner.kt"), callers)
+        assertEquals("S01: settlement engine callers",
+            setOf(declaration.replace("PurgeSettlementEngine", "PurgeSettlementRunner"),
+                declaration.replace("PurgeSettlementEngine", "SettlementAxisExecutor"),
+                declaration.replace("PurgeSettlementEngine", "KnownRowKeepSettlement"),
+                "main/java/com/jay/fxi/data/local/ConfirmedDeletionCutover.kt",
+                "main/java/com/jay/fxi/data/entitlements/DeletionSettlementOwner.kt"), callers)
         val engine = sources.getValue(declaration)
         for (wiring in listOf("@Inject", "@Provides", "@Module", "@Binds", "transactRecord", "updateData", "purgeUserScope", "purgeCapabilityScope"))
             assertFalse("S01: the engine decides only; found $wiring", engine.contains(wiring))
@@ -206,11 +210,11 @@ class PurgeSettlementContractTest {
         })
         assertEquals("J06: the stale plan is refused", Apply.Stale, run.applied)
         assertEquals("J06: refusing writes nothing", writesBefore[0], s.store.storage.writes)
-        assertEquals("J06: the line another writer added is kept", "u-a|U0||USER\nu-a|U1||USER", journal(s))
+        assertEquals("J06: the line another writer added is kept", "u-a|U0||USER\nu-a|U1||USER|UNKNOWN", journal(s))
         assertEquals("J06: a refused plan is not saved", Confirmation.UNCONFIRMED, run.confirmation)
 
         P3i1Settle.once(s.owner, P3i1Settle.manifest(mapOf(derivedUser.id to onlyU0), listOf(derivedUser)))
-        assertEquals("J06: planning again from the new snapshot settles only what completed", "u-a|U1||USER", journal(s))
+        assertEquals("J06: planning again from the new snapshot settles only what completed", "u-a|U1||USER|UNKNOWN", journal(s))
 
         val t = storage()
         seed(t, owner = "u-a", user = "U1", capability = "C1", journal = "u-a|U0||USER|SIGN_OUT")
@@ -305,23 +309,21 @@ class PurgeSettlementContractTest {
         assertEquals("J07 control: nothing removed", line, journal(t))
     }
 
-    @Test fun J08_onlyAKnownOwnersRetiredNamespaceIsWorked() = settle {
-        val s = storage()
-        val unknown = "|U0||USER|SIGN_OUT"
-        seed(s, owner = "u-a", user = "U1", capability = "C1", journal = unknown)
-        val derived = Recording()
-        val preference = Recording()
-        val run = P3i1Settle.once(s.owner, P3i1Settle.manifest(mapOf(derivedUser.id to derived, userPreference.id to preference),
-            listOf(derivedUser, userPreference),
-            authorizationFor = { DeletionAuthorization(ownerUid = "u-a", operationId = "op-1", localCleanupAllowed = true) }))
-        assertEquals("J08: a line with no owner is held", Hold.UNKNOWN_OWNER, run.work.single().hold)
-        assertNull("J08: and gets no namespace", run.work.single().namespace)
-        assertEquals("J08: no target is asked, the signed-in user's included", 0, derived.seen.size + preference.seen.size)
-        assertEquals("J08: nothing to save", Plan.NothingToSave, run.plan)
-        assertEquals("J08: nothing removed", unknown, journal(s))
+    @Test fun J08_keepAndKnownRetirementsRespectTheLiveNamespace() = settle {
+        for (raw in listOf("|U0||USER|SIGN_OUT", "u-a|||USER|SIGN_OUT")) {
+            val record = storage()
+            seed(record, owner = "u-a", user = "U1", capability = "C1", journal = raw)
+            val read = P3i1Settle.confirmedRead(record.owner)
+            val line = PurgeSettlementEngine.work(read).single()
+            assertNull("J08: $raw eligible", line.hold)
+            assertNull("J08: $raw has no known retirement", line.namespace)
+            val keep = line.keepByAxis.getValue(PurgeScope.USER)
+            assertTrue("J08: $raw uses the same read", keep.source === read)
+            assertEquals("J08: $raw keeps current namespace", "u-a" to "U1", keep.currentOwnerUid to keep.currentUserAccessEpoch)
+            assertEquals("J08: $raw keeps original cause", PurgeCause.SIGN_OUT, keep.cause)
+        }
 
         for ((label, line, hold) in listOf(
-            Triple("a covered axis without a recorded epoch", "u-a|||USER|SIGN_OUT", Hold.UNCONFIRMED_NAMESPACE),
             Triple("the live capability epoch", "u-a||C1|CAPABILITY|CAPABILITY_REVOKE", Hold.LIVE_NAMESPACE),
             Triple("one of two axes live", "u-a|U0|C1|CAPABILITY,USER|SIGN_OUT", Hold.LIVE_NAMESPACE)
         )) {
@@ -337,7 +339,7 @@ class PurgeSettlementContractTest {
 
         val noLive = storage()
         seed(noLive, owner = "u-a", user = null, capability = "C1", journal = "u-a|U0||USER|SIGN_OUT")
-        assertEquals("J08: no current epoch to keep", Hold.UNCONFIRMED_NAMESPACE,
+        assertEquals("J08: no current epoch to keep", Hold.CURRENT_EPOCH_UNREADABLE,
             P3i1Settle.once(noLive.owner, P3i1Settle.manifest(mapOf(derivedUser.id to Recording()), listOf(derivedUser))).work.single().hold)
 
         val mistyped = storage()
@@ -478,8 +480,13 @@ internal object P3i1Settle {
         val results = mutableListOf<AxisResult>()
         for (line in work) {
             if (line.hold != null) continue
+            // This driver supplies only known-retirement purgers. Unanswered keep axes stay owed.
+            val namespace = line.namespace
+            if (namespace == null) {
+                check(line.axes.isNotEmpty() && line.keepByAxis.keys == line.axes) { "Missing retirement or keep for ${line.raw}" }
+                continue
+            }
             val (user, capability) = purgers.forLine(line)
-            val namespace = checkNotNull(line.namespace)
             for (axis in line.axes.sortedBy { it.name }) {
                 val result = when (axis) {
                     PurgeScope.USER -> user.purgeUserScope(namespace)

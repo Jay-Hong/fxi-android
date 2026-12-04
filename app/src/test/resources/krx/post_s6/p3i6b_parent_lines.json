@@ -1,0 +1,2782 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/data/entitlements/AccessEpochStore.kt": [
+   [
+    386,
+    389,
+    []
+   ],
+   [
+    377,
+    382,
+    [
+     "    /** Step three: drop exactly the journal entries whose purge actually completed. */"
+    ]
+   ],
+   [
+    2,
+    3,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/AccountDeletionCoordinator.kt": [
+   [
+    658,
+    660,
+    [
+     "        val current = if (port != null && record.retirement != null && record.journalReference == null) {",
+     "            port.resume(record)"
+    ]
+   ],
+   [
+    632,
+    633,
+    [
+     "            retirement?.let { port -> latest()?.takeIf { it.operationId == operationId }?.let { port.resume(it) } }"
+    ]
+   ],
+   [
+    467,
+    472,
+    []
+   ],
+   [
+    465,
+    466,
+    [
+     "        if (current.journalReference == null) port.resume(current)"
+    ]
+   ],
+   [
+    460,
+    461,
+    [
+     "            port.reserve(current)"
+    ]
+   ],
+   [
+    58,
+    60,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/AuthAccessBinder.kt": [
+   [
+    435,
+    436,
+    []
+   ],
+   [
+    417,
+    425,
+    []
+   ],
+   [
+    175,
+    176,
+    [
+     "                driveStartupPurge()"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/DataStoreAccessEpochStore.kt": [
+   [
+    462,
+    476,
+    [
+     "        fun MutablePreferences.write(record: AccessEpochRecord) {",
+     "            putOrRemove(OWNER_UID, record.ownerUid)",
+     "            putOrRemove(USER_EPOCH, record.userAccessEpoch)",
+     "            putOrRemove(KRX_EPOCH, record.krxCapabilityEpoch)",
+     "            putOrRemove(TEARDOWN_OWED_FOR, record.teardownOwedFor)",
+     "            this[MAY_CONTAIN_PREMIUM] = record.mayContainPremiumData",
+     "            this[MAY_CONTAIN_KRX] = record.mayContainKrxData",
+     "            if (record.pendingPurges.isEmpty()) {",
+     "                remove(PURGE_JOURNAL)",
+     "            } else {",
+     "                this[PURGE_JOURNAL] = record.pendingPurges.joinToString(ENTRY_SEPARATOR) { it.encode() }",
+     "            }"
+    ]
+   ],
+   [
+    456,
+    460,
+    [
+     "",
+     "        /** The replacement the corruption handler writes, encoded the way this store reads it. */",
+     "        fun recoveryPreferences(ids: EpochIdGenerator): Preferences =",
+     "            mutablePreferencesOf().apply { write(accessEpochRecoveryRecord(ids)) }",
+     "",
+     "        /**",
+     "         * `owner|userEpoch|krxEpoch|scopes`, entries separated by newline.",
+     "         *",
+     "         * Firebase uids and the generated UUIDs contain neither separator; a value that somehow did",
+     "         * would corrupt the journal, so it is rejected rather than written.",
+     "         */",
+     "        fun PendingPurge.encode(): String {",
+     "            val parts = listOf(",
+     "                ownerUid.orEmpty(),",
+     "                userAccessEpoch.orEmpty(),",
+     "                krxCapabilityEpoch.orEmpty(),",
+     "                scopes.sortedBy { it.name }.joinToString(SCOPE_SEPARATOR) { it.name }",
+     "            )",
+     "            require(parts.none { it.contains(FIELD_SEPARATOR) || it.contains(ENTRY_SEPARATOR) }) {",
+     "                \"purge journal fields must not contain the separators\"",
+     "            }",
+     "            return parts.joinToString(FIELD_SEPARATOR)"
+    ]
+   ],
+   [
+    452,
+    454,
+    [
+     "    private fun decodeEntry(raw: String): PendingPurge {",
+     "        val parts = raw.split(FIELD_SEPARATOR)",
+     "        if (parts.size != 4) return UNKNOWN_OBLIGATION",
+     "        val names = parts[3].split(SCOPE_SEPARATOR)",
+     "        val scopes = names.mapNotNull { name -> PurgeScope.entries.firstOrNull { it.name == name } }.toSet()",
+     "        if (scopes.isEmpty() || scopes.size != names.size) return UNKNOWN_OBLIGATION",
+     "        return PendingPurge(",
+     "            ownerUid = parts[0].ifEmpty { null },",
+     "            userAccessEpoch = parts[1].ifEmpty { null },",
+     "            krxCapabilityEpoch = parts[2].ifEmpty { null },",
+     "            scopes = scopes",
+     "        )",
+     "    }"
+    ]
+   ],
+   [
+    445,
+    446,
+    [
+     "     * becomes [UNKNOWN_OBLIGATION]: both axes, no owner, no past epoch. That is the widest form,"
+    ]
+   ],
+   [
+    400,
+    406,
+    [
+     "    ): T = read(dataStore.updateData { transform(it) })"
+    ]
+   ],
+   [
+    273,
+    395,
+    []
+   ],
+   [
+    270,
+    272,
+    []
+   ],
+   [
+    265,
+    269,
+    [
+     "    /** Read, transform and write inside one atomic update; retain the legacy confirmation policy. */",
+     "    private suspend fun transform(",
+     "        block: (AccessEpochRecord) -> AccessEpochRecord",
+     "    ): AccessEpochRecord = locked {",
+     "        updateRecordLocked(",
+     "            transform = { prefs -> prefs.toMutablePreferences().apply { write(block(toRecord())) } },",
+     "            read = { it.toRecord() }"
+    ]
+   ],
+   [
+    215,
+    221,
+    [
+     "        transform { AccessEpochTransitions.journalRetired(it, obligation) }"
+    ]
+   ],
+   [
+    212,
+    213,
+    [
+     "        transform { AccessEpochTransitions.completePurges(it, completed) }"
+    ]
+   ],
+   [
+    206,
+    210,
+    [
+     "        transform { AccessEpochTransitions.rotate(it, rotateUser, rotateKrx, ids) }"
+    ]
+   ],
+   [
+    197,
+    198,
+    [
+     "        transform { AccessEpochTransitions.retireUnverifiedStart(it, ids) }"
+    ]
+   ],
+   [
+    186,
+    195,
+    [
+     "        transform { AccessEpochTransitions.signOut(it, ids) }"
+    ]
+   ],
+   [
+    177,
+    184,
+    [
+     "        transform { AccessEpochTransitions.bindOwner(it, uid, ids) }"
+    ]
+   ],
+   [
+    129,
+    153,
+    []
+   ],
+   [
+    98,
+    100,
+    [
+     " * All record semantics live in [AccessEpochTransitions]; this class only reads, transforms and",
+     " * writes. Keeping the logic out of here is what lets it be unit tested without Android, and what",
+     " * keeps a test fake from drifting away from production behaviour."
+    ]
+   ],
+   [
+    2,
+    12,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/DeletionAuthorizationSource.kt": [
+   [
+    129,
+    132,
+    []
+   ],
+   [
+    128,
+    128,
+    [
+     "        if (observed.confirmedRow(record.ownerUid, plan) != row) return false"
+    ]
+   ],
+   [
+    49,
+    101,
+    []
+   ],
+   [
+    10,
+    12,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/PremiumAccessCoordinator.kt": [
+   [
+    3747,
+    3809,
+    []
+   ],
+   [
+    3743,
+    3746,
+    [
+     "        if (record.pendingPurges.isEmpty()) return true",
+     "        var failed = false",
+     "        val completed = record.pendingPurges.filter { entry ->",
+     "            val namespace = PurgeNamespace(",
+     "                ownerUid = entry.ownerUid,",
+     "                currentUserAccessEpoch = record.userAccessEpoch,",
+     "                currentKrxCapabilityEpoch = record.krxCapabilityEpoch,",
+     "                pending = entry",
+     "            )",
+     "            val results = entry.scopes.map { purgeScope ->",
+     "                when (purgeScope) {",
+     "                    PurgeScope.USER -> userPurger.purgeUserScope(namespace)",
+     "                    PurgeScope.CAPABILITY -> capabilityPurger.purgeCapabilityScope(namespace)",
+     "                }",
+     "            }",
+     "            if (results.any { it is PurgeResult.Failed }) failed = true",
+     "            results.all { it == PurgeResult.Completed }",
+     "        }",
+     "        if (completed.isNotEmpty()) store.completePurges(completed)",
+     "        return !failed"
+    ]
+   ],
+   [
+    3741,
+    3742,
+    [
+     "    /**",
+     "     * Runs every outstanding journal entry and drops only the ones that actually completed.",
+     "     *",
+     "     * Per entry, not per journal: a chain of account switches leaves several superseded",
+     "     * namespaces, and clearing them together would strand whichever ones the purger could not",
+     "     * finish.",
+     "     *",
+     "     * Returns false when a purger reported [PurgeResult.Failed]. [PurgeResult.Deferred] is not a",
+     "     * failure: it is what the current wiring always answers.",
+     "     */",
+     "    private suspend fun resumePendingPurgesLocked(): Boolean {"
+    ]
+   ],
+   [
+    3723,
+    3735,
+    [
+     "        override suspend fun completePurges(completed: Collection<PendingPurge>) =",
+     "            call(StoreOp.COMPLETE_PURGES) { delegate.completePurges(completed) }"
+    ]
+   ],
+   [
+    3707,
+    3708,
+    []
+   ],
+   [
+    3705,
+    3706,
+    []
+   ],
+   [
+    3568,
+    3570,
+    [
+     "                if (started.probeCurrent?.invoke() == false ||"
+    ]
+   ],
+   [
+    3521,
+    3529,
+    []
+   ],
+   [
+    3452,
+    3454,
+    [
+     "                floorNotBefore = floor?.let { clock.elapsedMillis() + it }"
+    ]
+   ],
+   [
+    3395,
+    3436,
+    []
+   ],
+   [
+    3376,
+    3378,
+    [
+     "            if (!decided.state.grantsPremiumRuntime || lossCandidates.any { PurgeScope.CAPABILITY in it.axes } ||"
+    ]
+   ],
+   [
+    3368,
+    3369,
+    [
+     "            if (decided.state.grantsPremiumRuntime && lossCandidates.any { PurgeScope.USER in it.axes }) {"
+    ]
+   ],
+   [
+    3247,
+    3248,
+    []
+   ],
+   [
+    3239,
+    3240,
+    []
+   ],
+   [
+    3186,
+    3188,
+    [
+     "        val floorNotBefore: Long?"
+    ]
+   ],
+   [
+    2778,
+    2786,
+    [
+     "            if (lossCleanupOwed) lossCleanupOwed = !resumePendingPurgesLocked()"
+    ]
+   ],
+   [
+    2758,
+    2759,
+    [
+     "                store.journalRetired(it)"
+    ]
+   ],
+   [
+    2752,
+    2754,
+    [
+     "                val after = store.beginRotation(rotateUser = rotateUser, rotateKrx = rotateKrx)",
+     "                releasable.forEach { lossSeals.releaseByRotation(it, record, after) }"
+    ]
+   ],
+   [
+    2743,
+    2746,
+    [
+     "            val axes = current.map { it.axis } + releasable.map { it.axis }"
+    ]
+   ],
+   [
+    2737,
+    2738,
+    []
+   ],
+   [
+    2670,
+    2671,
+    [
+     "        if (!clean) {"
+    ]
+   ],
+   [
+    2661,
+    2662,
+    [
+     "            resumePendingPurgesLocked()"
+    ]
+   ],
+   [
+    2657,
+    2658,
+    [
+     "     * the cleanup owed and retries it without rotating again (S1r-2b §6). Deferred is a hand-over, not a failure."
+    ]
+   ],
+   [
+    2572,
+    2576,
+    []
+   ],
+   [
+    2570,
+    2571,
+    [
+     "            // Classified below. The write may have landed, so its cleanup is owed from here whatever the read-back says."
+    ]
+   ],
+   [
+    2567,
+    2568,
+    [
+     "            store.beginRotation(",
+     "                rotateUser = fresh.any { it.axis == PurgeScope.USER },",
+     "                rotateKrx = fresh.any { it.axis == PurgeScope.CAPABILITY }",
+     "            )"
+    ]
+   ],
+   [
+    2552,
+    2566,
+    [
+     "    private suspend fun rotateLossTargetsLocked(record: AccessEpochRecord, fresh: List<LossTarget>): Boolean {"
+    ]
+   ],
+   [
+    2510,
+    2512,
+    [
+     "            val landed = fresh.isEmpty() || withContext(NonCancellable) { rotateLossTargetsLocked(record, fresh) }"
+    ]
+   ],
+   [
+    2171,
+    2189,
+    []
+   ],
+   [
+    2150,
+    2157,
+    []
+   ],
+   [
+    2131,
+    2135,
+    [
+     "            // An answer landing while a sign-out is open is dropped without arming anything.",
+     "            if (!accessAdmittedLocked() || requireProbeCurrent?.invoke() == false) return"
+    ]
+   ],
+   [
+    2109,
+    2112,
+    []
+   ],
+   [
+    1834,
+    1835,
+    [
+     "        if (record.ownerUid != bound.ownerUid) return null"
+    ]
+   ],
+   [
+    1829,
+    1830,
+    [
+     "        if (_state.value.state != PremiumAccessState.PremiumConfirmed) return null"
+    ]
+   ],
+   [
+    1805,
+    1810,
+    []
+   ],
+   [
+    1782,
+    1784,
+    []
+   ],
+   [
+    1697,
+    1698,
+    []
+   ],
+   [
+    1678,
+    1678,
+    [
+     "            val order = nextOrder()"
+    ]
+   ],
+   [
+    1673,
+    1673,
+    [
+     "                if (forcePremiumToken != null && forcePremiumOwner == record.ownerUid) return"
+    ]
+   ],
+   [
+    1665,
+    1670,
+    []
+   ],
+   [
+    1599,
+    1600,
+    [
+     "            resumePendingPurgesLocked()"
+    ]
+   ],
+   [
+    1361,
+    1362,
+    []
+   ],
+   [
+    1300,
+    1306,
+    []
+   ],
+   [
+    1161,
+    1162,
+    [
+     "            resumePendingPurgesLocked()"
+    ]
+   ],
+   [
+    869,
+    870,
+    [
+     "            if (resumePendingPurgesLocked()) CleanupOutcome.DONE else CleanupOutcome.FAILED"
+    ]
+   ],
+   [
+    857,
+    859,
+    [
+     "     * Resumes purges at the end of a head task, holding rather than throwing when nobody owns it.",
+     "     *",
+     "     * A throw and a reported [PurgeResult.Failed] are not the same fact, and only the throw holds.",
+     "     * The throw can come from the load, a purger, or the completion write — all three are inside",
+     "     * this step — and it says nothing about what ran, so an automatic round is worth having and,",
+     "     * without the hold, the exception would end the consumer. A normal false return means a purger",
+     "     * answered [PurgeResult.Failed]; those entries stay journalled and are not dropped, and this",
+     "     * slice keeps the existing behaviour of completing the identity task on it rather than locking",
+     "     * a signed-in session out over an old namespace. Neither result says the store is healthy."
+    ]
+   ],
+   [
+    852,
+    853,
+    [
+     "        /** The resume threw with nobody to own it, so the hold parked at [PendingPersistence.Phase.CleanupPending]. */"
+    ]
+   ],
+   [
+    849,
+    850,
+    [
+     "        /** Cleanup returned false: a purger reported [PurgeResult.Failed], or an open attempt caught a throw. */"
+    ]
+   ],
+   [
+    846,
+    847,
+    [
+     "        /**",
+     "         * The resume was accepted. Completed entries were dropped; deferred ones stay journalled,",
+     "         * which is what the current wiring always answers — so this does not mean the journal is",
+     "         * empty.",
+     "         */"
+    ]
+   ],
+   [
+    527,
+    532,
+    []
+   ],
+   [
+    111,
+    128,
+    []
+   ],
+   [
+    107,
+    109,
+    [
+     "    private val krxContest: KrxContestSwitch = KrxContestSwitch.OFF"
+    ]
+   ],
+   [
+    76,
+    77,
+    [
+     "class PremiumAccessCoordinator("
+    ]
+   ],
+   [
+    4,
+    10,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/control/ControlLifecycle.kt": [
+   [
+    302,
+    303,
+    [
+     "        val journal = shared.canonicalJournal(read.original)"
+    ]
+   ],
+   [
+    294,
+    301,
+    []
+   ],
+   [
+    215,
+    216,
+    [
+     "                val journal = shared.canonicalJournal(read.original) ?: return recovery(RecoveryReason.JournalMigrationRequired)"
+    ]
+   ],
+   [
+    10,
+    11,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/control/ControlRecordStore.kt": [
+   [
+    1518,
+    1519,
+    [
+     "                            CurrentNullSettlementTransition(codec).decide(command, body, handover, read, context,"
+    ]
+   ],
+   [
+    1443,
+    1445,
+    [
+     "        wasUnresolved: Boolean"
+    ]
+   ],
+   [
+    1427,
+    1428,
+    [
+     "            return attempt(command, body, actions, checkpoint, confirmOnly, context, known, tracked, wasUnresolved)"
+    ]
+   ],
+   [
+    1411,
+    1413,
+    [
+     "        context: AttemptContext?"
+    ]
+   ],
+   [
+    1400,
+    1407,
+    []
+   ],
+   [
+    44,
+    46,
+    []
+   ],
+   [
+    9,
+    10,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/control/ControlRestartModel.kt": [
+   [
+    63,
+    66,
+    [
+     "        if (control.arrays.getValue(ControlKind.RECOVERY_INTENT).entries.isNotEmpty()) return RestartStep.RecoverIntent"
+    ]
+   ],
+   [
+    34,
+    35,
+    [
+     "    fun decide(read: RestartRead, identity: RestartIdentity): RestartStep {"
+    ]
+   ],
+   [
+    32,
+    33,
+    [
+     "/** Test-only restart decision model (P2). Nothing in production calls it; wiring is P3. */"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/control/ControlRestartRunner.kt": [
+   [
+    40,
+    41,
+    [
+     "        val next = ControlRestartModel.decide(read.read(), identity)"
+    ]
+   ],
+   [
+    25,
+    26,
+    [
+     "        val step = ControlRestartModel.decide(initial, identity)"
+    ]
+   ],
+   [
+    22,
+    23,
+    [
+     "    suspend fun run(identity: RestartIdentity): RestartRunResult {"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/control/CurrentNullSettlementTransition.kt": [
+   [
+    249,
+    250,
+    [
+     "        val journal = shared.canonicalJournal(read.original)"
+    ]
+   ],
+   [
+    204,
+    205,
+    [
+     "            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString(ENTRY_SEPARATOR)"
+    ]
+   ],
+   [
+    201,
+    202,
+    [
+     "        val oldJournal = shared.canonicalJournal(before.original) ?: return false"
+    ]
+   ],
+   [
+    170,
+    171,
+    [
+     "        if (missing.isNotEmpty()) candidate[PURGE_JOURNAL] = (listOfNotNull(read.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString(ENTRY_SEPARATOR)"
+    ]
+   ],
+   [
+    101,
+    103,
+    [
+     "        val journal = shared.canonicalJournal(raw) ?: return recovery(RecoveryReason.JournalMigrationRequired)",
+     "        if (!shared.epochsAreUnused(input.newEpochs().filterNotNull(), read, journal)) return reject(\"EpochNotFresh\")"
+    ]
+   ],
+   [
+    21,
+    25,
+    [
+     "internal class CurrentNullSettlementTransition(private val codec: ControlPayloadCodec) {"
+    ]
+   ],
+   [
+    13,
+    14,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/control/NamespaceSettlementTransition.kt": [
+   [
+    339,
+    345,
+    [
+     "        return value.split(ENTRY_SEPARATOR).map { line ->",
+     "            val parts = line.split(FIELD_SEPARATOR)",
+     "            if (parts.size != 4) return null",
+     "            val names = parts[3].split(SCOPE_SEPARATOR)",
+     "            val scopes = names.map { name -> PurgeScope.entries.find { it.name == name } ?: return null }.toSet()",
+     "            val entry = PendingPurge(parts[0].ifEmpty { null }, parts[1].ifEmpty { null }, parts[2].ifEmpty { null }, scopes)",
+     "            if (entry.encode() != line) return null",
+     "            entry"
+    ]
+   ],
+   [
+    335,
+    337,
+    [
+     "    /** Accept only byte-for-byte canonical four-field legacy lines. Null key is the empty journal. */",
+     "    internal fun canonicalJournal(raw: Preferences): List<PendingPurge>? {"
+    ]
+   ],
+   [
+    190,
+    191,
+    [
+     "        candidate[PURGE_JOURNAL] = listOfNotNull(raw[PURGE_JOURNAL], input.journal.encode()).joinToString(ENTRY_SEPARATOR)"
+    ]
+   ],
+   [
+    157,
+    159,
+    []
+   ],
+   [
+    51,
+    52,
+    [
+     "            val journal = canonicalJournal(snapshot.original)"
+    ]
+   ],
+   [
+    17,
+    20,
+    []
+   ],
+   [
+    5,
+    5,
+    [
+     "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.SCOPE_SEPARATOR"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/control/RecoverHoldTransition.kt": [
+   [
+    314,
+    321,
+    []
+   ],
+   [
+    229,
+    233,
+    [
+     "        if (actualJournal != oldJournal + requiredJournal.filter { it !in oldJournal }) return false // RH.C05preserve"
+    ]
+   ],
+   [
+    225,
+    226,
+    []
+   ],
+   [
+    224,
+    224,
+    [
+     "        val oldJournal = shared.canonicalJournal(before.original) ?: return false",
+     "        val actualJournal = shared.canonicalJournal(candidate) ?: return false"
+    ]
+   ],
+   [
+    170,
+    171,
+    [
+     "        val journal = shared.canonicalJournal(raw) ?: return false // RH.C05canonical"
+    ]
+   ],
+   [
+    140,
+    141,
+    [
+     "            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString(\"\\n\")"
+    ]
+   ],
+   [
+    135,
+    137,
+    [
+     "        val existing = shared.canonicalJournal(before.original)"
+    ]
+   ],
+   [
+    12,
+    13,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/control/RecoverIntentTransition.kt": [
+   [
+    227,
+    231,
+    [
+     "        if (actualJournal != oldJournal + requiredJournal.filter { it !in oldJournal }) return false // RI.C05preserve"
+    ]
+   ],
+   [
+    223,
+    224,
+    [
+     "        val oldJournal = shared.canonicalJournal(before.original) ?: return false // RI.candidateOldJournal",
+     "        val actualJournal = shared.canonicalJournal(candidate) ?: return false // RI.candidateJournal"
+    ]
+   ],
+   [
+    165,
+    166,
+    [
+     "        val journal = shared.canonicalJournal(raw) ?: return false // RI.C05canonical"
+    ]
+   ],
+   [
+    135,
+    136,
+    [
+     "            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString(\"\\n\") // RI.buildMissingJournal"
+    ]
+   ],
+   [
+    131,
+    132,
+    [
+     "        val existing = shared.canonicalJournal(before.original)"
+    ]
+   ],
+   [
+    12,
+    13,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/control/RecoverSchemaAbsentLegacy.kt": [
+   [
+    100,
+    101,
+    [
+     "            entries.filterIsInstance<JournalEntry.Owed>().any { entry ->",
+     "                val pending = entry.pending"
+    ]
+   ],
+   [
+    96,
+    99,
+    [
+     "        val journal = original[PURGE_JOURNAL] ?: return false",
+     "        val entries = PurgeJournalCodec.decodeAll(journal)",
+     "        if (entries.any { it is JournalEntry.Uninterpretable }) return false"
+    ]
+   ],
+   [
+    67,
+    68,
+    [
+     "            val added = PendingPurge(owner, user, capability, missing).encode()"
+    ]
+   ],
+   [
+    59,
+    60,
+    [
+     "            entries.filterIsInstance<JournalEntry.Owed>().none { covers(it.pending, owner, user, capability, axis) }"
+    ]
+   ],
+   [
+    56,
+    58,
+    []
+   ],
+   [
+    18,
+    19,
+    [
+     "/** Explicit, test-only recovery of the ambiguous all-control-keys-absent record. */"
+    ]
+   ],
+   [
+    12,
+    13,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/control/RetiredNamespaceSettlementTransition.kt": [
+   [
+    243,
+    244,
+    [
+     "        val journal = shared.canonicalJournal(read.original)"
+    ]
+   ],
+   [
+    181,
+    182,
+    [
+     "            listOfNotNull(before.original[PURGE_JOURNAL], journal(input).encode()).joinToString(ENTRY_SEPARATOR)"
+    ]
+   ],
+   [
+    179,
+    180,
+    [
+     "        val oldJournal = shared.canonicalJournal(before.original) ?: return false"
+    ]
+   ],
+   [
+    155,
+    156,
+    [
+     "        if (exact !in journal) candidate[PURGE_JOURNAL] = listOfNotNull(read.original[PURGE_JOURNAL], exact.encode()).joinToString(ENTRY_SEPARATOR)"
+    ]
+   ],
+   [
+    88,
+    89,
+    [
+     "        val journal = shared.canonicalJournal(raw) ?: return recovery(RecoveryReason.JournalMigrationRequired)"
+    ]
+   ],
+   [
+    13,
+    14,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/control/RetiredNullSettlementTransition.kt": [
+   [
+    231,
+    232,
+    [
+     "        val journal = shared.canonicalJournal(read.original)"
+    ]
+   ],
+   [
+    164,
+    165,
+    [
+     "            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString(ENTRY_SEPARATOR)"
+    ]
+   ],
+   [
+    161,
+    162,
+    [
+     "        val oldJournal = shared.canonicalJournal(before.original) ?: return false"
+    ]
+   ],
+   [
+    144,
+    145,
+    [
+     "        if (missing.isNotEmpty()) candidate[PURGE_JOURNAL] = (listOfNotNull(read.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString(ENTRY_SEPARATOR)"
+    ]
+   ],
+   [
+    83,
+    84,
+    [
+     "        val journal = shared.canonicalJournal(raw) ?: return recovery(RecoveryReason.JournalMigrationRequired)"
+    ]
+   ],
+   [
+    13,
+    14,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/purge/PurgeControlSnapshotReader.kt": [
+   [
+    12,
+    14,
+    [
+     " * obligations, a finished purge and a fresh server approval, which are P3's. **Nothing in production calls this yet**:",
+     " * the access-epoch store keeps its own four-field decoder and writer until P3 switches both together."
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/purge/PurgeJournalCodec.kt": [
+   [
+    104,
+    105,
+    [
+     "     * is kept so this reads the same as the shipped decoder it will one day replace."
+    ]
+   ],
+   [
+    34,
+    36,
+    [
+     " * **Nothing in production reads or writes through this yet** (purger 설계 v3 final §9, P2a).",
+     " * `DataStoreAccessEpochStore` keeps its own four-field decoder, which turns any line that is not",
+     " * four fields into the widest possible obligation — the very collapse this codec exists to stop.",
+     " * Replacing that decoder is P2's later slice, and switching the writer is P3."
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/purge/PurgeSettlementEngine.kt": [
+   [
+    272,
+    276,
+    []
+   ],
+   [
+    260,
+    260,
+    [
+     "        }",
+     "",
+     "    private fun namespaceUnconfirmed(entry: JournalEntry.Owed, user: String?, capability: String?): Boolean =",
+     "        entry.pending.scopes.any { axis ->",
+     "            recordedEpoch(entry, axis).isNullOrBlank() || liveEpoch(axis, user, capability).isNullOrBlank()"
+    ]
+   ],
+   [
+    250,
+    251,
+    []
+   ],
+   [
+    244,
+    245,
+    [
+     "     * not fully recognise. A five-field line the reader accepted is well formed; one it could not read is"
+    ]
+   ],
+   [
+    169,
+    171,
+    [
+     "                        currentUserAccessEpoch = user as String?,",
+     "                        currentKrxCapabilityEpoch = capability as String?,"
+    ]
+   ],
+   [
+    147,
+    162,
+    [
+     "                entry.pending.ownerUid.isNullOrBlank() -> held(index, raw, Hold.UNKNOWN_OWNER)",
+     "                namesLiveEpoch(entry, user as String?, capability as String?) -> held(index, raw, Hold.LIVE_NAMESPACE)",
+     "                namespaceUnconfirmed(entry, user as String?, capability as String?) ->",
+     "                    held(index, raw, Hold.UNCONFIRMED_NAMESPACE)"
+    ]
+   ],
+   [
+    138,
+    140,
+    [
+     "        val controlReady = control is ControlRecordRead.Supported && control.schemaVersion == 2"
+    ]
+   ],
+   [
+    130,
+    137,
+    [
+     "        val user = values[USER_EPOCH]",
+     "        val capability = values[CAPABILITY_EPOCH]",
+     "        val epochsReadable = (user == null || user is String) && (capability == null || capability is String) &&",
+     "            raws.size == journal.entries.size"
+    ]
+   ],
+   [
+    78,
+    80,
+    [
+     "        val hold: Hold?"
+    ]
+   ],
+   [
+    69,
+    70,
+    [
+     "     * For a worked line, [namespace] carries the line's **own** owner — never the current one: a line whose"
+    ]
+   ],
+   [
+    61,
+    61,
+    [
+     "",
+     "        /**",
+     "         * An axis the line covers has no recorded epoch, or the record has no current epoch to keep for it, so the",
+     "         * retired namespace cannot be told apart from the live one.",
+     "         */",
+     "        UNCONFIRMED_NAMESPACE,"
+    ]
+   ],
+   [
+    56,
+    57,
+    [
+     "        /**",
+     "         * The line names no owner. Whose data it stands for is unknown, so no target may act on it here; a later",
+     "         * target that can prove its own scope for an unknown owner opens this case.",
+     "         */"
+    ]
+   ],
+   [
+    53,
+    54,
+    [
+     "        /** An old-shape line the reader widened because it was broken; widening is not permission to clear it. */"
+    ]
+   ],
+   [
+    12,
+    13,
+    [
+     " * **Dormant.** The settlement runner is the only production source file that references this engine."
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/graph/GraphRecorder.kt": [
+   [
+    280,
+    288,
+    []
+   ],
+   [
+    3,
+    4,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/graph/GraphRecorderTopicSink.kt": [
+   [
+    166,
+    167,
+    [
+     "        if (outcome.removed) {"
+    ]
+   ],
+   [
+    140,
+    148,
+    [
+     "    fun purgeKrxMemory(plan: KrxGraphPurgePlan): KrxGraphPurgeOutcome = synchronized(lock) {"
+    ]
+   ],
+   [
+    131,
+    139,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/graph/GraphSeriesSelectionSession.kt": [
+   [
+    229,
+    230,
+    [
+     "            if (!isCurrent(binding)) return stale"
+    ]
+   ],
+   [
+    209,
+    217,
+    []
+   ],
+   [
+    207,
+    208,
+    [
+     "        synchronized(lock) {",
+     "            closed = true",
+     "            binding = null",
+     "            mutablePublication.value = GraphSelectionPublication.Unbound",
+     "            queue.close()",
+     "        }"
+    ]
+   ],
+   [
+    171,
+    172,
+    [
+     "        val written = store.writeGraphSelection(binding.key, replacement)"
+    ]
+   ],
+   [
+    116,
+    117,
+    [
+     "        binding = identity?.let {"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/graph/GraphV2DiskStore.kt": [
+   [
+    455,
+    532,
+    []
+   ],
+   [
+    426,
+    427,
+    [
+     "            var changed = false",
+     "            reservations.values.forEach { r ->",
+     "                val n = if (component == GraphV2DiskComponent.GENERAL) r.components.general.key.namespace()",
+     "                    else r.components.krx?.key?.namespace()",
+     "                if (n != null && sweep.selects(n)) {",
+     "                    if (component == GraphV2DiskComponent.GENERAL) {",
+     "                        changed = changed || r.generalValid",
+     "                        r.generalValid = false",
+     "                    } else {",
+     "                        changed = changed || r.krxValid",
+     "                        r.krxValid = false",
+     "                    }",
+     "                }",
+     "            }",
+     "            changed"
+    ]
+   ],
+   [
+    120,
+    121,
+    [
+     "        val temporary = Files.createTempFile(parent, \".graph-v2-\", \".tmp\")"
+    ]
+   ],
+   [
+    92,
+    95,
+    []
+   ],
+   [
+    8,
+    10,
+    []
+   ],
+   [
+    3,
+    4,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/graph/GraphV2RequestCoordinator.kt": [
+   [
+    661,
+    676,
+    []
+   ],
+   [
+    642,
+    643,
+    []
+   ],
+   [
+    583,
+    584,
+    [
+     "    fun purgeKrxMemory(plan: KrxGraphPurgePlan): KrxGraphPurgeOutcome {"
+    ]
+   ],
+   [
+    543,
+    551,
+    []
+   ],
+   [
+    87,
+    88,
+    [
+     "internal enum class GraphRuntimeRetirement { REMOVED, NOTHING_TO_REMOVE, LIVE_SCOPE_SELECTED }"
+    ]
+   ],
+   [
+    7,
+    9,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/graph/KrxGraphMemoryPurge.kt": [
+   [
+    163,
+    164,
+    [
+     "        cutoffRevision == other.cutoffRevision"
+    ]
+   ],
+   [
+    144,
+    155,
+    []
+   ],
+   [
+    113,
+    119,
+    []
+   ],
+   [
+    65,
+    78,
+    []
+   ],
+   [
+    40,
+    43,
+    [
+     "    val cutoffRevision: Long"
+    ]
+   ],
+   [
+    6,
+    8,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/graph/ProcessGraphBuilder.kt": [
+   [
+    160,
+    175,
+    []
+   ],
+   [
+    144,
+    145,
+    []
+   ],
+   [
+    142,
+    143,
+    [
+     "                )"
+    ]
+   ],
+   [
+    19,
+    20,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/AppGraphCacheCutover.kt": [
+   [
+    45,
+    53,
+    []
+   ],
+   [
+    4,
+    5,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/BackupableUserIntentStore.kt": [
+   [
+    157,
+    162,
+    []
+   ],
+   [
+    152,
+    156,
+    []
+   ],
+   [
+    112,
+    128,
+    [
+     "    constructor(@ApplicationContext context: Context) : this(context.backupableUserIntentDataStore)"
+    ]
+   ],
+   [
+    107,
+    111,
+    [
+     "class BackupableUserIntentStore internal constructor(private val dataStore: DataStore<Preferences>) : GraphSelectionStore {"
+    ]
+   ],
+   [
+    64,
+    70,
+    []
+   ],
+   [
+    31,
+    35,
+    [
+     "private val Context.backupableUserIntentDataStore by preferencesDataStore(name = BACKUPABLE_USER_INTENT_STORE_NAME)"
+    ]
+   ],
+   [
+    8,
+    9,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/CutoverSettlement.kt": [
+   [
+    42,
+    48,
+    [
+     "                currentCoroutineContext().ensureActive()",
+     "            } == MigrationAdvance.Advanced)"
+    ]
+   ],
+   [
+    33,
+    41,
+    [
+     "            check(deleteLegacy(target) {"
+    ]
+   ],
+   [
+    28,
+    31,
+    [
+     "        if (stage == null) check(detect(target) == MigrationAdvance.Advanced)",
+     "        if (stage == null || stage == LegacyMigrationStage.DETECTED) {",
+     "            check(cutover(target) {",
+     "                if (!ready()) throw ConsumerNotReady()",
+     "            } == MigrationAdvance.Advanced)",
+     "        }",
+     "",
+     "        if (stage == LegacyMigrationStage.LEGACY_DELETED) {"
+    ]
+   ],
+   [
+    20,
+    21,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/FreeTabStore.kt": [
+   [
+    21,
+    31,
+    [
+     "private val Context.freeTabDataStore: DataStore<Preferences> by preferencesDataStore(",
+     "    name = \"fxi_free_tab\"",
+     ")"
+    ]
+   ],
+   [
+    8,
+    9,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/FreeVisibleSeriesStore.kt": [
+   [
+    92,
+    93,
+    [
+     "        context.freeGraphDataStore.edit { preferences ->"
+    ]
+   ],
+   [
+    81,
+    82,
+    [
+     "        val preferences = context.freeGraphDataStore.data.first()"
+    ]
+   ],
+   [
+    76,
+    78,
+    []
+   ],
+   [
+    73,
+    75,
+    [
+     "class DataStoreFreeVisibleSeriesStore @Inject constructor(",
+     "    @ApplicationContext private val context: Context"
+    ]
+   ],
+   [
+    42,
+    52,
+    [
+     "private val Context.freeGraphDataStore: DataStore<Preferences> by preferencesDataStore(",
+     "    name = \"fxi_free_graph\"",
+     ")"
+    ]
+   ],
+   [
+    8,
+    9,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/GraphCacheCutover.kt": [
+   [
+    45,
+    46,
+    [
+     "    }.also { job = it }"
+    ]
+   ],
+   [
+    25,
+    35,
+    []
+   ],
+   [
+    23,
+    24,
+    []
+   ],
+   [
+    8,
+    9,
+    []
+   ],
+   [
+    5,
+    6,
+    []
+   ],
+   [
+    2,
+    3,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/GraphCacheMigration.kt": [
+   [
+    101,
+    104,
+    []
+   ],
+   [
+    89,
+    100,
+    [
+     "    internal suspend fun settleGraph(target: LegacyMigrationTarget, cause: PurgeCause, ready: suspend () -> Boolean) =",
+     "        mutex.withLock {",
+     "            require(target in TARGETS)",
+     "            journal.settleCutover(target, cause, ready) {",
+     "                val result = sweep(target, verifyDirectory = true)",
+     "                result.requireClean(target)",
+     "                result.deleted.isNotEmpty()",
+     "            }"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/LastBankSelectionMigration.kt": [
+   [
+    97,
+    98,
+    [
+     "    }.also { job = it }"
+    ]
+   ],
+   [
+    80,
+    88,
+    []
+   ],
+   [
+    78,
+    79,
+    []
+   ],
+   [
+    25,
+    35,
+    [
+     "    internal suspend fun settleLastBank(cache: CacheService.RetiredKeys, cause: PurgeCause, ready: suspend () -> Boolean) =",
+     "        mutex.withLock { journal.settleCutover(LegacyMigrationTarget.LAST_BANK_SELECTION, cause, ready, cache::removeBanks) }"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/LastSelectedBankMemory.kt": [
+   [
+    117,
+    118,
+    [
+     "            store.remember(identity.uid, bankCode)"
+    ]
+   ],
+   [
+    96,
+    97,
+    [
+     "            Result.success(store.read(identity.uid))"
+    ]
+   ],
+   [
+    79,
+    80,
+    []
+   ],
+   [
+    64,
+    65,
+    []
+   ],
+   [
+    39,
+    40,
+    []
+   ],
+   [
+    32,
+    33,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/LastSelectedSourceMemory.kt": [
+   [
+    143,
+    144,
+    [
+     "            store.remember(identity.uid, sourceCode)"
+    ]
+   ],
+   [
+    114,
+    115,
+    []
+   ],
+   [
+    99,
+    100,
+    []
+   ],
+   [
+    73,
+    74,
+    []
+   ],
+   [
+    66,
+    67,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/RatesCacheCutover.kt": [
+   [
+    71,
+    72,
+    [
+     "    }.also { job = it }"
+    ]
+   ],
+   [
+    64,
+    65,
+    [
+     "            migration.run { owner.requireReady() }"
+    ]
+   ],
+   [
+    48,
+    56,
+    []
+   ],
+   [
+    39,
+    47,
+    []
+   ],
+   [
+    34,
+    35,
+    [
+     "        owner,"
+    ]
+   ],
+   [
+    29,
+    30,
+    [
+     "        owner: TopicRuntimeOwner,"
+    ]
+   ],
+   [
+    23,
+    24,
+    [
+     "    private val owner: TopicRuntimeOwner,"
+    ]
+   ],
+   [
+    8,
+    9,
+    []
+   ],
+   [
+    4,
+    5,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/RatesCacheMigration.kt": [
+   [
+    35,
+    43,
+    [
+     "    internal suspend fun settleRates(cache: CacheService.RetiredKeys, cause: PurgeCause, ready: suspend () -> Boolean) =",
+     "        mutex.withLock { journal.settleCutover(LegacyMigrationTarget.RATES_CACHE, cause, ready, cache::removeRates) }"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/RetiredStores.kt": [
+   [
+    163,
+    164,
+    [
+     "            runCatching { RetiredStores.purge(File(context.filesDir, DATASTORE_DIR)) }"
+    ]
+   ],
+   [
+    156,
+    161,
+    []
+   ],
+   [
+    142,
+    143,
+    [
+     " * Runs [RetiredStores.purge] once per process start, off the main thread."
+    ]
+   ],
+   [
+    84,
+    128,
+    []
+   ],
+   [
+    8,
+    15,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/RetiredStoresPurgeAdapter.kt": [
+   [
+    47,
+    47,
+    [
+     "    }",
+     "",
+     "    /** `null` when nothing backing a retired store is left, otherwise what could not be ruled out. Reads only. */",
+     "    private fun remaining(): String? {",
+     "        val listed = datastoreDir.list()",
+     "            ?: return if (absent()) null else \"cannot list ${datastoreDir.path}\"",
+     "        val left = listed.filter(RetiredStores::isRetiredStoreFile)",
+     "        return if (left.isEmpty()) null else \"still present: ${left.sorted()}\"",
+     "    }",
+     "",
+     "    /**",
+     "     * Whether nothing is at [datastoreDir], asked of the path itself without following a link. Only \"no such",
+     "     * file\" answers yes — which a missing parent also gives, and rightly: nothing can be under it. Any other",
+     "     * refusal is thrown and fails the purge.",
+     "     */",
+     "    private fun absent(): Boolean = try {",
+     "        Files.readAttributes(datastoreDir.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)",
+     "        false",
+     "    } catch (missing: NoSuchFileException) {",
+     "        true"
+    ]
+   ],
+   [
+    44,
+    46,
+    [
+     "            TargetOutcome.Failed(\"retired bank order sweep failed\", failure)"
+    ]
+   ],
+   [
+    36,
+    37,
+    [
+     "                    left != null ->"
+    ]
+   ],
+   [
+    34,
+    35,
+    [
+     "                val swept = sweep(datastoreDir)",
+     "                val left = remaining()"
+    ]
+   ],
+   [
+    20,
+    22,
+    [
+     "    init {",
+     "        require(datastoreDir.isAbsolute) { \"the datastore directory must be an absolute path: $datastoreDir\" }",
+     "    }"
+    ]
+   ],
+   [
+    17,
+    18,
+    [
+     "    private val sweep: (File) -> RetiredStoreSweep = RetiredStores::purge"
+    ]
+   ],
+   [
+    15,
+    16,
+    [
+     "    private val datastoreDir: File,"
+    ]
+   ],
+   [
+    13,
+    14,
+    [
+     "/**",
+     " * Settles the retired v1 bank order for one user-axis purge (P3-i step 4).",
+     " *",
+     " * **Dormant.** Nothing in production holds one: the manifest still classifies the store as handed over,",
+     " * which the purge decision keeps outstanding, and the start-time sweep in [LegacyStorePurge] stays the",
+     " * only thing that deletes it. P3-i step 6 assembles this adapter with the others. A structure test pins",
+     " * the zero-reference state.",
+     " *",
+     " * The store belongs to no UID: every start deletes it whatever the cause, so this adapter checks the axis",
+     " * and the target and nothing about owner or epoch — it never deletes more than a start already does.",
+     " *",
+     " * Done means verified absent, by a read after the sweep. The sweep alone cannot say so: when the",
+     " * start-time sweep removes the same file first, `File.delete` answers `false` and the sweep reports a",
+     " * refusal for a file that is gone; and a directory it could not see looks exactly like one that is not",
+     " * there. So the directory is listed again with the sweep's own rule, and a directory that will not list",
+     " * counts as absent only when the file system answers that nothing is at that path. Anything else is a",
+     " * failure and the obligation stays owed.",
+     " *",
+     " * [datastoreDir] must be absolute: a relative path would be resolved against whatever directory the",
+     " * process happens to run in.",
+     " */"
+    ]
+   ],
+   [
+    12,
+    12,
+    [
+     "import java.nio.file.Files",
+     "import java.nio.file.LinkOption",
+     "import java.nio.file.NoSuchFileException",
+     "import java.nio.file.attribute.BasicFileAttributes"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/TopicLastKnownStore.kt": [
+   [
+    289,
+    290,
+    [
+     "                // purgeUser drops a retired epoch's pending write under stateLock, so the keep rule never reaches here.",
+     "                if (namespace in retiredNamespaces || (activeNamespace != null && activeNamespace != namespace)) {"
+    ]
+   ],
+   [
+    219,
+    235,
+    []
+   ],
+   [
+    209,
+    218,
+    [
+     "                val prefix = \"topic_last_known_\"",
+     "                val keepPrefix = \"${keep}_\"",
+     "                preferences.asMap().keys.map { it.name }",
+     "                    .filter { it.startsWith(prefix) && !it.startsWith(keepPrefix) }",
+     "                    .forEach { name ->",
+     "                        TopicLastKnownKind.entries.firstOrNull { name.endsWith(\"_${it.name}\") }?.let { kind ->",
+     "                            synchronized(stateLock) {",
+     "                                retiredNamespaces += name.removeSuffix(\"_${kind.name}\")",
+     "                            }",
+     "                        }",
+     "                        preferences.remove(stringPreferencesKey(name))",
+     "                    }"
+    ]
+   ],
+   [
+    183,
+    208,
+    [
+     "    /** Remove all retired user namespaces and fence their pending writes before reporting success. */",
+     "    suspend fun purgeAllExcept(current: TopicLastKnownOwner) {",
+     "        writeMutex.withLock {",
+     "            val keep = namespace(current)",
+     "            synchronized(stateLock) {",
+     "                activeNamespace?.takeIf { it != keep }?.let(retiredNamespaces::add)",
+     "                pending.keys.filter { namespace(it.owner) != keep }.forEach {",
+     "                    retiredNamespaces += namespace(it.owner)",
+     "                    pending.remove(it)",
+     "                }",
+     "                activeNamespace = keep",
+     "            }"
+    ]
+   ],
+   [
+    168,
+    169,
+    []
+   ],
+   [
+    118,
+    122,
+    [
+     "        if (synchronized(stateLock) { isRetired(owner, namespace) }) return TopicRates()"
+    ]
+   ],
+   [
+    113,
+    114,
+    [
+     "            (keptEpochByUid.containsKey(owner.uid) && keptEpochByUid[owner.uid] != owner.userAccessEpoch) ||",
+     "            (activeNamespace != null && activeNamespace != namespace)"
+    ]
+   ],
+   [
+    108,
+    109,
+    [
+     "    private var activeNamespace: String? = null"
+    ]
+   ],
+   [
+    72,
+    76,
+    []
+   ],
+   [
+    54,
+    61,
+    []
+   ],
+   [
+    28,
+    29,
+    []
+   ],
+   [
+    23,
+    24,
+    []
+   ],
+   [
+    21,
+    22,
+    []
+   ],
+   [
+    19,
+    20,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/UserIntentDataStore.kt": [
+   [
+    23,
+    28,
+    []
+   ],
+   [
+    17,
+    22,
+    [
+     "internal val Context.userIntentDataStore: DataStore<Preferences> by preferencesDataStore(",
+     "    name = \"fxi_user_intent\"",
+     ")"
+    ]
+   ],
+   [
+    6,
+    7,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/TopicFocusProvider.kt": [
+   [
+    113,
+    114,
+    [
+     "        events.trySend(Event.Selected(owner, tab))"
+    ]
+   ],
+   [
+    100,
+    101,
+    [
+     "                    tabs.remember(uid, tab)"
+    ]
+   ],
+   [
+    98,
+    99,
+    [
+     "            for ((uid, tab) in writes) {"
+    ]
+   ],
+   [
+    91,
+    92,
+    [
+     "                        writes.send(event.owner.uid to event.tab)"
+    ]
+   ],
+   [
+    44,
+    45,
+    [
+     "    private val writes = Channel<Pair<String, FreeTab>>(Channel.UNLIMITED)"
+    ]
+   ],
+   [
+    35,
+    37,
+    []
+   ],
+   [
+    7,
+    8,
+    []
+   ],
+   [
+    4,
+    6,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/TopicGraphLossLedger.kt": [
+   [
+    262,
+    274,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/TopicRuntime.kt": [
+   [
+    250,
+    253,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/TopicRuntimeOwner.kt": [
+   [
+    275,
+    288,
+    []
+   ],
+   [
+    267,
+    268,
+    []
+   ],
+   [
+    184,
+    198,
+    []
+   ],
+   [
+    29,
+    30,
+    []
+   ],
+   [
+    24,
+    25,
+    []
+   ],
+   [
+    8,
+    10,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/TopicSessionCoordinator.kt": [
+   [
+    3227,
+    3324,
+    []
+   ],
+   [
+    2447,
+    2448,
+    []
+   ],
+   [
+    1969,
+    1973,
+    []
+   ],
+   [
+    1967,
+    1968,
+    []
+   ],
+   [
+    1944,
+    1957,
+    []
+   ],
+   [
+    1610,
+    1611,
+    []
+   ],
+   [
+    848,
+    849,
+    [
+     "            attempt.grantEpoch, attempt.stamp, checkNotNull(attempt.krxUse),",
+     "            krxGraphIngress.capture(krxMemoryScope(live.fence, checkNotNull(attempt.krxUse), attempt.stamp)))"
+    ]
+   ],
+   [
+    846,
+    847,
+    []
+   ],
+   [
+    786,
+    788,
+    []
+   ],
+   [
+    386,
+    393,
+    []
+   ],
+   [
+    76,
+    80,
+    []
+   ],
+   [
+    33,
+    34,
+    []
+   ],
+   [
+    26,
+    29,
+    []
+   ],
+   [
+    16,
+    18,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/di/EntitlementsModule.kt": [
+   [
+    110,
+    113,
+    [
+     "        krxContest = provideKrxContestSwitch()"
+    ]
+   ],
+   [
+    97,
+    99,
+    [
+     "        orders: AccessOrderSequence"
+    ]
+   ],
+   [
+    90,
+    91,
+    [
+     "    fun providePremiumAccessCoordinator("
+    ]
+   ],
+   [
+    64,
+    67,
+    [
+     "     * They report [com.jay.fxi.data.entitlements.PurgeResult.Deferred], which keeps the",
+     "     * pending-purge journal intact. The real targets are the legacy rate and graph stores, which",
+     "     * `ANDROID_V2_PLAN.md` §5.1 says this stage does not remove."
+    ]
+   ],
+   [
+    5,
+    6,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/PushIntentReconciler.kt": [
+   [
+    24,
+    25,
+    [
+     "    private val writeIntent: (Boolean) -> Unit,"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/PushNotificationManager.kt": [
+   [
+    170,
+    170,
+    [
+     "        private const val KEY_FCM_TOKEN = \"fcm_token\"",
+     "        private const val KEY_SHOULD_REGISTER = \"should_register\""
+    ]
+   ],
+   [
+    164,
+    166,
+    [
+     "        Log.d(TAG, \"Registration on reconcile: ${reconciler.reconcile(owner)}\")"
+    ]
+   ],
+   [
+    127,
+    134,
+    [
+     "    fun clearLocalRegistrationState() {",
+     "        prefs.edit()",
+     "            .remove(KEY_FCM_TOKEN)",
+     "            .putBoolean(KEY_SHOULD_REGISTER, false)",
+     "            .apply()"
+    ]
+   ],
+   [
+    116,
+    120,
+    [
+     "        coordinator.unregister(owner)"
+    ]
+   ],
+   [
+    91,
+    93,
+    [
+     "        Log.d(TAG, \"Registration on token rotation: ${reconciler.reconcile(owner, knownToken = token)}\")"
+    ]
+   ],
+   [
+    78,
+    79,
+    [
+     "        writeIntent = { shouldRegisterForPush = it },"
+    ]
+   ],
+   [
+    72,
+    73,
+    [
+     "    private val reconciler = PushIntentReconciler("
+    ]
+   ],
+   [
+    69,
+    70,
+    [
+     "        clearLegacyLocalState = ::clearLocalRegistrationState"
+    ]
+   ],
+   [
+    56,
+    61,
+    []
+   ],
+   [
+    46,
+    55,
+    [
+     "    var shouldRegisterForPush: Boolean",
+     "        get() = ReleaseAdmission.isOpen && prefs.getBoolean(KEY_SHOULD_REGISTER, false)",
+     "        set(value) {",
+     "            if (!ReleaseAdmission.isOpen) return",
+     "            prefs.edit().putBoolean(KEY_SHOULD_REGISTER, value).apply()"
+    ]
+   ],
+   [
+    43,
+    45,
+    [
+     "    private val prefs = context.getSharedPreferences(\"push_prefs\", Context.MODE_PRIVATE)"
+    ]
+   ],
+   [
+    22,
+    23,
+    []
+   ],
+   [
+    19,
+    20,
+    []
+   ],
+   [
+    10,
+    12,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/PushPrefsPurgeAdapter.kt": [
+   [
+    61,
+    66,
+    [
+     "                val had = store.all.isNotEmpty()"
+    ]
+   ],
+   [
+    59,
+    60,
+    []
+   ],
+   [
+    44,
+    46,
+    [
+     "    private val io: CoroutineDispatcher"
+    ]
+   ],
+   [
+    35,
+    36,
+    [
+     " * and must supply a [stored] that verifies the same preferences name and storage location as [prefs],"
+    ]
+   ],
+   [
+    25,
+    27,
+    [
+     " * Clears all keys from the supplied push registration preferences for a USER purge request."
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/PushRegistrationCoordinator.kt": [
+   [
+    244,
+    245,
+    [
+     "                if (!cleared) clearLegacyLocalState()"
+    ]
+   ],
+   [
+    239,
+    240,
+    [
+     "                        clearLegacyLocalState()"
+    ]
+   ],
+   [
+    211,
+    212,
+    [
+     "    private suspend fun unregisterAdmitted(owner: AuthIdentityFence) {"
+    ]
+   ],
+   [
+    203,
+    204,
+    [
+     "                unregisterAdmitted(owner)"
+    ]
+   ],
+   [
+    191,
+    192,
+    [
+     "    suspend fun unregister(owner: AuthIdentityFence) {"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSnapshotViewModel.kt": [
+   [
+    256,
+    259,
+    [
+     "                rowStore.remember(owner, list, next)"
+    ]
+   ],
+   [
+    221,
+    223,
+    [
+     "        val owner = uid ?: return"
+    ]
+   ],
+   [
+    195,
+    198,
+    [
+     "                seriesStore.remember(owner, selected, next)"
+    ]
+   ],
+   [
+    186,
+    188,
+    [
+     "        val owner = uid ?: return"
+    ]
+   ],
+   [
+    169,
+    172,
+    [
+     "                tabStore.remember(owner, tab)"
+    ]
+   ],
+   [
+    162,
+    164,
+    [
+     "        val owner = uid ?: return"
+    ]
+   ],
+   [
+    151,
+    153,
+    [
+     "        this.uid = uid"
+    ]
+   ],
+   [
+    131,
+    132,
+    []
+   ],
+   [
+    128,
+    129,
+    [
+     "        this.uid = null"
+    ]
+   ],
+   [
+    110,
+    126,
+    [
+     "        if (this.uid == uid) return"
+    ]
+   ],
+   [
+    81,
+    86,
+    [
+     "    private var uid: String? = null"
+    ]
+   ],
+   [
+    75,
+    79,
+    [
+     "        rowStore"
+    ]
+   ],
+   [
+    45,
+    66,
+    [
+     "    @Inject constructor("
+    ]
+   ],
+   [
+    38,
+    44,
+    [
+     "    private val rowStore: RateRowPreferenceStore"
+    ]
+   ],
+   [
+    29,
+    30,
+    []
+   ],
+   [
+    25,
+    26,
+    []
+   ],
+   [
+    13,
+    16,
+    []
+   ],
+   [
+    11,
+    12,
+    []
+   ],
+   [
+    8,
+    9,
+    []
+   ],
+   [
+    4,
+    6,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicConsumer.kt": [
+   [
+    322,
+    327,
+    [
+     "                    rowPreferenceStore.remember(write.fence.uid, write.list, write.preference)"
+    ]
+   ],
+   [
+    174,
+    175,
+    []
+   ],
+   [
+    86,
+    88,
+    []
+   ],
+   [
+    6,
+    7,
+    []
+   ],
+   [
+    3,
+    5,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/graph/GraphRuntimeRetirementPort.kt": [
+   [
+    39,
+    60,
+    []
+   ],
+   [
+    15,
+    16,
+    [
+     " * S4 RT01-B3 dormant port: retires coordinator memory first, then the screen holders supplied by the"
+    ]
+   ],
+   [
+    2,
+    7,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/graph/GraphScreenHost.kt": [
+   [
+    115,
+    116,
+    []
+   ],
+   [
+    110,
+    112,
+    []
+   ],
+   [
+    68,
+    71,
+    []
+   ],
+   [
+    48,
+    50,
+    []
+   ],
+   [
+    1,
+    3,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2ScreenStateHolder.kt": [
+   [
+    463,
+    468,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/settings/SettingsViewModel.kt": [
+   [
+    336,
+    337,
+    [
+     "                pushNotificationManager.clearLocalRegistrationState()"
+    ]
+   ],
+   [
+    318,
+    319,
+    []
+   ],
+   [
+    284,
+    285,
+    [
+     "                pushNotificationManager.clearLocalRegistrationState()"
+    ]
+   ],
+   [
+    180,
+    181,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/viewmodel/AlertViewModel.kt": [
+   [
+    395,
+    396,
+    [
+     "                pushNotificationManager.shouldRegisterForPush = true"
+    ]
+   ],
+   [
+    390,
+    391,
+    []
+   ],
+   [
+    277,
+    278,
+    [
+     "                    pushNotificationManager.shouldRegisterForPush = true"
+    ]
+   ],
+   [
+    253,
+    254,
+    []
+   ],
+   [
+    138,
+    140,
+    [
+     "                pushNotificationManager.shouldRegisterForPush = true",
+     "                pushNotificationManager.registerIfNeeded()"
+    ]
+   ],
+   [
+    135,
+    137,
+    []
+   ],
+   [
+    128,
+    131,
+    [
+     "            pushNotificationManager.shouldRegisterForPush = false"
+    ]
+   ]
+  ]
+ },
+ "parent": "18a728168326f6fc8ae4783f29ac12d3ab5f842d",
+ "schema": 1
+}

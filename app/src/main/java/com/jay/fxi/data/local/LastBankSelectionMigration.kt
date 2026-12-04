@@ -23,8 +23,16 @@ internal class LastBankSelectionMigration(
 ) {
     private val mutex = Mutex()
 
-    internal suspend fun settleLastBank(cache: CacheService.RetiredKeys, cause: PurgeCause, ready: suspend () -> Boolean) =
-        mutex.withLock { journal.settleCutover(LegacyMigrationTarget.LAST_BANK_SELECTION, cause, ready, cache::removeBanks) }
+    internal suspend fun settleLastBank(
+        cache: CacheService.RetiredKeys,
+        cause: PurgeCause,
+        deletion: ConfirmedDeletionCutover? = null,
+        ready: suspend () -> Boolean
+    ) = mutex.withLock {
+        journal.settleCutover(LegacyMigrationTarget.LAST_BANK_SELECTION, cause, deletion, ready, cache::removeBanks)
+    }
+
+    suspend fun checkConsumerReady() = requireReady()
 
     suspend fun run() = mutex.withLock {
         val target = LegacyMigrationTarget.LAST_BANK_SELECTION
@@ -68,7 +76,16 @@ internal class LastBankSelectionCutover internal constructor(
         { cause -> Log.w("LastBankSelectionCutover", "Last bank selection migration failed", cause) }
     )
 
+    val retrySignal = CutoverRetrySignal()
     private var job: Job? = null
+
+    suspend fun settle(
+        cache: CacheService.RetiredKeys,
+        cause: PurgeCause,
+        deletion: ConfirmedDeletionCutover? = null
+    ): CutoverSettlement = migration.settleLastBank(cache, cause, deletion) {
+        retrySignal.probe { migration.checkConsumerReady() }
+    }
 
     @Synchronized fun launch(): Job = job ?: scope.launch {
         try {
@@ -78,5 +95,5 @@ internal class LastBankSelectionCutover internal constructor(
         } catch (error: Throwable) {
             report(error)
         }
-    }.also { job = it }
+    }.also { job = it }.also(retrySignal::watch)
 }

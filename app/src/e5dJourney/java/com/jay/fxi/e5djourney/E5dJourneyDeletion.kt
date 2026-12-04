@@ -3,6 +3,7 @@ package com.jay.fxi.e5djourney
 import android.content.Context
 import android.os.Bundle
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.jay.fxi.data.local.userIntentWriters
 import okio.buffer
 import okio.source
 import com.jay.fxi.FXiApplication
@@ -183,6 +184,9 @@ internal class S106DeletionAuth(private val context: Context, private val identi
  */
 internal object S106Control {
     private const val PREFS = "s106"
+
+    /** Set by `seed-journal`; while it is stored the app's own settlement pass is not run. */
+    const val HOLD_SETTLEMENT = "hold-settlement"
     private val points = ConcurrentHashMap<String, AtomicInteger>()
 
     fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, 0)
@@ -325,10 +329,12 @@ internal object S106Control {
             "disarm" -> check(stored.edit().remove("armed").commit())
             // Two distinct, unfinished rows in the app's own purge journal, written by the real store (§4 ⑩).
             "seed-journal" -> kotlinx.coroutines.runBlocking {
+                // Before the first row: a pass that is running ends, and none settles what is seeded next.
+                entry.settlementHold().hold()
                 val epochs = EntryAccessS106.accessEpochStore(context)
                 // The user epoch's rotation, then the capability epoch's (positional: the fixture names no capability).
-                epochs.beginRotation(true, false)
-                epochs.beginRotation(false, true)
+                epochs.beginRotation(true, false, com.jay.fxi.data.entitlements.purge.PurgeCause.UNKNOWN)
+                epochs.beginRotation(false, true, com.jay.fxi.data.entitlements.purge.PurgeCause.UNKNOWN)
             }
             "answer" -> {
                 val edit = stored.edit()
@@ -339,9 +345,13 @@ internal object S106Control {
             }
             // A user's own rate-row preference through the app's per-UID store (B row): written for an explicit UID.
             "pref-write" -> kotlinx.coroutines.runBlocking {
-                EntryAccessS106.rateRows(context).remember(checkNotNull(extras.getString("uid")),
-                    com.jay.fxi.domain.model.RateRowList.FX_BANKS,
-                    com.jay.fxi.domain.model.RateRowPreference(hidden = checkNotNull(extras.getString("hidden")).split(",").toSet()))
+                val owner = checkNotNull(entry.tokens().currentIdentityFence())
+                check(owner.uid == checkNotNull(extras.getString("uid")))
+                checkNotNull(userIntentWriters.write(owner) {
+                    EntryAccessS106.rateRows(context).remember(owner.uid,
+                        com.jay.fxi.domain.model.RateRowList.FX_BANKS,
+                        com.jay.fxi.domain.model.RateRowPreference(hidden = checkNotNull(extras.getString("hidden")).split(",").toSet()))
+                }) { "Journey rate-row lifetime retired" }
             }
             // A normal session of the given account (B row: B's own preference read before the A work).
             "session" -> entry.identity().signInAs(checkNotNull(extras.getString("uid")))

@@ -30,9 +30,9 @@ sealed interface RestartStep {
     data object AwaitFreshApproval : RestartStep
 }
 
-/** Test-only restart decision model (P2). Nothing in production calls it; wiring is P3. */
+/** Decide from one confirmed snapshot. Current-process intents are owned by their live admission gate. */
 internal object ControlRestartModel {
-    fun decide(read: RestartRead, identity: RestartIdentity): RestartStep {
+    fun decide(read: RestartRead, identity: RestartIdentity, liveIntents: Set<String> = emptySet()): RestartStep {
         if (read is RestartRead.Unconfirmed) return RestartStep.ReRead
         val snapshot = (read as RestartRead.Confirmed).snapshot
         val blocked = (snapshot as? PurgeControlSnapshotRead.Closed)?.reasons.orEmpty().filterTo(mutableSetOf()) {
@@ -61,7 +61,9 @@ internal object ControlRestartModel {
                 it is ControlEvidenceEntryRead.Interpreted &&
                     (it.value is AppliedEvidence.Mutations || it.value is AppliedEvidence.Rotation)
             }) return RestartStep.ReclaimPreviousLifetimeEvidence
-        if (control.arrays.getValue(ControlKind.RECOVERY_INTENT).entries.isNotEmpty()) return RestartStep.RecoverIntent
+        if (control.arrays.getValue(ControlKind.RECOVERY_INTENT).entries.any {
+                (it as? ControlEntryRead.Interpreted)?.value?.id !in liveIntents
+            }) return RestartStep.RecoverIntent
         if (control.arrays.getValue(ControlKind.SEAL).entries.isNotEmpty()) return RestartStep.SettleSeal
         if (control.arrays.getValue(ControlKind.HOLD).entries.isNotEmpty()) return RestartStep.RecoverHold
         if (snapshot.journal is PurgeControlSnapshotRead.Journal.Present) return RestartStep.Purge

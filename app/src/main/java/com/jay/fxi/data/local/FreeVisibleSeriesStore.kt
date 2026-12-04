@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.domain.model.FreeTab
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -39,9 +40,16 @@ interface FreeVisibleSeriesStore {
  * and D27 wants backup-eligible user intent kept physically apart from control-plane state. This
  * holds neither entitlement nor capability data, so it is ordinary preference material.
  */
-private val Context.freeGraphDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "fxi_free_graph"
-)
+private const val FREE_GRAPH_STORE_NAME = "fxi_free_graph"
+private val Context.freeGraphDelegate by preferencesDataStore(name = FREE_GRAPH_STORE_NAME)
+private val freeGraphFile = PreferenceWriterFile(FREE_GRAPH_STORE_NAME) { it.freeGraphDelegate }
+private val Context.freeGraphDataStore: DataStore<Preferences> get() = freeGraphFile.open(this)
+internal val freeGraphWriters get() = freeGraphFile.writers
+
+internal fun Context.freeGraphDeletionInputs(owner: AuthIdentityFence?): PreferencePurgeInputs<DataStore<Preferences>> {
+    val store = applicationContext.freeGraphDataStore
+    return freeGraphFile.inputs(this, store, store, owner)
+}
 
 /**
  * How a chosen set is written down, kept out of the DataStore plumbing so it can be tested.
@@ -63,13 +71,15 @@ internal object FreeVisibleSeriesCodec {
 }
 
 @Singleton
-class DataStoreFreeVisibleSeriesStore @Inject constructor(
-    @ApplicationContext private val context: Context
+class DataStoreFreeVisibleSeriesStore internal constructor(
+    private val dataStore: DataStore<Preferences>
 ) : FreeVisibleSeriesStore {
+
+    @Inject constructor(@ApplicationContext context: Context) : this(context.freeGraphDataStore)
 
     override suspend fun visibleSeries(uid: String): Map<FreeTab, Set<String>> {
         require(uid.isNotBlank())
-        val preferences = context.freeGraphDataStore.data.first()
+        val preferences = dataStore.data.first()
         if (preferences[OWNER_UID] != uid) return emptyMap()
         // Non-empty series IDs without newlines round-trip through this encoding.
         return FreeTab.entries.mapNotNull { tab ->
@@ -80,7 +90,7 @@ class DataStoreFreeVisibleSeriesStore @Inject constructor(
     override suspend fun remember(uid: String, tab: FreeTab, seriesIds: Set<String>) {
         require(uid.isNotBlank())
         val encoded = FreeVisibleSeriesCodec.encode(seriesIds)
-        context.freeGraphDataStore.edit { preferences ->
+        dataStore.edit { preferences ->
             // A different owner's choices are not merged with this one's — they are replaced.
             if (preferences[OWNER_UID] != uid) {
                 FreeTab.entries.forEach { preferences.remove(key(it)) }

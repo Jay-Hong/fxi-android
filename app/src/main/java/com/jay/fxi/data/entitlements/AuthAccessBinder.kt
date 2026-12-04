@@ -173,7 +173,7 @@ class AuthAccessBinder(
         }
         scope.launch(Consumer()) {
             try {
-                driveStartupPurge()
+                if (!coordinator.restoresControl) driveStartupPurge()
                 for (item in inbox) {
                     when (item) {
                         // Runs to completion, waiting out whatever holds it: an open sign-out's
@@ -415,6 +415,14 @@ class AuthAccessBinder(
      * landing with only its cleanup left must not go back to running identity edits.
      */
     private suspend fun drive(fence: AuthIdentityFence?) {
+        if (firstObservationPending && coordinator.restoresControl) {
+            while (true) {
+                if (coordinator.liveIdentity() != fence) return
+                val ready = try { coordinator.permitsInitialIdentity(fence?.uid) } catch (_: java.io.IOException) { false }
+                if (ready) break
+                coordinator.awaitRestartRetry()
+            }
+        }
         var step = handle(fence)
         // While this observation's hold stands, resume it rather than re-entering the head task.
         var hold: Long? = null
@@ -425,6 +433,7 @@ class AuthAccessBinder(
                     // three ways an observation can finish — the head task, a recovery round, and
                     // the no-op above — all adopt from one place.
                     boundFence = current.completion.completed
+                    if (firstObservationPending && coordinator.restoresControl) coordinator.resumePendingPurges()
                     firstObservationPending = false
                     current.completion.queryGeneration?.let(::askTheServer)
                     return

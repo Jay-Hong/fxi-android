@@ -111,6 +111,7 @@ import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.resetMain
@@ -202,9 +203,8 @@ import java.io.File
  * it. Each change the holder publishes and each selection store call is made on main in all three rows; graphB301 also
  * calls both port retirements from off main and sees their coordinator steps and holder steps on main. This carries
  * PA's same-assembly obligation to the holder (ANDROID_V2_PLAN.md :1457); the coordinator, recorder and sink parts are
- * graphA02's. The issuer's user purge - refused while the retired fence is still delivered, then retried after the next
- * epoch's grant - and its capability purge both run the port under the issuer's lock; the topic session's graph loss is
- * not part of it.
+ * graphA02's. The USER and CAPABILITY ports run after the issuer records the retirement. The USER port refuses while
+ * the retired fence is still delivered and succeeds after that fence is withdrawn. A later call preserves the new scope.
  *
  * A send refused by the guard reaching the wire is TopicUseHttpBoundaryTest GW1-GW4's; a refused admission reaching the
  * disk is GraphV2DiskStoreTest's; a KRX-only refusal keeping a seed off the KRX file is
@@ -340,15 +340,8 @@ class PremiumAccessTopicSnapshotTest {
     }
 
     private class Purger : UserScopePurger, CapabilityScopePurger {
-        /** Runs inside the issuer's capability purge, under its lock, before it completes (S4 RT01-B2b-2). */
-        var onCapability: suspend (PurgeNamespace) -> Unit = {}
-        /** Runs inside the issuer's user purge, under its lock, and answers it (S4 RT01-B3). */
-        var onUser: suspend (PurgeNamespace) -> PurgeResult = { PurgeResult.Completed }
-        override suspend fun purgeUserScope(namespace: PurgeNamespace) = onUser(namespace)
-        override suspend fun purgeCapabilityScope(namespace: PurgeNamespace): PurgeResult {
-            onCapability(namespace)
-            return PurgeResult.Completed
-        }
+        override suspend fun purgeUserScope(namespace: PurgeNamespace) = PurgeResult.Completed
+        override suspend fun purgeCapabilityScope(namespace: PurgeNamespace) = PurgeResult.Completed
     }
 
     private class Source(var next: () -> EntitlementsOutcome) : EntitlementsSource {
@@ -387,8 +380,7 @@ class PremiumAccessTopicSnapshotTest {
         val store: Store,
         val source: Source,
         val coordinator: PremiumAccessCoordinator,
-        val hooks: Hooks,
-        val purger: Purger
+        val hooks: Hooks
     ) {
         val snapshot: TopicAccessSnapshot get() = coordinator.accessSnapshot
         val facts: TopicAccessFacts get() = snapshot.facts
@@ -396,6 +388,20 @@ class PremiumAccessTopicSnapshotTest {
         suspend fun assertCurrent(what: String) {
             assertTrue("$what: the published facts are not a recomputation", coordinator.accessFactsAreCurrent())
         }
+    }
+
+    private fun retiredCapability(h: Harness, epoch: String?): PurgeNamespace {
+        val record = h.store.record
+        val pending = PendingPurge(OWNER, null, checkNotNull(epoch), setOf(PurgeScope.CAPABILITY))
+        assertEquals("the retired capability is owed", listOf(pending), record.pendingPurges)
+        assertFalse("capability stays closed before settlement", h.facts.capabilityAllowed)
+        return PurgeNamespace(OWNER, record.userAccessEpoch, record.krxCapabilityEpoch, pending)
+    }
+
+    private suspend fun settleRetirements(h: Harness) {
+        h.store.record = settleIdentityFixture(folder.newFolder().resolve("access.preferences_pb"), h.store.record)
+        assertTrue("the journal clears after confirmed settlement", h.store.record.pendingPurges.isEmpty())
+        assertFalse("settlement alone does not approve capability", h.facts.capabilityAllowed)
     }
 
     private fun ids(): EpochIdGenerator {
@@ -421,7 +427,7 @@ class PremiumAccessTopicSnapshotTest {
             onLossReapprovalScheduled = { _, _ -> hooks.onReapproval() },
             orders = AccessOrderSequence()
         )
-        return Harness(store, source, coordinator, hooks, purger)
+        return Harness(store, source, coordinator, hooks)
     }
 
     /** A bound owner with a confirmed grant, KRX visible, markers standing so a loss asks to rotate, and a grant issued. */
@@ -4089,8 +4095,8 @@ class PremiumAccessTopicSnapshotTest {
 
     /**
      * graphB2b03 (S4 RT01-B2b-2, B04): over the real issuer and the assembly, with write ports. A K1 answer's write waits in
-     * its preparation, or after Ready just before the store, when the capability rotation lands. The sweep runs where the
-     * issuer purges (under its lock, on the assembly's main) and withdraws the store's KRX half without cancelling the
+     * its preparation, or after Ready just before the store, when the capability rotation lands. On the assembly's main,
+     * the sweep runs after the rotation and withdraws the store's KRX half without cancelling the
      * write; then the old capture lands nothing at all. After the new grant and K2's re-approval, a write started with a
      * fresh capture publishes K2's half; K1's never appears. No disk purge runs.
      */
@@ -4129,27 +4135,24 @@ class PremiumAccessTopicSnapshotTest {
             assertEquals("$stage: premise: where it waits", if (stage == "ready") 1 else 0, held.writesEntered)
             val ticket = held.withdrawals.size
 
-            var retired: GraphRuntimeRetirement? = null
-            var cancelledAtReturn = -1
-            h.purger.onCapability = { namespace ->
-                withContext(r.main) {
-                    retired = r.a.coordinator.retireCapabilities {
-                        it.uid == namespace.ownerUid && it.krxCapabilityEpoch != namespace.currentKrxCapabilityEpoch
-                    }
-                    cancelledAtReturn = held.cancelled.size
-                }
-            }
             val parked = gate()
             h.store.rotationGate = parked
             h.source.next = { active(krx = false) }
-            val refreshing = launch { h.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS) }
+            val refreshing = async(r.main) {
+                h.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+                val namespace = retiredCapability(h, k1)
+                val retired = r.a.coordinator.retireCapabilities {
+                    it.uid == namespace.ownerUid && it.krxCapabilityEpoch != namespace.currentKrxCapabilityEpoch
+                }
+                retired to held.cancelled.size
+            }
             runCurrent()
+            assertTrue("$stage: rotation reached the write gate", h.store.rotationParked.isCompleted)
             parked.complete(Unit)
-            settle()
-            refreshing.join()
-            h.purger.onCapability = {}
+            val (retired, cancelledAtReturn) = refreshing.await()
+            settleRetirements(h)
             assertNotEquals("$stage: premise: the capability epoch moved", k1, h.store.record.krxCapabilityEpoch)
-            assertEquals("$stage: the sweep at the issuer's purge", GraphRuntimeRetirement.REMOVED, retired)
+            assertEquals("$stage: the sweep after rotation", GraphRuntimeRetirement.REMOVED, retired)
             assertEquals("$stage: it withdrew the write's KRX half", ticket + 1, held.withdrawals.size)
             assertEquals("$stage: and cancelled nothing", 0, cancelledAtReturn)
             hold.complete(Unit); runCurrent()
@@ -4169,14 +4172,10 @@ class PremiumAccessTopicSnapshotTest {
             val k2 = checkNotNull(h.store.record.krxCapabilityEpoch)
             closedTab.tab.complete(ok(threeMonthTabAt(r.now()))); runCurrent()
             assertEquals("$stage: the closed-time capture writes without KRX", null to false, prepareCalls.last())
-            for (attempt in 1..3) {
-                advanceTimeBy(3_100); runCurrent()
-                r.sent.filter { it.kind == "tab" && it.key == KEY_3M && !it.tab.isCompleted }.forEach {
-                    it.tab.complete(ok(threeMonthTabAt(r.now())))
-                }
-                runCurrent()
-                if (prepareCalls.last() == (k2 to true)) break
-            }
+            withContext(r.main) { r.a.coordinator.onRefreshRequested(force = true) }; runCurrent()
+            val fresh = r.sent.last { it.kind == "tab" && it.key == KEY_3M }
+            assertFalse("$stage: a fresh K2 request is pending", fresh.tab.isCompleted)
+            fresh.tab.complete(ok(threeMonthTabAt(r.now()))); runCurrent()
             assertEquals("$stage: a fresh write with K2", k2 to true, prepareCalls.last())
             val k2Key = GraphV2KrxKey(OWNER, epoch, k2, "usd", GraphPeriod.THREE_MONTHS.code)
             assertTrue("$stage: K2's half is published", held.readKrx(k2Key, null) { true } is GraphV2DiskRead.Found)
@@ -4403,15 +4402,9 @@ class PremiumAccessTopicSnapshotTest {
     }
 
     /**
-     * graphB302 (S4 RT01-B3, B02): the real issuer's user purge runs the runtime port under its lock, on main. While the
-     * retired epoch's fence is still delivered every call refuses (LIVE_SCOPE_SELECTED) - the first one meets the drawn
-     * screen - and changes neither the coordinator nor the holder; the purge answers Failed and its journal stays. The
-     * holder empties its screen itself on the issuer's revision. The user is approved again and the issuer's next grant,
-     * of a new epoch, is delivered once its lock is released; the holder takes the new scope. The issuer's retry then runs
-     * the port: whatever the coordinator still had, the holder - holding the new scope at that moment - keeps that screen as
-     * it was in the same main block (that the holder step runs at all is graphB301's and B3H02's). The journal clears. Once
-     * the new scope draws, the late answer of a retired request, the old token and the publication scheduled before change
-     * nothing.
+     * graphB302 (S4 RT01-B3, B02): the USER port runs on main after rotation. With the retired fence still delivered,
+     * it refuses and leaves the drawn screen and journal intact. Withdrawing that fence permits retry and settlement.
+     * After a fresh grant, the same port preserves the new scope. A late request, token and publication cannot affect it.
      */
     @Test
     fun graphB302_aUserPurgeRefusedWhileLiveRunsAgainOnItsRetryAndKeepsTheNewScope() = snapshotTest {
@@ -4426,42 +4419,34 @@ class PremiumAccessTopicSnapshotTest {
         val late = r.sent.last { it.kind == "tab" && it.key == KEY_1D }
         assertFalse("premise: a request of the retired scope is out", late.tab.isCompleted)
 
-        val results = mutableListOf<GraphRuntimeRetirement>()
-        var refusedUnchanged: Boolean? = null
-        var firstRefusalDrawn: Boolean? = null
-        var keptAcrossRetry: Boolean? = null
-        var fenceAtRetry: TopicSessionFence? = null
-        h.purger.onUser = { namespace ->
-            withContext(r.main) {
-                val snapshotBefore = r.a.coordinator.state.value
-                val stateBefore = ah.holder.state.value
-                val result = ah.port.retireScopes {
-                    it.uid == namespace.ownerUid && it.userAccessEpoch != namespace.currentUserAccessEpoch
-                }
-                results += result
-                if (result == GraphRuntimeRetirement.LIVE_SCOPE_SELECTED) {
-                    if (firstRefusalDrawn == null) firstRefusalDrawn = stateBefore.chart != null
-                    refusedUnchanged = (refusedUnchanged ?: true) && snapshotBefore === r.a.coordinator.state.value &&
-                        stateBefore === ah.holder.state.value
-                    PurgeResult.Failed(IllegalStateException("a selected graph scope is still live"))
-                } else {
-                    fenceAtRetry = stateBefore.inlineToken?.fence
-                    keptAcrossRetry = stateBefore === ah.holder.state.value
-                    PurgeResult.Completed
-                }
-            }
-        }
         h.source.next = { EntitlementsOutcome.StableInactive(krxVisible = false) }
-        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+        val (refused, firstRefusalDrawn, refusedUnchanged) = withContext(r.main) {
+            h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+            val record = h.store.record
+            assertEquals("the retired USER namespace is owed", retired.userAccessEpoch,
+                record.pendingPurges.single { PurgeScope.USER in it.scopes }.userAccessEpoch)
+            val snapshotBefore = r.a.coordinator.state.value
+            val stateBefore = ah.holder.state.value
+            val result = ah.port.retireScopes { it == retired }
+            Triple(result, stateBefore.chart != null,
+                snapshotBefore === r.a.coordinator.state.value && stateBefore === ah.holder.state.value)
+        }
         runCurrent()
         assertNotEquals("premise: the user epoch moved", retired.userAccessEpoch, h.store.record.userAccessEpoch)
-        assertTrue("the purge met the delivered fence: $results",
-            results.isNotEmpty() && results.all { it == GraphRuntimeRetirement.LIVE_SCOPE_SELECTED })
+        assertEquals("the purge met the delivered fence", GraphRuntimeRetirement.LIVE_SCOPE_SELECTED, refused)
         assertEquals("premise: the first refusal met the drawn screen", true, firstRefusalDrawn)
         assertEquals("and changed nothing", true, refusedUnchanged)
         assertTrue("its journal stays", h.store.record.pendingPurges.isNotEmpty())
         assertNull("the holder emptied the screen itself", withContext(r.main) { ah.holder.currentState() }.chart)
-        val refusals = results.size
+        assertNull("USER grant is closed before settlement and approval", h.coordinator.topicGrantResult().fence)
+
+        withContext(r.main) {
+            r.a.fences.setAccess(false, null, TopicGrantOrigin.NewContext)
+            val retry = ah.port.retireScopes { it == retired }
+            assertTrue("the retry was not refused", retry != GraphRuntimeRetirement.LIVE_SCOPE_SELECTED)
+        }
+        settleRetirements(h)
+        assertNull("settlement alone does not approve USER", h.coordinator.topicGrantResult().fence)
 
         h.source.next = { active(krx = true) }
         h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
@@ -4471,15 +4456,14 @@ class PremiumAccessTopicSnapshotTest {
         r.sent.filter { it.kind == "catalog" && !it.catalog.isCompleted }.forEach { it.catalog.complete(ok(graphCatalog())) }
         runCurrent()
         val newScope = withContext(r.main) { checkNotNull(ah.holder.currentState().inlineToken) { "premise: the holder holds a scope" } }
-        assertEquals("premise: the holder holds the new scope before the retry", next, newScope.fence)
-        for (attempt in 1..60) {
-            if (results.size > refusals) break
-            advanceTimeBy(RETRY); runCurrent()
+        assertEquals("premise: the holder holds the new scope", next, newScope.fence)
+        withContext(r.main) {
+            val stateBefore = ah.holder.state.value
+            assertEquals("premise: the holder held the new scope at port entry", next, stateBefore.inlineToken?.fence)
+            val repeated = ah.port.retireScopes { it == retired }
+            assertTrue("the new scope is outside the retirement", repeated != GraphRuntimeRetirement.LIVE_SCOPE_SELECTED)
+            assertSame("the new scope's screen is kept", stateBefore, ah.holder.state.value)
         }
-        assertEquals("the retry ran the port once more: $results", refusals + 1, results.size)
-        assertTrue("the retry was not refused", results.last() != GraphRuntimeRetirement.LIVE_SCOPE_SELECTED)
-        assertEquals("premise: the holder held the new scope at the retry", next, fenceAtRetry)
-        assertEquals("the new scope's screen is kept", true, keptAcrossRetry)
         assertTrue("the journal clears", h.store.record.pendingPurges.isEmpty())
 
         r.sent.filter { it !== late && it.kind == "tab" && !it.tab.isCompleted }
@@ -4497,13 +4481,12 @@ class PremiumAccessTopicSnapshotTest {
         assertTrue("every publication on main", ah.publishedOnMain.all { it })
         assertTrue("every selection call on main", ah.selectionsOnMain.all { it })
         assertTrue(r.failures.isEmpty())
-        h.purger.onUser = { PurgeResult.Completed }
         withContext(r.main) { r.a.close() }
     }
 
     /**
-     * graphB303 (S4 RT01-B3, B03): the real issuer's capability purge runs the runtime port under its lock, on main, while
-     * the holder still shows 3m with the KRX toggle. In that main block the coordinator drops K1's half (REMOVED) and the
+     * graphB303 (S4 RT01-B3, B03): after the rotation, the capability port runs on main while the holder still shows
+     * 3m with the KRX toggle. In that main block the coordinator drops K1's half (REMOVED) and the
      * holder's publication at the port's return has no KRX toggle or rendered id. After the new grant and K2's
      * re-approval, choosing 3m again shows the kept GENERAL entry without the KRX toggle; only a fresh answer under K2
      * brings the toggle back.
@@ -4522,29 +4505,22 @@ class PremiumAccessTopicSnapshotTest {
         val shown = withContext(r.main) { ah.holder.currentState() }
         assertTrue("premise: the KRX toggle is shown", shown.toggles.any { it.seriesId == KRX_SERIES })
 
-        val results = mutableListOf<GraphRuntimeRetirement>()
-        var atReturn: GraphV2ScreenState? = null
-        var krxAtEntry: Boolean? = null
-        h.purger.onCapability = { namespace ->
-            withContext(r.main) {
-                krxAtEntry = ah.holder.state.value.toggles.any { it.seriesId == KRX_SERIES }
-                results += ah.port.retireCapabilities {
-                    it.uid == namespace.ownerUid && it.krxCapabilityEpoch != namespace.currentKrxCapabilityEpoch
-                }
-                atReturn = ah.holder.state.value
-            }
+        val at = withContext(r.main) {
+            h.source.next = { active(krx = false) }
+            h.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+            val namespace = retiredCapability(h, k1)
+            assertTrue("premise: the holder still showed the KRX toggle when the port began",
+                ah.holder.state.value.toggles.any { it.seriesId == KRX_SERIES })
+            assertEquals(GraphRuntimeRetirement.REMOVED, ah.port.retireCapabilities {
+                it.uid == namespace.ownerUid && it.krxCapabilityEpoch != namespace.currentKrxCapabilityEpoch
+            })
+            ah.holder.state.value
         }
-        h.source.next = { active(krx = false) }
-        h.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
-        settle()
-        h.purger.onCapability = {}
         assertNotEquals("premise: the capability epoch moved", k1, h.store.record.krxCapabilityEpoch)
-        assertEquals(listOf(GraphRuntimeRetirement.REMOVED), results)
-        val at = checkNotNull(atReturn)
-        assertEquals("premise: the holder still showed the KRX toggle when the port began", true, krxAtEntry)
         assertTrue("no KRX toggle at the port's return", at.toggles.none { it.seriesId == KRX_SERIES })
         assertTrue("no KRX drawn at the port's return", at.chart?.renderedIds?.contains(KRX_SERIES) != true)
 
+        settleRetirements(h)
         r.deliverIssued(); runCurrent()
         r.sent.filter { it.kind == "catalog" && !it.catalog.isCompleted }.forEach { it.catalog.complete(ok(graphCatalog())) }
         runCurrent()
@@ -4971,16 +4947,13 @@ class PremiumAccessTopicSnapshotTest {
     }
 
     /**
-     * graphP2h: the marking and a KRX rotation are serialised. A marking first lands its KRX marker, so the rotation that
-     * follows hands the old KRX namespace to the purge; a rotation first leaves the old use standing for nothing, so the late
-     * marking is refused and marks nothing.
+     * graphP2h: the marking and a KRX rotation are serialised. If marking lands first, rotation journals the marked
+     * namespace. If rotation lands first, the old use cannot mark anything.
      */
     @Test
     fun graphP2h_theMarkingAndARotationAreSerialised() = snapshotTest {
         run {
             val (h, fence, lifetime) = markable()
-            val purged = mutableListOf<PurgeNamespace>()
-            h.purger.onCapability = { purged += it }
             val oldKrx = h.krxEpoch()
             val gate = CompletableDeferred<Unit>()
             h.store.markGate = gate
@@ -4992,15 +4965,15 @@ class PremiumAccessTopicSnapshotTest {
             launch { h.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS) }
             runCurrent()
             assertEquals("marking first: no rotation while the marking holds the lock", oldKrx, h.store.record.krxCapabilityEpoch)
-            assertTrue("marking first: no purge yet", purged.isEmpty())
+            assertTrue("marking first: no retirement obligation yet", h.store.record.pendingPurges.isEmpty())
             gate.complete(Unit); settle()
             val marked = answer as GraphDataMarking.Marked
             assertTrue("marking first: marked, $answer", marked.record.mayContainKrxData)
             assertEquals("marking first: the marker landed on the old KRX namespace", oldKrx, marked.record.krxCapabilityEpoch)
             assertNotEquals("marking first: the rotation followed", oldKrx, h.store.record.krxCapabilityEpoch)
             assertFalse("marking first: the live KRX namespace carries no marker", h.store.record.mayContainKrxData)
-            assertTrue("marking first: the old KRX namespace went to the purge",
-                purged.isNotEmpty() && purged.all { it.pending.krxCapabilityEpoch == oldKrx })
+            retiredCapability(h, oldKrx)
+            settleRetirements(h)
         }
         run {
             val (h, fence, lifetime) = markable()
@@ -5017,6 +4990,8 @@ class PremiumAccessTopicSnapshotTest {
             rotation.complete(Unit); settle()
             assertTrue("rotation first: refused, $answer", answer is GraphDataMarking.Refused)
             assertEquals("rotation first: nothing marked", emptyList<Pair<Boolean, Boolean>>(), h.store.markCalls)
+            retiredCapability(h, krxEpoch)
+            settleRetirements(h)
         }
     }
 

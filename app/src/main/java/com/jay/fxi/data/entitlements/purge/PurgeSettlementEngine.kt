@@ -10,7 +10,7 @@ import com.jay.fxi.data.entitlements.control.ControlRecordRead
 /**
  * Settles purge journal lines against one confirmed snapshot (P3-i step 1, design P3i-1 r1·r2).
  *
- * **Dormant.** The settlement runner is the only production source file that references this engine.
+ * **Dormant.** The settlement runner and its row executor use this engine.
  * The runner has no production entry point. The access-epoch record keeps its typed four-field
  * `completePurges`, which rewrites every remaining line in the old shape, until P3-i step 6b wires
  * settlement together with the writer, restart restore, the real purgers and protected admission.
@@ -51,23 +51,14 @@ internal object PurgeSettlementEngine {
         /** A line this build cannot interpret: kept verbatim, its obligation neither done nor dropped. */
         UNINTERPRETABLE,
 
-        /** An old-shape line the reader widened because it was broken; widening is not permission to clear it. */
+        /** A broken legacy line was widened, or a namespace field contains only whitespace. */
         DAMAGED,
 
-        /**
-         * The line names no owner. Whose data it stands for is unknown, so no target may act on it here; a later
-         * target that can prove its own scope for an unknown owner opens this case.
-         */
+        /** The current owner key is present but cannot identify a namespace to keep. */
         UNKNOWN_OWNER,
 
         /** The line names the live epoch of an axis it covers; a live namespace is not a retired one. */
         LIVE_NAMESPACE,
-
-        /**
-         * An axis the line covers has no recorded epoch, or the record has no current epoch to keep for it, so the
-         * retired namespace cannot be told apart from the live one.
-         */
-        UNCONFIRMED_NAMESPACE,
 
         /** The record's current epochs cannot be read, so no line can be told apart from the live namespace. */
         CURRENT_EPOCH_UNREADABLE
@@ -76,7 +67,7 @@ internal object PurgeSettlementEngine {
     /**
      * One occurrence of a journal line and what may be done with it.
      *
-     * For a worked line, [namespace] carries the line's **own** owner — never the current one: a line whose
+     * For a known retirement, [namespace] carries the line's **own** owner — never the current one: a line whose
      * owner is unknown stays unknown, so a deletion authorised for the signed-in user cannot reach it.
      */
     data class LineWork(
@@ -85,7 +76,8 @@ internal object PurgeSettlementEngine {
         val cause: PurgeCause?,
         val axes: Set<PurgeScope>,
         val namespace: PurgeNamespace?,
-        val hold: Hold?
+        val hold: Hold?,
+        val keepByAxis: Map<PurgeScope, SettlementKeep> = emptyMap()
     )
 
     /** What one axis of one line answered in this run, attributed by the snapshot it was worked from, position and exact text. */
@@ -136,12 +128,16 @@ internal object PurgeSettlementEngine {
         val journal = read.journal as? PurgeControlSnapshotRead.Journal.Present ?: return emptyList()
         val raws = journal.raw.split(LINE_SEPARATOR)
         val values = read.control.original.asMap().entries.associate { it.key.name to it.value }
-        val user = values[USER_EPOCH]
-        val capability = values[CAPABILITY_EPOCH]
-        val epochsReadable = (user == null || user is String) && (capability == null || capability is String) &&
-            raws.size == journal.entries.size
+        val ownerValue = values["owner_uid"]
+        val owner = ownerValue as? String
+        val user = values[USER_EPOCH] as? String
+        val capability = values[CAPABILITY_EPOCH] as? String
+        val ownerUnreadable = ownerValue != null && owner.isNullOrBlank()
+        val epochsReadable = (USER_EPOCH !in values || user != null) &&
+            (CAPABILITY_EPOCH !in values || capability != null) && raws.size == journal.entries.size
         val control = read.control
-        val controlReady = control is ControlRecordRead.Supported && control.schemaVersion == 2
+        val controlReady = control is ControlRecordRead.Supported && control.schemaVersion == 2 &&
+            !control.hasUninterpretable && !control.hasUninterpretableMetadata
         return raws.mapIndexed { index, raw ->
             val entry = journal.entries.getOrNull(index)
             when {
@@ -149,10 +145,21 @@ internal object PurgeSettlementEngine {
                 !controlReady -> held(index, raw, Hold.CONTROL_NOT_READY)
                 entry !is JournalEntry.Owed -> held(index, raw, Hold.UNINTERPRETABLE)
                 damaged(raw) -> held(index, raw, Hold.DAMAGED)
-                entry.pending.ownerUid.isNullOrBlank() -> held(index, raw, Hold.UNKNOWN_OWNER)
-                namesLiveEpoch(entry, user as String?, capability as String?) -> held(index, raw, Hold.LIVE_NAMESPACE)
-                namespaceUnconfirmed(entry, user as String?, capability as String?) ->
-                    held(index, raw, Hold.UNCONFIRMED_NAMESPACE)
+                namesLiveEpoch(entry, user, capability) -> held(index, raw, Hold.LIVE_NAMESPACE)
+                ownerUnreadable -> held(index, raw, Hold.UNKNOWN_OWNER)
+                entry.pending.scopes.any { liveEpoch(it, user, capability).isNullOrBlank() } ->
+                    held(index, raw, Hold.CURRENT_EPOCH_UNREADABLE)
+                entry.pending.ownerUid == null || entry.pending.scopes.any { recordedEpoch(entry, it) == null } -> {
+                    if (user.isNullOrBlank()) {
+                        held(index, raw, Hold.CURRENT_EPOCH_UNREADABLE)
+                    } else {
+                        val keeps = entry.pending.scopes.associateWith { axis ->
+                            SettlementKeep(read, index, raw, entry.cause, axis, owner, user,
+                                if (axis == PurgeScope.CAPABILITY) capability else null)
+                        }
+                        LineWork(index, raw, entry.cause, entry.pending.scopes, null, null, keeps)
+                    }
+                }
                 else -> LineWork(
                     index = index,
                     raw = raw,
@@ -160,8 +167,8 @@ internal object PurgeSettlementEngine {
                     axes = entry.pending.scopes,
                     namespace = PurgeNamespace(
                         ownerUid = entry.pending.ownerUid,
-                        currentUserAccessEpoch = user as String?,
-                        currentKrxCapabilityEpoch = capability as String?,
+                        currentUserAccessEpoch = user,
+                        currentKrxCapabilityEpoch = capability,
                         pending = entry.pending
                     ),
                     hold = null
@@ -235,12 +242,13 @@ internal object PurgeSettlementEngine {
 
     /**
      * An old-shape line the reader could only widen: fewer than four fields, or four whose scope list it does
-     * not fully recognise. A five-field line the reader accepted is well formed; one it could not read is
+     * not fully recognise. Whitespace-only namespace fields are damaged in either shape. A line the codec could not read is
      * already [JournalEntry.Uninterpretable].
      */
     private fun damaged(raw: String): Boolean {
         val fields = raw.split(FIELD_SEPARATOR)
         if (fields.size < 4) return true
+        if (fields.take(3).any { it.isNotEmpty() && it.isBlank() }) return true
         if (fields.size > 4) return false
         val names = fields[3].split(SCOPE_SEPARATOR)
         return names.distinct().size != names.size || names.any { name -> PurgeScope.entries.none { it.name == name } }
@@ -252,11 +260,6 @@ internal object PurgeSettlementEngine {
             recorded != null && recorded == liveEpoch(axis, user, capability)
         }
 
-    private fun namespaceUnconfirmed(entry: JournalEntry.Owed, user: String?, capability: String?): Boolean =
-        entry.pending.scopes.any { axis ->
-            recordedEpoch(entry, axis).isNullOrBlank() || liveEpoch(axis, user, capability).isNullOrBlank()
-        }
-
     private fun recordedEpoch(entry: JournalEntry.Owed, axis: PurgeScope): String? = when (axis) {
         PurgeScope.USER -> entry.pending.userAccessEpoch
         PurgeScope.CAPABILITY -> entry.pending.krxCapabilityEpoch
@@ -266,6 +269,10 @@ internal object PurgeSettlementEngine {
         PurgeScope.USER -> user
         PurgeScope.CAPABILITY -> capability
     }
+
+    /** Compare the confirmed execution premise while the destination owner excludes changes. */
+    internal fun samePremise(source: PurgeControlSnapshotRead, latest: PurgeControlSnapshotRead): Boolean =
+        premiseOf(source.control.original) == premiseOf(latest.control.original)
 
     /** Every value of [preferences] by key name, except the owner's barrier; byte arrays compare by content. */
     private fun premiseOf(preferences: Preferences): Map<String, Any> =

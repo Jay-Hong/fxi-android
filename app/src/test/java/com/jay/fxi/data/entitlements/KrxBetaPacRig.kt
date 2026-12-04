@@ -28,7 +28,8 @@ internal fun krxBetaPac(
     persistenceRetryDelayMillis: Long = 1_000L,
     beforeRecheckSettled: suspend (Long, Long) -> Unit = { _, _ -> },
     onLossReapprovalScheduled: (RefreshIntent, Long) -> Unit = { _, _ -> },
-    beforeRejectionRecheckArmed: suspend () -> Unit = {}
+    beforeRejectionRecheckArmed: suspend () -> Unit = {},
+    restart: AccessRestartCoordinator? = null
 ): KrxBetaPac {
     val check = KrxOnPublicationCheck()
     val sharedSwitch = KrxContestSwitch(true)
@@ -39,7 +40,8 @@ internal fun krxBetaPac(
         beforeRecheckSettled = beforeRecheckSettled,
         onLossReapprovalScheduled = onLossReapprovalScheduled,
         beforeRejectionRecheckArmed = beforeRejectionRecheckArmed,
-        krxContest = sharedSwitch
+        krxContest = sharedSwitch,
+        restart = restart
     )
     coordinator.onAccessPublishedForTest = check
     return KrxBetaPac(coordinator, check, sharedSwitch)

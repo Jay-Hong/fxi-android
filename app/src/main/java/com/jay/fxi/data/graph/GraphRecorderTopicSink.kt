@@ -129,8 +129,23 @@ internal class GraphRecorderTopicSink(
         removed
     }
 
+    fun hasOutsideScopes(selects: (GraphDataScope) -> Boolean): Boolean = synchronized(lock) {
+        queue.any { ownerScope(it.input)?.let(selects) != false } || ledger.keys.any(selects) ||
+            krxLedger.values.any { stamps -> stamps.any {
+                val owner = it.scope.owner
+                owner.userAccessEpoch?.let { epoch -> selects(GraphDataScope(owner.identity.uid, epoch)) } != false
+            } }
+    }
+
     /** Preflight the complete target under its lock; offer and drain retain their original contract. */
-    fun purgeKrxMemory(plan: KrxGraphPurgePlan): KrxGraphPurgeOutcome = synchronized(lock) {
+    fun hasOutsideOriginals(plan: KrxGraphPurgePlan): Boolean {
+        val remainder = projectOriginals(plan, apply = false)
+        return remainder.removed || remainder.unresolved
+    }
+
+    fun purgeKrxMemory(plan: KrxGraphPurgePlan): KrxGraphPurgeOutcome = projectOriginals(plan, apply = true)
+
+    private fun projectOriginals(plan: KrxGraphPurgePlan, apply: Boolean): KrxGraphPurgeOutcome = synchronized(lock) {
         var outcome = KrxGraphPurgeOutcome(false, false)
         val kept = queue.mapNotNull { queued ->
             val projection: KrxGraphInputProjection = projectKrxGraphInput(queued.input, plan)
@@ -149,7 +164,7 @@ internal class GraphRecorderTopicSink(
             outcome += KrxGraphPurgeOutcome(false, plan.unresolvedTopics(topics.keys, owner.uid))
         }
         val units = kept.sumOf { it.units }
-        if (outcome.removed) {
+        if (apply && outcome.removed) {
             queue.clear()
             queue.addAll(kept)
             usedUnits = units

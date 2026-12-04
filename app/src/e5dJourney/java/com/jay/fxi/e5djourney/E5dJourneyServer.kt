@@ -74,7 +74,11 @@ import okio.ByteString
  * upgrade, open, frame in or out (with what `send` returned), close and failure is recorded against its connection number;
  * no frame is dumped and no id token value is ever recorded.
  */
-internal class E5dJourneyServer(private val load: (String) -> ByteArray) : AutoCloseable {
+internal class E5dJourneyServer(
+    private val load: (String) -> ByteArray,
+    /** P3i-6b D1: waits while the upgrade journey holds the request; the ticket it was held under, or null. */
+    private val holdEntitlements: (String) -> Long? = { null }
+) : AutoCloseable {
     private val server = MockWebServer()
     private val json = Json { encodeDefaults = false }
 
@@ -299,10 +303,12 @@ internal class E5dJourneyServer(private val load: (String) -> ByteArray) : AutoC
                 else MockResponse().setResponseCode(response).setBody("{}")
             }
             if (method == "GET" && path == ENTITLEMENTS) {
+                // P3i-6b D1: a held request is answered with the state in force when it is released.
+                val ticket = holdEntitlements("$method $path q=$queryText")
                 // Chosen and recorded under one lock: the line names exactly the state served, in its order with the switches.
                 return E5dJourneyRecord.addWith("http") {
                     val (kind, response) = entitlements(query)
-                    response to "$method $path q=$queryText -> $kind"
+                    response to "$method $path q=$queryText -> $kind${ticket?.let { " ticket=$it" }.orEmpty()}"
                 }
             }
             if (path == ALERT_SETTINGS) {

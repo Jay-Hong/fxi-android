@@ -23,8 +23,7 @@ import org.junit.Test
  * The seam reads the control record and the purge journal through the single owner's transaction with an unchanged
  * Confirm candidate, so a pending read-back barrier is confirmed in the same update, and publishes only the snapshot
  * the owner returned. The result is the P2-M [RestartRead]; it never opens anything. A storage IOException is
- * [RestartRead.Unconfirmed]; any other failure is not swallowed. The dormant restart and settlement
- * runners are the only production source files that reference this seam.
+ * [RestartRead.Unconfirmed]; any other failure is not swallowed. A07 pins the restart coordinator and both runners by source path.
  */
 class PurgeControlConfirmedReadContractTest {
     private val journalKey = stringPreferencesKey("pending_purge_journal")
@@ -102,13 +101,15 @@ class PurgeControlConfirmedReadContractTest {
         }
     }
 
-    @Test fun A07_lock_onlyTheTwoUnconnectedRunnersReferenceTheSeam() {
+    @Test fun A07_confirmedReadOwners() {
         val root = SealSourceTripwire.sourceRoot(File(checkNotNull(System.getProperty("user.dir"))), System.getProperty("fxi.seal.sourceRoot"))
         val base = "main/java/com/jay/fxi/data/entitlements/"
-        val callers = SealSourceTripwire.read(root).filter { (path, text) ->
+        val sources = SealSourceTripwire.read(root)
+        assertTrue("A07 declaration", "class PurgeControlConfirmedRead" in sources.getValue(base + "purge/PurgeControlConfirmedRead.kt"))
+        val callers = sources.filter { (path, text) ->
             path != base + "purge/PurgeControlConfirmedRead.kt" && text.contains("PurgeControlConfirmedRead")
         }.keys
-        assertEquals("A07", setOf(base + "control/ControlRestartRunner.kt", base + "purge/PurgeSettlementRunner.kt"), callers)
+        assertEquals("A07", setOf(base + "AccessRestartCoordinator.kt", base + "control/ControlRestartRunner.kt", base + "purge/PurgeSettlementRunner.kt"), callers)
     }
 
 }

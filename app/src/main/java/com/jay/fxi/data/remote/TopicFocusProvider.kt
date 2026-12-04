@@ -2,7 +2,10 @@ package com.jay.fxi.data.remote
 
 import com.jay.fxi.data.auth.AuthFenceStream
 import com.jay.fxi.data.auth.AuthIdentityFence
+import com.jay.fxi.data.local.DataStoreFreeTabStore
+import com.jay.fxi.data.local.DirectPreferenceWriter
 import com.jay.fxi.data.local.FreeTabStore
+import com.jay.fxi.data.local.freeTabWriters
 import com.jay.fxi.domain.model.FreeTab
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +33,8 @@ internal class TopicFocusProvider(
     private val tabs: FreeTabStore,
     private val setFocus: (AuthIdentityFence, FreeTab) -> Unit
 ) {
+    private val tabWriter = if (tabs is DataStoreFreeTabStore) freeTabWriters else DirectPreferenceWriter
+
     private sealed interface Event {
         data class Fence(val owner: AuthIdentityFence?) : Event
         data class Restored(val owner: AuthIdentityFence, val tab: FreeTab) : Event
@@ -37,7 +42,7 @@ internal class TopicFocusProvider(
     }
 
     private val events = Channel<Event>(Channel.UNLIMITED)
-    private val writes = Channel<Pair<String, FreeTab>>(Channel.UNLIMITED)
+    private val writes = Channel<Pair<AuthIdentityFence, FreeTab>>(Channel.UNLIMITED)
     private var started = false
 
     private val _focus = MutableStateFlow<OwnedTopicFocus?>(null)
@@ -84,16 +89,16 @@ internal class TopicFocusProvider(
                         selected = true
                         setFocus(event.owner, event.tab)
                         _focus.value = OwnedTopicFocus(event.owner, event.tab)
-                        writes.send(event.owner.uid to event.tab)
+                        writes.send(event.owner to event.tab)
                     }
                 }
             }
         }
 
         scope.launch {
-            for ((uid, tab) in writes) {
+            for ((owner, tab) in writes) {
                 try {
-                    tabs.remember(uid, tab)
+                    tabWriter.write(owner) { tabs.remember(owner.uid, tab) }
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     // The focus has already changed; a failed save cannot undo that choice.
@@ -106,6 +111,6 @@ internal class TopicFocusProvider(
     }
 
     fun onTabSelected(owner: AuthIdentityFence, tab: FreeTab) {
-        events.trySend(Event.Selected(owner, tab))
+        if (tabWriter.accepts(owner)) events.trySend(Event.Selected(owner, tab))
     }
 }

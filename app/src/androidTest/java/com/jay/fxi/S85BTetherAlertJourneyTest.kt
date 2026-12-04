@@ -309,7 +309,8 @@ class S85BTetherAlertJourneyTest {
                 { delay(it) }, premium, MutableStateFlow(0L),
                 productionSourceCreate(repository), productionSourceEdit(repository), productionSourceDelete(repository))
             memory = LastSelectedSourceMemory(store, Dispatchers.Main.immediate,
-                CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it }) { }
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it },
+                com.jay.fxi.data.local.DirectPreferenceWriter) { }
             consumer = PremiumTopicConsumer(display, focus, { a1 }, HiddenBithumb(),
                 { o, tab -> focus.value = OwnedTopicFocus(o, tab) }, { }, { _, _ -> }, main)
             owner.onForeground(false)

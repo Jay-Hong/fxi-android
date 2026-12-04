@@ -88,13 +88,13 @@ class RecoverIntentSupplementPrepareEffectsContractTest {
     private val userSource = intent("A", "USER", "u")
     private fun userGood(c: Preferences) = edit(c) {
         it[USER_EPOCH] = userFresh; it[MAY_CONTAIN_PREMIUM] = false
-        it[PURGE_JOURNAL] = "A|u||USER"
+        it[PURGE_JOURNAL] = "A|u||USER|UNKNOWN"
         it[intentKey] = payload(listOf(other))
         it[demandKey] = payload(listOf(request(RefreshIntent.FORCE_PREMIUM)))
     }
     private fun capGood(c: Preferences) = edit(c) {
         it[KRX_EPOCH] = krxFresh; it[MAY_CONTAIN_KRX] = false
-        it[PURGE_JOURNAL] = "A||k|CAPABILITY"
+        it[PURGE_JOURNAL] = "A||k|CAPABILITY|UNKNOWN"
         it[intentKey] = payload(listOf(other))
         it[demandKey] = payload(listOf(request(RefreshIntent.FORCE_ENTITLEMENTS)))
     }
@@ -116,7 +116,7 @@ class RecoverIntentSupplementPrepareEffectsContractTest {
 
     @Test fun E3_departedOwnerAddsNoRequest() {
         val src = intent("B", "CAPABILITY", null); val i = input(src); val x = ids(krx = null); val raw = before(src)
-        val ok = edit(raw) { it[PURGE_JOURNAL] = "B|||CAPABILITY"; it[intentKey] = payload(listOf(other)) }
+        val ok = edit(raw) { it[PURGE_JOURNAL] = "B|||CAPABILITY|UNKNOWN"; it[intentKey] = payload(listOf(other)) }
         assertTrue(atomic("E3_positive"), writer.requiredEffects(i, x, null, read(raw), read(ok)))
         val extra = edit(ok) { it[demandKey] = payload(listOf(request(RefreshIntent.FORCE_ENTITLEMENTS))) }
         assertFalse(read(extra).hasUninterpretable)

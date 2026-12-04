@@ -314,22 +314,33 @@ class AccountDeletionCoordinatorTest {
         assertEquals(1, openings)
     }
 
-    @Test fun missingOrUnconfirmedRequiredObligationsNeverClear() = runBlocking {
+    @Test fun B6_FIVE() = runBlocking {
         val all = DeletionFinalizer.REQUIRED.map { Obligation(it, ObligationState.DONE) }
-        for ((confirmed, withRetirement) in listOf(
-            emptyList<Obligation>() to true,
-            listOf(Obligation("push", ObligationState.DONE), Obligation("all", ObligationState.DONE)) to true,
-            all.map { if (it.name == "push") it.copy(state = ObligationState.FAILED) else it } to true,
-            all + Obligation("push", ObligationState.PENDING) to true,
-            all to false
-        )) {
+        suspend fun clears(answers: List<Obligation>, installed: Boolean = true): Int {
             temp.root.listFiles()?.forEach { it.deleteRecursively() }
-            val h = Harness(obligations = TerminalObligations { confirmed }, withRetirement = withRetirement)
+            val h = Harness(obligations = TerminalObligations { answers }, withRetirement = installed)
             h.open()
+            val points = h.recordPoints()
             coroutineScope { h.coordinator(this).start(owner) }
-            assertEquals(DeletionPhase.FIREBASE_DELETED, checkNotNull(h.record()).phase)
-            assertFalse("sign-out" in h.events)
+            val count = points.count { it == "s106-finalize-entered" }
+            if (count == 0) {
+                assertEquals("B6_FIVE retained", DeletionPhase.FIREBASE_DELETED, checkNotNull(h.record()).phase)
+                assertFalse("B6_FIVE owned sign-out", "sign-out" in h.events)
+            } else assertEquals("B6_FIVE confirmed Empty", DeletionSnapshot.Empty, h.store.read())
+            return count
         }
+        assertEquals("B6_FIVE positive", 1, clears(all))
+        for (item in all) {
+            val others = all - item
+            for ((case, answers) in mapOf(
+                "missing" to others,
+                "pending" to (others + item.copy(state = ObligationState.PENDING)),
+                "failed" to (others + item.copy(state = ObligationState.FAILED)),
+                "unknown" to (others + Obligation("unknown", ObligationState.DONE)),
+                "contradiction" to (all + item.copy(state = ObligationState.FAILED))
+            )) assertEquals("B6_FIVE ${item.name} $case clear", 0, clears(answers))
+        }
+        assertEquals("B6_FIVE absent retirement", 0, clears(all, installed = false))
     }
 
     @Test fun aRetryWhileTheRequestIsInFlightJoinsItInsteadOfSendingAgain() = runBlocking {

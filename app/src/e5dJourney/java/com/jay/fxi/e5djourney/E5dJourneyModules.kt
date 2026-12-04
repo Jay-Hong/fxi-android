@@ -66,6 +66,21 @@ internal object E5dJourneyBindingsModule {
     @Provides
     @GraphWallClock
     fun provideGraphWallClock(): AppClock = SystemAppClock
+
+    /** §4 ⑩: the mark lives in the journey's own store, so it outlives the process and `configure` clears it. */
+    @Provides
+    @Singleton
+    fun provideE5dJourneySettlementHold(@ApplicationContext context: Context): E5dJourneySettlementHold =
+        E5dJourneySettlementHold(
+            marked = { S106Control.prefs(context).getBoolean(S106Control.HOLD_SETTLEMENT, false) },
+            mark = { check(S106Control.prefs(context).edit().putBoolean(S106Control.HOLD_SETTLEMENT, true).commit()) },
+            observe = E5dJourneyUpgrade::pass
+        )
+
+    @Provides
+    fun provideSettlementPassHold(
+        hold: E5dJourneySettlementHold
+    ): com.jay.fxi.data.entitlements.purge.SettlementPassHold = hold
 }
 
 @Module
@@ -75,7 +90,10 @@ internal object E5dJourneyEndpointsModule {
     @Provides
     @Singleton
     fun provideE5dJourneyServer(@ApplicationContext context: Context): E5dJourneyServer =
-        E5dJourneyServer { name -> context.assets.open(name).use { it.readBytes() } }.also { it.start() }
+        E5dJourneyServer(
+            load = { name -> context.assets.open(name).use { it.readBytes() } },
+            holdEntitlements = { request -> E5dJourneyUpgrade.awaitEntitlement(context, request) }
+        ).also { it.start() }
 
     @Provides
     fun provideServerEndpoints(server: E5dJourneyServer): ServerEndpoints = server.endpoints
@@ -99,6 +117,7 @@ internal interface E5dJourneyEntryPoint {
     fun subscriptionManager(): SubscriptionManager
     fun premiumAccessCoordinator(): PremiumAccessCoordinator
     fun lastSelectedBankStore(): DataStoreLastSelectedBankStore
+    fun settlementHold(): E5dJourneySettlementHold
 
     @GraphWallClock
     fun graphWallClock(): AppClock

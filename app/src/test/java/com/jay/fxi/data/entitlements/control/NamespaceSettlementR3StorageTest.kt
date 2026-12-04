@@ -1,5 +1,7 @@
 package com.jay.fxi.data.entitlements.control
 
+import com.jay.fxi.data.entitlements.settleFixtureOccurrences
+
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.datastore.preferences.core.edit
@@ -115,7 +117,8 @@ class NamespaceSettlementR3StorageTest {
         confirmed(o.control.execute(command(o, input()), context), ConfirmedEffect.AppliedThisAttempt)
         val pending = NamespaceSettlementR3Fixtures.addition(o, user.replace("\"u\"", "\"$newUser\""))
         o.storage.before = true; failed(o.control.execute(pending))
-        o.owner.beginRotation(true, false); o.owner.completePurges(o.owner.load().pendingPurges)
+        o.owner.beginRotation(true, false)
+        settleFixtureOccurrences(o.owner)
         assertNull(disk(file)[PURGE_JOURNAL])
         val current = disk(file)[USER_EPOCH]!!
         val add = o.control.execute(NamespaceSettlementR3Fixtures.addition(o, user.replace("\"u\"", "\"$current\"")))

@@ -15,7 +15,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
  * S6-2b0b R13‴ 계약 시험(스위치 켬) — CAP-K15~K23, K25~K28 (`R4c/S6/s6_2b0b/s6_2b0b_contracts.r8.md` 4.2, 보충 A1 r9 3절·7절).
@@ -29,6 +31,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PremiumAccessKrxReapprovalTest {
 
+    @get:Rule val folder = TemporaryFolder()
     private val processJob = SupervisorJob()
     private val backgroundFailures = mutableListOf<Throwable>()
 
@@ -642,13 +645,12 @@ class PremiumAccessKrxReapprovalTest {
 
     /**
      * CAP-K23 :1249 출처: 서명 해제가 착지한 뒤 예외로 끝나 복구 장벽으로 같은 uid를 다시 binding(PAC:1249). CAPABILITY seal이 서명
-     * 해제를 넘어 서도록 KRX epoch가 없는 기록과 Deferred purge를 쓴다(PremiumAccessLossSealTest의 같은 입력). 해제 때 HEAD 재승인.
+     * 해제를 넘어 서도록 KRX epoch가 없는 기록을 쓴다. 착지 확인 뒤 fixture journal을 정산하고 해제 때 HEAD 재승인을 확인한다.
      */
     @Test fun K23_signOutRecoveryRebind_keepsHeadReapproval() = reapprovalTest {
         val h = on()
         h.grantedKrxVisible()
         val starts = h.recordStarts()
-        h.purger.result = PurgeResult.Deferred("retain the unknown journal")
         h.store.record = h.store.record.copy(krxCapabilityEpoch = null)
         h.store.rotationFailures = Int.MAX_VALUE
         h.source.next = { krxFalse }
@@ -666,8 +668,17 @@ class PremiumAccessKrxReapprovalTest {
         val rebound = AuthIdentityFence(KrxHarnessDefaults.OWNER, 2L)
         h.source.identity = EntitlementsIdentity(KrxHarnessDefaults.OWNER, 2L)
         h.source.liveFence = rebound
+        // 장벽 bind가 재승인을 등록하는 시점에는 journal이 아직 남아 있어야 한다. 그 전에 정산하면 seal의 근거가 사라진다.
+        assertEquals("premise: 미정산 journal이 장벽을 붙든다", BarrierStep.CLEANUP_FAILED, h.coordinator.completeRecovery(ticket, rebound).step)
+        assertTrue("premise: sign-out journal survives read-back", h.store.record.pendingPurges.isNotEmpty())
+        h.store.record = settleIdentityFixture(folder.newFolder().resolve("access.preferences_pb"), h.store.record)
         assertEquals("premise: 복구 장벽 binding", BarrierStep.RELEASED, h.coordinator.completeRecovery(ticket, rebound).step)
+        assertTrue("premise: 장벽을 지난 뒤에도 CAPABILITY seal이 남아 있다",
+            TopicAccessBlock.EXPLICIT_SEAL in h.coordinator.accessSnapshot.facts.capabilityBlocks)
 
+        // 이 harness에는 정산 소유자가 없어서 운영의 seal 정산 명령(재시작 조정자의 SettleSeal)이 돌지 않는다. journal을 정산한
+        // 뒤에는 회전이 이 seal을 풀 근거(축에 epoch 없음, 또는 epoch 없는 행)가 남지 않으므로 같은 근거를 fixture로 만든다.
+        h.store.record = h.store.record.copy(krxCapabilityEpoch = null)
         val from = starts.size
         h.store.rotationFailures = 0
         h.source.next = { active }

@@ -145,7 +145,7 @@ class RecoverIntentDescriptorContractTest {
         assertTrue(retry("P3_confirmed"), confirmed is ControlStoreResult.Confirmed)
         val after = disk(file)
         assertEquals(retry("P3_noSecondEffect"), landed[demandKey], after[demandKey])
-        assertEquals(retry("P3_journalOnce"), "A||k|CAPABILITY", after[PURGE_JOURNAL])
+        assertEquals(retry("P3_journalOnce"), "A||k|CAPABILITY|UNKNOWN", after[PURGE_JOURNAL])
         assertEquals(retry("P3_noReissue"), 22L, checkNotNull(orders.issue(bindingStart = 1)).previous)
     }
 

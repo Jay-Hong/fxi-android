@@ -20,7 +20,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
  * S1r-2a: a re-check requirement outlives the query and the timer that were carrying it.
@@ -31,6 +33,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PremiumAccessRecheckDemandTest {
 
+    @get:Rule val folder = TemporaryFolder()
     private val processJob = SupervisorJob()
 
     private class Store : AccessEpochStore {
@@ -90,13 +93,11 @@ class PremiumAccessRecheckDemandTest {
     }
 
     private class Purger : UserScopePurger, CapabilityScopePurger {
-        var throwing: Throwable? = null
-        private fun run(): PurgeResult = throwing?.let { throw it } ?: PurgeResult.Completed
-        override suspend fun purgeUserScope(namespace: PurgeNamespace) = run()
-        override suspend fun purgeCapabilityScope(namespace: PurgeNamespace) = run()
+        override suspend fun purgeUserScope(namespace: PurgeNamespace) = PurgeResult.Completed
+        override suspend fun purgeCapabilityScope(namespace: PurgeNamespace) = PurgeResult.Completed
     }
 
-    private class Harness(val store: Store, val source: Source, val purger: Purger, val coordinator: PremiumAccessCoordinator)
+    private class Harness(val store: Store, val source: Source, val coordinator: PremiumAccessCoordinator)
 
     private fun TestScope.build(
         clock: RecheckClock? = null,
@@ -119,7 +120,7 @@ class PremiumAccessRecheckDemandTest {
             beforeRecheckSettled = beforeSettled,
             orders = orders
         )
-        return Harness(store, source, purger, coordinator)
+        return Harness(store, source, coordinator)
     }
 
     /** Bound to [OWNER] and confirmed premium, with nothing scheduled. */
@@ -462,24 +463,33 @@ class PremiumAccessRecheckDemandTest {
         assertTrue("the owed premium re-check ran", h.freshFetches() > fresh)
     }
 
+    private suspend fun Harness.holdStartupObservation(): IdentityStep.AwaitPersistence {
+        store.record = store.record.copy(
+            pendingPurges = listOf(PendingPurge(OWNER, "older-user-epoch", null, setOf(PurgeScope.USER)))
+        )
+        store.beforeLoad = {
+            store.beforeLoad = {}
+            throw IOException("startup settlement observation")
+        }
+        val held = coordinator.resumeStartupPurge().heldByPersistence()
+        assertEquals("older-user-epoch", store.record.pendingPurges.single().userAccessEpoch)
+        return held
+    }
+
     @Test
     fun aHoldThatClosesAdmission_leavesTheDemand_andItsResolutionArmsIt() = demandTest {
         val h = confirmed()
         h.source.next = { EntitlementsOutcome.Pending(krxVisible = true, retryAfterSeconds = 60) }
         h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
         val fresh = h.freshFetches()
-        h.store.record = h.store.record.copy(
-            pendingPurges = listOf(PendingPurge(OWNER, "older-user-epoch", null, setOf(PurgeScope.USER)))
-        )
-        h.purger.throwing = IOException("purge")
-        val held = h.coordinator.resumeStartupPurge().heldByPersistence()
+        val held = h.holdStartupObservation()
 
         h.source.next = { EntitlementsOutcome.StableActive(krxVisible = true) }
         advanceTimeBy(60_000)
         runCurrent()
         assertEquals("nothing asked while the hold stands", fresh, h.freshFetches())
 
-        h.purger.throwing = null
+        h.store.record = settleIdentityFixture(folder.newFolder().resolve("access.preferences_pb"), h.store.record)
         advanceTimeBy((checkNotNull(held.nextAttemptAt) - testScheduler.currentTime).coerceAtLeast(0))
         h.coordinator.resumePersistence(held.id).applied()
         settle()
@@ -763,13 +773,9 @@ class PremiumAccessRecheckDemandTest {
     fun reopeningAdmissionWithoutADemand_asksNothing() = demandTest {
         val h = confirmed()
         val total = h.source.fetches.size
-        h.store.record = h.store.record.copy(
-            pendingPurges = listOf(PendingPurge(OWNER, "older-user-epoch", null, setOf(PurgeScope.USER)))
-        )
-        h.purger.throwing = IOException("purge")
-        val held = h.coordinator.resumeStartupPurge().heldByPersistence()
+        val held = h.holdStartupObservation()
 
-        h.purger.throwing = null
+        h.store.record = settleIdentityFixture(folder.newFolder().resolve("access.preferences_pb"), h.store.record)
         advanceTimeBy((checkNotNull(held.nextAttemptAt) - testScheduler.currentTime).coerceAtLeast(0L))
         h.coordinator.resumePersistence(held.id).applied()
         settle()
@@ -1054,17 +1060,13 @@ class PremiumAccessRecheckDemandTest {
         val orders = AccessOrderSequence()
         val h = stoppedWithAFlooredDemand(orders)
         val fetches = h.source.fetches.size
-        h.store.record = h.store.record.copy(
-            pendingPurges = listOf(PendingPurge(OWNER, "older-user-epoch", null, setOf(PurgeScope.USER)))
-        )
-        h.purger.throwing = IOException("purge")
-        val held = h.coordinator.resumeStartupPurge().heldByPersistence()
+        val held = h.holdStartupObservation()
 
         h.coordinator.onCredentialRecovered(orders.recovery())
         runCurrent()
         assertTrue(h.diagnostics().authStopped)
 
-        h.purger.throwing = null
+        h.store.record = settleIdentityFixture(folder.newFolder().resolve("access.preferences_pb"), h.store.record)
         advanceTimeBy((checkNotNull(held.nextAttemptAt) - testScheduler.currentTime).coerceAtLeast(0))
         h.coordinator.resumePersistence(held.id).applied()
         settle()

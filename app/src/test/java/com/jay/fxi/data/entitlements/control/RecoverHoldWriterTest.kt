@@ -433,7 +433,7 @@ class RecoverHoldWriterTest {
         val result=controlTestTimeout("exact journal writer") { s.control.execute(c,F.context(i)) }
         assertTrue(F.atomic("RH_journalExact"),result is ControlStoreResult.Confirmed)
         val after=disk(file)
-        assertEquals(F.atomic("RH_journalExact"),"A||k|CAPABILITY",after[PURGE_JOURNAL])
+        assertEquals(F.atomic("RH_journalExact"),"A||k|CAPABILITY\nA||k|CAPABILITY|CAPABILITY_REVOKE",after[PURGE_JOURNAL])
         assertTrue(F.atomic("RH_journalExact"),F.read(after).locations("h").isEmpty())
         assertNotNull(F.atomic("RH_journalExact"),demand(F.row(after,ControlKind.DEMAND,plan(c).ids.requestId)))
         }
@@ -449,7 +449,7 @@ class RecoverHoldWriterTest {
         val result=controlTestTimeout("exact journal writer") { s.control.execute(c,F.context(i)) }
         assertTrue(F.atomic("RH_journalBroad"),result is ControlStoreResult.Confirmed)
         val after=disk(file)
-        assertEquals(F.atomic("RH_journalBroad"),"A|u|k|CAPABILITY,USER\nA||k|CAPABILITY",after[PURGE_JOURNAL])
+        assertEquals(F.atomic("RH_journalBroad"),"A|u|k|CAPABILITY,USER\nA||k|CAPABILITY|CAPABILITY_REVOKE",after[PURGE_JOURNAL])
         assertTrue(F.atomic("RH_journalBroad"),F.read(after).locations("h").isEmpty())
         assertNotNull(F.atomic("RH_journalBroad"),demand(F.row(after,ControlKind.DEMAND,plan(c).ids.requestId)))
         }
@@ -968,7 +968,7 @@ class RecoverHoldWriterTest {
         val expected = before.toMutablePreferences().apply {
             if (both) { this[USER_EPOCH]=ids.epochs.user!!; this[MAY_CONTAIN_PREMIUM]=false }
             this[KRX_EPOCH]=ids.epochs.capability!!; this[MAY_CONTAIN_KRX]=false
-            this[PURGE_JOURNAL]=if (both) "A|u||USER\nA||k|CAPABILITY" else "A||k|CAPABILITY"
+            this[PURGE_JOURNAL]=if (both) "A|u||USER|PREMIUM_REVOKE\nA||k|CAPABILITY|PREMIUM_REVOKE" else "A||k|CAPABILITY|CAPABILITY_REVOKE"
             this[ControlRecordKeys.payload(ControlKind.HOLD)]="[]"
             this[ControlRecordKeys.payload(ControlKind.DEMAND)] = F.payload(listOf(F.request(),F.request("other","B",RefreshIntent.FORCE_PREMIUM),request) + if (both) emptyList() else listOf(newGuard))
             this[ControlLifecycleEvidenceFixtures.evidenceKey]="["+ControlLifecycleEvidenceFixtures.wire("RECOVER_HOLD",targets,c.id,c.ownerTrackingLifetimeId.value)+"]"

@@ -1,5 +1,7 @@
 package com.jay.fxi.data.entitlements.control
 
+import com.jay.fxi.data.entitlements.settleFixtureOccurrences
+
 import androidx.datastore.preferences.core.Preferences
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.USER_EPOCH
 import com.jay.fxi.data.entitlements.PurgeScope
@@ -183,7 +185,7 @@ class RetirementHandoffContractTest : CurrentNullOwnerBase() {
     private suspend fun purged(): ControlRecordRead.Supported {
         val pending = controlTestTimeout("load") { o.owner.load() }.pendingPurges
         assertEquals("fixture: the one shared null-epoch purge", 1, pending.size)
-        controlTestTimeout("complete purge") { o.owner.completePurges(pending) }
+        controlTestTimeout("complete purge") { settleFixtureOccurrences(o.owner) }
         return N0.read(o.raw())
     }
     private fun completedAll(st: Settled, latest: ControlRecordRead) = assessG05(st.c, st.a1, CompletionHandoff(st.a1.commandBinding,

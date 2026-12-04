@@ -17,12 +17,16 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -48,6 +52,13 @@ internal data class TopicLastKnownOwner(val uid: String, val userAccessEpoch: St
 /** One JSON string per `(uid, userAccessEpoch, kind)` preferences key. */
 internal enum class TopicLastKnownKind { FX_USD, FX_JPY, FX_EUR, TETHER, DXY }
 
+internal data class TopicLastKnownRetirement(
+    val removedPending: Int,
+    val removedDisk: Int,
+    val remainingPending: Boolean,
+    val remainingDisk: Boolean
+)
+
 internal fun interface TopicLastKnownClock {
     fun elapsedRealtimeMillis(): Long
 }
@@ -59,6 +70,10 @@ private data class StoredTopicQuote(val source: String, val asset: String, val r
 private data class StoredDollarIndex(val rate: Double, val at: String, val source: String)
 
 private val lastKnownJson = Json { ignoreUnknownKeys = true }
+private val lastKnownKeyPattern = Regex(
+    "(topic_last_known_(?:[0-9a-f]{2})+_(?:[0-9a-f]{2})+)_(" +
+        TopicLastKnownKind.entries.joinToString("|") { it.name } + ")"
+)
 
 /**
  * S3-R2 storage boundary. A caller must obtain a fresh server premium approval before [restore].
@@ -91,18 +106,20 @@ internal class TopicLastKnownStore internal constructor(
     private val pending = mutableMapOf<OwnerKind, PendingWrite>()
     private val retiredNamespaces = mutableSetOf<String>()
     private val keptEpochByUid = mutableMapOf<String, String?>()
-    private var activeNamespace: String? = null
+    private val seenNamespaces = mutableSetOf<String>()
 
     /** Called under [stateLock]; a purge fences even epochs with no key yet. */
     private fun isRetired(owner: TopicLastKnownOwner, namespace: String): Boolean =
         namespace in retiredNamespaces ||
-            (keptEpochByUid.containsKey(owner.uid) && keptEpochByUid[owner.uid] != owner.userAccessEpoch) ||
-            (activeNamespace != null && activeNamespace != namespace)
+            (keptEpochByUid.containsKey(owner.uid) && keptEpochByUid[owner.uid] != owner.userAccessEpoch)
 
     /** Empty [TopicRates] when absent; invalid entries must never become a display seed. */
     suspend fun restore(owner: TopicLastKnownOwner): TopicRates {
         val namespace = namespace(owner)
-        if (synchronized(stateLock) { isRetired(owner, namespace) }) return TopicRates()
+        synchronized(stateLock) {
+            if (isRetired(owner, namespace)) return TopicRates()
+            seenNamespaces += namespace
+        }
 
         val preferences = dataStore.data.first()
         val quotes = mutableListOf<TopicQuote>()
@@ -149,6 +166,7 @@ internal class TopicLastKnownStore internal constructor(
         }
         synchronized(stateLock) {
             if (isRetired(owner, namespace)) return
+            seenNamespaces += namespace
             val deadline = clock.elapsedRealtimeMillis() + throttleMillis
             values.forEach { (kind, json) ->
                 val target = OwnerKind(owner, kind)
@@ -163,32 +181,58 @@ internal class TopicLastKnownStore internal constructor(
         }
     }
 
-    /** Remove all retired user namespaces and fence their pending writes before reporting success. */
-    suspend fun purgeAllExcept(current: TopicLastKnownOwner) {
-        writeMutex.withLock {
-            val keep = namespace(current)
-            synchronized(stateLock) {
-                activeNamespace?.takeIf { it != keep }?.let(retiredNamespaces::add)
-                pending.keys.filter { namespace(it.owner) != keep }.forEach {
-                    retiredNamespaces += namespace(it.owner)
-                    pending.remove(it)
-                }
-                activeNamespace = keep
-            }
+    /**
+     * Fences concrete lifetimes observed by ingress or on disk. A new authorized epoch may use
+     * this store afterward. The caller excludes new authority while the sweep is in progress.
+     * A null result means a confirmation failed, possibly after the pending fence was installed.
+     */
+    suspend fun purgeAllExcept(
+        current: TopicLastKnownOwner?,
+        confirm: suspend () -> Boolean = { true }
+    ): TopicLastKnownRetirement? = writeMutex.withLock {
+        val keep = current?.let(::namespace)
+        if (!confirm()) return@withLock null
+        val removedPending = synchronized(stateLock) {
+            val retired = pending.keys.filter { namespace(it.owner) != keep }
+            val seen = seenNamespaces.filter { it != keep }
+            retiredNamespaces += seen
+            seenNamespaces.removeAll(seen.toSet())
+            retired.forEach { pending.remove(it) }
+            retired.size
+        }
+
+        var removedDisk = 0
+        var confirmed = false
+        val caller = currentCoroutineContext()
+        // An accepted edit can outlive a cancelled await. Hold the sweep mutex until its answer.
+        withContext(NonCancellable) {
             dataStore.edit { preferences ->
-                val prefix = "topic_last_known_"
-                val keepPrefix = "${keep}_"
-                preferences.asMap().keys.map { it.name }
-                    .filter { it.startsWith(prefix) && !it.startsWith(keepPrefix) }
-                    .forEach { name ->
-                        TopicLastKnownKind.entries.firstOrNull { name.endsWith("_${it.name}") }?.let { kind ->
-                            synchronized(stateLock) {
-                                retiredNamespaces += name.removeSuffix("_${kind.name}")
-                            }
-                        }
-                        preferences.remove(stringPreferencesKey(name))
-                    }
+                val retired = outsideKeys(preferences, keep)
+                caller.ensureActive()
+                confirmed = confirm()
+                caller.ensureActive()
+                if (confirmed) {
+                    synchronized(stateLock) { retiredNamespaces += retired.values }
+                    retired.keys.forEach { preferences.remove(stringPreferencesKey(it)) }
+                    removedDisk = retired.size
+                }
             }
+        }
+        caller.ensureActive()
+        if (!confirmed) return@withLock null
+        val remainingDisk = outsideKeys(dataStore.data.first(), keep).isNotEmpty()
+        val remainingPending = synchronized(stateLock) { pending.keys.any { namespace(it.owner) != keep } }
+        TopicLastKnownRetirement(removedPending, removedDisk, remainingPending, remainingDisk)
+    }
+
+    private fun outsideKeys(preferences: Preferences, keep: String?): Map<String, String> = buildMap {
+        for ((key, value) in preferences.asMap()) {
+            val name = key.name
+            val match = lastKnownKeyPattern.matchEntire(name)
+                ?: error("Unclassified topic last-known key")
+            check(value is String) { "Unreadable topic last-known key" }
+            val namespace = match.groupValues[1]
+            if (namespace != keep) put(name, namespace)
         }
     }
 
@@ -243,8 +287,7 @@ internal class TopicLastKnownStore internal constructor(
         writeMutex.withLock {
             val value = synchronized(stateLock) {
                 val namespace = namespace(target.owner)
-                // purgeUser drops a retired epoch's pending write under stateLock, so the keep rule never reaches here.
-                if (namespace in retiredNamespaces || (activeNamespace != null && activeNamespace != namespace)) {
+                if (isRetired(target.owner, namespace)) {
                     pending.remove(target)
                     null
                 } else {

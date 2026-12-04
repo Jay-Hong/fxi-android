@@ -6,6 +6,8 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.jay.fxi.data.auth.AuthFenceStream
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthTokenProvider
+import com.jay.fxi.data.entitlements.purge.SettlementGraphOwners
+import com.jay.fxi.data.entitlements.purge.SettlementOwner
 import com.jay.fxi.data.graph.AppProcessGraphBuilder
 import com.jay.fxi.data.graph.GraphRuntimeAssembly
 import com.jay.fxi.data.graph.KrxGraphIngress
@@ -20,10 +22,12 @@ import com.jay.fxi.data.network.NetworkMonitor
 import com.jay.fxi.ui.premium.PremiumTopicConsumer
 import com.jay.fxi.ui.premium.graph.GraphScreenHost
 import com.jay.fxi.ui.premium.graph.GraphV2ScreenStateHolder
+import kotlin.coroutines.ContinuationInterceptor
 import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -178,6 +182,20 @@ internal class TopicRuntimeOwner internal constructor(
         fences.observe { main.launch { installed.onIdentityChanged() } }
     }
 
+    private val mainDispatcher: CoroutineDispatcher
+        get() = checkNotNull(main.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher)
+
+    internal suspend fun settlementSession(): SettlementOwner<TopicSessionCoordinator> = withContext(mainDispatcher) {
+        graphStartup?.settlementSession() ?: SettlementOwner.Unconfirmed
+    }
+
+    internal suspend fun settlementGraph(): SettlementOwner<SettlementGraphOwners> {
+        val dispatcher = mainDispatcher
+        return withContext(dispatcher) {
+            graphStartup?.settlementGraph(dispatcher) ?: SettlementOwner.Unconfirmed
+        }
+    }
+
     /** The rate cache cutover's check: returns only after [start] completed, and throws [IllegalStateException] otherwise. */
     fun requireReady() {
         check(ready) { "Topic runtime and consumer are not ready" }
@@ -247,6 +265,7 @@ private class ProcessGraphStartup(
     private var abandoned = false
     // S7-c F1: written once on Main when the graph is installed; nothing after that write gives the graph up.
     @Volatile private var installedAssembly: GraphRuntimeAssembly? = null
+    private var settlementOwners: SettlementGraphOwners? = null
 
     val sink: TopicGraphSink get() = assembly?.sink ?: DormantTopicGraphSink
     val grants: TopicGrantSink? get() = assembly?.fences
@@ -254,6 +273,19 @@ private class ProcessGraphStartup(
 
     /** S7-c F1: the installed graph's bridge fence, read fresh; null before installation and for good after a give-up. */
     fun installedFence(): TopicSessionFence? = installedAssembly?.fences?.current?.invoke()
+
+    fun settlementSession(): SettlementOwner<TopicSessionCoordinator> =
+        runtime?.let { SettlementOwner.Installed(it.ownedSession) } ?: SettlementOwner.Unconfirmed
+
+    fun settlementGraph(dispatcher: CoroutineDispatcher): SettlementOwner<SettlementGraphOwners> {
+        // A builder that throws has cleaned up after itself, and the give-up closes creation: nothing of the graph exists.
+        if (builder == null || (abandoned && assembly == null && starter == null)) return SettlementOwner.ClosedAndAbsent
+        val installed = installedAssembly ?: return SettlementOwner.Unconfirmed
+        val owners = settlementOwners ?: SettlementGraphOwners(
+            installed, checkNotNull(graphHost.value)::retirementHolders, dispatcher
+        ).also { settlementOwners = it }
+        return SettlementOwner.Installed(owners)
+    }
 
     fun assemble() = guard {
         val built = builder?.build(permit, seed, { starter?.timeEventTarget?.invoke() }, checkNotNull(main.coroutineContext[Job]))

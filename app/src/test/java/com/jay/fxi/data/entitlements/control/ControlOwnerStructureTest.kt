@@ -60,6 +60,23 @@ class ControlOwnerStructureTest {
 
     companion object {
         private val expectedReferences = mapOf(
+            "main/java/com/jay/fxi/data/entitlements/DeletionAuthorizationSource.kt" to listOf(
+                "val uid = fields[DataStoreAccessEpochStore.OWNER_UID]",
+                "val user = fields[DataStoreAccessEpochStore.USER_EPOCH] as? String",
+                "val capability = fields[DataStoreAccessEpochStore.KRX_EPOCH] as? String",
+            ),
+            "main/java/com/jay/fxi/data/entitlements/DeletionSettlementOwner.kt" to listOf(
+                "private val owner: DataStoreAccessEpochStore,",
+                "candidate[DataStoreAccessEpochStore.USER_EPOCH] = plan.after.user",
+                "candidate[DataStoreAccessEpochStore.KRX_EPOCH] = plan.after.capability",
+                "for (key in listOf(DataStoreAccessEpochStore.MAY_CONTAIN_PREMIUM, DataStoreAccessEpochStore.MAY_CONTAIN_KRX)) {",
+                "val key = DataStoreAccessEpochStore.PURGE_JOURNAL",
+            ),
+            "main/java/com/jay/fxi/data/entitlements/AccessRestartCoordinator.kt" to listOf(
+                "private val owner: DataStoreAccessEpochStore,",
+                "val before = FenceV1(raw[DataStoreAccessEpochStore.OWNER_UID], raw[DataStoreAccessEpochStore.USER_EPOCH],",
+                "raw[DataStoreAccessEpochStore.KRX_EPOCH])",
+            ),
             "main/java/com/jay/fxi/data/entitlements/DataStoreAccessEpochStore.kt" to listOf(
                 "private val Context.accessEpochDataStore: DataStore<Preferences> by preferencesDataStore(",
                 "DataStoreAccessEpochStore.recoveryPreferences(ids)",
@@ -173,7 +190,6 @@ class ControlOwnerStructureTest {
             "main/java/com/jay/fxi/data/entitlements/control/NamespaceSettlementTransition.kt" to listOf(
                 "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.ENTRY_SEPARATOR",
                 "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.FIELD_SEPARATOR",
-                "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.SCOPE_SEPARATOR",
                 "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.KRX_EPOCH",
                 "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.MAY_CONTAIN_KRX",
                 "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.MAY_CONTAIN_PREMIUM",
@@ -217,12 +233,18 @@ class ControlOwnerStructureTest {
                 "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.encode",
             ),
             "main/java/com/jay/fxi/data/entitlements/purge/PurgeJournalCodec.kt" to listOf(
-                "* `DataStoreAccessEpochStore` keeps its own four-field decoder, which turns any line that is not",
                 "* unreadable line, which widens, and not an empty journal. `DataStoreAccessEpochStore` draws",
             ),
             "main/java/com/jay/fxi/di/EntitlementsModule.kt" to listOf(
                 "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore",
                 "fun provideAccessEpochStore(store: DataStoreAccessEpochStore): AccessEpochStore = store",
+            ),
+            // P3i-6b: the settlement binding hands the one store to the keep port, the purge port and the restart coordinator.
+            "main/java/com/jay/fxi/di/SettlementModule.kt" to listOf(
+                "import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore",
+                "access: DataStoreAccessEpochStore",
+                "access: DataStoreAccessEpochStore,",
+                "access: DataStoreAccessEpochStore,",
             ),
         )
     }

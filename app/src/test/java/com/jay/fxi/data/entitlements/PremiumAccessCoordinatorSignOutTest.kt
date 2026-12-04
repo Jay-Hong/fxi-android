@@ -3,7 +3,10 @@ package com.jay.fxi.data.entitlements
 import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.domain.model.TopicRejectionReason
+import java.io.File
 import java.io.IOException
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +37,13 @@ import org.junit.Test
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PremiumAccessCoordinatorSignOutTest {
+    @get:Rule val settlementFiles = TemporaryFolder()
+    private suspend fun settle(h: Harness) {
+        val record = h.store.record
+        if (record.pendingPurges.isNotEmpty())
+            h.store.record = settleIdentityFixture(File(settlementFiles.root, "identity-${java.util.UUID.randomUUID()}.preferences_pb"), record)
+    }
+
 
     private val processJob = SupervisorJob()
 
@@ -113,7 +123,6 @@ class PremiumAccessCoordinatorSignOutTest {
 
     private class Purger(var result: PurgeResult = PurgeResult.Deferred("unimplemented")) :
         UserScopePurger, CapabilityScopePurger {
-        var beforeAnswer: () -> Unit = {}
         var purges = 0
         /** Thrown instead of answering, while set. */
         var throwing: Exception? = null
@@ -126,7 +135,7 @@ class PremiumAccessCoordinatorSignOutTest {
             requestedNamespaces += scope to namespace
             purges += 1
             throwing?.let { throw it }
-            return result.also { beforeAnswer() }
+            return result
         }
     }
 
@@ -385,14 +394,16 @@ class PremiumAccessCoordinatorSignOutTest {
     fun theAttemptsOwnEndRotatesAndFinishesIt() = runTest {
         val h = harness()
         h.coordinator.onIdentityChanged(a7)
-        assertTrue(h.coordinator.prepareSignOut(a7) is SignOutStart.Armed)
+        val ticket = (h.coordinator.prepareSignOut(a7) as SignOutStart.Armed).ticket
         h.setLive(null)
 
         h.coordinator.onSignedOut(a7).applied("로그아웃")
 
         assertEquals(1, h.store.signOuts)
         assertNull(h.store.record.teardownOwedFor)
-        // Finished: judged afresh, and nobody is signed in to sign out.
+        assertEquals(SignOutStart.Joined(ticket), h.coordinator.prepareSignOut(a7))
+        settle(h)
+        assertEquals(BarrierStep.RELEASED, h.coordinator.completeRecovery(ticket, null).step)
         assertEquals(SignOutStart.Stale, h.coordinator.prepareSignOut(a7))
     }
 
@@ -414,7 +425,7 @@ class PremiumAccessCoordinatorSignOutTest {
         h.coordinator.onIdentityChanged(a7)
         val armed = h.coordinator.prepareSignOut(a7) as SignOutStart.Armed
         h.setLive(null)
-        h.purger.beforeAnswer = { h.setLive(a8) }
+        h.store.afterLoad = { if (h.store.record.ownerUid == null) h.setLive(a8) }
 
         h.coordinator.onSignedOut(a7).applied("로그아웃")
 
@@ -428,7 +439,7 @@ class PremiumAccessCoordinatorSignOutTest {
         h.coordinator.onIdentityChanged(a7)
         val armed = h.coordinator.prepareSignOut(a7) as SignOutStart.Armed
         h.setLive(a8)
-        h.purger.beforeAnswer = { h.setLive(null) }
+        h.store.afterLoad = { if (h.store.record.ownerUid == null) h.setLive(null) }
 
         h.coordinator.onSignedOut(a7).applied("로그아웃")
 
@@ -543,6 +554,8 @@ class PremiumAccessCoordinatorSignOutTest {
         assertTrue(h.store.record.pendingPurges.any { it.userAccessEpoch == epochBefore })
         assertEquals(EditResolution.RESOLVED, h.coordinator.resolvePendingEdit(ticket))
         h.coordinator.onIdentityChanged(a8).applied()
+        assertTrue(h.store.record.pendingPurges.any { it.userAccessEpoch == epochBefore })
+        settle(h)
         assertFalse(h.store.record.pendingPurges.any { it.userAccessEpoch == epochBefore })
     }
 
@@ -558,7 +571,9 @@ class PremiumAccessCoordinatorSignOutTest {
         h.coordinator.onSignedOut(a7).applied("로그아웃")
 
         assertEquals("착지한 종료를 다시 회전했다", 1, h.store.signOuts)
-        // Finished: judged afresh, and nobody is signed in to sign out.
+        assertEquals(SignOutStart.Joined(ticket), h.coordinator.prepareSignOut(a7))
+        settle(h)
+        assertEquals(BarrierStep.RELEASED, h.coordinator.completeRecovery(ticket, null).step)
         assertEquals(SignOutStart.Stale, h.coordinator.prepareSignOut(a7))
         // The retry consumed what it was holding: the next event is an ordinary one.
         h.setLive(b3)
@@ -578,6 +593,9 @@ class PremiumAccessCoordinatorSignOutTest {
         h.coordinator.onSignedOut(a7).applied("로그아웃")
 
         assertEquals(journal + 1, h.store.record.pendingPurges.size)
+        assertEquals(SignOutStart.Joined(ticket), h.coordinator.prepareSignOut(a7))
+        settle(h)
+        assertEquals(BarrierStep.RELEASED, h.coordinator.completeRecovery(ticket, null).step)
         assertEquals(SignOutStart.Stale, h.coordinator.prepareSignOut(a7))
     }
 
@@ -691,9 +709,9 @@ class PremiumAccessCoordinatorSignOutTest {
     fun withNoAttemptOpenAFailedCleanupIsHeldRatherThanThrown() = runTest {
         val h = harness()
         h.coordinator.onIdentityChanged(a7).applied()
-        h.purger.throwing = IOException("purge")
+        h.store.afterBind = { h.store.loadsFail = true }
 
-        // Another uid's bind journals a7's namespace, so its cleanup reaches the purger.
+        // The bind lands before the observation that schedules its cleanup.
         val step = runCatching { h.coordinator.onIdentityChanged(b3) }
         assertTrue("시도가 없을 때의 정리 실패가 그대로 던져졌다: $step", step.isSuccess)
         step.getOrThrow().heldByPersistence("시도 없는 정리 실패")
@@ -1042,6 +1060,7 @@ class PremiumAccessCoordinatorSignOutTest {
         h.coordinator.onSignedOut(a7).applied("로그아웃")
         h.setLive(null)
 
+        settle(h)
         val outcome = h.coordinator.completeRecovery(ticket, null)
 
         assertEquals(BarrierStep.RELEASED, outcome.step)
@@ -1065,6 +1084,8 @@ class PremiumAccessCoordinatorSignOutTest {
         assertEquals(BarrierStep.CLEANUP_FAILED, h.coordinator.completeRecovery(ticket, null).step)
         h.purger.throwing = null
         h.purger.result = PurgeResult.Deferred("later")
+        assertEquals(BarrierStep.CLEANUP_FAILED, h.coordinator.completeRecovery(ticket, null).step)
+        settle(h)
         assertEquals(BarrierStep.RELEASED, h.coordinator.completeRecovery(ticket, null).step)
 
         assertEquals("정리 재시도가 종료를 다시 회전했다", 1, h.store.signOuts)
@@ -1159,7 +1180,8 @@ class PremiumAccessCoordinatorSignOutTest {
         h.setLive(a8)
         h.coordinator.onSignedOut(a7).applied("로그아웃")
         h.setLive(null)
-        h.purger.beforeAnswer = { h.setLive(b3) }
+        settle(h)
+        h.store.afterLoad = { h.setLive(b3) }
 
         assertEquals(BarrierStep.RECAPTURE, h.coordinator.completeRecovery(ticket, null).step)
         assertEquals(SignOutStart.Joined(ticket), h.coordinator.prepareSignOut(a7))
@@ -1364,18 +1386,14 @@ class PremiumAccessCoordinatorSignOutTest {
         val h = harness()
         h.coordinator.onIdentityChanged(a7).applied()
         h.setLive(b3)
-        h.purger.throwing = IOException("purge")
-
-        // Another uid's bind journals a7's namespace, so its cleanup reaches the purger.
-        val held = h.coordinator.onIdentityChanged(b3).heldByPersistence("실패한 정리")
+        h.coordinator.onIdentityChanged(b3).applied()
         val binds = h.store.binds
-        assertEquals("묶기가 기록에 닿아야 이 시험이 성립한다", "user-b", h.store.record.ownerUid)
-
-        h.purger.throwing = null
-        resumeWhenDue(h, held).applied("정리만 남은 회차")
-
-        assertEquals("정리 재개가 쓰기를 다시 실행했다", binds, h.store.binds)
-        assertTrue("정리가 실제로 돌지 않았다", h.purger.purges > 0)
+        assertEquals("user-b", h.store.record.ownerUid)
+        assertEquals("user-a", h.store.record.pendingPurges.single().ownerUid)
+        settle(h)
+        h.coordinator.resumePendingPurges()
+        assertEquals("settlement repeated the bind", binds, h.store.binds)
+        assertTrue(h.store.record.pendingPurges.isEmpty())
     }
 
     /** The budget is finite, and running out is a different fact from being undecidable. */
@@ -1570,7 +1588,7 @@ class PremiumAccessCoordinatorSignOutTest {
 
         assertNull("시작 purge 는 아무것도 묶지 않는다", completion.completed)
         assertNull("뒤따르는 질의도 없다", completion.queryGeneration)
-        assertEquals(1, h.purger.purges)
+        assertEquals("previous-owner", h.store.record.pendingPurges.single().ownerUid)
     }
 
     /**
@@ -1583,7 +1601,7 @@ class PremiumAccessCoordinatorSignOutTest {
     fun aStartupPurgeThatThrows_holdsAndRefusesAccess() = runTest {
         val h = harness(live = null)
         journalled(h)
-        h.purger.throwing = IOException("purge")
+        h.store.loadsFail = true
         val fetches = h.fetches()
 
         val held = h.coordinator.resumeStartupPurge().heldByPersistence("시작 purge")
@@ -1599,9 +1617,9 @@ class PremiumAccessCoordinatorSignOutTest {
     fun aHeldStartupPurgeResumesTheCleanupOnly() = runTest {
         val h = harness(live = null)
         journalled(h)
-        h.purger.throwing = IOException("purge")
+        h.store.loadsFail = true
         val held = h.coordinator.resumeStartupPurge().heldByPersistence()
-        h.purger.throwing = null
+        h.store.loadsFail = false
         val binds = h.store.binds
         val signOuts = h.store.signOuts
 
@@ -1609,7 +1627,8 @@ class PremiumAccessCoordinatorSignOutTest {
 
         assertEquals("시작 purge 재개가 묶기를 실행했다", binds, h.store.binds)
         assertEquals("시작 purge 재개가 회전을 실행했다", signOuts, h.store.signOuts)
-        assertTrue("정리가 실제로 돌지 않았다", h.purger.purges >= 2)
+        settle(h)
+        assertTrue(h.store.record.pendingPurges.isEmpty())
     }
 
     /**
@@ -1853,15 +1872,9 @@ class PremiumAccessCoordinatorSignOutTest {
         val retired = h.store.record
         assertNull("이전 owner 가 남았다", retired.ownerUid)
         assertEquals(listOf(receiptOf(ownedByA)), retired.pendingPurges)
-        // Recorded as owed, not deleted: the purger is Deferred and the entry stays for a later start.
-        assertTrue("정리가 시도되지 않았다", h.purger.purges > 0)
         assertEquals(AccessEpochTransitions.ALL_SCOPES, retired.pendingPurges.single().scopes)
-        val expectedScopes = setOf(PurgeScope.USER, PurgeScope.CAPABILITY)
-        assertEquals(2, h.purger.requestedNamespaces.size)
-        assertEquals(expectedScopes, h.purger.requestedNamespaces.map { it.first }.toSet())
-        h.purger.requestedNamespaces.forEach { (_, namespace) ->
-            assertEquals(expectedScopes, namespace.pending.scopes)
-        }
+        val saved = settleIdentityFixture(File(settlementFiles.root, "unverified.preferences_pb"), retired)
+        assertTrue("both axes saved", saved.pendingPurges.isEmpty())
         assertEquals(IdentityRecoveryState.None, h.coordinator.identityRecovery.value)
 
         h.setLive(a7)
@@ -2006,14 +2019,13 @@ class PremiumAccessCoordinatorSignOutTest {
     fun aCleanupThatThrewAfterTheLandingResumesTheCleanupOnly() = runTest {
         val h = harness(live = null)
         h.store.record = ownedByA
-        h.purger.throwing = IOException("purge")
-
-        val held = h.coordinator.onUnverifiedStart().heldByPersistence("정리 실패")
-        assertNull("착지하지 않았다", h.store.record.ownerUid)
-        h.purger.throwing = null
-        resumeWhenDue(h, held).applied()
-
-        assertEquals("정리만 남았는데 편집을 다시 실행했다", 1, h.store.retires)
+        h.coordinator.onUnverifiedStart().applied()
+        h.store.loadsFail = true
+        assertTrue(runCatching { h.coordinator.resumePendingPurges() }.exceptionOrNull() is IOException)
+        h.store.loadsFail = false
+        settle(h)
+        h.coordinator.resumePendingPurges()
+        assertEquals("recovery repeated the retirement", 1, h.store.retires)
     }
 
     /** While the landing is unknown, the journal is the receipt; an outside purge resume must not erase it. */

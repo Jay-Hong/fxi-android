@@ -1040,6 +1040,266 @@
       "added": {
         "src/main/java/com/jay/fxi/data/entitlements/purge/PurgeSettlementRunner.kt": "2d1766c0aa272d7dfee4ca5dd7c75ecc5ff550318c6c257d653e2db308fc3ce0"
       }
+    },
+    {
+      "id": "P3i-6b",
+      "source_parent": "18a728168326f6fc8ae4783f29ac12d3ab5f842d",
+      "approval_record_sha256": "933b308356aa1f7c9a99c9b567b643762241a144daf9d4e945c7613bd2c33c4c",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/entitlements/AccessEpochStore.kt": {
+          "from": "99b30f7f09d2ea48eab90bb0db89acd0039d69b2007938fd91f286af37d13caa",
+          "to": "5e673896f90e53846318fd6aafbdb27e99729adc51fe72ad6e344f1942f9d9cc"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/AccountDeletionCoordinator.kt": {
+          "from": "f6b13a0032d91006e93d066b66632f4ecf566b160c46cae469208b66cc0ec403",
+          "to": "9f5c80a065e9946b747b30c8c78c8b491e860246231f644719ce1e448cec982d"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/AuthAccessBinder.kt": {
+          "from": "c1c29faf3b21825dedc3eb501c3ec10749a9a31126797c49d6be77ce7c7f899d",
+          "to": "a05425c45e3f47bde66d204d700df8878c35dbb41fa8c0aed99d7da93958f72c"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/DataStoreAccessEpochStore.kt": {
+          "from": "e351c4da9442753aab7f4f22213e547a70277240898b2d6edb29d8d67c910db9",
+          "to": "52fcc81f7a70660794e349075c43769f224ad392dade607bc5bfcf0a6323c51b"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/DeletionAuthorizationSource.kt": {
+          "from": "d8d8e6d6bc42088098759f2e13a6a35286980a49fcaf1b3f4acae33d9effb71f",
+          "to": "9d472a345f2cd6e4e0ce686f7888cf2bccb90bc167fb00c1da039ac65978fea5"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/PremiumAccessCoordinator.kt": {
+          "from": "a71ec0ba6e7434b8329d117ba925aa966dea58ed250090e59c42c2547d2f4934",
+          "to": "0adbb20e77991b7ac2320ec4d70c71ce6e3187c35a50c813d3b2e44d56225cc5"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/control/ControlLifecycle.kt": {
+          "from": "453f62c7572e7232044614fc72b771f4e424856f4b8c0136cb5eac294a4bced8",
+          "to": "d0d72c4573702465b309ea1cfd46ec5464966f302dddae6ea5b0629cc55c000b"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/control/ControlRecordStore.kt": {
+          "from": "03166d5003b55821969d9dc83c33d9131b3af8468c6c4549da06daebc520d995",
+          "to": "72f0750d627f44ef1015c9bf408a6966be67888f687e74fa173dce3f37f16621"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/control/ControlRestartModel.kt": {
+          "from": "4f34b1633239f49b1e4d1a737e586ad135d2af275946a7171bf78c6cd3cd5658",
+          "to": "a8e05797cb9181ef85e64ef44b9b46000ca28b8e24d066ebf3cfd9ec7d8f45d4"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/control/ControlRestartRunner.kt": {
+          "from": "a4f8ebf11b07a6976a34f02971c64ddda9d09933413a16c1aedbbe15ab2a051c",
+          "to": "ed9ae7fd5acaf4ce050e0d61b34cc565cf7c9a3736266d516a0dc559e3218653"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/control/CurrentNullSettlementTransition.kt": {
+          "from": "097b2001c956e7cd76521a0d852ab6e0d584daff4e7207dc695209e8923625b8",
+          "to": "d7cd3e5025054cb539d64cadba254ffc2a2f7cabdbccf0fda01501f1a4c05e76"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/control/NamespaceSettlementTransition.kt": {
+          "from": "4d91b38b71684a986c2d6f4968a9dcf952978cd8c67998897767a8f5d6ab8687",
+          "to": "ef6a85219ebd078cd4a1045125d46ba58bc4545c792fefc67f0ae793680b72dd"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/control/RecoverHoldTransition.kt": {
+          "from": "4de546bdcc99662e9e94462dc6d640cebb4a0719532746ef3c7ff75c93d657be",
+          "to": "b4f75868e2ee972d61b8a8267de438aed0d085bc44acca34843b30bb2231ee6c"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/control/RecoverIntentTransition.kt": {
+          "from": "d79c51294b90c4e3103d0d399976c57b2c4094d65f9b6c3beea57cc65f3c8ae4",
+          "to": "5ed4205b200c595b0a7a75c7093316bc3058f245229fef106f150336eac429e1"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/control/RecoverSchemaAbsentLegacy.kt": {
+          "from": "6193459fbffff344f221f3f3fad94ad4dcdaa8130dd2bea2d62de9d073dd2388",
+          "to": "9796f120c72d63cb518e655e9968a460243bacfddbcaa7e2028d9ada6b7ba0be"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/control/RetiredNamespaceSettlementTransition.kt": {
+          "from": "9234e8c5fc9f9993d137ca6e7b5cb97c1104dfec40414881162c9874e6a007c8",
+          "to": "5f990c48cb02c55c1342d10ba0d0ce9c06776b2f5640916cdd783b4697a41a55"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/control/RetiredNullSettlementTransition.kt": {
+          "from": "afe9d48f748de1f79d374234aaeb5444feedcd568e8b38464a9be1324c1cc386",
+          "to": "20a59335b6aa2d1180bd384a92a91e114d625135b5a52163b62ab580878ae93d"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/purge/PurgeControlSnapshotReader.kt": {
+          "from": "36dba039b6780f246cf4f17cf8cdbb0437513a5025abd37ae2e45187d040f5ba",
+          "to": "e36367a29031313438c18a37cb704dfd030fc0d15cb8c70a3aff76cd1b12e41b"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/purge/PurgeJournalCodec.kt": {
+          "from": "9194f2f81d2431f689e7a026071e2604cfdfbdcf8b24097fd542d7aaf88ff711",
+          "to": "97adf21694caa0a3c39b32bfb99cdf9117241edbea53f47624540149ac3530fb"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/purge/PurgeSettlementEngine.kt": {
+          "from": "4e9bcf1d067deab9eec7d6c299be15a4ce9cb42aea48ccee711ec31179787ad0",
+          "to": "13b74340af9e33a2dabb403e0b4b73061ecda16f7a93701e437fb9f76a17e592"
+        },
+        "src/main/java/com/jay/fxi/data/graph/GraphRecorder.kt": {
+          "from": "1bb584fbbc938c41643832a869d005e8e0c9f4f308e962d48d9e6bdb05e428bc",
+          "to": "fd9e7f0544f2747219c5188798c3083e2a7e0625f941f2201f4214c9075a5580"
+        },
+        "src/main/java/com/jay/fxi/data/graph/GraphRecorderTopicSink.kt": {
+          "from": "64d41199863e7dc9a3f93f63f8b6e5ffc834797a291110db8055abc3723ad46d",
+          "to": "b7d602896c7486e79cd8c7be0a9080399f9377e54ec0b43c06ae34db56318ba2"
+        },
+        "src/main/java/com/jay/fxi/data/graph/GraphSeriesSelectionSession.kt": {
+          "from": "75e770fedc161fc6eb554be8a06b74cb13f87126e8c493b8b087157c5cf03161",
+          "to": "5b5513298fe75e3514f40cf51e31a9c316348cf711f376c2fef622fe948cf5d8"
+        },
+        "src/main/java/com/jay/fxi/data/graph/GraphV2DiskStore.kt": {
+          "from": "1c5972f7d0652c98ad2d6d303bd747dfc8fb34a704fe82d947b76aa176861a94",
+          "to": "5455e33f275ad2a6202730167d9a1f0283b5431cab8b7c641292725c265300a0"
+        },
+        "src/main/java/com/jay/fxi/data/graph/GraphV2RequestCoordinator.kt": {
+          "from": "fe78ef8c7256134cabf971537c5a3cca9eae0fa5b56e1cefecc2471c72be31e9",
+          "to": "c2e8ebfac476213f60402a5cebc78e235ee7df3ca0778b5dbbc3f8e6aefb21ee"
+        },
+        "src/main/java/com/jay/fxi/data/graph/KrxGraphMemoryPurge.kt": {
+          "from": "fa27bedb89675c972eb58fd8a3e0fc4d354f737e8d4b230c3f3ded59f7dd30f3",
+          "to": "867ac6590bdc4c25c663573b8750b5a35836d6aa4384b8e4c779c2e0d8415659"
+        },
+        "src/main/java/com/jay/fxi/data/graph/ProcessGraphBuilder.kt": {
+          "from": "2b5391786f22f0d9ab7c77c2959b6654acd80e425296dfcdc1d4914ebbd63b69",
+          "to": "bdabcc24a3b8212c87df1e2ba41f0bf510fd9a18ec9050d187c0f3600401df20"
+        },
+        "src/main/java/com/jay/fxi/data/local/AppGraphCacheCutover.kt": {
+          "from": "96ebf0196863ace66910288433e568bf75007bad70cd1e64cce5d2871c278c89",
+          "to": "f3351d2e84aad20f510c39f3a7fe2c472859124882e12efc047a1e07fce725e5"
+        },
+        "src/main/java/com/jay/fxi/data/local/BackupableUserIntentStore.kt": {
+          "from": "58745555b764413ab9f1f09329522189764fc251be527df488ffc72920c42fe7",
+          "to": "f64c9ec886048bb6ee968861a0d03d6a008f5a3f5e097f1cab76bebb4c365b2a"
+        },
+        "src/main/java/com/jay/fxi/data/local/CutoverSettlement.kt": {
+          "from": "2add4ed40d37e0fb72775e67e2a6ed134d23a6995e8611ed550dd632540ed13f",
+          "to": "0832f9e65dac578dbcdcafc0a534a468a47617797a62cc1e6e2d9597207697b1"
+        },
+        "src/main/java/com/jay/fxi/data/local/FreeTabStore.kt": {
+          "from": "213f424b1fca8f3358b4e3adc80e3aa978fe50d3eb9b02e00d064e1c3c63e851",
+          "to": "f51b273e47d8db0b0a6ffe06568fcd684f0cff29a7e565c45acc91169a92026c"
+        },
+        "src/main/java/com/jay/fxi/data/local/FreeVisibleSeriesStore.kt": {
+          "from": "b85b4b509606bb7d5f4cdf257dc805e97fd7ddc5e44e4496d4091fc304fd7d66",
+          "to": "b7aaa6823a3e487c1875001135619ff35faed11957962fb04c6dcc30bab6ace5"
+        },
+        "src/main/java/com/jay/fxi/data/local/GraphCacheCutover.kt": {
+          "from": "b5b133eb93784ada9a4c6ded31ed96c8d432ead50866cf85da94ca9acb7fd3ed",
+          "to": "2ef5d65609a3221370158a7c21ac55a43d213613a35ee02577a8f11494e4898a"
+        },
+        "src/main/java/com/jay/fxi/data/local/GraphCacheMigration.kt": {
+          "from": "35e9424af960b6a9f61c1bcc519573bdb6e5ce0e03f249e8d2451397749fe2cf",
+          "to": "d0ea99bbf98e88e32b052140abb2eb84d8e315c9ff43130b444a1cc1d39f2f60"
+        },
+        "src/main/java/com/jay/fxi/data/local/LastBankSelectionMigration.kt": {
+          "from": "a63aa30e498729f2fbc5062fd2f8d1b66a4511c76af5eb4ca997cc1909d6af88",
+          "to": "69a6cff25e2a59dfd876487c9fcbcee4c10310515a936525e05fecdb273b3def"
+        },
+        "src/main/java/com/jay/fxi/data/local/LastSelectedBankMemory.kt": {
+          "from": "b5dd999b5500e206ad6e1d3f639c5946043fd4bca11ffce5701594b5173a34f2",
+          "to": "3c15a5e1024842e1f3db8baac88ff0ccc12736ca868f20e3c392b2299fc942ee"
+        },
+        "src/main/java/com/jay/fxi/data/local/LastSelectedSourceMemory.kt": {
+          "from": "1162b4659959380c8ad42c451c0013746f54e9f6da77e2dfedbf3fc799815618",
+          "to": "78cd5caed4cc3291fa54e482bd8ca1fc7324fd31666b4e0c97204055a0d34d90"
+        },
+        "src/main/java/com/jay/fxi/data/local/RatesCacheCutover.kt": {
+          "from": "933e8fac4225325ee643829d981215d5b6cb2b74f3dfeaba82e08bb52fb82bc5",
+          "to": "85f97675195d250d56722dbd6f927ec95f27e336c2ea597a3f013278e721c335"
+        },
+        "src/main/java/com/jay/fxi/data/local/RatesCacheMigration.kt": {
+          "from": "534ad86ef6239b92500b3feb3b02a6f40004bc5b2d25a41fe1b91e9e4ef37c15",
+          "to": "7ab258534309aba2a1cb18ca8c1c441b71afd3c697218b8a2f9579a15141e721"
+        },
+        "src/main/java/com/jay/fxi/data/local/RetiredStores.kt": {
+          "from": "ff2a71eb73eb2d077011a19519cbfe6d10792ca85acb2e0d439637afef1fabf1",
+          "to": "cd9279170490297d861ac4dd2bb5b3ab9e09b3ab25fbb9bb3f11c26d9d351768"
+        },
+        "src/main/java/com/jay/fxi/data/local/RetiredStoresPurgeAdapter.kt": {
+          "from": "98cc89bbbd5461e41ddb759e12b51d6183605a96d4a23cfa0e5befea3e34dbf0",
+          "to": "e29788c417ac983fdcde2637091cf461d17030dc62e9730014aa67fae3dda3b0"
+        },
+        "src/main/java/com/jay/fxi/data/local/TopicLastKnownStore.kt": {
+          "from": "15fb04e2f573f3525c5e8368c40d01231acc7a6fa9d3cd29f81e0b33fda7f61f",
+          "to": "dbba24fff35877443d85f32d22e37d3ff0ebcc95fdcd15046e56362ed48e2dd6"
+        },
+        "src/main/java/com/jay/fxi/data/local/UserIntentDataStore.kt": {
+          "from": "62ac2ff61a956667ff0f30b35220879373e6ac6de281bafd124208a9a36e49d0",
+          "to": "b8a47c8a990284ed19560e648cd82d45445c092eaca24153ecb792024d6650ff"
+        },
+        "src/main/java/com/jay/fxi/data/remote/TopicFocusProvider.kt": {
+          "from": "a31bb3c78061a9ee7a40ad12a4d217c5c6061f3053de860f3935bfada911ef0b",
+          "to": "54326b353068e22957479ac220f16487ea34e68403651eb196ebb6bb8fac642c"
+        },
+        "src/main/java/com/jay/fxi/data/remote/TopicGraphLossLedger.kt": {
+          "from": "00e3ddc6688c4ba30f3a1487bb387eb9c8b3a26b9a9ee9d2565159a5825b77db",
+          "to": "f8e6a7d712377857fcc37d1ce49592c6584e2163ef2e4b6dd5efefd39572d4f0"
+        },
+        "src/main/java/com/jay/fxi/data/remote/TopicRuntime.kt": {
+          "from": "9868dd2899829d33ef748b83f9e4f3a9eedc4772610be5f935c08a559d715fcc",
+          "to": "740673ecef1046dfdf82f5b1b7bf800b76c01ca2a4be4b6201236e3d86da9863"
+        },
+        "src/main/java/com/jay/fxi/data/remote/TopicRuntimeOwner.kt": {
+          "from": "6d59050226db832f59653c97cf53898c3721fccd54681b20dffacb10d0a55277",
+          "to": "87b4030ec0d5cebe051b678b3aa80b0dc6a82be97bbd265634fed3330ce92c9d"
+        },
+        "src/main/java/com/jay/fxi/data/remote/TopicSessionCoordinator.kt": {
+          "from": "aacc1f52e4d42b8912f4348465f713657ea70c070fb377d8ea06b2768e5a989a",
+          "to": "8bd20b9fbba46c61f595d9ead83a4253f7dd4ed1bcb843b5b50f41e69bdd572a"
+        },
+        "src/main/java/com/jay/fxi/di/EntitlementsModule.kt": {
+          "from": "9537ca1da7ccb3baf965a9eedc9344c742ca8f49a61a1a20cf3da35588475086",
+          "to": "b55a39608f33c923b1112653a22bc8908685df8a92b7bc466917a8bae2d25db9"
+        },
+        "src/main/java/com/jay/fxi/service/PushIntentReconciler.kt": {
+          "from": "a53e5a2887f76941e856fd29aed965442370217246e1a85bf986cf127bed7c55",
+          "to": "2c100ee38107aa6a6ffefca6b4e113b99b2d8d8e8bce92b71dadcd35ff7a3ee1"
+        },
+        "src/main/java/com/jay/fxi/service/PushNotificationManager.kt": {
+          "from": "1d8281c7c964a0763a48a0c43ea0a8d6fd2efed997cb4dc3f150275b74ae1c1c",
+          "to": "81a3dfba10b304c2254ecaaef601a81cb389fc636e3f7bb0f7e2a37ccd4c26ae"
+        },
+        "src/main/java/com/jay/fxi/service/PushPrefsPurgeAdapter.kt": {
+          "from": "9e157043f659fab43dcb319cf7913a5da7a76d80e13140d93b112f571fc8c52e",
+          "to": "91665a4fb0cc69f82216559788454143ba48af494c13faf6444d5fc855efbaa1"
+        },
+        "src/main/java/com/jay/fxi/service/PushRegistrationCoordinator.kt": {
+          "from": "b4bb09e8fef53920cb52c16a2776cc100855ad5fe9516f475a38ef79ce259d4e",
+          "to": "13a3f06d23c41e2e2c70f0c0f1e1ac5d33b6d92dc12a7929c8fe22fa8b1496cd"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotViewModel.kt": {
+          "from": "606e9609a6590e7dffa0363c7d4a17a52bb56a53766d0bb87eb55a849798e15a",
+          "to": "7464569f35eb2f4b7d1066651e8224084fae1711fe3f22a89edd82901b3ddc88"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicConsumer.kt": {
+          "from": "7fb88070921dc6b8530d39510e8e553b60e30098ddb1404abfa1801c27c1ee16",
+          "to": "5c23277a9c093ecfb5edfe7ee7964e7d7a460ba7c4e5af2f76150fe515f3a9fa"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/graph/GraphRuntimeRetirementPort.kt": {
+          "from": "611ce92838167706902c5a6ef89d673ed79a1040146cc96ec442fa8d210c65cd",
+          "to": "bebfabc5a33fc0e2e367237ef5159c1d86df29b5be73750ed3154cea897d0c7f"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/graph/GraphScreenHost.kt": {
+          "from": "5c38278473f6f3c2ab26ee91970f216b5f5f5e085a12f1a800ada59f9321ddd4",
+          "to": "a11bb134441ac3b96fcc14e63bb57d7f07050d2f13ca530b2df1a46324ece8f8"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2ScreenStateHolder.kt": {
+          "from": "dbe6b0279924e9116924ea1bbc0e63604db863ccc1d8ec79c5cbfeba4a4fdc02",
+          "to": "9ea384bbd12059e5550ef1be1957e417b4ed41c2055db47e9d1540db47237dc2"
+        },
+        "src/main/java/com/jay/fxi/ui/settings/SettingsViewModel.kt": {
+          "from": "ab0c6778fc65624c912151059f7a1a730ff77e9e0e58a24870af62449a575894",
+          "to": "57fce7ebb45f9c256bb57d85317ce0324217747ad25ccedb4cbd1130c311ce84"
+        },
+        "src/main/java/com/jay/fxi/ui/viewmodel/AlertViewModel.kt": {
+          "from": "a1442a693dbccf8a087946ff9a212e90ed84dd412d850c592608711fedac4c83",
+          "to": "df235779cba4b6ab2d3870d107e42482a81bf477c838fb359665c95d93e6ac22"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/data/entitlements/AccessRestartCoordinator.kt": "febd1314e69b086d5ff6402ee12f3f2c617f8c5b5990b9b270015eb39903b5f8",
+        "src/main/java/com/jay/fxi/data/entitlements/DeletionSettlementOwner.kt": "c9f20ae06370f7f163c53cb3cdfaf95e711d45e8cb10cbb50865beed888c0428",
+        "src/main/java/com/jay/fxi/data/entitlements/purge/DerivedHereSettlementKeepPort.kt": "84a0111187d54e4d73e436df22823a9b4e890c9eab890961ca79216b39d2b864",
+        "src/main/java/com/jay/fxi/data/entitlements/purge/KnownRowKeepSettlement.kt": "a2ad79174866d40a0d379d395f64c5ff3babe1f78b9fbd446bd23622962e49d9",
+        "src/main/java/com/jay/fxi/data/entitlements/purge/SettlementAxisExecutor.kt": "b43ea13b9dd35f4e3e7f9843aae030c2d995e1102703206616ba0ea419a3caa6",
+        "src/main/java/com/jay/fxi/data/entitlements/purge/SettlementPassHold.kt": "07e60e36b14827b26704290b7c79cadba0dd9ac75489eaeb3b04e018c88fffe0",
+        "src/main/java/com/jay/fxi/data/local/ConfirmedDeletionCutover.kt": "34d03ed42054710d70e5ea6761c26ff7fa155919019d30d423898386fe3ec164",
+        "src/main/java/com/jay/fxi/data/local/CutoverRetrySignal.kt": "b557ba59165cb342d48d8dbbc092d26aeb14dc07afd7f5e87ed3995ccbb84ebc",
+        "src/main/java/com/jay/fxi/data/local/PurgeWriterLifetime.kt": "4c683bde3fc2d886f63cd9ca641a89ea9a6aea4842c8a49ce71d6412a462d1c0",
+        "src/main/java/com/jay/fxi/di/SettlementModule.kt": "8cbbeaf8c5c32d085adfb8e47af8ba213852b239277a3549b0c856cb8ce38764",
+        "src/main/java/com/jay/fxi/service/PushPrefsStorage.kt": "5f16cdfb72d16859729eb78b591522e9690c08a2bcace7acd401f88fef53c703"
+      }
     }
   ]
 }

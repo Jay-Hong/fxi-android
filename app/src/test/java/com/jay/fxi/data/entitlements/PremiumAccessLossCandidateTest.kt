@@ -22,7 +22,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
  * S1r-2c: a loss answer whose record cannot be read holds access back without deciding anything, and candidate recovery
@@ -34,6 +36,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PremiumAccessLossCandidateTest {
 
+    @get:Rule val folder = TemporaryFolder()
     private val processJob = SupervisorJob()
 
     private class Store(private val ids: EpochIdGenerator) : AccessEpochStore {
@@ -358,7 +361,11 @@ class PremiumAccessLossCandidateTest {
         assertEquals(PremiumAccessState.FreeConfirmed, h.coordinator.state.value.state)
         assertEquals(KrxCapabilityState.HIDDEN, h.coordinator.krx.value)
         assertEquals(listOf(true to true), h.store.rotationRequests)
-        assertTrue(h.purger.calls > 0)
+        val pending = h.store.record.pendingPurges.single()
+        assertEquals(OWNER, pending.ownerUid)
+        assertEquals(PurgeScope.entries.toSet(), pending.scopes)
+        h.store.record = settleIdentityFixture(folder.newFolder().resolve("access.preferences_pb"), h.store.record)
+        assertTrue(h.store.record.pendingPurges.isEmpty())
         assertEquals(0, h.coordinator.heldLossCandidateCount())
 
         val afterHold = seen.dropWhile { it.state.grantsPremiumRuntime }
@@ -697,6 +704,7 @@ class PremiumAccessLossCandidateTest {
     @Test
     fun aCandidateRaisedWhileTheLastRoundIsEnding_stillGetsARecovery() = candidateTest {
         val h = granted()
+        val retired = h.store.record.krxCapabilityEpoch
         h.source.next = { active(krx = false) }
         h.failTheDecisionRead(times = 2)
         h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
@@ -717,9 +725,8 @@ class PremiumAccessLossCandidateTest {
         runCurrent()
         assertTrue(h.store.loadParked.isCompleted)
 
-        // The second answer now waits for the lock the round holds. Only its decision read fails: after the round's parked
-        // read, the first candidate's KRX rotation is purged, and that purge reads the record once before the second answer
-        // gets the lock.
+        // The second answer now waits for the lock the round holds. The first candidate's rotation asks for settlement,
+        // which observes the journal once before the second answer gets the lock and its decision read fails.
         h.store.failLoadNumber = h.store.loads + 2
         fetchGate.complete(Unit)
         runCurrent()
@@ -729,8 +736,12 @@ class PremiumAccessLossCandidateTest {
         loadGate.complete(Unit)
         second.await()
         assertEquals("the round resolved the first candidate", listOf(false to true), h.store.rotationRequests)
-        assertTrue("the first candidate's purge ran on a read that did not fail", h.purger.calls > 0)
+        val pending = h.store.record.pendingPurges.single()
+        assertEquals("the first candidate journalled the retired KRX namespace",
+            PendingPurge(OWNER, null, retired, setOf(PurgeScope.CAPABILITY)), pending)
         assertNull("the second answer's decision read failed", h.store.failLoadNumber)
+        h.store.record = settleIdentityFixture(folder.newFolder().resolve("access.preferences_pb"), h.store.record)
+        assertTrue(h.store.record.pendingPurges.isEmpty())
         settle()
         assertEquals("the later candidate was left with nobody to resolve it", 0, h.coordinator.heldLossCandidateCount())
     }

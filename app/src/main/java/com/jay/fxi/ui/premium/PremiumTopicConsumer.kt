@@ -1,7 +1,10 @@
 package com.jay.fxi.ui.premium
 
 import com.jay.fxi.data.auth.AuthIdentityFence
+import com.jay.fxi.data.local.DataStoreRateRowPreferenceStore
+import com.jay.fxi.data.local.DirectPreferenceWriter
 import com.jay.fxi.data.local.RateRowPreferenceStore
+import com.jay.fxi.data.local.userIntentWriters
 import com.jay.fxi.data.remote.OwnedTopicFocus
 import com.jay.fxi.data.remote.TopicBootstrapOrder
 import com.jay.fxi.data.remote.TopicConnectionDisplay
@@ -81,6 +84,8 @@ internal class PremiumTopicConsumer(
     private val retryTopics: (TopicDisplayOwner, FreeTab) -> Unit,
     private val scope: CoroutineScope
 ) {
+    private val rowWriter = if (rowPreferenceStore is DataStoreRateRowPreferenceStore) userIntentWriters else DirectPreferenceWriter
+
     private val mutableState = MutableStateFlow(PremiumTopicScreenState.NONE)
     val state: StateFlow<PremiumTopicScreenState> = mutableState.asStateFlow()
 
@@ -167,6 +172,7 @@ internal class PremiumTopicConsumer(
         // A sheet can answer after its owner/grant or accepted tab changed.
         if (screen.ui.owner != owner || screen.ui.selectedTab != tab) return
         val bound = preferences as Bound // refresh bound this screen's identity.
+        if (!rowWriter.accepts(bound.fence)) return
         val applied = PreferenceApplication(list, seeded.toList(), order.toList(), hidden.toSet())
         val next = applied.over(bound.values[list])
         val values = bound.values + (list to next)
@@ -314,7 +320,11 @@ internal class PremiumTopicConsumer(
                 if (!current) continue
                 try {
                     // Await each save before taking the next: a suspended store must never overlap another save.
-                    rowPreferenceStore.remember(write.fence.uid, write.list, write.preference)
+                    rowWriter.write(write.fence) {
+                        if (liveIdentity() == write.fence) {
+                            rowPreferenceStore.remember(write.fence.uid, write.list, write.preference)
+                        }
+                    }
                 } catch (_: IOException) {
                     // Persistence failure does not undo accepted intent or block the next queued save.
                 }

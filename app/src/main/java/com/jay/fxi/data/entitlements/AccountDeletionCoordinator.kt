@@ -57,6 +57,8 @@ internal interface DeletionRetirementPort {
     /** Inside the access owner's serial section: reserve the plan for [record] (SERVER_DELETED). The saved record or null. */
     suspend fun reserve(record: DeletionRecord): DeletionRecord?
 
+    suspend fun clearPredecessors(record: DeletionRecord): Boolean = false
+
     /** Resumes the reserved plan's rotation and journal confirmation in any later phase. */
     suspend fun resume(record: DeletionRecord): DeletionRecord?
 }
@@ -456,13 +458,18 @@ internal class AccountDeletionCoordinator(
         if (current.retirement == null) {
             if (current.phase != DeletionPhase.SERVER_DELETED) return false
             observe("s106-s-saved")
-            port.reserve(current)
+            if (port.reserve(current) == null && port.clearPredecessors(current)) port.reserve(current)
             current = latest()?.takeIf { it.operationId == operationId } ?: return false
         }
         if (current.retirement == null) return false
         observe("s106-reserved")
-        if (current.journalReference == null) port.resume(current)
+        resumeRetirement(port, current)
         return latest()?.takeIf { it.operationId == operationId }?.retirement != null
+    }
+
+    private suspend fun resumeRetirement(port: DeletionRetirementPort, current: DeletionRecord) {
+        if (port.resume(current) == null && current.journalReference == null && port.clearPredecessors(current))
+            port.resume(current)
     }
 
     /** The current owner's reauthentication, rechecked inside the lease after the provider returns. */
@@ -623,7 +630,7 @@ internal class AccountDeletionCoordinator(
             pendingSdkResult?.let {
                 return@owned if (it.attempt.operationId == operationId) settleSdkResult(it) else null
             }
-            retirement?.let { port -> latest()?.takeIf { it.operationId == operationId }?.let { port.resume(it) } }
+            retirement?.let { port -> latest()?.takeIf { it.operationId == operationId }?.let { resumeRetirement(port, it) } }
             val before = latest()?.takeIf {
                 it.operationId == operationId && it.phase == DeletionPhase.FIREBASE_DELETE_IN_FLIGHT && it.sdkPending
             } ?: run {
@@ -649,8 +656,8 @@ internal class AccountDeletionCoordinator(
 
     private suspend fun finalize(record: DeletionRecord) {
         val port = retirement
-        val current = if (port != null && record.retirement != null && record.journalReference == null) {
-            port.resume(record)
+        val current = if (port != null && record.retirement != null) {
+            resumeRetirement(port, record)
             latest()?.takeIf {
                 it.operationId == record.operationId && it.phase == DeletionPhase.FIREBASE_DELETED
             } ?: run {

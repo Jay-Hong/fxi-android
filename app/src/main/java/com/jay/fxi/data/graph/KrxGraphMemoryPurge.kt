@@ -4,6 +4,8 @@ import com.jay.fxi.data.entitlements.PurgeNamespace
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.TopicAccessSnapshot
 import com.jay.fxi.data.entitlements.purge.KrxMemoryCause
+import com.jay.fxi.data.entitlements.purge.KrxMemoryScope
+import com.jay.fxi.data.entitlements.purge.SettlementKeep
 import com.jay.fxi.data.entitlements.purge.krxMemorySelections
 import com.jay.fxi.data.remote.TopicGraphAuthority
 import com.jay.fxi.data.remote.TopicGraphEventPayload
@@ -36,7 +38,9 @@ internal class KrxGraphPurgePlan private constructor(
     private val capabilityOwner: String?,
     private val currentCapability: String?,
     val accessRevision: Long,
-    val cutoffRevision: Long
+    val cutoffRevision: Long,
+    private val keptUser: GraphDataScope? = null,
+    private val keptCapability: String? = null
 ) {
     companion object {
         fun forSnapshot(snapshot: TopicAccessSnapshot, cutoffs: KrxGraphCutoffSnapshot): KrxGraphPurgePlan {
@@ -59,6 +63,19 @@ internal class KrxGraphPurgePlan private constructor(
             if (record.ownerUid != uid || facts.recordUnconfirmed || facts.capabilityContextUncertain ||
                 namespace.currentKrxCapabilityEpoch != epoch || pending.krxCapabilityEpoch == epoch) return null
             return KrxGraphPurgePlan(null, emptyMap(), uid, epoch, live.revision, 0L)
+        }
+
+        fun forKeep(keep: SettlementKeep, live: TopicAccessSnapshot): KrxGraphPurgePlan? {
+            require(keep.axis == PurgeScope.CAPABILITY)
+            val capability = keep.currentCapabilityEpoch ?: return null
+            val user = keep.currentOwnerUid?.let { GraphDataScope(it, keep.currentUserAccessEpoch) }
+            val facts = live.facts
+            val record = facts.recordFence
+            if (record?.ownerUid != keep.currentOwnerUid || facts.recordUnconfirmed ||
+                (user != null && (facts.userContextUncertain || facts.capabilityContextUncertain ||
+                    record == null || record.userAccessEpoch != user.userAccessEpoch || record.krxCapabilityEpoch != capability))
+            ) return null
+            return KrxGraphPurgePlan(null, emptyMap(), null, null, live.revision, 0L, user, capability)
         }
 
         fun forCutoff(cutoff: KrxGraphTopicCutoff): KrxGraphPurgePlan? {
@@ -94,6 +111,12 @@ internal class KrxGraphPurgePlan private constructor(
     }
 
     fun classify(stamp: KrxGraphStamp?, ownerUid: String?): KrxGraphPurgeDecision {
+        if (keptCapability != null) {
+            if (stamp == null || stamp.issueSequence <= 0L || stamp.scope.owner.identity.uid != ownerUid) {
+                return KrxGraphPurgeDecision.UNRESOLVED
+            }
+            return classifyOriginal(stamp.scope)
+        }
         if (!relevant(ownerUid)) {
             return if (stamp != null && relevant(stamp.scope.owner.identity.uid)) KrxGraphPurgeDecision.UNRESOLVED
             else KrxGraphPurgeDecision.KEEP
@@ -119,6 +142,17 @@ internal class KrxGraphPurgePlan private constructor(
         return if (selections.any { it.unresolved }) KrxGraphPurgeDecision.UNRESOLVED else KrxGraphPurgeDecision.KEEP
     }
 
+    /** Session display and ACK state hold the original directly, without a graph issue sequence. */
+    fun classifyOriginal(original: KrxMemoryScope): KrxGraphPurgeDecision {
+        val namespace = krxGraphNamespace(original) ?: return KrxGraphPurgeDecision.UNRESOLVED
+        val user = GraphDataScope(namespace.identity.uid, namespace.userAccessEpoch)
+        return when {
+            user == keptUser && namespace.krxCapabilityEpoch == keptCapability -> KrxGraphPurgeDecision.KEEP
+            accessRevision <= original.acquiredRevision -> KrxGraphPurgeDecision.UNRESOLVED
+            else -> KrxGraphPurgeDecision.REMOVE
+        }
+    }
+
     /** A legacy topic-only loss has no original that could authorize deletion. */
     fun unresolvedTopics(topics: Set<String>, ownerUid: String?): Boolean =
         topics.any(::isKrxGraphTopic) && classify(null, ownerUid) == KrxGraphPurgeDecision.UNRESOLVED
@@ -127,7 +161,7 @@ internal class KrxGraphPurgePlan private constructor(
     internal fun sameProof(other: KrxGraphPurgePlan): Boolean = snapshot == other.snapshot &&
         cutoffs == other.cutoffs && capabilityOwner == other.capabilityOwner &&
         currentCapability == other.currentCapability && accessRevision == other.accessRevision &&
-        cutoffRevision == other.cutoffRevision
+        cutoffRevision == other.cutoffRevision && keptUser == other.keptUser && keptCapability == other.keptCapability
 }
 
 internal class KrxGraphPurgeSeal private constructor(private val proofs: List<KrxGraphPurgePlan>) {

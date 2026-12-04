@@ -134,6 +134,18 @@ class S106DeletionRecoveryJourneyTest {
         run.tapText("삭제")
     }
 
+    /** The same two confirmations from the free header's settings (S10-7), for an owner the app does not admit to premium. */
+    private fun startFromFreeSettings() {
+        run.node(FREE_SETTINGS, 30_000).click()
+        run.waitText(SETTINGS_MAIN_MARKER)
+        run.tapText("E5d journey", 20_000)
+        run.waitText("계정")
+        run.reveal(By.text("계정삭제"), "계정삭제", Direction.DOWN)
+        run.tapText("계정삭제")
+        run.tapText("계속")
+        run.tapText("삭제")
+    }
+
     /** Arms [point] in this PID; the answer's PID and the control nonce are what the death must match. */
     private fun arm(point: String, signOutOnDeath: Boolean = false) {
         armed = s106("arm") { putExtra("point", point); putExtra("run", runId); putExtra("signOutOnDeath", signOutOnDeath) }
@@ -795,7 +807,9 @@ class S106DeletionRecoveryJourneyTest {
             entries.getJSONObject(n - 2).let { listOf(it.getBoolean("owed"), it.getString("scopes")) })
         assertEquals("the seeded CAPABILITY row, unfinished", listOf(true, "CAPABILITY"),
             entries.getJSONObject(n - 1).let { listOf(it.getBoolean("owed"), it.getString("scopes")) })
-        startFromSettings()
+        // The seeded rows are owed and their settlement is held, so the app does not admit this owner to premium (P3i-6b): the
+        // deletion starts from the free settings, where such an owner reaches it.
+        startFromFreeSettings()
         untilPhase("FIREBASE_DELETED")
         until("the first deferral") { points().optInt("s106-terminal-deferred") > 0 }
         // The SDK's sign-out is the access owner's own teardown and may journal its rows; wait until the journal is still.
@@ -905,9 +919,10 @@ class S106DeletionRecoveryJourneyTest {
         s106("session") { putExtra("uid", "u1") }
         until("A is back") { inspect().optString("fenceUid") == "u1" }
         val signoutsBefore = server.signouts().size
-        s106("pref-write") { putExtra("uid", "u2"); putExtra("hidden", "hana") }
+        // The app's store takes a preference only from its signed-in owner (P3i-6b), so B writes it in B's own session.
         s106("session") { putExtra("uid", "u2") }
         until("a normal B session") { inspect().optString("fenceUid") == "u2" }
+        s106("pref-write") { putExtra("uid", "u2"); putExtra("hidden", "hana") }
         bIntact("normal B session")
         s106("session") { putExtra("uid", "u1") }
         until("back to A") { inspect().optString("fenceUid") == "u1" }
@@ -955,5 +970,9 @@ class S106DeletionRecoveryJourneyTest {
         const val FIXTURE_TOKEN = "s105-fixture-device-token"
         const val POST = "POST /api/register-device"
         const val DELETE = "DELETE /api/user/me"
+
+        /** The free header's settings button and a row only the settings' main screen shows (as in S107). */
+        const val FREE_SETTINGS = "free-settings"
+        const val SETTINGS_MAIN_MARKER = "앱 정보"
     }
 }

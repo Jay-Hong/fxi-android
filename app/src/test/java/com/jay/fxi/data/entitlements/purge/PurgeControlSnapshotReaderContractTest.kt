@@ -15,6 +15,7 @@ import com.jay.fxi.data.entitlements.control.ControlRecordProblem
 import com.jay.fxi.data.entitlements.control.ControlRecordRead
 import com.jay.fxi.data.entitlements.purge.PurgeControlSnapshotRead.ClosedReason
 import com.jay.fxi.data.entitlements.purge.PurgeControlSnapshotRead.Journal
+import com.jay.fxi.data.entitlements.control.SealSourceTripwire
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -161,13 +162,15 @@ class PurgeControlSnapshotReaderContractTest {
         assertEquals(raw, p[journalKey])
     }
 
-    @Test fun J18_onlyTheConfirmedSeamReachesTheReader() {
-        val sources = File("src/main/java/com/jay/fxi").walkTopDown().filter { it.extension == "kt" }.toList()
-        assertTrue("the walk must see the reader", sources.any { it.name == "PurgeControlSnapshotReader.kt" })
-        // The confirmed seam is the sole caller: it decodes only the owner's completed transaction snapshot.
-        assertEquals(listOf("PurgeControlConfirmedRead.kt"), sources.filter {
-            it.name != "PurgeControlSnapshotReader.kt" && it.readText().contains("PurgeControlSnapshotReader")
-        }.map { it.name })
+    @Test fun J18_snapshotReaderPaths() {
+        val root = SealSourceTripwire.sourceRoot(File(checkNotNull(System.getProperty("user.dir"))), System.getProperty("fxi.seal.sourceRoot"))
+        val sources = SealSourceTripwire.read(root)
+        val base = "main/java/com/jay/fxi/data/entitlements/"
+        val declaration = base + "purge/PurgeControlSnapshotReader.kt"
+        assertTrue("J18 reader", "class PurgeControlSnapshotReader" in sources.getValue(declaration))
+        assertEquals("J18 callers", setOf(base + "DeletionSettlementOwner.kt", base + "DataStoreAccessEpochStore.kt", base + "purge/PurgeControlConfirmedRead.kt",
+            "e5dJourney/java/com/jay/fxi/e5djourney/E5dJourneyDeletion.kt"),
+            sources.filter { (path, text) -> path != declaration && "PurgeControlSnapshotReader" in text }.keys)
     }
 }
 

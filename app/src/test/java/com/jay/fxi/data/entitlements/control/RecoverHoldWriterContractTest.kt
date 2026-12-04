@@ -151,7 +151,7 @@ class RecoverHoldWriterContractTest {
         assertEquals(atomic("W1_rotated"), ids.epochs.capability, after[KRX_EPOCH])
         assertFalse(atomic("W1_rotated"), after[KRX_EPOCH] == "k")
         assertEquals(atomic("W1_marker"), false, after[MAY_CONTAIN_KRX])
-        assertEquals(atomic("W1_journal"), "A||k|CAPABILITY", after[PURGE_JOURNAL])
+        assertEquals(atomic("W1_journal"), "A||k|CAPABILITY|CAPABILITY_REVOKE", after[PURGE_JOURNAL])
         assertEquals(atomic("W1_userAxis"), "u", after[USER_EPOCH])
         assertEquals(atomic("W1_userMarker"), true, after[MAY_CONTAIN_PREMIUM])
         assertEquals(atomic("W1_owner"), "A", after[OWNER_UID])
@@ -198,7 +198,7 @@ class RecoverHoldWriterContractTest {
         assertEquals(atomic("W2_owner"), "B", after[OWNER_UID])
         assertEquals(atomic("W2_krx"), "k", after[KRX_EPOCH])
         assertEquals(atomic("W2_marker"), true, after[MAY_CONTAIN_KRX])
-        assertEquals(atomic("W2_journal"), "A||k0|CAPABILITY", after[PURGE_JOURNAL])
+        assertEquals(atomic("W2_journal"), "A||k0|CAPABILITY|CAPABILITY_REVOKE", after[PURGE_JOURNAL])
     }
 
     // ---- C09 / L394, L634: the floor lower bound is checked independently of the builder ----
@@ -219,7 +219,7 @@ class RecoverHoldWriterContractTest {
         fun candidate(wait: Long): Preferences = before.toMutablePreferences().apply {
             this[ControlRecordKeys.payload(ControlKind.HOLD)] = "[]"
             this[demandKey] = """[{"id":"${ids.guardId}","kind":"SCHEDULE_GUARD","floor":{"anchorBootId":"boot","anchorElapsedMillis":11000,"waitMillis":$wait,"originLifetimeId":"new-life"}}]"""
-            this[PURGE_JOURNAL] = "A||k0|CAPABILITY"
+            this[PURGE_JOURNAL] = "A||k0|CAPABILITY|CAPABILITY_REVOKE"
             this[ControlLifecycleEvidenceFixtures.evidenceKey] = "[$applied]"
         }.toPreferences()
         val goodRaw = candidate(29000)
@@ -318,7 +318,7 @@ class RecoverHoldWriterContractTest {
         assertEquals(atomic("W5_krx"), ids.epochs.capability, after[KRX_EPOCH])
         assertEquals(atomic("W5_userMarker"), false, after[MAY_CONTAIN_PREMIUM])
         assertEquals(atomic("W5_krxMarker"), false, after[MAY_CONTAIN_KRX])
-        assertEquals(atomic("W5_journal"), setOf("A|u||USER", "A||k|CAPABILITY"), after[PURGE_JOURNAL]?.split("\n")?.toSet())
+        assertEquals(atomic("W5_journal"), setOf("A|u||USER|PREMIUM_REVOKE", "A||k|CAPABILITY|PREMIUM_REVOKE"), after[PURGE_JOURNAL]?.split("\n")?.toSet())
         val fresh = interpreted(after, ControlKind.DEMAND).map { it.value }.filterIsInstance<DemandV1>().single { it.id == ids.requestId }
         assertEquals(atomic("W5_userStrength"), FORCE_PREMIUM, fresh.intent) // L425: USER axis → FORCE_PREMIUM
         assertTrue(atomic("W5_holdRemoved"), interpreted(after, ControlKind.HOLD).isEmpty())

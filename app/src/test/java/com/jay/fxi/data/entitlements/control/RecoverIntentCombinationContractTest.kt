@@ -202,7 +202,7 @@ class RecoverIntentCombinationContractTest {
         assertNull(atomic("C9_noSettlementReceipt"), confirmed.settlement)
         assertNull(atomic("C9_noHandoverReceipt"), confirmed.handoverSettlement)
         val after = disk(file)
-        assertEquals(atomic("C9_purgePending"), "A||k|CAPABILITY", after[PURGE_JOURNAL]) // purge still owed
+        assertEquals(atomic("C9_purgePending"), "A||k|CAPABILITY|UNKNOWN", after[PURGE_JOURNAL]) // purge still owed
         assertEquals(atomic("C9_sealNotSettled"), seals, after[sealKey])
         assertEquals(atomic("C9_markerStillOwed"), false, after[MAY_CONTAIN_KRX])
     }

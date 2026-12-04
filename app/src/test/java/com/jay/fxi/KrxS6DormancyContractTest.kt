@@ -271,6 +271,8 @@ class KrxS6DormancyContractTest {
             "(a) FORCE_ENTITLEMENTS files",
             setOf(
                 "${M}data/entitlements/PremiumAccess.kt",
+                // P3i-6b: the restart coordinator names the demand a settled seal leaves owed. It calls no refresh ((b)).
+                "${M}data/entitlements/AccessRestartCoordinator.kt",
                 "${M}data/entitlements/PremiumAccessCoordinator.kt",
                 "${M}data/entitlements/PremiumAccessReducer.kt",
                 "${M}data/entitlements/control/ObligationComparators.kt",
@@ -279,6 +281,8 @@ class KrxS6DormancyContractTest {
             ),
             files(Regex("""\bFORCE_ENTITLEMENTS\b"""))
         )
+        assertTrue("(a) the restart coordinator calls no refresh",
+            Regex("""\brefresh\b""").findAll(code.getValue("${M}data/entitlements/AccessRestartCoordinator.kt")).none())
         // (b)
         assertEquals("(b) refresh calls naming FORCE_ENTITLEMENTS", emptyMap<String, Int>(), refreshArgumentViolations(code, "FORCE_ENTITLEMENTS"))
         // Positive control: the same scan finds FORCE_PREMIUM (AuthAccessBinder.kt:399, :520, PremiumAccessCoordinator.kt:1394).

@@ -6,6 +6,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.domain.model.GraphSeriesSelection
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
@@ -28,7 +29,10 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
 private const val BACKUPABLE_USER_INTENT_STORE_NAME = "fxi_backupable_user_intent"
-private val Context.backupableUserIntentDataStore by preferencesDataStore(name = BACKUPABLE_USER_INTENT_STORE_NAME)
+private val Context.backupableUserIntentDelegate by preferencesDataStore(name = BACKUPABLE_USER_INTENT_STORE_NAME)
+private val backupableFile = PreferenceWriterFile(BACKUPABLE_USER_INTENT_STORE_NAME) { it.backupableUserIntentDelegate }
+private val Context.backupableUserIntentDataStore get() = backupableFile.open(this)
+private val graphSelectionWriters get() = backupableFile.writers
 
 enum class GraphSelectionAudience(val storageValue: String) {
     FREE("free"),
@@ -58,6 +62,12 @@ interface GraphSelectionStore {
     suspend fun readGraphSelection(key: GraphSelectionKey): GraphSelectionReadResult
     suspend fun writeGraphSelection(key: GraphSelectionKey, selection: GraphSeriesSelection): GraphSelectionWriteResult
     suspend fun confirmGraphSelection(key: GraphSelectionKey): GraphSelectionReadResult
+
+    fun acceptsGraphSelection(owner: AuthIdentityFence): Boolean = true
+
+    suspend fun writeGraphSelection(
+        owner: AuthIdentityFence, key: GraphSelectionKey, selection: GraphSeriesSelection
+    ): GraphSelectionWriteResult = writeGraphSelection(key, selection)
 }
 
 sealed interface GraphSelectionReadResult {
@@ -95,9 +105,27 @@ sealed interface GraphSelectionDeleteResult {
  * (S4 CUT-CC1), so the concrete type and the GraphSelectionStore interface are one object with one store mutex.
  */
 @Singleton
-class BackupableUserIntentStore internal constructor(private val dataStore: DataStore<Preferences>) : GraphSelectionStore {
+class BackupableUserIntentStore internal constructor(
+    private val dataStore: DataStore<Preferences>,
+    private val writers: PurgeWriterLifetime = PurgeWriterLifetime()
+) : GraphSelectionStore {
     @Inject
-    constructor(@ApplicationContext context: Context) : this(context.backupableUserIntentDataStore)
+    constructor(@ApplicationContext context: Context) : this(context.applicationContext.backupableUserIntentDataStore, graphSelectionWriters)
+
+    internal fun deletionInputs(
+        context: Context, owner: AuthIdentityFence?
+    ): PreferencePurgeInputs<BackupableUserIntentStore> =
+        backupableFile.inputs(context, this, dataStore, owner)
+
+    override fun acceptsGraphSelection(owner: AuthIdentityFence): Boolean = writers.accepts(owner)
+
+    override suspend fun writeGraphSelection(
+        owner: AuthIdentityFence, key: GraphSelectionKey, selection: GraphSeriesSelection
+    ): GraphSelectionWriteResult {
+        require(owner.uid == key.uid) { "Graph selection writer owner mismatch" }
+        return writers.write(owner) { persistGraphSelection(key, selection) }
+            ?: GraphSelectionWriteResult.NotCommitted(IllegalStateException("Graph selection lifetime retired"))
+    }
 
     private val mutex = Mutex()
 
@@ -122,7 +150,16 @@ class BackupableUserIntentStore internal constructor(private val dataStore: Data
         }
     }
 
+    /**
+     * P3i-6b: an unfenced write (the frozen S5 benchmark seeder's) goes through the same writer lifetime as generation 0, so
+     * a retirement drain waits for it and a retired UID refuses it.
+     */
     override suspend fun writeGraphSelection(
+        key: GraphSelectionKey,
+        selection: GraphSeriesSelection
+    ): GraphSelectionWriteResult = writeGraphSelection(AuthIdentityFence(key.uid, 0L), key, selection)
+
+    private suspend fun persistGraphSelection(
         key: GraphSelectionKey,
         selection: GraphSeriesSelection
     ): GraphSelectionWriteResult = mutex.withLock {

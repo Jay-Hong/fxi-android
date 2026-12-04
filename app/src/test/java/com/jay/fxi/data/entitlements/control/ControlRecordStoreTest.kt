@@ -398,9 +398,11 @@ class ControlRecordStoreTest {
         for (negative in 0..2) {
             o.seed()
             val before = o.owner.bindOwner("A")
-            if (negative == 2) o.data.edit { it.remove(SCHEMA) }
             o.storage.after = true
-            assertTrue(runCatching { o.owner.beginRotation(true, true) }.isFailure)
+            val failure = runCatching { o.owner.beginRotation(true, true) }.exceptionOrNull()
+            assertTrue("rotation reached the injected write failure", failure is java.io.IOException)
+            assertEquals("after write block", failure?.message)
+            if (negative == 2) o.data.edit { it.remove(SCHEMA) }
             val writes = o.storage.writes
             val command = if (negative == 0) o.control.prepare() else strengthen(o.control)
             val result = o.control.execute(command)

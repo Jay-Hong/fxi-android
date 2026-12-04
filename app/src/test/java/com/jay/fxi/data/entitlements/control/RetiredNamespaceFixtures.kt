@@ -60,7 +60,9 @@ internal object RetiredNamespaceFixtures {
                 NamespaceSettlementFixtures.withWitness(it.toPayloadEntry().fields.toString(), witness(s)) else it
         }.toTypedArray())
         val line = if (seal.key.axis == PurgeScope.USER) "${seal.key.ownerUid.orEmpty()}|${seal.key.epoch}||USER" else "${seal.key.ownerUid.orEmpty()}||${seal.key.epoch}|CAPABILITY"
-        if (line !in initial[PURGE_JOURNAL].orEmpty().split('\n')) this[PURGE_JOURNAL] = listOfNotNull(initial[PURGE_JOURNAL], line).joinToString("\n")
+        val existing = initial[PURGE_JOURNAL].orEmpty().split('\n')
+        if (line !in existing && "$line|UNKNOWN" !in existing)
+            this[PURGE_JOURNAL] = listOfNotNull(initial[PURGE_JOURNAL], "$line|UNKNOWN").joinToString("\n")
         if (s.demand != null) {
             val old = read(initial).arrays.getValue(ControlKind.DEMAND).entries.map { (it as ControlEntryRead.Interpreted).original }
             this[ControlStoreTestStorage.DEMAND] = NamespaceSettlementFixtures.jsonArray(*(old + node(demand(s))).toTypedArray())

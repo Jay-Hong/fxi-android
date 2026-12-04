@@ -30,12 +30,14 @@ internal class LastSelectedBankMemory internal constructor(
     private val store: LastSelectedBankStore,
     private val main: CoroutineDispatcher,
     scope: CoroutineScope,
+    private val writers: PreferenceWriter,
     private val report: (Throwable) -> Unit
 ) {
     @Inject constructor(store: DataStoreLastSelectedBankStore) : this(
         store,
         Dispatchers.Main.immediate,
         CoroutineScope(Dispatchers.IO + SupervisorJob()),
+        userIntentWriters,
         { cause -> Log.w("LastSelectedBankMemory", "Last selected bank work failed", cause) }
     )
 
@@ -60,6 +62,7 @@ internal class LastSelectedBankMemory internal constructor(
 
     suspend fun prepare(identity: AuthIdentityFence) {
         val completion = withContext(main) {
+            if (!writers.accepts(identity)) return@withContext null
             val current = state.value
             if (current is BankSelectionSnapshot.Ready && current.identity == identity) return@withContext null
             val ticket = ++revision
@@ -74,6 +77,7 @@ internal class LastSelectedBankMemory internal constructor(
 
     /** Called on Main: publish immediately, then enqueue without doing file work. */
     fun acceptAddedBank(identity: AuthIdentityFence, bankCode: String) {
+        if (!writers.accepts(identity)) return
         val ticket = ++revision
         state.value = BankSelectionSnapshot.Ready(identity, ticket, bankCode)
         queue.trySend(Work.Write(identity, bankCode)).getOrThrow()
@@ -90,7 +94,7 @@ internal class LastSelectedBankMemory internal constructor(
 
     private suspend fun read(identity: AuthIdentityFence, ticket: Long, completion: CompletableDeferred<Unit>) {
         val result = try {
-            Result.success(store.read(identity.uid))
+            Result.success(writers.write(identity) { store.read(identity.uid) })
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -111,7 +115,7 @@ internal class LastSelectedBankMemory internal constructor(
 
     private suspend fun write(identity: AuthIdentityFence, bankCode: String) {
         try {
-            store.remember(identity.uid, bankCode)
+            writers.write(identity) { store.remember(identity.uid, bankCode) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

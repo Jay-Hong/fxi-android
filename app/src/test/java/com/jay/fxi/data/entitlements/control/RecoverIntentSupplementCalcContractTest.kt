@@ -45,14 +45,14 @@ class RecoverIntentSupplementCalcContractTest {
     private val cap = intent("CAPABILITY", "k")
     private val capIds = RecoverIntentIds("00000000-0000-0000-0000-000000000101", "new-request", RecoveryFreshEpochs(null, krxFresh))
     private fun capGood() = edit(before(cap)) {
-        it[KRX_EPOCH] = krxFresh; it[MAY_CONTAIN_KRX] = false; it[PURGE_JOURNAL] = "A||k|CAPABILITY"
+        it[KRX_EPOCH] = krxFresh; it[MAY_CONTAIN_KRX] = false; it[PURGE_JOURNAL] = "A||k|CAPABILITY|UNKNOWN"
         it[ControlRecordKeys.payload(ControlKind.RECOVERY_INTENT)] = "[]"
         it[ControlRecordKeys.payload(ControlKind.DEMAND)] = payload(listOf(request(RefreshIntent.FORCE_ENTITLEMENTS)))
     }
     private val user = intent("USER", "u")
     private val userIds = RecoverIntentIds("00000000-0000-0000-0000-000000000101", "new-request", RecoveryFreshEpochs(userFresh, null))
     private fun userGood() = edit(before(user)) {
-        it[USER_EPOCH] = userFresh; it[MAY_CONTAIN_PREMIUM] = false; it[PURGE_JOURNAL] = "A|u||USER"
+        it[USER_EPOCH] = userFresh; it[MAY_CONTAIN_PREMIUM] = false; it[PURGE_JOURNAL] = "A|u||USER|UNKNOWN"
         it[ControlRecordKeys.payload(ControlKind.RECOVERY_INTENT)] = "[]"
         it[ControlRecordKeys.payload(ControlKind.DEMAND)] = payload(listOf(request(RefreshIntent.FORCE_PREMIUM)))
     }

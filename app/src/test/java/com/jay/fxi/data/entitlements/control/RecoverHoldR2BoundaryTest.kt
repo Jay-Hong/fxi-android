@@ -115,7 +115,7 @@ class RecoverHoldR2BoundaryTest {
         assertEquals(setOf(PurgeScope.CAPABILITY), source.axes); assertNull(source.hold.floor)
         val good = before.toMutablePreferences().apply {
             this[ControlRecordKeys.payload(ControlKind.HOLD)] = "[]"
-            this[PURGE_JOURNAL] = "B||retired|CAPABILITY"
+            this[PURGE_JOURNAL] = "B||retired|CAPABILITY|CAPABILITY_REVOKE"
         }.toPreferences()
         assertEquals("u", good[USER_EPOCH]); assertEquals("k", good[KRX_EPOCH])
         assertEquals(true, good[MAY_CONTAIN_PREMIUM]); assertEquals(true, good[MAY_CONTAIN_KRX])

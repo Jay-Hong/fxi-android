@@ -4,6 +4,13 @@ import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.remote.TopicGrantToken
 import com.jay.fxi.domain.model.TopicRejectionReason
+import com.jay.fxi.data.entitlements.control.ControlStoreTestStorage
+import com.jay.fxi.data.entitlements.purge.PurgeSettlementRunner
+import com.jay.fxi.data.entitlements.purge.PurgeSettlementEngine
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +40,12 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PremiumAccessCoordinatorTest {
 
+    @get:Rule val folder = TemporaryFolder()
     private val processJob = SupervisorJob()
+    private suspend fun <R> disk(name: String, body: suspend (ControlStoreTestStorage) -> R): R {
+        val r = ControlStoreTestStorage(File(folder.root, "$name.preferences_pb"))
+        try { return body(r) } finally { r.close() }
+    }
 
     /** In-memory store built on the production transitions so the fake cannot drift. */
     private class FakeStore(private val ids: EpochIdGenerator) : AccessEpochStore {
@@ -1694,7 +1706,9 @@ class PremiumAccessCoordinatorTest {
         assertEquals(KrxCapabilityState.HIDDEN, g.coordinator.krx.value)
         assertNotEquals(before.userAccessEpoch, g.store.record.userAccessEpoch)
         assertNotEquals(before.krxCapabilityEpoch, g.store.record.krxCapabilityEpoch)
-        assertTrue(g.purger.calls.isNotEmpty())
+        assertTrue("refusal journaled the standing owner", g.store.record.pendingPurges.any {
+            it.ownerUid == OWNER && it.userAccessEpoch == before.userAccessEpoch
+        })
         assertNull("거부된 뒤에도 topic grant 가 나왔다", g.coordinator.topicGrant())
         processJob.cancel()
     }
@@ -1907,89 +1921,54 @@ class PremiumAccessCoordinatorTest {
         processJob.cancel()
     }
 
-    /**
-     * Slice 6: the record a corrupt file is replaced with reaches the purgers with nobody signed in.
-     *
-     * That is the whole point of writing an obligation rather than an empty record — the startup
-     * resume runs before any identity event, and an empty journal would end it there.
-     */
     @Test
-    fun aRecoveredRecord_deliversItsUnknownObligationToBothPurgers_whileSignedOut() = runTest {
-        val store = FakeStore(ids())
-        store.record = accessEpochRecoveryRecord(ids())
-        val purger = RecordingPurger(PurgeResult.Deferred("not owned by this slice"))
-        val coordinator = build(store, FakeSource { answer(EntitlementsOutcome.StableActive(krxVisible = false)) }, purger)
-
-        coordinator.resumePendingPurges()
-        advanceUntilIdle()
-
-        assertEquals("both scopes are asked", 2, purger.calls.size)
-        assertTrue("the target is unknown, not narrowed", purger.calls.all { it.ownerUid == null })
-        assertTrue(purger.calls.all { it.pending.userAccessEpoch == null && it.pending.krxCapabilityEpoch == null })
-        assertEquals(
-            "a deferred purge keeps the obligation for the next start",
-            1,
-            store.record.pendingPurges.size
-        )
-        processJob.cancel()
-    }
-
-    @Test
-    fun deferredPurge_keepsTheJournalForALaterAttempt() = runTest {
-        val store = FakeStore(ids())
-        val purger = RecordingPurger(PurgeResult.Deferred("not owned by this slice"))
-        val coordinator = build(store, FakeSource { answer(EntitlementsOutcome.StableActive(krxVisible = false)) }, purger)
-        coordinator.onIdentityChanged(ownerFence(OWNER))
-        coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
-        advanceUntilIdle()
-
-        coordinator.onTopicRejected(coordinator.issuedGrant(), PREMIUM_REFUSAL)
-        advanceUntilIdle()
-
-        assertTrue(purger.calls.isNotEmpty())
-        assertTrue("a deferred purge must not clear the journal", store.record.pendingPurges.isNotEmpty())
-        assertEquals(OWNER, purger.calls.first().ownerUid)
-        processJob.cancel()
-    }
-
-    /** Regression: completing one namespace must not discard another user's outstanding entry. */
-    @Test
-    fun completingOnePurge_leavesTheOtherOwnersEntryOwed() = runTest {
-        val store = FakeStore(ids())
-        val purger = RecordingPurger(PurgeResult.Deferred("stuck"))
-        val coordinator = build(store, FakeSource { answer(EntitlementsOutcome.StableActive(krxVisible = false)) }, purger)
-
-        coordinator.onIdentityChanged(ownerFence("user-a"))
-        coordinator.onIdentityChanged(ownerFence("user-b"))
-        coordinator.onIdentityChanged(ownerFence("user-c"))
-        advanceUntilIdle()
-        assertEquals(2, store.record.pendingPurges.size)
-
-        // Only the first namespace can be cleaned; the second stays owed.
-        val first = store.record.pendingPurges.first()
-        purger.result = PurgeResult.Completed
-        val selective = object : UserScopePurger, CapabilityScopePurger {
-            override suspend fun purgeUserScope(namespace: PurgeNamespace) =
-                if (namespace.pending == first) PurgeResult.Completed else PurgeResult.Deferred("stuck")
-            override suspend fun purgeCapabilityScope(namespace: PurgeNamespace) =
-                if (namespace.pending == first) PurgeResult.Completed else PurgeResult.Deferred("stuck")
+    fun aRecoveredRecord_deliversItsUnknownObligationToBothPurgers_whileSignedOut() = runBlocking {
+        disk("unknown") { r ->
+            r.data.updateData { DataStoreAccessEpochStore.recoveryPreferences(ids()) }
+            r.seed()
+            val axes = mutableListOf<PurgeScope>()
+            val pass = PurgeSettlementRunner(r.owner).runOnce { line, axis ->
+                assertNull("recovery keeps no owner", line.namespace)
+                axes += axis
+                PurgeResult.Deferred("unavailable")
+            } as PurgeSettlementRunner.Result.Attempt
+            assertEquals(PurgeScope.entries.toSet(), axes.toSet())
+            assertEquals(PurgeSettlementEngine.Plan.NothingToSave, pass.plan)
+            assertEquals(1, r.owner.load().pendingPurges.size)
         }
-        val second = PremiumAccessCoordinator(
-            source = FakeSource { answer(EntitlementsOutcome.StableActive(krxVisible = false)) },
-            store = store,
-            userPurger = selective,
-            capabilityPurger = selective,
-            scope = CoroutineScope(processJob + StandardTestDispatcher(testScheduler)),
-            clock = { testScheduler.currentTime },
-            liveFence = { null },
-            orders = AccessOrderSequence()
-        )
-        second.resumePendingPurges()
-        advanceUntilIdle()
+    }
 
-        assertEquals(1, store.record.pendingPurges.size)
-        assertEquals("user-b", store.record.pendingPurges.single().ownerUid)
-        processJob.cancel()
+    @Test
+    fun deferredPurge_keepsTheJournalForALaterAttempt() = runBlocking {
+        disk("deferred") { r ->
+            r.seed()
+            r.owner.bindOwner(OWNER)
+            val original = r.owner.signOut()
+            val runner = PurgeSettlementRunner(r.owner)
+            var calls = 0
+            runner.runOnce { _, _ -> calls++; PurgeResult.Deferred("unavailable") }
+            assertEquals(2, calls)
+            assertEquals(original, r.owner.load())
+            val retry = runner.runOnce { _, _ -> PurgeResult.Completed } as PurgeSettlementRunner.Result.Attempt
+            assertEquals(PurgeSettlementEngine.Confirmation.SAVED, retry.confirmation)
+            assertTrue(r.owner.load().pendingPurges.isEmpty())
+        }
+    }
+
+    @Test
+    fun completingOnePurge_leavesTheOtherOwnersEntryOwed() = runBlocking {
+        disk("selective") { r ->
+            r.seed()
+            r.owner.bindOwner("user-a")
+            r.owner.bindOwner("user-b")
+            r.owner.bindOwner("user-c")
+            assertEquals(2, r.owner.load().pendingPurges.size)
+            val pass = PurgeSettlementRunner(r.owner).runOnce { line, _ ->
+                if (line.namespace?.ownerUid == "user-a") PurgeResult.Completed else PurgeResult.Deferred("stuck")
+            } as PurgeSettlementRunner.Result.Attempt
+            assertEquals(PurgeSettlementEngine.Confirmation.SAVED, pass.confirmation)
+            assertEquals("user-b", r.owner.load().pendingPurges.single().ownerUid)
+        }
     }
 
     // --- slice boundary -------------------------------------------------------------------------------

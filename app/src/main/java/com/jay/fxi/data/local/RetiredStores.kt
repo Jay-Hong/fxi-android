@@ -6,6 +6,13 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+import kotlinx.coroutines.CoroutineDispatcher
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -75,6 +82,50 @@ internal object RetiredStores {
     }
 }
 
+/** One process owner shared by the startup sweep and the purge adapter. */
+internal class RetiredStoreParent(private val directory: File) {
+    init {
+        require(directory.isAbsolute) { "the datastore directory must be an absolute path: $directory" }
+    }
+
+    data class Inspection(val sweep: RetiredStoreSweep, val remaining: List<String>)
+
+    @Synchronized
+    fun sweepAndInspect(testSweep: ((File) -> RetiredStoreSweep)? = null): Inspection {
+        val original = try {
+            directory.toPath().toRealPath()
+        } catch (_: NoSuchFileException) {
+            // A dangling link is an existing, unreadable parent.
+            try {
+                Files.readAttributes(directory.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            } catch (_: NoSuchFileException) {
+                return Inspection(RetiredStoreSweep(), emptyList())
+            }
+            throw IOException("cannot list ${directory.path}")
+        }
+        val before = attributes(original)
+        require(before.isDirectory) { "cannot list ${directory.path}" }
+        val key = checkNotNull(before.fileKey()) { "cannot identify ${directory.path}" }
+        requireSameParent(original, key)
+        val swept = testSweep?.invoke(original.toFile()) ?: RetiredStores.purge(original.toFile())
+        check(swept.unreadableDir == null) { "cannot list ${directory.path}" }
+        requireSameParent(original, key)
+        val left = Files.newDirectoryStream(original).use { entries ->
+            entries.map { it.fileName.toString() }.filter(RetiredStores::isRetiredStoreFile).sorted()
+        }
+        requireSameParent(original, key)
+        return Inspection(swept, left)
+    }
+
+    private fun requireSameParent(original: Path, key: Any) {
+        check(directory.toPath().toRealPath() == original && attributes(original).fileKey() == key) {
+            "datastore parent changed"
+        }
+    }
+
+    private fun attributes(path: Path) = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+}
+
 /**
  * What one sweep did.
  *
@@ -89,7 +140,7 @@ internal data class RetiredStoreSweep(
 )
 
 /**
- * Runs [RetiredStores.purge] once per process start, off the main thread.
+ * Sweeps the retired stores once per process start, off the main thread.
  *
  * At start rather than when the v2 store is first read: a user who never opens the screen that
  * reads row preferences would otherwise keep the v1 file forever, and the whole point is that it
@@ -103,9 +154,14 @@ class LegacyStorePurge @Inject constructor(
     @ApplicationContext private val context: Context,
     private val scope: CoroutineScope
 ) {
+    private val parent by lazy { RetiredStoreParent(File(context.filesDir, DATASTORE_DIR)) }
+
+    internal fun deletionAdapter(io: CoroutineDispatcher): RetiredStoresPurgeAdapter =
+        RetiredStoresPurgeAdapter(parent, io)
+
     fun start() {
         scope.launch {
-            runCatching { RetiredStores.purge(File(context.filesDir, DATASTORE_DIR)) }
+            runCatching { parent.sweepAndInspect().sweep }
                 .onSuccess { sweep ->
                     if (sweep.deleted.isNotEmpty()) Log.i(TAG, "retired store 삭제: ${sweep.deleted}")
                     // Both of these mean the v1 file may still be on the phone, so neither may

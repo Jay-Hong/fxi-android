@@ -46,7 +46,7 @@ class S7E5B2AStructureTest {
         val MONITOR_FORBIDDEN = listOf(
             "lifecycle" to """\bProcessLifecycleOwner\b|\baddObserver\b|\bLifecycle\w*Observer\b|\brepeatOnLifecycle\b|\bLocalLifecycleOwner\b""",
             "token" to """\bFirebaseMessaging\w*|\bgetToken\b|\bonNewToken\b""",
-            "registration" to """\bPushRegistrationCoordinator\b|\bPushRegistrationLedger\b|\bApiPushDeviceServer\b|\bregisterIfNeeded\b|\bshouldRegisterForPush\b""",
+            "registration" to """\bPushRegistrationCoordinator\b|\bPushRegistrationLedger\b|\bApiPushDeviceServer\b|\bregisterIfNeeded\b|\bshouldRegisterForPush\b|\bsetPushRegistrationIntent\b""",
             "family" to """\bAlertFamilyAdapter\b|\bAlertFamilyRefresherRegistry\b|\bBankAlertSettingsOwner\b""",
             "screen" to """@Composable\b|\bstartActivit(?:y|ies)\w*|\bIntent\b|\bActivityResult\w*""")
 
@@ -77,20 +77,21 @@ class S7E5B2AStructureTest {
             val manager = code[MANAGER] ?: return v + "R-manager-missing"
             if (count(manager, """\bcoordinator\s*\.\s*register\s*\(""") != 2) v += "R-register-calls"
             if (count(manager, """register\s*=\s*\{\s*owner\s*,\s*token\s*->\s*coordinator\s*\.\s*register\s*\(\s*owner\s*,\s*knownToken\s*=\s*token\s*\)\s*\}""") != 1) v += "R-register-lambda"
-            if (count(manager, """\breconciler\s*\.\s*reconcile\s*\(""") != 2) v += "R-reconcile-calls"
+            if (manager.split("reconciler(writer, owner).reconcile(").size != 3 ||
+                count(manager, """\breconcile\s*\(""") != 2) v += "R-reconcile-calls"
             if (count(manager, """\bfun\s+rehydratePushTokenIfNeeded\s*\(\s*\)\s*\{\s*reconcileRegistration\s*\(\s*captureOwnerOrNull\s*\(\s*\)\s*\)\s*\}""") != 1) v += "R-rehydrate"
-            if (count(manager, """\bshouldRegisterForPush\s*=\s*true\b""") != 0) v += "R-direct-arm"
+            if (count(manager, """\bsetPushRegistrationIntent\s*\(""") != 2) v += "R-direct-arm"
             return v
         }
 
         /** The manager's reconciler and the platform read, squashed: each lambda is part of the agreed wiring. */
-        val RECONCILER_FORM = squash("""private val reconciler = PushIntentReconciler(
+        val RECONCILER_FORM = squash("""private fun reconciler(writer: Long?, capturedOwner: AuthIdentityFence?) = PushIntentReconciler(
             capability = { readNotificationCapability(context) },
             currentOwner = ::captureOwnerOrNull,
             premium = { premiumAccessCoordinator.state.value },
             held = { coordinator.isHeld },
             readIntent = { shouldRegisterForPush },
-            writeIntent = { shouldRegisterForPush = it },
+            writeIntent = { setPushRegistrationIntent(writer, capturedOwner, it) },
             register = { owner, token -> coordinator.register(owner, knownToken = token) }
         )""")
         val READ_FORM = squash("""internal fun readNotificationCapability(context: Context): NotificationCapability {
@@ -127,29 +128,31 @@ class S7E5B2AStructureTest {
             "onNewToken" to squash("""suspend fun onNewToken(token: String) {
                 if (!ReleaseAdmission.isOpen) return
                 val owner = captureOwnerOrNull() ?: return
-                Log.d(TAG, "Registration on token rotation: ${'$'}{reconciler.reconcile(owner, knownToken = token)}")
+                val writer = capturePushWriter()
+                Log.d(TAG, "Registration on token rotation: ${'$'}{reconciler(writer, owner).reconcile(owner, knownToken = token)}")
             }"""),
             "reconcileRegistration" to squash("""suspend fun reconcileRegistration(owner: AuthIdentityFence?) {
                 if (!ReleaseAdmission.isOpen) return
-                Log.d(TAG, "Registration on reconcile: ${'$'}{reconciler.reconcile(owner)}")
+                val writer = capturePushWriter()
+                Log.d(TAG, "Registration on reconcile: ${'$'}{reconciler(writer, owner).reconcile(owner)}")
             }"""),
             "mayRegister" to squash("""private fun mayRegister(owner: AuthIdentityFence?): Boolean = pushRegistrationAllowed(
                 owner, premiumAccessCoordinator.state.value, shouldRegisterForPush,
                 capabilityGranted = readNotificationCapability(context) == NotificationCapability.GRANTED
             )"""),
-            "setter" to squash("""var shouldRegisterForPush: Boolean
-                get() = ReleaseAdmission.isOpen && prefs.getBoolean(KEY_SHOULD_REGISTER, false)
-                set(value) {
-                    if (!ReleaseAdmission.isOpen) return
-                    prefs.edit().putBoolean(KEY_SHOULD_REGISTER, value).apply()
-                }"""))
+            "setter" to squash("""internal suspend fun setPushRegistrationIntent(writer: Long?, owner: AuthIdentityFence?, value: Boolean) {
+                if (!ReleaseAdmission.isOpen) return
+                storage.write(writer) {
+                    if (captureOwnerOrNull() == owner) prefs.edit().putBoolean(PUSH_PREFS_INTENT, value).commit()
+                }
+            }"""))
 
         fun eVerdicts(code: Map<String, String>): List<String> {
             val v = mutableListOf<String>()
             if (squash(code[MONITOR].orEmpty()).split(MONITOR_INJECT_FORM).size != 2) v += "E-monitor-inject"
             val manager = squash(code[MANAGER].orEmpty())
             for ((tag, form) in ENTRY_FORMS) if (manager.split(form).size != 2) v += "E-$tag"
-            for (name in listOf("onNewToken", "reconcileRegistration", "mayRegister"))
+            for (name in listOf("onNewToken", "reconcileRegistration", "mayRegister", "setPushRegistrationIntent"))
                 if (count(code[MANAGER].orEmpty(), """\bfun\s+$name\s*\(""") != 1) v += "E-$name-count"
             return v
         }
@@ -191,7 +194,7 @@ class S7E5B2AStructureTest {
             Triple("an observer", appended(MONITOR, "fun s(l: androidx.lifecycle.Lifecycle, o: androidx.lifecycle.LifecycleEventObserver) = l.addObserver(o)"), "M-name lifecycle"),
             Triple("a token read", appended(MONITOR, "fun s() = com.google.firebase.messaging.FirebaseMessaging.getInstance()"), "M-name token"),
             Triple("a direct register", appended(MONITOR, "suspend fun s(m: PushNotificationManager) = m.registerIfNeeded()"), "M-name registration"),
-            Triple("the intent flag", appended(MONITOR, "fun s(m: PushNotificationManager) { m.shouldRegisterForPush = true }"), "M-name registration"),
+            Triple("the intent flag", appended(MONITOR, "suspend fun s(m: PushNotificationManager) { m.setPushRegistrationIntent(null, null, true) }"), "M-name registration"),
             Triple("a family adapter", appended(MONITOR, "private val s: com.jay.fxi.data.alerts.AlertFamilyAdapter? = null"), "M-name family"),
             Triple("a screen", appended(MONITOR, "fun s(c: android.content.Context) = c.startActivity(android.content.Intent())"), "M-name screen"),
             Triple("another facade member", edited(MONITOR, """manager::reconcileRegistration""", "{ manager.rehydratePushTokenIfNeeded() }"), "M-facade"),
@@ -211,9 +214,9 @@ class S7E5B2AStructureTest {
             Triple("a platform log", appended(RECONCILER, "private fun s() = android.util.Log.d(\"t\", \"m\")"), "R-name android"),
             Triple("the coordinator itself", appended(RECONCILER, "private val s: PushRegistrationCoordinator? = null"), "R-name coordinator"),
             Triple("a register outside the reconciler", appended(MANAGER, "suspend fun s(o: AuthIdentityFence) = coordinator.register(o)"), "R-register-calls"),
-            Triple("a direct arm", appended(MANAGER, "fun s() { shouldRegisterForPush = true }"), "R-direct-arm"),
+            Triple("a direct arm", appended(MANAGER, "suspend fun s() { setPushRegistrationIntent(capturePushWriter(), captureOwnerOrNull(), true) }"), "R-direct-arm"),
             Triple("a rehydrate that arms by itself", edited(MANAGER, """reconcileRegistration\s*\(\s*captureOwnerOrNull\s*\(\s*\)\s*\)\s*\}""",
-                "shouldRegisterForPush = true; registerIfNeeded() }"), "R-rehydrate"))) {
+                "setPushRegistrationIntent(capturePushWriter(), captureOwnerOrNull(), true); registerIfNeeded() }"), "R-rehydrate"))) {
             assertCaught(label, tag, rVerdicts(tree))
         }
     }
@@ -250,8 +253,8 @@ class S7E5B2AStructureTest {
             Triple("an early return", edited(MANAGER, """suspend fun reconcileRegistration\(owner: AuthIdentityFence\?\) \{""", "suspend fun reconcileRegistration(owner: AuthIdentityFence?) { if (owner != null) return;"), "E-reconcileRegistration"),
             Triple("a missing guard", edited(MANAGER, """(suspend fun reconcileRegistration\(owner: AuthIdentityFence\?\) \{\s*)if \(!ReleaseAdmission\.isOpen\) return""", "$1"), "E-reconcileRegistration"),
             Triple("a short circuit", edited(MANAGER, """Boolean = pushRegistrationAllowed\(""", "Boolean = true || pushRegistrationAllowed("), "E-mayRegister"),
-            Triple("a destructive setter", edited(MANAGER, """prefs\.edit\(\)\.putBoolean\(KEY_SHOULD_REGISTER, value\)\.apply\(\)""",
-                "prefs.edit().putBoolean(KEY_SHOULD_REGISTER, value).apply(); if (!value) FirebaseMessaging.getInstance().deleteToken()"), "E-setter"))) {
+            Triple("a destructive setter", edited(MANAGER, """prefs\.edit\(\)\.putBoolean\(PUSH_PREFS_INTENT, value\)\.commit\(\)""",
+                "prefs.edit().putBoolean(PUSH_PREFS_INTENT, value).commit(); if (!value) FirebaseMessaging.getInstance().deleteToken()"), "E-setter"))) {
             assertCaught(label, tag, eVerdicts(tree))
         }
     }

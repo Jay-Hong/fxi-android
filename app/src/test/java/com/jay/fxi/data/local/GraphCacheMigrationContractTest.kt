@@ -841,8 +841,16 @@ class GraphCacheMigrationContractTest {
             assertEquals("only the process cutover constructs $type", setOf(appPath),
                 all.filter { (p, text) -> p != path && Regex("""\b$type\s*\(""").containsMatchIn(text) }.keys)
         }
-        assertEquals("beside the three it serves, only the owner names the process cutover", setOf(appPath, ownerPath),
+        // P3i-6b: the settlement binding takes the process cutover by injection, to settle the graph cache target.
+        assertEquals("beside the three it serves, only the owner and the settlement binding name the process cutover",
+            setOf(appPath, ownerPath, "com/jay/fxi/di/SettlementModule.kt"),
             all.filter { (path, text) -> path !in three && Regex("""\bAppGraphCacheCutover\b""").containsMatchIn(text) }.keys)
+        val binding = com.jay.fxi.PostS6ApprovedDelta.codeWithoutLiterals(all.getValue("com/jay/fxi/di/SettlementModule.kt"))
+        assertEquals("the settlement binding names the process cutover only where it takes and uses it", 6,
+            Regex("""\b(?:AppGraphCacheCutover|graphCache)\b""").findAll(binding).count())
+        assertEquals("the settlement binding settles the graph cache targets and reads its retry signal",
+            listOf("settle", "settle", "retrySignal"),
+            Regex("""\bgraphCache\s*\.\s*(\w+)""").findAll(binding).map { it.groupValues[1] }.toList())
         for (path in three) {
             // A qualified annotation (@javax.inject.Singleton) counts too.
             assertFalse(path, Regex("""@(?:[A-Za-z_][\w.]*\.)?(Inject|AssistedInject|Singleton|Module|InstallIn|EntryPoint|Provides|Binds|HiltViewModel)\b""")

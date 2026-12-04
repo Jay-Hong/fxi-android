@@ -14,6 +14,8 @@ import com.jay.fxi.data.entitlements.KrxSendMarker
 import com.jay.fxi.data.entitlements.KrxSendReadAuthority
 import com.jay.fxi.data.entitlements.KrxSessionStamp
 import com.jay.fxi.data.entitlements.KrxUseLifetime
+import com.jay.fxi.data.entitlements.PurgeResult
+import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.TopicAccessSnapshot
 import com.jay.fxi.data.entitlements.krxConsumerGuard
 import com.jay.fxi.data.entitlements.purge.KRX_MEMORY_KEY
@@ -22,10 +24,14 @@ import com.jay.fxi.data.entitlements.purge.KrxMemoryCleanupEvent
 import com.jay.fxi.data.entitlements.purge.KrxMemoryCleanupResult
 import com.jay.fxi.data.entitlements.purge.KrxMemoryScope
 import com.jay.fxi.data.entitlements.purge.KrxMemorySelection
+import com.jay.fxi.data.entitlements.purge.SettlementKeep
+import com.jay.fxi.data.entitlements.purge.keepPremiseChanged
+import com.jay.fxi.data.entitlements.purge.selectsUser
 import com.jay.fxi.data.entitlements.purge.krxMemorySelections
 import com.jay.fxi.data.graph.GraphDataScope
 import com.jay.fxi.data.graph.KrxGraphCutoffSnapshot
 import com.jay.fxi.data.graph.KrxGraphIngress
+import com.jay.fxi.data.graph.KrxGraphPurgeDecision
 import com.jay.fxi.data.graph.KrxGraphPurgeOutcome
 import com.jay.fxi.data.graph.KrxGraphPurgePlan
 import com.jay.fxi.data.graph.KrxGraphPurgeState
@@ -68,6 +74,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -374,6 +384,13 @@ private sealed interface SessionInput {
         val selects: (GraphDataScope) -> Boolean,
         val retirement: GraphLossRetirement,
         val reply: CompletableDeferred<GraphLossReceipt>
+    ) : SessionInput
+
+    class KeepRetirement(
+        val keep: SettlementKeep,
+        val confirm: suspend () -> Boolean,
+        val caller: Job?,
+        val reply: CompletableDeferred<PurgeResult>
     ) : SessionInput
 
     data object Stop : SessionInput
@@ -767,6 +784,8 @@ class TopicSessionCoordinator(
         val grantEpoch: Long,
         val stamp: KrxSessionStamp,
         val use: KrxUseLifetime,
+        /** The original this capture was prepared for. It is known with or without a graph to stamp it. */
+        val original: KrxMemoryScope,
         val graphStamp: KrxGraphStamp?
     )
     private class KrxPending(val capture: KrxCapture, var sent: Boolean = false, var masked: Boolean = false)
@@ -825,9 +844,9 @@ class TopicSessionCoordinator(
     }
 
     private fun installKrxPending(live: Connection, attempt: KrxCommandAttempt) {
+        val original = krxMemoryScope(live.fence, checkNotNull(attempt.krxUse), attempt.stamp)
         val replacement = KrxCapture(++nextKrxCapture, live.generation, attempt.commandId, attempt.requestId,
-            attempt.grantEpoch, attempt.stamp, checkNotNull(attempt.krxUse),
-            krxGraphIngress.capture(krxMemoryScope(live.fence, checkNotNull(attempt.krxUse), attempt.stamp)))
+            attempt.grantEpoch, attempt.stamp, checkNotNull(attempt.krxUse), original, krxGraphIngress.capture(original))
         live.krxPending?.let { old ->
             check(old.capture.commandId == attempt.commandId) { "one KRX pending request per connection" }
             retireKrxPending(live, old, replacement = replacement)
@@ -1589,6 +1608,7 @@ class TopicSessionCoordinator(
         onUndeliveredElement = { input ->
             when (input) {
                 is SessionInput.GraphLossPurge -> input.reply.complete(GraphLossReceipt.NotHandled)
+                is SessionInput.KeepRetirement -> input.reply.complete(keepNotHandled())
                 is SessionInput.KrxReprepare -> input.ready.cancel()
                 else -> Unit
             }
@@ -1922,6 +1942,19 @@ class TopicSessionCoordinator(
         return request.reply.await()
     }
 
+    internal suspend fun retireOutside(keep: SettlementKeep, confirm: suspend () -> Boolean): PurgeResult {
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
+        val request = SessionInput.KeepRetirement(keep, confirm, caller[Job], CompletableDeferred())
+        if (!purgeOpen || inputs.trySend(request).isFailure) return keepNotHandled()
+        // The caller must hold writer exclusion until even an accepted, cancelled request has answered.
+        val result = withContext(NonCancellable) { request.reply.await() }
+        caller.ensureActive()
+        return result
+    }
+
+    private fun keepNotHandled(): PurgeResult = PurgeResult.Deferred("Topic session did not handle keep retirement")
+
     private fun post(input: SessionInput) {
         inputs.trySend(input)
     }
@@ -1932,7 +1965,12 @@ class TopicSessionCoordinator(
         if (stopped) {
             // Drained after Stop: answered, not dropped, so no caller waits on a loop that has ended.
             if (input is SessionInput.GraphLossPurge) input.reply.complete(GraphLossReceipt.NotHandled)
+            if (input is SessionInput.KeepRetirement) input.reply.complete(keepNotHandled())
             if (input is SessionInput.KrxReprepare) input.ready.cancel()
+            return
+        }
+        if (input is SessionInput.KeepRetirement) {
+            retireOutsideOnLoop(input)
             return
         }
         // Publish each loop turn only after all of its synchronous work has finished.
@@ -2407,6 +2445,7 @@ class TopicSessionCoordinator(
             is SessionInput.RetryTopics -> retryTopicsOnLoop(input.owner, input.tab)
 
             is SessionInput.GraphLossPurge -> purgeGraphLossOnLoop(input)
+            is SessionInput.KeepRetirement -> error("Keep retirement is handled before normal input dispatch")
 
             SessionInput.Stop -> {
                 // A flag, not only a cancellation. `Job.cancel()` takes effect at the next
@@ -3186,6 +3225,103 @@ class TopicSessionCoordinator(
         }
         _graphLoss.value = graphLossLedger.view
         input.reply.complete(if (removed) GraphLossReceipt.Removed else GraphLossReceipt.CheckedEmpty)
+    }
+
+    private suspend fun retireOutsideOnLoop(input: SessionInput.KeepRetirement) {
+        try {
+            val current = input.confirm()
+            if (!current || input.caller?.isActive == false) {
+                input.reply.complete(keepPremiseChanged())
+                return
+            }
+            currentCoroutineContext().ensureActive()
+            val keep = input.keep
+            val user = keep.axis == PurgeScope.USER
+            val plan = if (user) null else krxMemorySnapshot?.invoke()?.let { KrxGraphPurgePlan.forKeep(keep, it) }
+            if (!user && plan == null) {
+                input.reply.complete(PurgeResult.Deferred("Topic session capability premise is unconfirmed"))
+                return
+            }
+            val scoped = retireOriginalsOutside(keep, plan)
+            val lossCleared = if (plan == null) {
+                val original = fence?.let { owner -> owner.userAccessEpoch?.let { GraphDataScope(owner.identity.uid, it) } }
+                graphLossLedger.retireOutside(keep::selectsUser, original)
+            } else {
+                val loss = graphLossLedger.purgeKrxMemory(plan)
+                !loss.unresolved && !graphLossLedger.hasOutsideOriginals(plan)
+            }
+            _graphLoss.value = graphLossLedger.view
+            publishState()
+            input.reply.complete(if (scoped && lossCleared) PurgeResult.Completed
+                else PurgeResult.Deferred("Topic session has unresolved originals or loss"))
+        } catch (cancelled: CancellationException) {
+            input.reply.cancel(cancelled)
+            throw cancelled
+        } catch (failure: Throwable) {
+            input.reply.complete(PurgeResult.Failed(failure))
+        }
+    }
+
+    private fun retireOriginalsOutside(keep: SettlementKeep, plan: KrxGraphPurgePlan?): Boolean {
+        var unresolved = hasUnscopedKrxRates() || (krxCanonicalScope == null && store.snapshot.stateFor(krxTopic).confirmed)
+        fun selects(original: KrxMemoryScope): Boolean {
+            val decision = if (plan != null) plan.classifyOriginal(original) else {
+                val uid = original.owner.identity.uid
+                val epoch = original.owner.userAccessEpoch
+                when {
+                    uid.isBlank() || epoch.isNullOrBlank() -> KrxGraphPurgeDecision.UNRESOLVED
+                    keep.selectsUser(GraphDataScope(uid, epoch)) -> KrxGraphPurgeDecision.REMOVE
+                    else -> KrxGraphPurgeDecision.KEEP
+                }
+            }
+            if (decision == KrxGraphPurgeDecision.UNRESOLVED) unresolved = true
+            return decision == KrxGraphPurgeDecision.REMOVE
+        }
+        val held = listOfNotNull(krxDisplayScope, krxLiveScope, krxCanonicalScope).filterTo(linkedSetOf(), ::selects)
+        val live = connection
+        if (live != null) {
+            live.krxPending?.let { pending ->
+                val capture = pending.capture
+                if (selects(krxMemoryScope(live.fence, capture.use, capture.stamp))) {
+                    retireKrxPending(live, pending)
+                    live.krxPending = null
+                    val running = live.commands[capture.commandId]
+                    if (running?.krxSource == KrxAttemptSource.PERMIT) {
+                        running.job?.cancel()
+                        releaseControlLane(live, capture.commandId)
+                    }
+                }
+            }
+            live.krxActive?.let { capture ->
+                if (selects(krxMemoryScope(live.fence, capture.use, capture.stamp))) retireKrxActive(live)
+            }
+        }
+        krxWsReceipt?.let { receipt -> if (selects(receipt.original)) krxWsReceipt = null }
+        fun selectsUse(use: KrxUseLifetime, stamp: KrxSessionStamp?): Boolean {
+            val original = fence?.takeIf { it.grant == use.lifetime.grant }
+            if (original != null && stamp != null) return selects(krxMemoryScope(original, use, stamp))
+            unresolved = true
+            return false
+        }
+        stagedKrxBootstrapRead?.let { read ->
+            if (read.krxUse?.let { selectsUse(it, read.session) } == true) stagedKrxBootstrapRead = null
+        }
+        if (krxBootstrapOwed?.let { selectsUse(it.use, krxSession) } == true) krxBootstrapOwed = null
+        if (krxEffectiveUse?.let { selectsUse(it, krxSession) } == true) {
+            krxEffectiveUse = null
+            cancelKrxBootstraps()
+        }
+
+        val retiredIssues = krxRestIssues.values.filter { selects(krxMemoryScope(it.owner, it.use, it.stamp)) }
+        retiredIssues.forEach {
+            krxRestIssues.remove(it.requestId)
+            bootstrapsOut.remove(it.requestId)?.job?.cancel()
+        }
+        applyKrxMemoryCleanup(KrxMemorySelection(
+            if (plan == null) KrxMemoryCause.USER_END else KrxMemoryCause.CAPABILITY_END, held, unresolved
+        ))
+        val remainder = listOfNotNull(krxDisplayScope, krxLiveScope, krxCanonicalScope).any(::selects)
+        return !unresolved && !remainder
     }
 
     private fun purgeKrxGraphLossOnLoop(plan: KrxGraphPurgePlan) {

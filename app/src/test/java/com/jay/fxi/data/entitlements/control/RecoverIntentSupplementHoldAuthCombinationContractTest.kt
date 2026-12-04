@@ -81,7 +81,7 @@ class RecoverIntentSupplementHoldAuthCombinationContractTest {
         assertEquals(F.atomic("XHA_krxEpoch"), rotated, afterIntent[KRX_EPOCH])
         assertEquals(F.atomic("XHA_premiumMarker"), afterHold[MAY_CONTAIN_PREMIUM], afterIntent[MAY_CONTAIN_PREMIUM])
         assertEquals(F.atomic("XHA_krxMarker"), false, afterIntent[MAY_CONTAIN_KRX])
-        assertEquals(F.atomic("XHA_journalNotDuplicated"), "A||k|CAPABILITY", afterIntent[PURGE_JOURNAL])
+        assertEquals(F.atomic("XHA_journalNotDuplicated"), "A||k|CAPABILITY|CAPABILITY_REVOKE\nA||k|CAPABILITY|UNKNOWN", afterIntent[PURGE_JOURNAL])
         assertEquals(F.atomic("XHA_intentRemoved"), "[]", afterIntent[intentKey])
         assertEquals(F.atomic("XHA_holdStillGone"), afterHold[holdKey], afterIntent[holdKey])
         val newRequest = DemandAuthFixtures.request(id = intentIds.requestId, owner = "A", binding = 3, origin = F.life,
@@ -104,6 +104,6 @@ class RecoverIntentSupplementHoldAuthCombinationContractTest {
         assertNotNull(F.retry("XHA_2cHold"), ControlAppliedEvidence.own(F.read(reclaimed), hold))
         assertNotNull(F.retry("XHA_2cIntent"), ControlAppliedEvidence.own(F.read(reclaimed), intent))
         assertEquals(F.retry("XHA_2cDemand"), afterIntent[demandKey], reclaimed[demandKey])
-        assertEquals(F.retry("XHA_2cJournal"), "A||k|CAPABILITY", reclaimed[PURGE_JOURNAL])
+        assertEquals(F.retry("XHA_2cJournal"), "A||k|CAPABILITY|CAPABILITY_REVOKE\nA||k|CAPABILITY|UNKNOWN", reclaimed[PURGE_JOURNAL])
     }
 }

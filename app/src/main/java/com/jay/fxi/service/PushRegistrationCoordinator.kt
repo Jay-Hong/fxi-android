@@ -189,7 +189,7 @@ internal class PushRegistrationCoordinator(
      * soon as it arrives. A cancelled call starts no further network work, keeps what it owes and
      * rethrows. The legacy local state is cleared however it ends, and the hold always drops.
      */
-    suspend fun unregister(owner: AuthIdentityFence) {
+    suspend fun unregister(owner: AuthIdentityFence, clearLocal: suspend () -> Unit = { clearLegacyLocalState() }) {
         val permit = currentCoroutineContext()[DeletionGate.Permit] ?: gate?.capture()
         if (gate != null && permit == null) {
             throw CancellationException("Deletion admission closed during sign-out")
@@ -201,7 +201,7 @@ internal class PushRegistrationCoordinator(
         }
         try {
             withContext(permit ?: EmptyCoroutineContext) {
-                unregisterAdmitted(owner)
+                unregisterAdmitted(owner, clearLocal)
                 if (permit != null && !permit.current()) {
                     throw CancellationException("Deletion admission retired during sign-out")
                 }
@@ -209,7 +209,7 @@ internal class PushRegistrationCoordinator(
         } finally { permit?.gate?.finish() }
     }
 
-    private suspend fun unregisterAdmitted(owner: AuthIdentityFence) {
+    private suspend fun unregisterAdmitted(owner: AuthIdentityFence, clearLocal: suspend () -> Unit) {
         val raised = synchronized(lock) {
             holds += 1
             revision += 1
@@ -237,12 +237,12 @@ internal class PushRegistrationCoordinator(
                         current.await()?.let { token ->
                             if (token !in pass.attempted || token in pass.deleted) resolveCurrentToken(owner, token)
                         }
-                        clearLegacyLocalState()
+                        clearLocal()
                         cleared = true
                     }
                 }
             } finally {
-                if (!cleared) clearLegacyLocalState()
+                if (!cleared) clearLocal()
             }
         } finally {
             synchronized(lock) {

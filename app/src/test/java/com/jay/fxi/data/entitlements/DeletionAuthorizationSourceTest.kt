@@ -82,6 +82,35 @@ class DeletionAuthorizationSourceTest {
         assertNotNull(issue(d))
     }
 
+    @Test fun B6_REPLACED_scopeAndUniqueOccurrence() = runBlocking {
+        val current = bound()
+        val fresh = after.copy(ownerUid = null, epochs = DeletionEpochs("replacement-u", "replacement-c"))
+        val ids = listOf("datastore:fxi_backupable_user_intent", target, "datastore:fxi_free_graph", "datastore:fxi_free_tab")
+        for (id in ids) for (owner in listOf(null, "A")) {
+            val observed = fresh.copy(ownerUid = owner)
+            val ticket = checkNotNull(issue(current, observed, id = id))
+            var edits = 0
+            assertTrue("B6_REPLACED $id $owner positive", source.consume(ticket, { observed }) { edits++ })
+            assertFalse("B6_REPLACED $id replay", source.consume(ticket, { observed }) { edits++ })
+            assertEquals("B6_REPLACED $id edits", 1, edits)
+        }
+        for ((name, observed) in mapOf(
+            "other UID" to fresh.copy(ownerUid = "B"),
+            "before" to fresh.copy(epochs = fresh.epochs.copy(user = plan.before.user)),
+            "after" to fresh.copy(epochs = fresh.epochs.copy(capability = plan.after.capability)),
+            "duplicate" to fresh.copy(journal = journal(row, row)),
+            "other cause" to fresh.copy(journal = journal(row, row.replace("ACCOUNT_DELETION", "SIGN_OUT"))),
+            "damaged" to fresh.copy(journal = journal(row, "broken")),
+            "uninterpretable" to fresh.copy(journal = journal(row, "new|shape|here|USER|FUTURE"))
+        )) {
+            assertNull("B6_REPLACED reject $name", issue(current, observed))
+            val issued = checkNotNull(issue(current, fresh))
+            assertFalse("B6_REPLACED consume $name", source.consume(issued, { observed }) { fail(name) })
+        }
+        assertNull("B6_REPLACED reject operation", issue(current.copy(operationId = java.util.UUID.randomUUID().toString()), fresh))
+        assertNull("B6_REPLACED reject derived", issue(current, fresh, id = "memory:graph_recorder"))
+    }
+
     @Test fun consumeRechecksLiveEvidenceAndRejectsReplayAfterClear() = runBlocking {
         val s = bound()
         var calls = 0

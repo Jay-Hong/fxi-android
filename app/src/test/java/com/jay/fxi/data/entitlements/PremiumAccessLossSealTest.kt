@@ -2,7 +2,23 @@ package com.jay.fxi.data.entitlements
 
 import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthIdentityFence
+import com.jay.fxi.data.entitlements.control.BootReading
+import com.jay.fxi.data.entitlements.control.BootReadingSource
+import com.jay.fxi.data.entitlements.control.ControlStoreTestStorage
+import com.jay.fxi.data.entitlements.purge.PurgeCause
+import com.jay.fxi.data.entitlements.purge.PurgeSettlementEngine
+import com.jay.fxi.data.entitlements.purge.PurgeSettlementRunner
+import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +47,63 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PremiumAccessLossSealTest {
 
+    @get:Rule val folder = TemporaryFolder()
     private val processJob = SupervisorJob()
+
+    private fun retryOnDisk(label: String, fail: () -> PurgeResult) = runBlocking {
+        withTimeout(30_000) {
+            val r = ControlStoreTestStorage(File(folder.root, "loss.preferences_pb"))
+            val process = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                r.seed()
+                val before = r.owner.bindOwner(OWNER)
+                val landed = r.owner.beginRotation(false, true, PurgeCause.CAPABILITY_REVOKE)
+                val entered = CompletableDeferred<Unit>()
+                val retry = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                val saved = CompletableDeferred<Unit>()
+                val count = AtomicInteger()
+                val runtime = AccessRestartCoordinator(r.owner, AccessPurgePort {
+                    if (count.incrementAndGet() == 1) {
+                        entered.complete(Unit)
+                        fail()
+                    } else {
+                        retry.complete(Unit)
+                        release.await()
+                        val pass = PurgeSettlementRunner(r.owner).runOnce { _, _ -> PurgeResult.Completed }
+                            as PurgeSettlementRunner.Result.Attempt
+                        if (pass.confirmation == PurgeSettlementEngine.Confirmation.SAVED) {
+                            saved.complete(Unit)
+                            PurgeResult.Completed
+                        } else PurgeResult.Deferred("row remains")
+                    }
+                }, { false }, BootReadingSource { BootReading("boot", 100) }, { _, _, _ -> null }) { _, _ -> null }
+                val source = Source { EntitlementsOutcome.StableActive(true) }
+                val unused = UnimplementedScopePurger()
+                val access = PremiumAccessCoordinator(source, r.owner, unused, unused, process,
+                    { System.nanoTime() / 1_000_000 }, persistenceRetryDelayMillis = 1,
+                    liveFence = { AuthIdentityFence(OWNER, 1) }, orders = AccessOrderSequence(), restart = runtime)
+                access.onIdentityChanged(AuthIdentityFence(OWNER, 1))
+                entered.await()
+                retry.await()
+                assertEquals("$label retry started", 2, count.get())
+                repeat(2) { access.resumePendingPurges() }
+                assertEquals("$label no concurrent pass", 2, count.get())
+                assertNull("$label grant waits for saved removal", access.topicGrant())
+                assertEquals("$label still journaled", landed, r.owner.load())
+                release.complete(Unit)
+                saved.await()
+                while (access.topicGrant() == null) yield()
+                val after = r.owner.load()
+                assertTrue("$label confirmed removal", after.pendingPurges.isEmpty())
+                assertNotEquals("$label positive rotation", before.krxCapabilityEpoch, after.krxCapabilityEpoch)
+                assertEquals("$label no retry rotation", landed.krxCapabilityEpoch, after.krxCapabilityEpoch)
+            } finally {
+                process.coroutineContext[Job]!!.cancelAndJoin()
+                r.close()
+            }
+        }
+    }
 
     /** Built on the production transitions, with the failure modes these contracts need. */
     private class Store(private val ids: EpochIdGenerator) : AccessEpochStore {
@@ -261,7 +333,7 @@ class PremiumAccessLossSealTest {
         settle()
         assertEquals(PremiumAccessState.FreeConfirmed, h.coordinator.state.value.state)
         assertEquals("one rotation, not a retry", 1, h.store.rotationAttempts)
-        assertTrue("purged as a landing", h.purger.calls > 0)
+        assertEquals("landed handoff", OWNER, h.store.record.pendingPurges.single().ownerUid)
         assertEquals("a confirmed landing owes no re-approval", fetches, h.source.fetches)
 
         h.source.next = { active(krx = true) }
@@ -327,8 +399,7 @@ class PremiumAccessLossSealTest {
 
         assertTrue(refresh.isCancelled)
         assertEquals("the rotation landed", 1, h.store.rotationAttempts)
-        assertTrue("the landed rotation's journal was cleaned though the caller went away", h.purger.calls > 0)
-        assertTrue(h.store.record.pendingPurges.isEmpty())
+        assertEquals("cancelled caller leaves the retirement for settlement", OWNER, h.store.record.pendingPurges.single().ownerUid)
     }
 
     // --- recovery -----------------------------------------------------------------------------------------------------
@@ -348,7 +419,7 @@ class PremiumAccessLossSealTest {
         settle()
 
         assertEquals(3, h.store.rotationAttempts)
-        assertTrue(h.purger.calls > 0)
+        assertTrue(h.store.record.pendingPurges.any { it.ownerUid == OWNER })
         assertEquals("one re-approval for the binding", fetches + 1, h.source.fetches)
         assertEquals(PremiumAccessState.PremiumConfirmed, h.coordinator.state.value.state)
         assertEquals(KrxCapabilityState.VISIBLE, h.coordinator.krx.value)
@@ -372,48 +443,18 @@ class PremiumAccessLossSealTest {
     }
 
     @Test
-    fun aPurgeThatFailsAfterALanding_isRetriedWithoutRotatingAgain_andEndsWhenItCompletes() = sealTest {
-        val h = granted(purge = PurgeResult.Failed(IOException("purge")))
-        h.source.next = { EntitlementsOutcome.StableInactive(krxVisible = false) }
-        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
-        runCurrent()
-        val calls = h.purger.calls
-        assertTrue(calls > 0)
-
-        advanceTimeBy(RETRY + 1)
-        runCurrent()
-        assertTrue("retried", h.purger.calls > calls)
-        assertEquals(1, h.store.rotationAttempts)
-
-        h.purger.result = PurgeResult.Completed
-        settle()
-        assertEquals(1, h.store.rotationAttempts)
+    fun aPurgeThatFailsAfterALanding_isRetriedWithoutRotatingAgain_andEndsWhenItCompletes() = retryOnDisk("aPurgeThatFailsAfterALanding_isRetriedWithoutRotatingAgain_andEndsWhenItCompletes") {
+        PurgeResult.Failed(IOException("purge"))
     }
 
     @Test
-    fun aPurgeThatThrowsAfterALanding_doesNotEscape_andIsRetried() = sealTest {
-        val h = granted()
-        h.purger.throwNext = true
-        h.source.next = { EntitlementsOutcome.StableInactive(krxVisible = false) }
-        // Returns normally although the purge threw inside it.
-        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
-        // Read before running anything else: recovery's first round is due at once.
-        assertEquals("the purge that threw", 1, h.purger.calls)
-        settle()
-        assertTrue("retried by recovery", h.purger.calls > 1)
-        assertEquals(1, h.store.rotationAttempts)
+    fun aPurgeThatThrowsAfterALanding_doesNotEscape_andIsRetried() = retryOnDisk("aPurgeThatThrowsAfterALanding_doesNotEscape_andIsRetried") {
+        throw IOException("purge")
     }
 
     @Test
-    fun aDeferredPurgeIsAHandOver_notRetried() = sealTest {
-        val h = granted(purge = PurgeResult.Deferred("not owned by this slice"))
-        h.source.next = { EntitlementsOutcome.StableInactive(krxVisible = false) }
-        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
-        runCurrent()
-        val calls = h.purger.calls
-        advanceTimeBy(RETRY * 100)
-        runCurrent()
-        assertEquals(calls, h.purger.calls)
+    fun aDeferredPurgeKeepsItsRowUntilSaved() = retryOnDisk("aDeferredPurgeKeepsItsRowUntilSaved") {
+        PurgeResult.Deferred("not ready")
     }
 
     // --- recovery keeps its ownership through failures (implementation review) ----------------------------------------
@@ -448,7 +489,7 @@ class PremiumAccessLossSealTest {
         advanceTimeBy(RETRY)
         runCurrent()
         assertEquals(2, h.store.rotationAttempts)
-        assertTrue("recovery handed the landed rotation's journal to the purgers", h.purger.calls > 0)
+        assertEquals("recovery left the landed retirement", OWNER, h.store.record.pendingPurges.single().ownerUid)
     }
 
     @Test
@@ -463,14 +504,12 @@ class PremiumAccessLossSealTest {
         h.store.journalRetiredLandsThenThrows = 1
         // The next query parks, so no later decision can issue the purge in recovery's place.
         h.source.gate = CompletableDeferred()
-        val calls = h.purger.calls
         runCurrent()
         assertEquals("restored, then threw", 1, h.store.journalRetiredCalls)
         advanceTimeBy(RETRY)
         runCurrent()
         assertEquals("never rotated again", 1, h.store.rotationAttempts)
-        assertTrue("recovery cleaned the restored entry", h.purger.calls > calls)
-        assertTrue(h.store.record.pendingPurges.isEmpty())
+        assertEquals("restored capability retirement", setOf(PurgeScope.CAPABILITY), h.store.record.pendingPurges.single().scopes)
     }
 
     @Test
@@ -486,8 +525,7 @@ class PremiumAccessLossSealTest {
         h.source.gate = CompletableDeferred()
         runCurrent()
         assertEquals("a confirmed read found it landed; no second rotation", 1, h.store.rotationAttempts)
-        assertTrue("recovery cleaned up", h.purger.calls > 0)
-        assertTrue(h.store.record.pendingPurges.isEmpty())
+        assertEquals("confirmed landing remains owed", OWNER, h.store.record.pendingPurges.single().ownerUid)
     }
 
     @Test
@@ -502,53 +540,20 @@ class PremiumAccessLossSealTest {
         h.source.identity = EntitlementsIdentity(OTHER, 1L)
         h.source.gate = CompletableDeferred()
         h.coordinator.onIdentityChanged(AuthIdentityFence(OTHER, 1L)).applied("다른 UID bind, 정리 실패로도 완료")
-        val calls = h.purger.calls
         runCurrent()
         advanceTimeBy(RETRY * 20)
         runCurrent()
-        assertTrue("recovery kept retrying the cleanup the identity task completed on", h.purger.calls > calls)
+        assertTrue("bind handed the retired owner to settlement", h.store.record.pendingPurges.any { it.ownerUid == OWNER })
     }
 
     @Test
-    fun aPurgeThatKeepsThrowingAfterRecoveryLands_doesNotBlockTheReapproval() = sealTest {
-        val h = granted()
-        h.store.rotationFailures = 2
-        h.source.next = { EntitlementsOutcome.StableInactive(krxVisible = false) }
-        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
-        runCurrent()
-        val fetches = h.source.fetches
-        h.purger.throwAlways = true
-        h.source.next = { active(krx = true) }
-
-        advanceTimeBy(RETRY * 10)
-        runCurrent()
-        assertEquals(3, h.store.rotationAttempts)
-        assertEquals("asked again although the purge keeps throwing", fetches + 1, h.source.fetches)
-        assertEquals(PremiumAccessState.PremiumConfirmed, h.coordinator.state.value.state)
+    fun aLostPurgeReplyKeepsAdmissionClosedUntilSaved() = retryOnDisk("aLostPurgeReplyKeepsAdmissionClosedUntilSaved") {
+        throw IOException("reply lost")
     }
 
     @Test
-    fun aRepeatedPurgeOnlyKrxFalseWhileTheCleanupIsRetrying_doesNotRunThePurgeEarly() = sealTest {
-        val h = granted(purge = PurgeResult.Failed(IOException("purge")))
-        h.source.next = { active(krx = false) }
-        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
-        runCurrent()
-        assertEquals("the KRX rotation landed", 1, h.store.rotationAttempts)
-        val calls = h.purger.calls
-        assertTrue(calls > 0)
-
-        // Repeats: not an edge any more, but the capability journal is still owed, so each asks for a purge.
-        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
-        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
-        assertEquals("no purge ahead of recovery's deadline", calls, h.purger.calls)
-        assertEquals(1, h.store.rotationAttempts)
-
-        advanceTimeBy(RETRY - 1)
-        runCurrent()
-        assertEquals("the deadline was not pulled forward", calls, h.purger.calls)
-        advanceTimeBy(1)
-        runCurrent()
-        assertEquals("recovery retries at its own deadline", calls + 1, h.purger.calls)
+    fun aRepeatedCleanupRequestJoinsTheExistingRetry() = retryOnDisk("aRepeatedCleanupRequestJoinsTheExistingRetry") {
+        PurgeResult.Deferred("held")
     }
 
     @Test
@@ -690,7 +695,6 @@ class PremiumAccessLossSealTest {
 
         assertEquals(2, h.store.journalRetiredCalls)
         assertEquals("restored, not rotated", attempts, h.store.rotationAttempts)
-        assertTrue("handed to the purgers", h.purger.calls > 0)
         assertTrue(h.store.record.pendingPurges.contains(PendingPurge(OWNER, lostUser, null, setOf(PurgeScope.USER))))
         assertTrue(h.store.record.pendingPurges.contains(PendingPurge(OWNER, null, lostKrx, setOf(PurgeScope.CAPABILITY))))
         assertEquals(PremiumAccessState.PremiumConfirmed, h.coordinator.state.value.state)
@@ -933,24 +937,17 @@ class PremiumAccessLossSealTest {
         val rebound = AuthIdentityFence(OWNER, 2L)
         h.source.identity = EntitlementsIdentity(OWNER, 2L)
         h.source.liveFence = rebound
-        assertEquals(BarrierStep.RELEASED, h.coordinator.completeRecovery(ticket, rebound).step)
+        assertEquals(BarrierStep.CLEANUP_FAILED, h.coordinator.completeRecovery(ticket, rebound).step)
         assertTrue(h.store.record.pendingPurges.any {
             it.ownerUid == OWNER &&
                 PurgeScope.CAPABILITY in it.scopes &&
                 it.krxCapabilityEpoch == null
         })
         val beforeRecovery = h.store.record.krxCapabilityEpoch
+        h.store.record = settleIdentityFixture(File(folder.root, "rebound.preferences_pb"), h.store.record)
+        assertEquals(BarrierStep.RELEASED, h.coordinator.completeRecovery(ticket, rebound).step)
+        assertEquals("releasing the barrier repeated retirement", beforeRecovery, h.store.record.krxCapabilityEpoch)
 
-        h.store.rotationFailures = 0
-        h.source.next = { active(krx = true) }
-        advanceTimeBy(RETRY)
-        runCurrent()
-
-        assertNotEquals(beforeRecovery, h.store.record.krxCapabilityEpoch)
-        assertEquals(
-            listOf(RefreshIntent.FORCE_ENTITLEMENTS),
-            h.reapprovals.map { it.first }
-        )
     }
 
     @Test

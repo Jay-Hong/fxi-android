@@ -83,7 +83,7 @@ internal object HoldRecoveryFixtures {
         val newGuard = field(guard(), "floor", FloorGuardFixtures.floor(29000, "boot", 11000, "new-life"))
         return raw.toMutablePreferences().apply {
             this[KRX_EPOCH] = checkNotNull(ids.epochs.capability); this[MAY_CONTAIN_KRX] = false
-            this[PURGE_JOURNAL] = "A||k|CAPABILITY"
+            this[PURGE_JOURNAL] = "A||k|CAPABILITY|CAPABILITY_REVOKE"
             this[ControlRecordKeys.payload(ControlKind.HOLD)] = "[]"
             this[ControlRecordKeys.payload(ControlKind.DEMAND)] = payload(listOf(newGuard, request(), request("other", "B", RefreshIntent.FORCE_PREMIUM), newRequest))
             this[ControlLifecycleEvidenceFixtures.evidenceKey] = "[" + ControlLifecycleEvidenceFixtures.wire("RECOVER_HOLD",

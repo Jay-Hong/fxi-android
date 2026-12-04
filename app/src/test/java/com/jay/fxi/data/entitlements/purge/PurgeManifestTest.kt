@@ -51,15 +51,24 @@ class PurgeManifestTest {
     /** Every SharedPreferences file the app opens is classified. */
     @Test
     fun `every shared preferences file is in the manifest`() {
-        val names = Regex("""getSharedPreferences\(\s*"?([A-Za-z0-9_]+)"?""")
-            .findAll(sources().joinToString("\n") { it.readText() })
-            .map { it.groupValues[1] }
-            .toSet()
-        val constants = Regex("""(?:private )?const val PREFS\s*=\s*"([a-z_]+)"""")
-            .findAll(sources().joinToString("\n") { it.readText() })
-            .map { it.groupValues[1] }
-            .toSet()
-        val resolved = names.filter { !it.startsWith("PREFS") }.toSet() + constants
+        val open = Regex("""\bgetSharedPreferences\s*\(""")
+        val argument = Regex("""\s*(?:"([A-Za-z0-9_]+)"|([A-Za-z_][A-Za-z0-9_]*))\s*,""")
+        val constant = Regex("""(?m)^[ \t]*(?:(?:private|internal|public|protected)\s+)?const val ([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([A-Za-z0-9_]+)"[ \t]*(?://[^\r\n]*)?$""")
+        val resolved = sources().flatMap { file ->
+            val text = file.readText()
+            val constants = constant.findAll(text).groupBy({ it.groupValues[1] }, { it.groupValues[2] })
+            open.findAll(text).map { call ->
+                val name = checkNotNull(argument.matchAt(text, call.range.last + 1)) {
+                    "SharedPreferences 파일 이름을 읽을 수 없다: ${file.path}"
+                }
+                val (literal, identifier) = name.destructured
+                literal.ifEmpty {
+                    checkNotNull(constants[identifier]?.singleOrNull()) {
+                        "SharedPreferences const val 을 확인할 수 없다: ${file.path}: $identifier"
+                    }
+                }
+            }.toList()
+        }.toSet()
 
         listOf("push_prefs", "alert_prefs", "free_snapshot").forEach {
             assertTrue("선언을 못 찾았다: $it (정규식이 코드와 어긋났다)", it in resolved)

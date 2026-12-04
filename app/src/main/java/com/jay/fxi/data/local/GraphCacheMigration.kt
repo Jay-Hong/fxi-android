@@ -87,15 +87,21 @@ internal class GraphCacheMigration(
         }
     }
 
-    internal suspend fun settleGraph(target: LegacyMigrationTarget, cause: PurgeCause, ready: suspend () -> Boolean) =
-        mutex.withLock {
-            require(target in TARGETS)
-            journal.settleCutover(target, cause, ready) {
-                val result = sweep(target, verifyDirectory = true)
-                result.requireClean(target)
-                result.deleted.isNotEmpty()
-            }
+    internal suspend fun settleGraph(
+        target: LegacyMigrationTarget,
+        cause: PurgeCause,
+        deletion: ConfirmedDeletionCutover? = null,
+        ready: suspend () -> Boolean
+    ) = mutex.withLock {
+        require(target in TARGETS)
+        journal.settleCutover(target, cause, deletion, ready) {
+            val result = sweep(target, verifyDirectory = true)
+            result.requireClean(target)
+            result.deleted.isNotEmpty()
         }
+    }
+
+    suspend fun checkConsumerReady() = readiness.requireReady()
 
     private suspend fun migrate(target: LegacyMigrationTarget) {
         when (journal.stage(target)) {

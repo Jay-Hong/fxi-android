@@ -1,5 +1,7 @@
 package com.jay.fxi.data.entitlements.control
 
+import com.jay.fxi.data.entitlements.settleFixtureOccurrences
+
 import com.jay.fxi.data.entitlements.RefreshIntent
 import java.io.File
 import kotlinx.serialization.json.JsonPrimitive
@@ -112,11 +114,11 @@ class NamedChainHandoffContractTest {
         val c = s.control.prepareRecoverHold(input, LifecycleOrderSource(H.life, 21))
         return Run(s, c, execute(s, c, H.context(input)))
     }
-    /** The owner's completePurges on the exact pending entry, then a fresh read: the caller's purge-completion model. */
+    /** Remove the fixture occurrence through the runner and read the remaining controls from disk. */
     private suspend fun afterPurge(run: Run): ControlRecordRead.Supported {
         val pending = controlTestTimeout("load") { run.store.owner.load() }.pendingPurges
         assertEquals("fixture: exactly one pending purge after RECOVER_HOLD", 1, pending.size)
-        controlTestTimeout("complete purge") { run.store.owner.completePurges(pending) }
+        controlTestTimeout("complete purge") { settleFixtureOccurrences(run.store.owner) }
         val latest = H.read(run.store.raw())
         val landed = run.confirmed.snapshot.record
         for (id in listOf("g", newRequestId(run)))

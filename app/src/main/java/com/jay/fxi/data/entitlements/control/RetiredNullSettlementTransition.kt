@@ -11,6 +11,7 @@ import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.TEARDOW
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.USER_EPOCH
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.encode
 import com.jay.fxi.data.entitlements.PendingPurge
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.RecordTransactionDecision
 import com.jay.fxi.data.entitlements.control.ControlRecordStore.Outcome
@@ -80,7 +81,7 @@ internal class RetiredNullSettlementTransition(private val codec: ControlPayload
         if (context.ownerUid != input.executor.ownerUid) return conflict(ConflictReason.TargetChanged)
         if (context.binding != input.executor.binding) return conflict(ConflictReason.TargetChanged)
         if (context.originLifetimeId != input.executor.originLifetimeId) return conflict(ConflictReason.TargetChanged)
-        val journal = shared.canonicalJournal(raw) ?: return recovery(RecoveryReason.JournalMigrationRequired)
+        val journal = shared.canonicalJournal(raw, PurgeCause.UNKNOWN) ?: return recovery(RecoveryReason.JournalMigrationRequired)
         val candidate = when (val built = buildCandidate(command, input, read, journal)) {
             is Candidate.Rejected -> return negative(ControlStoreResult.Rejected(command, emptySet(), emptySet(), built.reason, read))
             is Candidate.Built -> built.snapshot
@@ -141,7 +142,7 @@ internal class RetiredNullSettlementTransition(private val codec: ControlPayload
             is NamespaceSettlementTransition.ChangedPayload.Encoded -> candidate[ControlRecordKeys.payload(ControlKind.SEAL)] = encoded.text
         }
         val missing = journals(input).filterNot { it in journal }
-        if (missing.isNotEmpty()) candidate[PURGE_JOURNAL] = (listOfNotNull(read.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString(ENTRY_SEPARATOR)
+        if (missing.isNotEmpty()) candidate[PURGE_JOURNAL] = (listOfNotNull(read.original[PURGE_JOURNAL]) + missing.map { it.encode(PurgeCause.UNKNOWN) }).joinToString(ENTRY_SEPARATOR)
         ControlAppliedEvidence.append(candidate, read, evidence(command, input), codec)?.let { return Candidate.Rejected(it) }
         return Candidate.Built(candidate)
     }
@@ -158,10 +159,10 @@ internal class RetiredNullSettlementTransition(private val codec: ControlPayload
             if (actual.settlement == null || !witnessMatches(actual.settlement, witness(input, target.seal))) return false
         }
         if (seals(after).filter { it.settlement?.operationId == input.operationId }.map { it.id }.toSet() != targetIds) return false
-        val oldJournal = shared.canonicalJournal(before.original) ?: return false
+        val oldJournal = shared.canonicalJournal(before.original, PurgeCause.UNKNOWN) ?: return false
         val missing = journals(input).filterNot { it in oldJournal }
         val expectedJournal = if (missing.isEmpty()) before.original[PURGE_JOURNAL] else
-            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString(ENTRY_SEPARATOR)
+            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode(PurgeCause.UNKNOWN) }).joinToString(ENTRY_SEPARATOR)
         if (candidate[PURGE_JOURNAL] != expectedJournal) return false
         // Exact full-array linkage also proves the single own Applied row and every field.
         val oldMetadata = before.metadata as ControlMetadataRead.V2
@@ -228,7 +229,7 @@ internal class RetiredNullSettlementTransition(private val codec: ControlPayload
         PendingPurge(it.seal.key.ownerUid, null, null, setOf(it.seal.key.axis))
     }
     internal fun receipt(input: RetiredNullSettlement, read: ControlRecordRead.Supported): HandoverSettlementReceipt {
-        val journal = shared.canonicalJournal(read.original)
+        val journal = shared.canonicalJournal(read.original, PurgeCause.UNKNOWN)
         val observations = input.ordered.associate { target -> target.seal.id to when {
             journal == null -> JournalObservation.Uninterpretable
             PendingPurge(target.seal.key.ownerUid, null, null, setOf(target.seal.key.axis)) in journal -> JournalObservation.Present

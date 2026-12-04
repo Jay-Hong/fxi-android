@@ -15,6 +15,7 @@ import android.os.Bundle
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FcmBroadcastProcessor
 import com.jay.fxi.ui.alert.ComparisonAlertSectionEntryPoint
+import com.jay.fxi.data.local.userIntentWriters
 import dagger.hilt.android.EntryPointAccessors
 import java.util.concurrent.Executors
 import kotlinx.coroutines.launch
@@ -92,6 +93,7 @@ internal object E5dJourneyControl {
         return when (command) {
             "s105" -> answer(ACK, S105Control.command(context, extras, entry))
             "s106" -> answer(ACK, S106Control.command(context, extras, entry))
+            "d1" -> answer(ACK, E5dJourneyUpgrade.command(context, extras))
             DISCOVER -> answer(ACK, emptyMap())
             START -> answer(ACK, E5dJourneyStart.ack(context, entry))
             PHASE -> {
@@ -165,8 +167,12 @@ internal object E5dJourneyControl {
                 if (extras.getString(EXTRA_ARG) != "kb") return answer(REJECT, mapOf("reason" to "seed"))
                 val store = entry.lastSelectedBankStore()
                 val readBack = runBlocking {
-                    store.remember(E5dJourneyIdentity.UID, "kb")
-                    store.read(E5dJourneyIdentity.UID)
+                    val owner = checkNotNull(entry.tokens().currentIdentityFence())
+                    check(owner.uid == E5dJourneyIdentity.UID)
+                    userIntentWriters.write(owner) {
+                        store.remember(owner.uid, "kb")
+                        store.read(owner.uid)
+                    }
                 }
                 E5dJourneyRecord.add("control", "last-bank seeded kb read-back=$readBack")
                 answer(ACK, mapOf("readBack" to readBack, "recordUpper" to E5dJourneyRecord.upper()))

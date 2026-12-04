@@ -64,12 +64,14 @@ internal class LastSelectedSourceMemory internal constructor(
     private val store: LastSelectedSourceStore,
     private val main: CoroutineDispatcher,
     scope: CoroutineScope,
+    private val writers: PreferenceWriter,
     private val report: (Throwable) -> Unit
 ) {
     @Inject constructor(store: DataStoreLastSelectedSourceStore) : this(
         store,
         Dispatchers.Main.immediate,
         CoroutineScope(Dispatchers.IO + SupervisorJob()),
+        userIntentWriters,
         // A fixed message only: the failure's own text may carry a path, a key or a value.
         { Log.w("LastSelectedSourceMemory", "Last selected source work failed") }
     )
@@ -95,6 +97,7 @@ internal class LastSelectedSourceMemory internal constructor(
     /** Ready for [identity] once its read ends, by success or failure; a later read or write of another revision wins. */
     suspend fun prepare(identity: AuthIdentityFence) {
         val completion = withContext(main) {
+            if (!writers.accepts(identity)) return@withContext null
             val current = state.value
             if (current is SourceSelectionSnapshot.Ready && current.identity == identity) return@withContext null
             val ticket = ++revision
@@ -109,6 +112,7 @@ internal class LastSelectedSourceMemory internal constructor(
 
     /** Called on Main for an adopted add only: publish at once, then enqueue without doing file work. */
     fun acceptAddedSource(identity: AuthIdentityFence, sourceCode: String) {
+        if (!writers.accepts(identity)) return
         val ticket = ++revision
         state.value = SourceSelectionSnapshot.Ready(identity, ticket, sourceCode)
         queue.trySend(Work.Write(identity, sourceCode)).getOrThrow()
@@ -137,7 +141,7 @@ internal class LastSelectedSourceMemory internal constructor(
 
     private suspend fun write(identity: AuthIdentityFence, sourceCode: String) {
         try {
-            store.remember(identity.uid, sourceCode)
+            writers.write(identity) { store.remember(identity.uid, sourceCode) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

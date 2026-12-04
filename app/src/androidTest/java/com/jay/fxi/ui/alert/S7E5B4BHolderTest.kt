@@ -77,7 +77,7 @@ class S7E5B4BHolderTest {
 
     private val store = ScriptedStore()
     private val worker = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val memory = LastSelectedBankMemory(store, Dispatchers.Main.immediate, worker) { }
+    private val memory = LastSelectedBankMemory(store, Dispatchers.Main.immediate, worker, com.jay.fxi.data.local.DirectPreferenceWriter) { }
 
     /** [scripted], when given, is a selection the test sets itself; prepare then only records the identity. */
     private inner class FakeSource(

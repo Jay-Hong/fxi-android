@@ -10,12 +10,13 @@ import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.PURGE_J
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.USER_EPOCH
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.encode
 import com.jay.fxi.data.entitlements.PendingPurge
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.RecordTransactionDecision
 import com.jay.fxi.data.entitlements.purge.JournalEntry
 import com.jay.fxi.data.entitlements.purge.PurgeJournalCodec
 
-/** Explicit, test-only recovery of the ambiguous all-control-keys-absent record. */
+/** Explicit recovery of the ambiguous all-control-keys-absent record. */
 internal object RecoverSchemaAbsentLegacy {
     fun decide(read: ControlRecordRead, freshEpochs: RecoveryFreshEpochs): RecordTransactionDecision<RecoveryReason?> {
         if (read is ControlRecordRead.Unreadable) return recovery(RecoveryReason.UnreadableRecord)
@@ -53,8 +54,10 @@ internal object RecoverSchemaAbsentLegacy {
             nextUser == nextCapability || nextUser in reserved || nextCapability in reserved)
             return recovery(RecoveryReason.UnreadableEpochState)
 
+        val coverage = NamespaceSettlementTransition(ControlPayloadCodec()).canonicalJournal(original, PurgeCause.UNKNOWN)
+            ?: return recovery(RecoveryReason.JournalMigrationRequired)
         val missing = PurgeScope.entries.filter { axis ->
-            entries.filterIsInstance<JournalEntry.Owed>().none { covers(it.pending, owner, user, capability, axis) }
+            coverage.none { covers(it, owner, user, capability, axis) }
         }.toSet()
         val candidate = original.toMutablePreferences()
         candidate[USER_EPOCH] = nextUser
@@ -62,7 +65,7 @@ internal object RecoverSchemaAbsentLegacy {
         candidate[MAY_CONTAIN_PREMIUM] = false
         candidate[MAY_CONTAIN_KRX] = false
         if (missing.isNotEmpty()) {
-            val added = PendingPurge(owner, user, capability, missing).encode()
+            val added = PendingPurge(owner, user, capability, missing).encode(PurgeCause.UNKNOWN)
             candidate[PURGE_JOURNAL] = listOfNotNull(prior, added).joinToString(ENTRY_SEPARATOR)
         }
         candidate[intPreferencesKey(ControlRecordKeys.SCHEMA)] = 2
@@ -91,12 +94,11 @@ internal object RecoverSchemaAbsentLegacy {
         if (!RecoveryRetirementBoundary.canonicalUuid(user) ||
             !RecoveryRetirementBoundary.canonicalUuid(capability) || user == capability ||
             original[MAY_CONTAIN_PREMIUM] != false || original[MAY_CONTAIN_KRX] != false) return false
-        val journal = original[PURGE_JOURNAL] ?: return false
-        val entries = PurgeJournalCodec.decodeAll(journal)
-        if (entries.any { it is JournalEntry.Uninterpretable }) return false
+        if (original[PURGE_JOURNAL] == null) return false
+        val coverage = NamespaceSettlementTransition(ControlPayloadCodec()).canonicalJournal(original, PurgeCause.UNKNOWN)
+            ?: return false
         return PurgeScope.entries.all { axis ->
-            entries.filterIsInstance<JournalEntry.Owed>().any { entry ->
-                val pending = entry.pending
+            coverage.any { pending ->
                 val retiredEpoch = if (axis == PurgeScope.USER) pending.userAccessEpoch else pending.krxCapabilityEpoch
                 val currentEpoch = if (axis == PurgeScope.USER) user else capability
                 axis in pending.scopes && (pending.ownerUid == null || pending.ownerUid == owner) &&

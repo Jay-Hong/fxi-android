@@ -3,6 +3,7 @@ package com.jay.fxi.di
 import android.os.SystemClock
 import com.google.firebase.auth.FirebaseAuth
 import com.jay.fxi.data.entitlements.AccessEpochStore
+import com.jay.fxi.data.entitlements.AccessRestartCoordinator
 import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthCredentialRecoveryStream
 import com.jay.fxi.data.auth.AuthFenceStream
@@ -61,9 +62,9 @@ object EntitlementsModule {
     /**
      * Placeholder purgers.
      *
-     * They report [com.jay.fxi.data.entitlements.PurgeResult.Deferred], which keeps the
-     * pending-purge journal intact. The real targets are the legacy rate and graph stores, which
-     * `ANDROID_V2_PLAN.md` §5.1 says this stage does not remove.
+     * The coordinator still takes them and no longer calls them: a journal row is settled by the owner
+     * bound in [SettlementModule], through the restart coordinator. Anything that does call them is
+     * answered [com.jay.fxi.data.entitlements.PurgeResult.Deferred], which keeps the row.
      */
     @Provides
     @Singleton
@@ -87,14 +88,15 @@ object EntitlementsModule {
 
     @Provides
     @Singleton
-    fun providePremiumAccessCoordinator(
+    internal fun providePremiumAccessCoordinator(
         source: EntitlementsSource,
         store: AccessEpochStore,
         userPurger: UserScopePurger,
         capabilityPurger: CapabilityScopePurger,
         clock: RecheckClock,
         authTokenProvider: AuthTokenProvider,
-        orders: AccessOrderSequence
+        orders: AccessOrderSequence,
+        restart: AccessRestartCoordinator
     ): PremiumAccessCoordinator = PremiumAccessCoordinator(
         source = source,
         store = store,
@@ -106,7 +108,9 @@ object EntitlementsModule {
         liveFence = authTokenProvider::currentIdentityFence,
         // The provider's own instance: recovery orders and query orders are compared with each other.
         orders = orders,
-        krxContest = provideKrxContestSwitch()
+        krxContest = provideKrxContestSwitch(),
+        // The disk store's control rows: restart recovery and the settlement of the purge journal.
+        restart = restart
     )
 
     /**

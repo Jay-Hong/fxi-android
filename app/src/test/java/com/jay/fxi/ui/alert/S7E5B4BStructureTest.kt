@@ -88,7 +88,8 @@ class S7E5B4BStructureTest {
 
     /**
      * M (G01): the production memory's own context — the injected store as it is, Main.immediate for its steps, a process
-     * IO+SupervisorJob worker, a fixed log — a published bound flag, no owner type; and both work catches rethrow cancellation.
+     * IO+SupervisorJob worker, the user-intent file's writer lifetime (P3i-6b), a fixed log — a published bound flag, no owner
+     * type; and both work catches rethrow cancellation.
      * These are this land's canonical forms, disclosed as such: the injected rigs elsewhere are no evidence of production.
      */
     @Test
@@ -179,8 +180,14 @@ class S7E5B4BStructureTest {
         assertEquals(1, count(app, Regex.escape("launchLastBankMigration = { lastBankSelectionCutover.get().launch() },")))
         assertEquals(1, count(app, Regex.escape("@Inject internal lateinit var lastBankSelectionCutover: Provider<LastBankSelectionCutover>")))
         assertEquals(1, count(flat(MIGRATION), Regex.escape(CUTOVER_WIRING)))
-        assertEquals("cutover 는 Application 에서만", setOf(MIGRATION, APP),
+        // P3i-6b: 정산 binding 은 cutover 를 주입받아 대상의 정산과 재시도 신호만 쓴다. 시작은 Application 뿐이다.
+        val settlement = BASE + "di/SettlementModule.kt"
+        assertEquals("cutover 는 Application 과 정산 binding 에서만", setOf(MIGRATION, APP, settlement),
             code.filterValues { Regex("""\bLastBankSelectionCutover\b""").containsMatchIn(it) }.keys)
+        assertEquals("정산 binding 이 cutover 를 부르는 곳", 5,
+            Regex("""\b(?:LastBankSelectionCutover|lastBank)\b""").findAll(code.getValue(settlement)).count())
+        assertEquals("정산 binding 이 cutover 에서 쓰는 것", listOf("lastBank.retrySignal", "lastBank.settle"),
+            Regex("""\blastBank\s*\.\s*\w+""").findAll(code.getValue(settlement)).map { it.value.replace(Regex("""\s"""), "") }.sorted().toList())
     }
 
     private companion object {
@@ -228,6 +235,7 @@ class S7E5B4BStructureTest {
             store,
             Dispatchers.Main.immediate,
             CoroutineScope(Dispatchers.IO + SupervisorJob()),
+            userIntentWriters,
             { cause -> Log.w("LastSelectedBankMemory", "Last selected bank work failed", cause) }
         )""")
         val RETHROW = "} catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) {"

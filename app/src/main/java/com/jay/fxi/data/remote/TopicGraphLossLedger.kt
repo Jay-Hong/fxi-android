@@ -260,6 +260,18 @@ internal class TopicGraphLossLedger {
         return removed
     }
 
+    fun hasOutsideOriginals(plan: KrxGraphPurgePlan): Boolean = state.aggregates.keys.any { key ->
+        val remainder = projectKey(key, plan::classify).second
+        remainder.removed || remainder.unresolved
+    }
+
+    fun retireOutside(selects: (GraphDataScope) -> Boolean, original: GraphDataScope?): Boolean {
+        val scopes = (state.aggregates.keys.mapNotNull { it.scope } + listOfNotNull(original)).filter(selects).toSet()
+        purge(selects, GraphLossRetirement(retiredScopes = scopes))
+        // Unscoped losses cannot be attributed to the kept tuple.
+        return state.aggregates.keys.none { it.scope?.let(selects) != false }
+    }
+
     private fun mergeKrxLoss(
         a: Map<String, Set<KrxGraphStamp>>,
         b: Map<String, Set<KrxGraphStamp>>

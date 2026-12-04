@@ -461,6 +461,11 @@ internal class GraphV2ScreenStateHolder(
         currentState()
     }
 
+    internal fun republishAfterCapabilityRetirement() {
+        clearPreparation()
+        publishCurrentLive()
+    }
+
     private fun scopeOf(context: Context): GraphDataScope? =
         context.fence.userAccessEpoch?.let { GraphDataScope(context.binding.identity.uid, it) }
 

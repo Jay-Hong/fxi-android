@@ -7,6 +7,7 @@ import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.USER_EP
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.KRX_EPOCH
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.RecordTransactionDecision
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import java.io.IOException
 import java.util.Collections
 import java.util.UUID
@@ -41,6 +42,8 @@ internal class ControlRecordStore(
 ) {
     private val reader = ControlRecordReader(codec)
     private val tracking = ControlCommandTracking.forOwner(owner)
+
+    internal val trackingLifetimeId get() = tracking.lifetimeId
 
     fun newLifetimeId(): LifetimeId = LifetimeId(ids.next().toString())
     fun newSessionId(): String = ids.next().toString()
@@ -1395,11 +1398,19 @@ internal class ControlRecordStore(
         }
     }
 
+    /** The loss owner retains the same cause with this ref across every attempt. */
+    internal suspend fun runLiveNull(command: CommandRef, context: AttemptContext, cause: PurgeCause,
+        confirmOnly: Boolean): ControlStoreResult {
+        require(command.captureStateAndBody().body is ControlCommandBody.RotateAndSettleCurrentNull)
+        return run(command, null, confirmOnly, context, cause)
+    }
+
     private suspend fun run(
         command: CommandRef,
         checkpoint: ControlCommandCheckpoint?,
         confirmOnly: Boolean,
-        context: AttemptContext?
+        context: AttemptContext?,
+        currentNullCause: PurgeCause = PurgeCause.UNKNOWN
     ): ControlStoreResult {
         terminalResult(command)?.let { return it }
         check(tracking.executing.add(command)) { "the same command is already executing" }
@@ -1414,7 +1425,7 @@ internal class ControlRecordStore(
             val tracked = known ?: TrackedControlCommand(command, actions)
             val wasUnresolved = tracking.isUnresolved(command)
             tracking.markUnresolved(command)
-            return attempt(command, body, actions, checkpoint, confirmOnly, context, known, tracked, wasUnresolved)
+            return attempt(command, body, actions, checkpoint, confirmOnly, context, known, tracked, wasUnresolved, currentNullCause)
         } finally {
             // Unexpected programming exceptions propagate; their attempt remains conservatively unresolved.
             tracking.executing.remove(command)
@@ -1430,7 +1441,8 @@ internal class ControlRecordStore(
         context: AttemptContext?,
         known: TrackedControlCommand?,
         tracked: TrackedControlCommand,
-        wasUnresolved: Boolean
+        wasUnresolved: Boolean,
+        currentNullCause: PurgeCause
     ): ControlStoreResult {
         val observation = AtomicReference<ControlRecordRead?>(null)
         val phase = AtomicReference(ControlAttemptPhase.ReadingSnapshot)
@@ -1504,7 +1516,7 @@ internal class ControlRecordStore(
                             RetiredNamespaceSettlementTransition(codec).decide(command, body, handover, read, context,
                                 onlyConfirm, tracked.confirmed.get())
                         } else if (handover is CurrentNullSettlement) {
-                            CurrentNullSettlementTransition(codec).decide(command, body, handover, read, context,
+                            CurrentNullSettlementTransition(codec, currentNullCause).decide(command, body, handover, read, context,
                                 onlyConfirm, tracked.confirmed.get())
                         } else if (handover is RetiredNullSettlement) {
                             RetiredNullSettlementTransition(codec).decide(command, body, handover, read, context,

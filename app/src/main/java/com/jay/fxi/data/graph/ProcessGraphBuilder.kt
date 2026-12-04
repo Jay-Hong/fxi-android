@@ -17,6 +17,7 @@ import com.jay.fxi.data.remote.TopicUseAuthority
 import com.jay.fxi.di.GraphWallClock
 import com.jay.fxi.time.AppClock
 import com.jay.fxi.ui.premium.graph.GraphV2ScreenStateHolder
+import java.util.WeakHashMap
 import javax.inject.Inject
 import javax.inject.Provider
 import kotlinx.coroutines.CoroutineScope
@@ -139,8 +140,9 @@ internal class AppProcessGraphBuilder @Inject constructor(
                     dispatcher = Dispatchers.Main,
                     recorder = assembly.recorder,
                     clock = clock
-                )
+                ).also { holder -> GraphSelectionSessionCloses.attach(holder, session::beginClose) }
             } catch (failure: Throwable) {
+                session.beginClose()
                 scope.launch(start = CoroutineStart.ATOMIC) {
                     withContext(NonCancellable) {
                         runCatching { session.close() }.exceptionOrNull()?.let { failure.addSuppressed(it) }
@@ -153,6 +155,21 @@ internal class AppProcessGraphBuilder @Inject constructor(
 
     private companion object {
         const val TAG = "ProcessGraph"
+    }
+}
+
+/** The host closes selection admission synchronously before scheduling the pending holder close. */
+internal object GraphSelectionSessionCloses {
+    private val pending = WeakHashMap<GraphV2ScreenStateHolder, () -> Unit>()
+
+    @Synchronized
+    fun attach(holder: GraphV2ScreenStateHolder, close: () -> Unit) {
+        check(pending.put(holder, close) == null)
+    }
+
+    fun begin(holder: GraphV2ScreenStateHolder) {
+        val close = synchronized(this) { pending.remove(holder) }
+        close?.invoke()
     }
 }
 

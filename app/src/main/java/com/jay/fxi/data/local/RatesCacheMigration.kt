@@ -33,8 +33,14 @@ internal class RatesCacheMigration(
 ) {
     private val mutex = Mutex()
 
-    internal suspend fun settleRates(cache: CacheService.RetiredKeys, cause: PurgeCause, ready: suspend () -> Boolean) =
-        mutex.withLock { journal.settleCutover(LegacyMigrationTarget.RATES_CACHE, cause, ready, cache::removeRates) }
+    internal suspend fun settleRates(
+        cache: CacheService.RetiredKeys,
+        cause: PurgeCause,
+        deletion: ConfirmedDeletionCutover? = null,
+        ready: suspend () -> Boolean
+    ) = mutex.withLock {
+        journal.settleCutover(LegacyMigrationTarget.RATES_CACHE, cause, deletion, ready, cache::removeRates)
+    }
 
     /** [cutover] is the new store's commit and the consumer switch; it runs at most until it has once returned. */
     suspend fun run(cutover: suspend () -> Unit) = mutex.withLock {

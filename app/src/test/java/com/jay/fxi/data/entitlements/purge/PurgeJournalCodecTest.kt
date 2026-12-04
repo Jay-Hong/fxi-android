@@ -2,6 +2,7 @@ package com.jay.fxi.data.entitlements.purge
 
 import com.jay.fxi.data.entitlements.PendingPurge
 import com.jay.fxi.data.entitlements.PurgeScope
+import com.jay.fxi.data.entitlements.control.SealSourceTripwire
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -261,32 +262,17 @@ class PurgeJournalCodecTest {
         }
     }
 
-    /**
-     * Nothing in the app reaches this codec yet except the unwired P2-J snapshot reader — the slice boundary, checked
-     * rather than asserted (PurgeControlSnapshotReaderContractTest.J18 locks that nothing reaches the reader), and the
-     * test-only 계획서 16번 recovery decider (RecoverSchemaAbsentLegacyContractTest.L06 locks that nothing calls it).
-     *
-     * P2a supplies the reader and leaves `DataStoreAccessEpochStore` on its own four-field decoder,
-     * which still turns a five-field line into the widest obligation. The day that changes is a
-     * later slice, and this test is what notices if it changes by accident.
-     */
-    @Test
-    fun `no production code references this codec yet`() {
-        val sources = File("src/main/java/com/jay/fxi").walkTopDown().filter { it.extension == "kt" }
-        val referencing = sources
-            .filter { it.name !in setOf("PurgeJournalCodec.kt", "PurgeControlSnapshotReader.kt", "RecoverSchemaAbsentLegacy.kt") && it.readText().contains("PurgeJournalCodec") }
-            .map { it.name }
-            .toList()
-
-        assertEquals("배선되지 않아야 할 codec 을 운영 코드가 부른다", emptyList<String>(), referencing)
-
-        // Positive control: the walk must actually see the shipped decoder, or an empty result above
-        // would let this pass while reading nothing.
-        val shipped = sources.firstOrNull { it.name == "DataStoreAccessEpochStore.kt" }?.readText()
-        assertTrue("훑기가 운영 decoder 를 못 찾았다", shipped != null)
-        assertTrue(
-            "운영 decoder 가 더 이상 네 필드에서 넓히지 않는다 — 경계가 바뀌었다",
-            shipped!!.contains("if (parts.size != 4) return UNKNOWN_OBLIGATION")
-        )
+    /** Production callers are pinned by source set and full relative path. */
+    @Test fun codecCallersShareTheRawWriterContract() {
+        val root = SealSourceTripwire.sourceRoot(File(checkNotNull(System.getProperty("user.dir"))), System.getProperty("fxi.seal.sourceRoot"))
+        val sources = SealSourceTripwire.read(root)
+        val base = "main/java/com/jay/fxi/data/entitlements/"
+        val declaration = base + "purge/PurgeJournalCodec.kt"
+        assertTrue("B6_RAW_READ codec declaration", "object PurgeJournalCodec" in sources.getValue(declaration))
+        assertEquals("B6_RAW_READ codec callers", setOf(base + "DataStoreAccessEpochStore.kt",
+            base + "DeletionSettlementOwner.kt", base + "DeletionAuthorizationSource.kt",
+            base + "purge/PurgeControlSnapshotReader.kt", base + "control/RecoverSchemaAbsentLegacy.kt",
+            base + "control/NamespaceSettlementTransition.kt", "e5dJourney/java/com/jay/fxi/e5djourney/E5dJourneyDeletion.kt"),
+            sources.filter { (path, text) -> path != declaration && "PurgeJournalCodec" in text }.keys)
     }
 }

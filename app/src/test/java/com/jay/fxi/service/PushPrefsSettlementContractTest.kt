@@ -11,6 +11,9 @@ import com.jay.fxi.data.entitlements.purge.PurgeRequest
 import com.jay.fxi.data.entitlements.purge.PurgeTarget
 import com.jay.fxi.data.entitlements.purge.TargetOutcome
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ThreadContextElement
@@ -21,6 +24,9 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.Executors
@@ -32,6 +38,8 @@ import kotlin.coroutines.CoroutineContext
  * the source checks pin named openers, writer forms and direct adapter references.
  */
 class PushPrefsSettlementContractTest {
+
+    @get:Rule val folder = TemporaryFolder()
 
     /** Named here, not through the adapter: a request for this target is what the adapter must accept. */
     private val target: PurgeTarget = checkNotNull(PurgeManifest.byId("prefs:push_prefs"))
@@ -193,8 +201,15 @@ class PushPrefsSettlementContractTest {
         assertEquals("an empty file is checked in storage too", 1, prefs.storage.checks)
     }
 
-    @Test fun A06_keysAndTypesNobodyKnowsGoToo() =
-        settlesAsRemoved(mapOf("other" to 3, "flag" to "true", "set" to mutableSetOf("a")))
+    @Test fun A06_keysAndTypesNobodyKnowsKeepTheObligation() {
+        settlesAsRemoved(mapOf("should_register" to true))
+        val original = mapOf("other" to 3, "flag" to "true", "set" to mutableSetOf("a"))
+        val prefs = MemoryPrefs(original)
+        val outcome = purge(prefs)
+        assertTrue("B6_PUSH_STORED unclassified memory refused", outcome is TargetOutcome.Failed)
+        assertEquals("B6_PUSH_STORED unclassified memory commits", 0, prefs.commits)
+        assertEquals("B6_PUSH_STORED unclassified memory retained", original, prefs.values)
+    }
 
     @Test fun A07a_aWriteStorageRefusedFailsWhateverWasThereAndWhereverItFailed() {
         for (initial in listOf(emptyMap(), mapOf<String, Any?>("fcm_token" to "t", "should_register" to true))) {
@@ -225,7 +240,7 @@ class PushPrefsSettlementContractTest {
 
     @Test fun A08_valuesWrittenBackBeforeTheReadFailAndAreNamedInOrder() {
         var rearm = true
-        val prefs = MemoryPrefs(mapOf("zeta" to 1), onCommit = { values ->
+        val prefs = MemoryPrefs(mapOf("should_register" to false), onCommit = { values ->
             if (rearm) {
                 values["should_register"] = true
                 values["fcm_token"] = "t"
@@ -455,11 +470,111 @@ class PushPrefsSettlementContractTest {
         }
     }
 
+    @Test fun b6PushStoredCopiesAndScope() = runBlocking {
+        val known = """<map><boolean name="should_register" value="true" /></map>"""
+        val empty = "<map />"
+        val unknown = """<map><string name="foreign">preserve</string></map>"""
+        val file = File(folder.root, "prefs.xml")
+        val backup = File(folder.root, "prefs.xml.bak")
+        var completed = 0
+        suspend fun attempt(prefs: MemoryPrefs): TargetOutcome {
+            val adapter = PushPrefsPurgeAdapter(
+                { prefs }, { readPushPrefsStored(file) }, Dispatchers.IO,
+                verifyScope = { readPushPrefsFiles(file) }
+            )
+            return adapter.purge(request()).also {
+                if (it == TargetOutcome.NothingToRemove || it == TargetOutcome.Removed) completed++
+            }
+        }
+
+        file.writeText(known)
+        backup.writeText(known)
+        val positive = MemoryPrefs(mapOf("should_register" to true), onCommit = {
+            file.writeText(empty)
+            check(backup.delete())
+            true
+        })
+        assertEquals("B6_PUSH_STORED positive", TargetOutcome.Removed, attempt(positive))
+        assertEquals("B6_PUSH_STORED positive completion", 1, completed)
+        assertEquals("B6_PUSH_STORED positive commit", 1, positive.commits)
+
+        for (case in listOf("residual recovery", "read failure", "corruption", "unclassified")) {
+            file.writeText(if (case == "unclassified") unknown else known)
+            val prefs = MemoryPrefs(mapOf("should_register" to true), onCommit = {
+                file.writeText(if (case == "corruption") "<map>" else empty)
+                when (case) {
+                    "residual recovery" -> backup.writeText(known)
+                    "read failure" -> check(backup.mkdir())
+                }
+                true
+            })
+            try {
+                attempt(prefs)
+                assertEquals("B6_PUSH_STORED $case completion", 1, completed)
+                if (case == "unclassified") {
+                    assertEquals("B6_PUSH_STORED $case commit", 0, prefs.commits)
+                    assertEquals("B6_PUSH_STORED $case disk", unknown, file.readText())
+                } else assertEquals("B6_PUSH_STORED $case commit", 1, prefs.commits)
+            } finally {
+                if (backup.exists()) check(backup.delete())
+            }
+        }
+    }
+
+    @Test fun b6PushDeviceWriterDrainsAndOldCallbackStaysClosed() = runBlocking {
+        val file = File(folder.root, "writer.xml")
+        val flag = """<map><boolean name="should_register" value="true" /></map>"""
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val prefs = MemoryPrefs(mapOf("should_register" to true), onCommit = {
+            file.writeText("<map />")
+            true
+        })
+        val storage = PushPrefsStorage({ prefs }, file)
+        val old = checkNotNull(storage.capture())
+        var writes = 0
+        val first = async {
+            storage.write(old) {
+                entered.complete(Unit)
+                runBlocking { release.await() }
+                file.writeText(flag)
+                writes++
+            }
+        }
+        entered.await()
+        val purge = async(start = CoroutineStart.UNDISPATCHED) { storage.purge(request()) }
+        try {
+            assertTrue("B6_PUSH_STORED device writer drain pending", !purge.isCompleted && storage.capture() == null)
+            release.complete(Unit)
+            first.await()
+            assertEquals("B6_PUSH_STORED device writer positive", 1, writes)
+            assertEquals("B6_PUSH_STORED device purge", TargetOutcome.Removed, purge.await())
+
+            storage.reopen()
+            val fresh = checkNotNull(storage.capture())
+            storage.write(fresh) {
+                file.writeText(flag)
+                writes++
+            }
+            assertEquals("B6_PUSH_STORED fresh device writer positive", 2, writes)
+            storage.write(old) {
+                file.writeText("<map />")
+                writes++
+            }
+            assertEquals("B6_PUSH_STORED old device callback count", 2, writes)
+            assertEquals("B6_PUSH_STORED fresh device value", flag, file.readText())
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
     private val main = DormantAdapterSourceChecks.MAIN
     private val sources get() = DormantAdapterSourceChecks.sources
     private val manager = main + "service/PushNotificationManager.kt"
+    private val storage = main + "service/PushPrefsStorage.kt"
     private val adapter = main + "service/PushPrefsPurgeAdapter.kt"
     private val manifest = main + "data/entitlements/purge/PurgeManifest.kt"
+    private val settlementOwner = main + "data/entitlements/DeletionSettlementOwner.kt"
 
     private val alertViewModel = main + "ui/viewmodel/AlertViewModel.kt"
     private val settingsViewModel = main + "ui/settings/SettingsViewModel.kt"
@@ -469,45 +584,69 @@ class PushPrefsSettlementContractTest {
     private val names = mapOf(
         // Pin the count of each named opener, including calls that compute the file name.
         "getSharedPreferences" to mapOf(
-            manager to 1, alertViewModel to 1, main + "ui/alert/NotificationPermissionAction.kt" to 1,
+            storage to 1, alertViewModel to 1, main + "ui/alert/NotificationPermissionAction.kt" to 1,
             main + "di/InstallSeedModule.kt" to 1, journey + "E5dJourneyControl.kt" to 3, journey + "E5dJourneyDeletion.kt" to 1
         ),
-        "\"push_prefs\"" to mapOf(manager to 1),
-        "\"prefs:push_prefs\"" to mapOf(manifest to 1, adapter to 1),
-        "push_prefs" to mapOf(manager to 1, manifest to 1, adapter to 1),
-        "fcm_token" to mapOf(manager to 1),
-        "should_register" to mapOf(manager to 1, manifest to 1),
+        "\"push_prefs\"" to mapOf(storage to 1),
+        "\"prefs:push_prefs\"" to mapOf(manifest to 1, adapter to 1, settlementOwner to 2),
+        "push_prefs" to mapOf(storage to 1, manifest to 1, adapter to 1, settlementOwner to 2),
+        "fcm_token" to mapOf(storage to 1),
+        "should_register" to mapOf(storage to 1, manifest to 1),
         // Declared and removed: the legacy token has no writer.
-        "KEY_FCM_TOKEN" to mapOf(manager to 2),
+        "PUSH_PREFS_TOKEN" to mapOf(manager to 1, storage to 2),
         // Declared, read once, written by the setter and by the clearing.
-        "KEY_SHOULD_REGISTER" to mapOf(manager to 4),
+        "PUSH_PREFS_INTENT" to mapOf(manager to 3, storage to 2),
         // Who may raise the flag or clear the file: a new caller changes what the purge has to be ordered against.
-        "shouldRegisterForPush" to mapOf(manager to 6, alertViewModel to 4),
+        "shouldRegisterForPush" to mapOf(manager to 5),
+        "setPushRegistrationIntent" to mapOf(manager to 2, alertViewModel to 4),
         "clearLocalRegistrationState" to mapOf(manager to 2, settingsViewModel to 2, manifest to 1)
     )
 
     private fun count(text: String, pattern: String): Int = Regex(pattern).findAll(text).count()
 
-    /** How the manager holds the file, beyond what the name table can say. Empty when it is as the clearing was judged for. */
+    /** The file opener, facade and writes must each match their reviewed form exactly once. */
     private fun holdViolations(code: Map<String, String>): List<String> {
         val violations = mutableListOf<String>()
         val text = code.getValue(manager)
-        val squashed = text.replace(Regex("""\s+"""), "")
-        fun exact(form: String) = count(squashed, Regex.escape(form))
-        if (count(text, """\bprefs\b""") != 4) violations += "the manager names its file other than once to declare and three times to use"
-        // The opener's result is held as it is: the declaration ends where the next member begins.
-        if (exact("privatevalprefs=context.getSharedPreferences(\"push_prefs\",Context.MODE_PRIVATE)varshouldRegisterForPush:Boolean") != 1) {
+        val storageText = code.getValue(storage)
+        fun squash(value: String) = value.replace(Regex("""\s+"""), "")
+        fun exact(source: String, form: String) = squash(source).split(squash(form)).size == 2
+        if (count(text, """\bprefs\b""") != 5) violations += "the manager names its file other than through its getter and three uses"
+        if (!exact(text, """private val storage = PushPrefsStorage(context)
+    private val prefs get() = storage.prefs
+
+    val shouldRegisterForPush: Boolean""")) {
             violations += "the manager does more with the opened file than hold it"
         }
-        if (exact("ReleaseAdmission.isOpen&&prefs.getBoolean(KEY_SHOULD_REGISTER,false)") != 1) {
+        if (!exact(storageText, """constructor(context: Context) : this(
+        { context.applicationContext.getSharedPreferences(PUSH_PREFS_NAME, Context.MODE_PRIVATE) },
+        File(context.applicationContext.dataDir, "shared_prefs/${'$'}PUSH_PREFS_NAME.xml")
+    )
+
+    val prefs by lazy(open)
+    private val writes = Mutex()""") || count(storageText, """\bgetSharedPreferences\b""") != 1) {
+            violations += "storage opens or holds the file differently"
+        }
+        if (!exact(text, """get() = ReleaseAdmission.isOpen && storage.capture() != null && prefs.getBoolean(PUSH_PREFS_INTENT, false)
+            internal fun capturePushWriter(): Long? = storage.capture()""")) {
             violations += "the manager reads its file other than for the flag, absent meaning lowered"
         }
-        if (exact("prefs.edit().putBoolean(KEY_SHOULD_REGISTER,value).apply()") != 1) violations += "the setter writes other than the flag"
-        if (exact("prefs.edit().remove(KEY_FCM_TOKEN).putBoolean(KEY_SHOULD_REGISTER,false).apply()") != 1) {
-            violations += "the clearing writes other than removing the token and lowering the flag"
+        if (!exact(text, """internal suspend fun setPushRegistrationIntent(writer: Long?, owner: AuthIdentityFence?, value: Boolean) {
+        if (!ReleaseAdmission.isOpen) return
+        storage.write(writer) {
+            if (captureOwnerOrNull() == owner) prefs.edit().putBoolean(PUSH_PREFS_INTENT, value).commit()
         }
-        val keys = Regex("""\bKEY_\w+""").findAll(text).map { it.value }.toSet()
-        if (keys != setOf("KEY_FCM_TOKEN", "KEY_SHOULD_REGISTER")) violations += "the file has keys other than the two a whole-file clear was judged for: ${keys.sorted()}"
+    }""")) violations += "the setter writes other than the flag within the captured lifetime"
+        if (!exact(text, """internal suspend fun clearLocalRegistrationState(writer: Long?, owner: AuthIdentityFence) {
+        storage.write(writer) {
+            val live = captureOwnerOrNull()
+            if (live == null || live == owner) {
+                prefs.edit().remove(PUSH_PREFS_TOKEN).putBoolean(PUSH_PREFS_INTENT, false).commit()
+            }
+        }
+    }""")) violations += "the clearing writes other than removing the token and lowering the flag within the captured lifetime"
+        val keys = Regex("""\b(?:KEY_|PUSH_PREFS_)\w+""").findAll(text).map { it.value }.toSet()
+        if (keys != setOf("PUSH_PREFS_TOKEN", "PUSH_PREFS_INTENT")) violations += "the file has keys other than the two a whole-file clear was judged for: ${keys.sorted()}"
         if (count(code.getValue(adapter), """\bgetSharedPreferences\b""") != 0) violations += "the adapter opens a file itself"
         return violations
     }
@@ -521,14 +660,14 @@ class PushPrefsSettlementContractTest {
     }
 
     @Test fun W01_theFileHasOnlyTheWritersAndKeysTheClearingWasJudgedFor() {
-        listOf("KEY_FCM_TOKEN", "KEY_SHOULD_REGISTER", "shouldRegisterForPush", "clearLocalRegistrationState")
+        listOf("PUSH_PREFS_TOKEN", "PUSH_PREFS_INTENT", "shouldRegisterForPush", "setPushRegistrationIntent", "clearLocalRegistrationState")
             .forEach { DormantAdapterSourceChecks.probe("com.jay.fxi.service", it) }
         val code = DormantAdapterSourceChecks.code(sources)
         assertEquals(emptyList<String>(), holdViolations(code))
         SealSourceTripwire.verify(code, names)
 
         val commented = sources + (manager to sources.getValue(manager) +
-            "\n// \"push_prefs\" fcm_token KEY_FCM_TOKEN prefs.edit() KEY_THIRD shouldRegisterForPush clearLocalRegistrationState")
+            "\n// \"push_prefs\" fcm_token PUSH_PREFS_TOKEN prefs.edit() PUSH_PREFS_THIRD shouldRegisterForPush clearLocalRegistrationState")
         SealSourceTripwire.verify(DormantAdapterSourceChecks.code(commented), names)
         assertEquals("a comment is not a use", emptyList<String>(), holdViolations(DormantAdapterSourceChecks.code(commented)))
 
@@ -547,32 +686,25 @@ class PushPrefsSettlementContractTest {
         namesRefuse("a comment mention swapped for a use") {
             replaced(manager, "`fcm_token`", "the token")(it).let { edited -> edited + (manager to edited.getValue(manager) + "\nval again = \"fcm_token\"") }
         }
-        namesRefuse("another caller raising the flag") { it + (added to "fun arm(m: PushNotificationManager) { m.shouldRegisterForPush = true }") }
-        namesRefuse("another caller of the clearing") { it + (added to "fun c(m: PushNotificationManager) = m.clearLocalRegistrationState()") }
+        namesRefuse("another caller raising the flag") { it + (added to "suspend fun arm(m: PushNotificationManager) = m.setPushRegistrationIntent(null, null, true)") }
+        namesRefuse("another caller of the clearing") { it + (added to "suspend fun c(m: PushNotificationManager, owner: AuthIdentityFence) = m.clearLocalRegistrationState(null, owner)") }
         holdRefuses("the manager names its file", appended(manager, "val again = prefs"))
-        val opener = Regex("""\bprivate\s+val\s+prefs\s*=\s*context\s*\.\s*getSharedPreferences\s*\(\s*"push_prefs"\s*,\s*Context\s*\.\s*MODE_PRIVATE\s*\)""")
-        val managerCode = code.getValue(manager)
-        check(opener.findAll(managerCode).count() == 1)
-        val withWrite = opener.replace(managerCode) {
-            """${it.value}.also { it.edit().putBoolean("other", true).apply() }"""
-        }
-        assertEquals(
-            listOf("the manager does more with the opened file than hold it"),
-            holdViolations(code + (manager to withWrite))
-        )
-        holdRefuses("the manager names its file", appended(manager, "fun r() = prefs.getBoolean(KEY_SHOULD_REGISTER, true)"))
+        holdRefuses("storage opens or holds the file differently", replaced(storage,
+            "getSharedPreferences(PUSH_PREFS_NAME, Context.MODE_PRIVATE)",
+            "getSharedPreferences(PUSH_PREFS_NAME, Context.MODE_PRIVATE).also { it.edit().putBoolean(\"other\", true).commit() }"))
+        holdRefuses("the manager names its file", appended(manager, "fun r() = prefs.getBoolean(PUSH_PREFS_INTENT, true)"))
         holdRefuses("the manager reads its file",
-            replaced(manager, "prefs.getBoolean(KEY_SHOULD_REGISTER, false)", "prefs.getBoolean(KEY_SHOULD_REGISTER, true)"))
-        holdRefuses("the setter writes other than the flag",
-            replaced(manager, ".putBoolean(KEY_SHOULD_REGISTER, value)", ".putBoolean(KEY_SHOULD_REGISTER, value).putString(\"other\", \"v\")"))
-        holdRefuses("the clearing writes other than", replaced(manager, ".remove(KEY_FCM_TOKEN)", ".putString(KEY_FCM_TOKEN, \"t\")"))
-        holdRefuses("the file has keys other than", appended(manager, "private const val KEY_THIRD = \"third\""))
+            replaced(manager, "prefs.getBoolean(PUSH_PREFS_INTENT, false)", "prefs.getBoolean(PUSH_PREFS_INTENT, true)"))
+        holdRefuses("the setter writes other than the flag", replaced(manager, ".putBoolean(PUSH_PREFS_INTENT, value)",
+            ".putBoolean(PUSH_PREFS_INTENT, value).putString(\"other\", \"v\")"))
+        holdRefuses("the clearing writes other than", replaced(manager, ".remove(PUSH_PREFS_TOKEN)", ".putString(PUSH_PREFS_TOKEN, \"t\")"))
+        holdRefuses("the file has keys other than", appended(manager, "private const val PUSH_PREFS_THIRD = \"third\""))
         holdRefuses("the adapter opens a file itself", appended(adapter, "fun o(c: android.content.Context) = c.getSharedPreferences(TARGET_ID, 0)"))
     }
 
     @Test fun W02_theAdapterIsDormant() {
         DormantAdapterSourceChecks.probe("com.jay.fxi.service", "PushPrefsPurgeAdapter")
-        val table = mapOf("PushPrefsPurgeAdapter" to mapOf(adapter to 1))
+        val table = mapOf("PushPrefsPurgeAdapter" to mapOf(adapter to 1, main + "service/PushPrefsStorage.kt" to 2))
         SealSourceTripwire.verify(DormantAdapterSourceChecks.code(sources), table)
         val added = main + "di/Added.kt"
         DormantAdapterSourceChecks.refuses(table, "alias import") { it + (added to "import com.jay.fxi.service.PushPrefsPurgeAdapter as A") }

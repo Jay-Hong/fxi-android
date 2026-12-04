@@ -5,6 +5,8 @@ import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthSnapshot
 import com.jay.fxi.data.auth.AuthUnavailableException
 import com.jay.fxi.data.entitlements.TopicAccessSnapshot
+import com.jay.fxi.data.entitlements.purge.SettlementKeep
+import com.jay.fxi.data.entitlements.purge.selectsUser
 import com.jay.fxi.data.free.FreeSnapshotSchedulePolicy
 import com.jay.fxi.data.remote.AuthenticatedApiException
 import com.jay.fxi.data.remote.AuthenticatedBodyDecodingException
@@ -83,7 +85,7 @@ internal interface GraphV2Fetching {
 
 internal data class GraphEntry(val tab: GraphV2Tab, val online200At: Instant?)
 
-internal enum class GraphRuntimeRetirement { REMOVED, NOTHING_TO_REMOVE, LIVE_SCOPE_SELECTED }
+internal enum class GraphRuntimeRetirement { REMOVED, NOTHING_TO_REMOVE, LIVE_SCOPE_SELECTED, UNRESOLVED_SCOPE }
 
 /** A KRX capability namespace; a null epoch names raw KRX the coordinator cannot attribute. */
 internal data class GraphCapabilityScope(val uid: String, val krxCapabilityEpoch: String?)
@@ -539,6 +541,14 @@ internal class GraphV2RequestCoordinator(
         return outcome
     }
 
+    fun hasOutsideRecoveryCaptures(selects: (GraphDataScope) -> Boolean): Boolean =
+        tabRequests.values.any { registration -> registration.recoveryRequests.any { selects(it.seriesKey.scope) } }
+
+    fun hasOutsideRecoveryCaptures(plan: KrxGraphPurgePlan): Boolean {
+        val remainder = projectRecoveryCaptures(tabRequests.values.toList(), plan).second
+        return remainder.removed || remainder.unresolved
+    }
+
     private fun projectRecoveryCaptures(
         registrations: List<Registration>,
         plan: KrxGraphPurgePlan
@@ -571,7 +581,7 @@ internal class GraphV2RequestCoordinator(
     }
 
     /** Original-plan cleanup, including D1 in the live namespace; no context, budget or HTTP retirement. */
-    fun purgeKrxMemory(plan: KrxGraphPurgePlan): KrxGraphPurgeOutcome {
+    fun purgeKrxMemory(plan: KrxGraphPurgePlan, apply: Boolean = true): KrxGraphPurgeOutcome {
         val registrations = (listOfNotNull(catalogRequest) + tabRequests.values + pendingReleased.values).distinct()
         val (recoveryUpdates, recovered) = projectRecoveryCaptures(registrations, plan)
         var outcome = recovered
@@ -630,6 +640,7 @@ internal class GraphV2RequestCoordinator(
         val writes = writeTasks.values.filter { task ->
             task.wantsKrx && task.krxOwned.get() && selected(original(task.captured), task.captured.fence.identity.uid)
         }
+        if (!apply) return outcome
         val nextSnapshot = snapshot.copy(entries = entries)
         // Store failure/cancellation leaves all coordinator ownership and holdings intact for the same plan's retry.
         writes.forEach { checkNotNull(cachePorts).store.withdrawKrx(it.ticket) }
@@ -648,6 +659,21 @@ internal class GraphV2RequestCoordinator(
         snapshot = nextSnapshot
         if (outcome.removed) publishState()
         return outcome
+    }
+
+    fun retireCapabilityOutside(keep: SettlementKeep): GraphRuntimeRetirement {
+        val plan = KrxGraphPurgePlan.forKeep(keep, accessSnapshot())
+            ?: return GraphRuntimeRetirement.LIVE_SCOPE_SELECTED
+        val outcome = purgeKrxMemory(plan)
+        // A budget owns the whole USER tab. Only a budget outside that USER tuple is wholly
+        // outside this keep; same-USER budgets retain their shared GENERAL accounting.
+        val budgets = recoveryBudgets.keys.removeAll { keep.selectsUser(it.scope) }
+        val remainder = purgeKrxMemory(plan, apply = false)
+        return when {
+            outcome.unresolved || remainder.unresolved || remainder.removed -> GraphRuntimeRetirement.UNRESOLVED_SCOPE
+            outcome.removed || budgets -> GraphRuntimeRetirement.REMOVED
+            else -> GraphRuntimeRetirement.NOTHING_TO_REMOVE
+        }
     }
 
     private fun withoutKrx(captured: GraphV2AccessCapture): GraphV2AccessCapture =

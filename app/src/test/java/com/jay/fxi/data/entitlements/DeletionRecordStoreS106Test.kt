@@ -2,6 +2,7 @@ package com.jay.fxi.data.entitlements
 
 import com.jay.fxi.data.auth.AuthIdentityFence
 import java.io.File
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,6 +49,29 @@ class DeletionRecordStoreS106Test {
         assertEquals(DeletionSnapshot.Empty, store.read())
         assertEquals("a reopened writer reads the clear", DeletionSnapshot.Empty,
             DeletionRecordStore({ temp.root }, DeletionAdmissionStore()).read())
+    }
+
+    @Test fun B6_REAPPEND_revisionRemainsLockedThroughUse() = runBlocking {
+        store.read()
+        val q = checkNotNull(store.begin(owner, op))
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        kotlinx.coroutines.coroutineScope {
+            val first = async {
+                store.withCurrent(q) { entered.complete(Unit); release.await(); true }
+            }
+            entered.await()
+            val next = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { store.markSending(q, owner) }
+            try {
+                assertFalse("B6_REAPPEND revision waits", next.isCompleted)
+            } finally { release.complete(Unit) }
+            assertTrue("B6_REAPPEND exact read", first.await())
+            val updated = checkNotNull(next.await())
+            var calls = 0
+            assertTrue("B6_REAPPEND new revision", store.withCurrent(updated) { calls++; true })
+            assertFalse("B6_REAPPEND stale revision", store.withCurrent(q) { calls++; true })
+            assertEquals("B6_REAPPEND stale callback count", 1, calls)
+        }
     }
 
     @Test fun everyPublicationIsOrderedIncludingFailures() = runBlocking {

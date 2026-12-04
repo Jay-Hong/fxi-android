@@ -8,6 +8,8 @@ import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.entitlements.OwnedPremiumAccess
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
 import com.jay.fxi.data.entitlements.confirmsPremiumFor
+import com.jay.fxi.data.entitlements.purge.PurgeRequest
+import com.jay.fxi.data.entitlements.purge.TargetOutcome
 import com.jay.fxi.data.remote.AuthenticatedApiClient
 import com.jay.fxi.util.await
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -15,8 +17,10 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 @Singleton
 class PushNotificationManager @Inject constructor(
@@ -37,14 +41,24 @@ class PushNotificationManager @Inject constructor(
         owner, premiumAccessCoordinator.state.value, shouldRegisterForPush,
         capabilityGranted = readNotificationCapability(context) == NotificationCapability.GRANTED
     )
-    private val prefs = context.getSharedPreferences("push_prefs", Context.MODE_PRIVATE)
+    private val storage = PushPrefsStorage(context)
+    private val prefs get() = storage.prefs
 
-    var shouldRegisterForPush: Boolean
-        get() = ReleaseAdmission.isOpen && prefs.getBoolean(KEY_SHOULD_REGISTER, false)
-        set(value) {
-            if (!ReleaseAdmission.isOpen) return
-            prefs.edit().putBoolean(KEY_SHOULD_REGISTER, value).apply()
+    val shouldRegisterForPush: Boolean
+        get() = ReleaseAdmission.isOpen && storage.capture() != null && prefs.getBoolean(PUSH_PREFS_INTENT, false)
+
+    internal fun capturePushWriter(): Long? = storage.capture()
+
+    internal suspend fun setPushRegistrationIntent(writer: Long?, owner: AuthIdentityFence?, value: Boolean) {
+        if (!ReleaseAdmission.isOpen) return
+        storage.write(writer) {
+            if (captureOwnerOrNull() == owner) prefs.edit().putBoolean(PUSH_PREFS_INTENT, value).commit()
         }
+    }
+
+    internal suspend fun purgePushPreferences(request: PurgeRequest): TargetOutcome = storage.purge(request)
+
+    internal suspend fun reopenPushPreferenceWriters() = storage.reopen()
 
     /** Registration and sign-out teardown, serialised over the ledger. */
     private val coordinator = PushRegistrationCoordinator(
@@ -53,16 +67,16 @@ class PushNotificationManager @Inject constructor(
         currentFence = ::captureOwnerOrNull,
         eligible = { mayRegister(it) },
         deviceToken = ::currentDeviceToken,
-        clearLegacyLocalState = ::clearLocalRegistrationState
+        clearLegacyLocalState = {}
     )
 
-    private val reconciler = PushIntentReconciler(
+    private fun reconciler(writer: Long?, capturedOwner: AuthIdentityFence?) = PushIntentReconciler(
         capability = { readNotificationCapability(context) },
         currentOwner = ::captureOwnerOrNull,
         premium = { premiumAccessCoordinator.state.value },
         held = { coordinator.isHeld },
         readIntent = { shouldRegisterForPush },
-        writeIntent = { shouldRegisterForPush = it },
+        writeIntent = { setPushRegistrationIntent(writer, capturedOwner, it) },
         register = { owner, token -> coordinator.register(owner, knownToken = token) }
     )
 
@@ -75,7 +89,8 @@ class PushNotificationManager @Inject constructor(
     suspend fun onNewToken(token: String) {
         if (!ReleaseAdmission.isOpen) return
         val owner = captureOwnerOrNull() ?: return
-        Log.d(TAG, "Registration on token rotation: ${reconciler.reconcile(owner, knownToken = token)}")
+        val writer = capturePushWriter()
+        Log.d(TAG, "Registration on token rotation: ${reconciler(writer, owner).reconcile(owner, knownToken = token)}")
     }
 
     /**
@@ -99,7 +114,10 @@ class PushNotificationManager @Inject constructor(
      */
     suspend fun unregisterDeviceFromServer(owner: AuthIdentityFence) {
         if (!ReleaseAdmission.isOpen) return
-        coordinator.unregister(owner)
+        val writer = capturePushWriter()
+        coordinator.unregister(owner) {
+            withContext(NonCancellable) { clearLocalRegistrationState(writer, owner) }
+        }
     }
 
     /**
@@ -107,11 +125,13 @@ class PushNotificationManager @Inject constructor(
      *
      * `fcm_token` is no longer written; removing it still clears the value earlier builds left.
      */
-    fun clearLocalRegistrationState() {
-        prefs.edit()
-            .remove(KEY_FCM_TOKEN)
-            .putBoolean(KEY_SHOULD_REGISTER, false)
-            .apply()
+    internal suspend fun clearLocalRegistrationState(writer: Long?, owner: AuthIdentityFence) {
+        storage.write(writer) {
+            val live = captureOwnerOrNull()
+            if (live == null || live == owner) {
+                prefs.edit().remove(PUSH_PREFS_TOKEN).putBoolean(PUSH_PREFS_INTENT, false).commit()
+            }
+        }
     }
 
     private fun captureOwnerOrNull(): AuthIdentityFence? = try {
@@ -142,13 +162,12 @@ class PushNotificationManager @Inject constructor(
 
     suspend fun reconcileRegistration(owner: AuthIdentityFence?) {
         if (!ReleaseAdmission.isOpen) return
-        Log.d(TAG, "Registration on reconcile: ${reconciler.reconcile(owner)}")
+        val writer = capturePushWriter()
+        Log.d(TAG, "Registration on reconcile: ${reconciler(writer, owner).reconcile(owner)}")
     }
 
     companion object {
         private const val TAG = "PushNotification"
-        private const val KEY_FCM_TOKEN = "fcm_token"
-        private const val KEY_SHOULD_REGISTER = "should_register"
     }
 }
 

@@ -18,6 +18,7 @@ private class ConsumerNotReady : Exception()
 internal suspend fun LocalMigrationJournal.settleCutover(
     target: LegacyMigrationTarget,
     cause: PurgeCause,
+    deletion: ConfirmedDeletionCutover?,
     ready: suspend () -> Boolean,
     sweep: suspend () -> Boolean
 ): CutoverSettlement {
@@ -25,20 +26,26 @@ internal suspend fun LocalMigrationJournal.settleCutover(
     try {
         currentCoroutineContext().ensureActive()
         val stage = stage(target)
-        if (stage == null) check(detect(target) == MigrationAdvance.Advanced)
-        if (stage == null || stage == LegacyMigrationStage.DETECTED) {
-            check(cutover(target) {
-                if (!ready()) throw ConsumerNotReady()
-            } == MigrationAdvance.Advanced)
-        }
-
-        if (stage == LegacyMigrationStage.LEGACY_DELETED) {
+        if (deletion != null) {
+            check(deletion.permits(cause)) { "Deletion cutover is outside its confirmed USER row" }
+            currentCoroutineContext().ensureActive()
             removed = sweep()
         } else {
-            check(deleteLegacy(target) {
+            if (stage == null) check(detect(target) == MigrationAdvance.Advanced)
+            if (stage == null || stage == LegacyMigrationStage.DETECTED) {
+                check(cutover(target) {
+                    if (!ready()) throw ConsumerNotReady()
+                } == MigrationAdvance.Advanced)
+            }
+
+            if (stage == LegacyMigrationStage.LEGACY_DELETED) {
                 removed = sweep()
-                currentCoroutineContext().ensureActive()
-            } == MigrationAdvance.Advanced)
+            } else {
+                check(deleteLegacy(target) {
+                    removed = sweep()
+                    currentCoroutineContext().ensureActive()
+                } == MigrationAdvance.Advanced)
+            }
         }
         currentCoroutineContext().ensureActive()
         return if (checkNotNull(removed)) CutoverSettlement.Removed else CutoverSettlement.VerifiedAbsent

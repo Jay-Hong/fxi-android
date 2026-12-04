@@ -5,6 +5,7 @@ import com.jay.fxi.S64HeadPacFactory
 import com.jay.fxi.data.auth.*
 import com.jay.fxi.data.entitlements.*
 import com.jay.fxi.data.entitlements.purge.*
+import com.jay.fxi.di.drainedInThisProcess
 import com.jay.fxi.domain.model.*
 import com.jay.fxi.data.remote.dto.TopicSubscribeRequest
 import java.util.concurrent.Executors
@@ -279,11 +280,39 @@ private class S64PublicationDispatcher(private val worker: CoroutineDispatcher,p
     override fun invokeOnTimeout(timeMillis: Long,block: Runnable,context: CoroutineContext): DisposableHandle = timer.invokeOnTimeout(timeMillis,block,context)
 }
 
+/**
+ * The restart composition's restart coordinator, on the world's real store. Its settlement pass removes a journal row at
+ * once unless a case binds its owner: the fixture holds no derived data of its own, and a row that stayed would keep both
+ * axes closed.
+ */
+private fun s64Restart(p: com.jay.fxi.S64HeadParts, purge: S64LatePurge) = AccessRestartCoordinator(p.store, purge, { false },
+    com.jay.fxi.data.entitlements.control.BootReadingSource {
+        com.jay.fxi.data.entitlements.control.BootReading("s6-fixture", p.clock.elapsedMillis())
+    }, ::drainedInThisProcess) { _, _ -> null }
+
+/** The fixture's settlement pass. Unbound it only removes the row; a case that settles for real binds its owner here. */
+internal class S64LatePurge(private val store: DataStoreAccessEpochStore) : AccessPurgePort {
+    @Volatile var bound: AccessPurgePort? = null
+    override suspend fun settle(): PurgeResult = bound?.settle() ?: run {
+        val attempt = PurgeSettlementRunner(store).runOnce { _, _ -> PurgeResult.Completed } as? PurgeSettlementRunner.Result.Attempt
+        if (attempt?.confirmation == PurgeSettlementEngine.Confirmation.SAVED) PurgeResult.Completed
+        else PurgeResult.Deferred("The S6 fixture's removal is not saved")
+    }
+}
+
 /** All candidate runtime state comes from the same Factory-created instance. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class S6Krx4Rig(test: TestScope, val id: String, val subcase: String,
-    on: Boolean = true, tab: FreeTab = FreeTab.USD, worker: Boolean = false) : AutoCloseable {
+    on: Boolean = true, tab: FreeTab = FreeTab.USD, worker: Boolean = false,
+    /**
+     * True for the restart composition: the coordinator gets a real restart coordinator on the world's real store.
+     * False for a scene, which drives its coordinator without one, as the S6 scenes were accepted.
+     */
+    restores: Boolean = false) : AutoCloseable {
     private var beta: KrxBetaPac? = null
+    /** The restart composition's settlement pass; null for a scene. */
+    var purge: S64LatePurge? = null
+        private set
     data class Installation(val readsBefore: Int,val readsAfter: Int,val jobsBefore: Int,val jobsAfter: Int)
     var installation: Installation? = null
         private set
@@ -291,11 +320,12 @@ internal class S6Krx4Rig(test: TestScope, val id: String, val subcase: String,
     private val publicationDelays = mutableListOf<Pair<Long,Long>>()
     val world = S64HeadWorld(test, "$id/$subcase", tab,
         pacFactory = S64HeadPacFactory { p ->
+            val restart = if (restores) s64Restart(p, S64LatePurge(p.store).also { purge = it }) else null
             if (on) krxBetaPac(p.source, p.store, p.purger, p.purger, p.scope, p.clock,
-                { p.source.liveFence }, p.orders).also { beta = it }.coordinator
+                { p.source.liveFence }, p.orders, restart = restart).also { beta = it }.coordinator
             else PremiumAccessCoordinator(source = p.source, store = p.store, userPurger = p.purger, capabilityPurger = p.purger,
                 scope = p.scope, clock = p.clock, liveFence = { p.source.liveFence }, orders = p.orders,
-                jitter = ProbeJitter.None, krxContest = KrxContestSwitch.OFF)
+                jitter = ProbeJitter.None, krxContest = KrxContestSwitch.OFF, restart = restart)
         }, configure = { w, factory ->
             val reads = w.reads.size; val jobs = w.runtimeScope.coroutineContext[Job]!!.children.count()
             factory.installKrxDesiredProducer(if (on) checkNotNull(beta).sharedSwitch else KrxContestSwitch.OFF)
@@ -304,6 +334,11 @@ internal class S6Krx4Rig(test: TestScope, val id: String, val subcase: String,
         pacDispatcher = publicationWorker?.let { S64PublicationDispatcher(it,StandardTestDispatcher(test.testScheduler)) { delay ->
             synchronized(publicationDelays) { publicationDelays += test.testScheduler.currentTime to delay }
         } })
+    init {
+        check(world.pac.restoresControl == restores) {
+            "A scene's coordinator has no restart coordinator; the restart composition's has one. restores=$restores"
+        }
+    }
     val observation = S64Observation(world.runtime, "$id/$subcase")
     val http = S64Http(this)
     data class Boundary(val name: String, val attempt: KrxCommandAttempt, val verdict: KrxAttemptCheck? = null)

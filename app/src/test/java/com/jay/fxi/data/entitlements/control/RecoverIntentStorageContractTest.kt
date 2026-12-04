@@ -94,7 +94,7 @@ class RecoverIntentStorageContractTest {
         // Source removal, handover and Applied remain together (no partial landing).
         assertTrue(atomic("${id}_sourceRemoved"), read(landed).locations("r").isEmpty())
         assertEquals(atomic("${id}_rotated"), ids.epochs.capability, landed[KRX_EPOCH])
-        assertEquals(atomic("${id}_journal"), "A||k|CAPABILITY", landed[PURGE_JOURNAL])
+        assertEquals(atomic("${id}_journal"), "A||k|CAPABILITY|UNKNOWN", landed[PURGE_JOURNAL])
         assertEquals(atomic("${id}_request"), 1, read(landed).locations(ids.requestId).size)
         assertTrue(atomic("${id}_applied"), landed[ControlLifecycleEvidenceFixtures.evidenceKey]?.contains(c.id) == true)
         assertTrue(retry("${id}_confirmPrevious"), controlTestTimeout("$id previous") { next.control.confirmPrevious(c) } is ControlStoreResult.Confirmed)
@@ -157,7 +157,7 @@ class RecoverIntentStorageContractTest {
             LifecycleTarget(ControlKind.DEMAND, ids.requestId, LifecycleEffect.CREATE)), applied.targets)
         assertEquals(atomic("${id}_landedEpoch"), ids.epochs.capability, landed[KRX_EPOCH])
         assertEquals(atomic("${id}_landedMarker"), false, landed[MAY_CONTAIN_KRX])
-        assertEquals(atomic("${id}_landedJournal"), "A||k|CAPABILITY", landed[PURGE_JOURNAL])
+        assertEquals(atomic("${id}_landedJournal"), "A||k|CAPABILITY|UNKNOWN", landed[PURGE_JOURNAL])
         controlTestTimeout("$id later") { s.data.updateData { cur -> cur.toMutablePreferences().apply(change).toPreferences() } }
         val settled = strip(disk(file))
         val old = controlTestTimeout("$id old") { s.control.execute(c, context()) }

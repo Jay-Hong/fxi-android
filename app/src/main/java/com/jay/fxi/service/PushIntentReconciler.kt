@@ -22,7 +22,7 @@ internal class PushIntentReconciler(
     private val premium: () -> OwnedPremiumAccess,
     private val held: () -> Boolean,
     private val readIntent: () -> Boolean,
-    private val writeIntent: (Boolean) -> Unit,
+    private val writeIntent: suspend (Boolean) -> Unit,
     private val register: suspend (AuthIdentityFence, String?) -> RegisterOutcome
 ) {
     suspend fun reconcile(owner: AuthIdentityFence?, knownToken: String? = null): RegisterOutcome? {

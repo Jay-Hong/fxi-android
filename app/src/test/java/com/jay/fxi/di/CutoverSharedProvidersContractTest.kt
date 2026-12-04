@@ -571,8 +571,9 @@ class CutoverSharedProvidersContractTest {
     // --- CC1-D ------------------------------------------------------------------------------------------------------------
 
     /**
-     * CC1-D: the three stores have no production consumer yet; only their declarations, dormant parameters and providers name
-     * them. From CUT-CC3 the deletion store also has its one producer, the settings screen's deletion stage (CC3-W02).
+     * CC1-D: the three stores were provided before anything in production consumed them. The files that name them since, and
+     * how often each does, are the rows below. From CUT-CC3 the deletion store also has its one producer, the settings
+     * screen's deletion stage (CC3-W02).
      */
     @Test fun CC1_D_theThreeStoresAreProvidedButConsumedNowhere() {
         val all = production()
@@ -581,16 +582,22 @@ class CutoverSharedProvidersContractTest {
         // S7 N1: the bank settings access takes the same shared store by injection (one constructor parameter).
         // S9-2a: The comparison settings owner also takes the shared store by injection.
         // S10-5: Application imports and injects the store for restoration, and the journey entry point names it once.
+        // P3i-6b: the settlement binding takes the deletion store (record store and restart coordinator), the selection's
+        // backup store and the disk store by injection, one provider parameter each.
+        val settlementModule = main("di/SettlementModule.kt")
         val graphDeletion = main("data/entitlements/purge/GraphSelectionDeletionPurge.kt")
+        val settlementOwner = main("data/entitlements/DeletionSettlementOwner.kt")
         val allowed = mapOf(
             "DeletionAdmissionStore" to setOf(main("data/entitlements/DeletionAdmissionStore.kt"), main("data/graph/GraphProtectedAdmission.kt"), graphModule,
                 main("ui/settings/SettingsViewModel.kt"), main("data/graph/ProcessGraphBuilder.kt"), main("ui/alert/BankHistoryEntry.kt"),
                 main("data/alerts/AlertSettingsAccess.kt"), main("data/alerts/ComparisonAlertSettingsOwner.kt"),
-                main("FXiApplication.kt"), journeyModules),
+                main("FXiApplication.kt"), journeyModules, settlementModule),
             "GraphSelectionStore" to setOf(main("data/local/BackupableUserIntentStore.kt"), main("data/graph/GraphSeriesSelectionSession.kt"), graphModule,
                 main("data/graph/ProcessGraphBuilder.kt"), S5_SEEDER),
-            "BackupableUserIntentStore" to setOf(main("data/local/BackupableUserIntentStore.kt"), main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt"), graphDeletion, graphModule),
-            "FileGraphV2DiskStore" to setOf(main("data/graph/GraphV2DiskStore.kt"), graphModule, main("data/graph/ProcessGraphBuilder.kt"))
+            "BackupableUserIntentStore" to setOf(main("data/local/BackupableUserIntentStore.kt"),
+                main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt"), graphDeletion, graphModule, settlementOwner, settlementModule),
+            "FileGraphV2DiskStore" to setOf(main("data/graph/GraphV2DiskStore.kt"), graphModule,
+                main("data/graph/ProcessGraphBuilder.kt"), main("data/entitlements/purge/DerivedHereSettlementKeepPort.kt"), settlementModule)
         )
         for ((type, files) in allowed) {
             assertEquals("only the allowed files name $type", files,
@@ -603,11 +610,15 @@ class CutoverSharedProvidersContractTest {
             "DeletionAdmissionStore" to mapOf(main("data/entitlements/DeletionAdmissionStore.kt") to 1, main("data/graph/GraphProtectedAdmission.kt") to 2, graphModule to 3,
                 main("ui/settings/SettingsViewModel.kt") to 4, main("data/graph/ProcessGraphBuilder.kt") to 2, main("ui/alert/BankHistoryEntry.kt") to 2,
                 main("data/alerts/AlertSettingsAccess.kt") to 2, main("data/alerts/ComparisonAlertSettingsOwner.kt") to 2,
-                main("FXiApplication.kt") to 2, journeyModules to 1),
+                main("FXiApplication.kt") to 2, journeyModules to 1, settlementModule to 3),
             "GraphSelectionStore" to mapOf(main("data/graph/GraphSeriesSelectionSession.kt") to 2, main("data/local/BackupableUserIntentStore.kt") to 2, graphModule to 2,
                 main("data/graph/ProcessGraphBuilder.kt") to 2, S5_SEEDER to 2),
-            "BackupableUserIntentStore" to mapOf(main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt") to 2, graphDeletion to 2, main("data/local/BackupableUserIntentStore.kt") to 1, graphModule to 2),
-            "FileGraphV2DiskStore" to mapOf(main("data/graph/GraphV2DiskStore.kt") to 1, graphModule to 4, main("data/graph/ProcessGraphBuilder.kt") to 1)
+            "BackupableUserIntentStore" to mapOf(main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt") to 2,
+                graphDeletion to 2, main("data/local/BackupableUserIntentStore.kt") to 2, graphModule to 2, settlementOwner to 1,
+                settlementModule to 2),
+            "FileGraphV2DiskStore" to mapOf(main("data/graph/GraphV2DiskStore.kt") to 1, graphModule to 4,
+                main("data/graph/ProcessGraphBuilder.kt") to 1, main("data/entitlements/purge/DerivedHereSettlementKeepPort.kt") to 2,
+                settlementModule to 2)
         )
         for ((type, expected) in counts) {
             assertEquals("$type is named exactly where and as often as allowed", expected,

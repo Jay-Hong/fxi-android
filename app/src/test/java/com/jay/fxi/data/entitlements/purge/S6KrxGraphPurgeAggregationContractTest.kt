@@ -1,15 +1,20 @@
 package com.jay.fxi.data.entitlements.purge
 
+import androidx.datastore.preferences.core.edit
 import com.jay.fxi.data.entitlements.*
+import com.jay.fxi.data.entitlements.control.ControlStoreTestStorage
 import com.jay.fxi.data.graph.*
-import com.jay.fxi.data.remote.S6KrxCleanupRig.Companion.setField
-import com.jay.fxi.data.remote.S6KrxGraphSessionRig.Companion.AT
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class S6KrxGraphPurgeAggregationContractTest {
+    @get:Rule val folder = TemporaryFolder()
     @Test fun m05_fakeDiskAndMemoryAggregateTruthfully() {
         for (memory in listOf("Removed", "Nothing", "Failed", "unknown"))
             for (disk in listOf("Removed", "Nothing", "Failed", "missing", "Failed+missing"))
@@ -72,12 +77,12 @@ class S6KrxGraphPurgeAggregationContractTest {
         val adapters = mutableMapOf(memory.id to PurgeTargetAdapter { visits += "memory"; TargetOutcome.Removed })
         if (col == "Failed") adapters[disk.id] = PurgeTargetAdapter { visits += "disk"; TargetOutcome.Failed("boundary-input: fake disk failure") }
         if (col == "Completed") adapters[disk.id] = PurgeTargetAdapter { visits += "disk"; TargetOutcome.NothingToRemove }
-        val purger = ManifestScopePurger(adapters, listOf(memory, disk))
-        setField(g.r.pac, "capabilityPurger", purger)
+        val cause = PurgeCause.CAPABILITY_REVOKE
+        val purger = ManifestScopePurger(adapters, listOf(memory, disk), causeOf = { cause })
         g.start(); val old = g.adopt(); g.general()
         val control = g.r.h.store.record
         val raw = g.raw
-        val original = p.need(old.krxGraphStamp, "actual raw K1 before PAC-only fake-target exercise")
+        val original = p.need(old.krxGraphStamp, "actual raw K1 before fake-target settlement exercise")
         p.yes("raw payload is positively held independently of fake memory result", original in raw.krxSeriesOwners.values && g.krxKey in raw.series)
         val general = g.generalPrint()
         val floor = raw.versionFloor
@@ -89,32 +94,72 @@ class S6KrxGraphPurgeAggregationContractTest {
             p.eq("USER floor remains unchanged", floor, g.raw.versionFloor)
         } else {
             g.session.capEnd()
-            p.yes("actual PAC visited fake memory target", "memory" in visits)
             val current = g.r.h.store.record
             p.eq("CAP purge preserves USER epoch", control.userAccessEpoch, current.userAccessEpoch)
             p.eq("CAP purge preserves owner", control.ownerUid, current.ownerUid)
             val retired = old.krxGraphStamp!!.scope.use.krxCapabilityEpoch
-            if (col == "Completed") {
-                p.yes("all-target completion settles the selected journal entry", current.pendingPurges.none { it.krxCapabilityEpoch == retired })
-            } else {
-                val pending = p.need(current.pendingPurges.singleOrNull { it.krxCapabilityEpoch == retired }, "incomplete fake disk keeps exact journal obligation")
-                p.yes("memory success does not settle incomplete scope", PurgeScope.CAPABILITY in pending.scopes)
-                // Public journal-resume input, not a repeated stable-false answer (PAC:1562-1572).
-                adapters[disk.id] = PurgeTargetAdapter { visits += "disk-completed"; TargetOutcome.Removed }
-                p.yes("journal is still positively held before explicit resume", pending in g.r.h.store.record.pendingPurges)
-                val resumeCalls = visits.size
-                val beforeResume = g.r.h.store.record
-                g.r.pac.resumePendingPurges(); g.r.drain()
-                p.yes("public resume actually revisits outstanding targets", visits.size > resumeCalls)
-                p.yes("only subsequent all-target completion settles the obligation", g.r.h.store.record.pendingPurges.none { it == pending })
-                p.yes("fake disk really completed before settlement", "disk-completed" in visits)
-                p.eq("resume only removes the completed obligation from raw control record", beforeResume.copy(
-                    pendingPurges = beforeResume.pendingPurges.filterNot { it == pending }), g.r.h.store.record)
+            val pending = p.need(current.pendingPurges.singleOrNull { it.krxCapabilityEpoch == retired },
+                "PAC records the exact retired capability obligation")
+            p.eq("only CAPABILITY is owed", setOf(PurgeScope.CAPABILITY), pending.scopes)
+            val file = folder.newFolder().resolve("access.preferences_pb")
+            g.r.h.store.record = runBlocking(Dispatchers.IO) {
+                val storage = ControlStoreTestStorage(file)
+                val journal = DataStoreAccessEpochStore.PURGE_JOURNAL
+                try {
+                    storage.seed()
+                    storage.data.edit { prefs ->
+                        current.ownerUid?.let { prefs[DataStoreAccessEpochStore.OWNER_UID] = it }
+                        current.userAccessEpoch?.let { prefs[DataStoreAccessEpochStore.USER_EPOCH] = it }
+                        current.krxCapabilityEpoch?.let { prefs[DataStoreAccessEpochStore.KRX_EPOCH] = it }
+                        prefs[DataStoreAccessEpochStore.MAY_CONTAIN_PREMIUM] = current.mayContainPremiumData
+                        prefs[DataStoreAccessEpochStore.MAY_CONTAIN_KRX] = current.mayContainKrxData
+                        prefs[journal] = current.pendingPurges.joinToString("\n") {
+                            PurgeJournalCodec.encode(JournalEntry.Owed(it, if (it == pending) cause else PurgeCause.UNKNOWN))
+                        }
+                    }
+                    val before = storage.raw()
+                    val runner = PurgeSettlementRunner(storage.owner)
+                    suspend fun pass() = runner.runOnce { line, axis ->
+                        val namespace = line.namespace
+                        if (axis == PurgeScope.CAPABILITY && namespace?.pending == pending) {
+                            purger.purgeCapabilityScope(checkNotNull(namespace))
+                        } else PurgeResult.Deferred("another occurrence")
+                    } as PurgeSettlementRunner.Result.Attempt
+
+                    val first = pass()
+                    val expectedVisits = if (col == "Deferred") listOf("memory") else listOf("memory", "disk")
+                    p.eq("settlement visits the available targets", expectedVisits, visits)
+                    if (col != "Completed") {
+                        val rawPending = PurgeJournalCodec.encode(JournalEntry.Owed(pending, cause))
+                        val result = first.results.single { it.raw == rawPending }.result
+                        p.yes("fake disk leaves the selected operation incomplete",
+                            if (col == "Deferred") result is PurgeResult.Deferred else result is PurgeResult.Failed)
+                        p.eq("memory success does not settle incomplete scope", PurgeSettlementEngine.Plan.NothingToSave, first.plan)
+                        p.eq("incomplete settlement preserves raw control and journal", before, storage.raw())
+                        p.yes("journal is still positively held before explicit resume", pending in storage.owner.load().pendingPurges)
+                        val resumeCalls = visits.size
+                        adapters[disk.id] = PurgeTargetAdapter { visits += "disk-completed"; TargetOutcome.Removed }
+                        val resumed = pass()
+                        p.eq("retry revisits both outstanding targets", listOf("memory", "disk-completed"), visits.drop(resumeCalls))
+                        p.eq("retry confirms only subsequently completed work", PurgeSettlementEngine.Confirmation.SAVED, resumed.confirmation)
+                    } else {
+                        p.eq("all-target completion confirms removal", PurgeSettlementEngine.Confirmation.SAVED, first.confirmation)
+                    }
+                    val after = storage.raw()
+                    p.eq("settlement changes only the journal",
+                        before.toMutablePreferences().apply { remove(journal) }.toPreferences(),
+                        after.toMutablePreferences().apply { remove(journal) }.toPreferences())
+                    val remainder = storage.owner.load().pendingPurges
+                    p.eq("only the selected obligation leaves the journal", current.pendingPurges - pending, remainder)
+                    current.copy(pendingPurges = remainder)
+                } finally {
+                    storage.close()
+                }
             }
         }
-        // PAC-only aggregate fixture deliberately has fake memory targets; no physical-delete claim.
+        // The memory target is fake, so verify that the real recorder payload survived.
         p.yes("fake memory success does not fabricate physical REC removal", original in g.raw.krxSeriesOwners.values && g.krxKey in g.raw.series)
-        p.eq("raw K1 data survives this PAC-only fake-target fixture", g.print(raw.series.getValue(g.krxKey)), g.print(g.raw.series.getValue(g.krxKey)))
+        p.eq("raw K1 data survives this fake-target fixture", g.print(raw.series.getValue(g.krxKey)), g.print(g.raw.series.getValue(g.krxKey)))
         p.unchangedGeneral(general, floor)
     }
 }

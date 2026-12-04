@@ -20,10 +20,10 @@ internal class ControlRestartRunner(
     private val read: PurgeControlConfirmedRead,
     private val store: ControlRecordStore
 ) {
-    suspend fun run(identity: RestartIdentity): RestartRunResult {
+    suspend fun run(identity: RestartIdentity, liveIntents: Set<String> = emptySet()): RestartRunResult {
         val initial = read.read()
         if (initial is RestartRead.Unconfirmed) return RestartRunResult.Unconfirmed
-        val step = ControlRestartModel.decide(initial, identity)
+        val step = ControlRestartModel.decide(initial, identity, liveIntents)
         val stopped = when (step) {
             RestartStep.LegacySchemaAbsentRecovery -> store.recoverSchemaAbsentLegacy().stop(step)
             RestartStep.SchemaUpgradeV1ToV2 -> store.upgradeControlSchemaV1ToV2().stop(step)
@@ -38,7 +38,7 @@ internal class ControlRestartRunner(
         }
         if (stopped != null) return stopped
 
-        val next = ControlRestartModel.decide(read.read(), identity)
+        val next = ControlRestartModel.decide(read.read(), identity, liveIntents)
         return if (next == step) RestartRunResult.NoProgress(next) else RestartRunResult.Handoff(next)
     }
 

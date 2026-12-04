@@ -1,10 +1,13 @@
 package com.jay.fxi.data.graph
 
 import com.jay.fxi.data.entitlements.PurgeNamespace
+import com.jay.fxi.data.entitlements.PurgeResult
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.purge.PurgeClassification
 import com.jay.fxi.data.entitlements.purge.PurgeRequest
 import com.jay.fxi.data.entitlements.purge.PurgeTargetAdapter
+import com.jay.fxi.data.entitlements.purge.SettlementKeep
+import com.jay.fxi.data.entitlements.purge.keepPremiseChanged
 import com.jay.fxi.data.entitlements.purge.TargetOutcome
 import com.jay.fxi.domain.model.GraphCatalog
 import com.jay.fxi.domain.model.GraphPeriod
@@ -87,6 +90,9 @@ internal interface GraphV2DiskStore {
     suspend fun purge(component: GraphV2DiskComponent, scope: PurgeScope, namespace: PurgeNamespace): TargetOutcome
 }
 
+private const val STAGED_GRAPH_PREFIX = ".graph-v2-"
+private const val STAGED_GRAPH_SUFFIX = ".tmp"
+
 internal interface GraphV2PreparedReplace
 
 internal interface GraphV2AtomicFileIo {
@@ -112,7 +118,7 @@ internal class DefaultGraphV2AtomicFileIo : GraphV2AtomicFileIo {
         val path = target.toPath()
         val parent = path.parent ?: throw IOException("Graph target has no parent directory")
         Files.createDirectories(parent)
-        val temporary = Files.createTempFile(parent, ".graph-v2-", ".tmp")
+        val temporary = Files.createTempFile(parent, STAGED_GRAPH_PREFIX, STAGED_GRAPH_SUFFIX)
         try {
             FileOutputStream(temporary.toFile()).use { output ->
                 output.write(bytes)
@@ -418,21 +424,7 @@ internal class FileGraphV2DiskStore(
                 pending.krxCapabilityEpoch?.let { retiredCapabilities += CapabilityNamespace(sweep.uid, hex(it)) }
             }
             knownNamespaces.filter { sweep.selects(it) }.forEach { retire(it, scope) }
-            var changed = false
-            reservations.values.forEach { r ->
-                val n = if (component == GraphV2DiskComponent.GENERAL) r.components.general.key.namespace()
-                    else r.components.krx?.key?.namespace()
-                if (n != null && sweep.selects(n)) {
-                    if (component == GraphV2DiskComponent.GENERAL) {
-                        changed = changed || r.generalValid
-                        r.generalValid = false
-                    } else {
-                        changed = changed || r.krxValid
-                        r.krxValid = false
-                    }
-                }
-            }
-            changed
+            invalidateReservations(component, sweep::selects)
         }
         return withContext(ioDispatcher) {
             mutationMutex.withLock {
@@ -461,6 +453,83 @@ internal class FileGraphV2DiskStore(
                 }
             }
         }
+    }
+
+    suspend fun retireOutside(
+        component: GraphV2DiskComponent,
+        keep: SettlementKeep,
+        confirm: suspend () -> Boolean
+    ): PurgeResult = withContext(ioDispatcher) {
+        mutationMutex.withLock {
+            if (component == GraphV2DiskComponent.GENERAL && keep.axis != PurgeScope.USER) {
+                return@withLock PurgeResult.Deferred("GENERAL has no capability retirement")
+            }
+            val uid = keep.currentOwnerUid?.let(::hex)
+            val user = hex(keep.currentUserAccessEpoch)
+            val capability = keep.currentCapabilityEpoch?.let(::hex)
+            fun selects(namespace: DiskNamespace): Boolean =
+                namespace.component == component && (uid == null || namespace.uid != uid ||
+                    namespace.userEpoch != user ||
+                    (keep.axis == PurgeScope.CAPABILITY && namespace.krxEpoch != capability))
+
+            val root = File(rootDir, component.directory())
+            fun inventory() = files.enumerateFiles(root).map { it to namespaceFromComponent(it, root, component) }
+            val existing = inventory()
+            if (!confirm()) return@withLock keepPremiseChanged()
+            synchronized(stateLock) {
+                knownNamespaces.filter(::selects).forEach { retire(it, keep.axis) }
+                invalidateReservations(component, ::selects)
+            }
+            for ((file, namespace) in existing) {
+                if (!selects(namespace)) continue
+                if (!confirm()) return@withLock keepPremiseChanged()
+                synchronized(stateLock) {
+                    retire(namespace, keep.axis)
+                    files.deleteIfExists(file)
+                }
+            }
+            val remainingFiles = inventory().any { (_, namespace) -> selects(namespace) }
+            val remainingReservations = synchronized(stateLock) {
+                reservations.values.any { it.valid(component) && it.namespace(component)?.let(::selects) == true }
+            }
+            if (remainingFiles || remainingReservations) PurgeResult.Deferred("Graph retirement has a remainder")
+            else PurgeResult.Completed
+        }
+    }
+
+    private fun namespaceFromComponent(file: File, root: File, component: GraphV2DiskComponent): DiskNamespace {
+        val path = file.toPath().toAbsolutePath().normalize()
+        val relative = root.toPath().toAbsolutePath().normalize().relativize(path)
+        val parts = relative.map { it.toString() }
+        val depth = if (component == GraphV2DiskComponent.GENERAL) 4 else 5
+        val leaf = path.fileName.toString()
+        val published = leaf.endsWith(".json") && GraphPeriod.fromCode(leaf.removeSuffix(".json")) != null
+        val staged = leaf.startsWith(STAGED_GRAPH_PREFIX) && leaf.endsWith(STAGED_GRAPH_SUFFIX) &&
+            leaf.length > STAGED_GRAPH_PREFIX.length + STAGED_GRAPH_SUFFIX.length
+        if (parts.size != depth || !isHex(parts[0]) || !isHex(parts[depth - 2]) ||
+            (!published && !staged) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+        ) throw IOException("Graph component has an unclassified leaf")
+        return namespaceOf(file, File(root, parts[0]), component, parts[0])
+    }
+
+    private fun Reservation.namespace(component: GraphV2DiskComponent): DiskNamespace? =
+        if (component == GraphV2DiskComponent.GENERAL) components.general.key.namespace()
+        else components.krx?.key?.namespace()
+
+    private fun Reservation.valid(component: GraphV2DiskComponent): Boolean =
+        if (component == GraphV2DiskComponent.GENERAL) generalValid else krxValid
+
+    /** Called under stateLock for the selected component only. */
+    private fun invalidateReservations(component: GraphV2DiskComponent, selects: (DiskNamespace) -> Boolean): Boolean {
+        var changed = false
+        reservations.values.forEach { reservation ->
+            if (reservation.namespace(component)?.let(selects) == true) {
+                changed = changed || reservation.valid(component)
+                if (component == GraphV2DiskComponent.GENERAL) reservation.generalValid = false
+                else reservation.krxValid = false
+            }
+        }
+        return changed
     }
 
     private fun namespaceOf(file: File, ownerRoot: File, component: GraphV2DiskComponent, uid: String): DiskNamespace {

@@ -92,7 +92,7 @@ class RecoverIntentRetirementContractTest {
         assertTrue(atomic("R1_freshUuid"), canonicalUuid(ids.epochs.capability))
         assertEquals(atomic("R1_rotated"), ids.epochs.capability, after[KRX_EPOCH])
         assertEquals(atomic("R1_marker"), false, after[MAY_CONTAIN_KRX])
-        assertEquals(atomic("R1_journal"), "A|||CAPABILITY", after[PURGE_JOURNAL])
+        assertEquals(atomic("R1_journal"), "A|||CAPABILITY|UNKNOWN", after[PURGE_JOURNAL])
         val fresh = interpreted(after, ControlKind.DEMAND).map { it.value }.filterIsInstance<DemandV1>().single { it.id == ids.requestId }
         assertEquals(atomic("R1_strength"), FORCE_ENTITLEMENTS, fresh.intent)
         assertTrue(atomic("R1_sourceRemoved"), interpreted(after, ControlKind.RECOVERY_INTENT).isEmpty())
@@ -110,7 +110,7 @@ class RecoverIntentRetirementContractTest {
         assertEquals(atomic("R2_supplierUntouched"), 21L, checkNotNull(orders.issue(bindingStart = 1)).previous)
         assertEquals(atomic("R2_krx"), "k", after[KRX_EPOCH])
         assertEquals(atomic("R2_marker"), true, after[MAY_CONTAIN_KRX])
-        assertEquals(atomic("R2_journal"), "B||k0|CAPABILITY", after[PURGE_JOURNAL])
+        assertEquals(atomic("R2_journal"), "B||k0|CAPABILITY|UNKNOWN", after[PURGE_JOURNAL])
         val rows = interpreted(after, ControlKind.DEMAND)
         assertEquals(atomic("R2_rows"), 1, rows.size)
         assertEquals(atomic("R2_keep"), kept.toPayloadEntry(), rows.single().original.toPayloadEntry())
@@ -131,7 +131,7 @@ class RecoverIntentRetirementContractTest {
             assertEquals(atomic("R1u_owner"), "A", after[OWNER_UID])
             assertEquals(atomic("R1u_krx"), "k", after[KRX_EPOCH])
             assertEquals(atomic("R1u_krxMarker"), true, after[MAY_CONTAIN_KRX])
-            assertEquals(atomic("R1u_journal"), "A|||USER", after[PURGE_JOURNAL])
+            assertEquals(atomic("R1u_journal"), "A|||USER|UNKNOWN", after[PURGE_JOURNAL])
             val request = interpreted(after, ControlKind.DEMAND)
                 .map { it.value }.filterIsInstance<DemandV1>()
                 .single { it.id == ids.requestId }
@@ -156,7 +156,7 @@ class RecoverIntentRetirementContractTest {
         assertEquals(atomic("R2u_krx"), "k", after[KRX_EPOCH])
         assertEquals(atomic("R2u_userMarker"), true, after[MAY_CONTAIN_PREMIUM])
         assertEquals(atomic("R2u_krxMarker"), true, after[MAY_CONTAIN_KRX])
-        assertEquals(atomic("R2u_journal"), "B|u0||USER", after[PURGE_JOURNAL])
+        assertEquals(atomic("R2u_journal"), "B|u0||USER|UNKNOWN", after[PURGE_JOURNAL])
         val rows = interpreted(after, ControlKind.DEMAND)
         assertEquals(atomic("R2u_rows"), 1, rows.size)
         assertEquals(atomic("R2u_keep"),
@@ -176,7 +176,7 @@ class RecoverIntentRetirementContractTest {
         assertNull(atomic("R3_noFreshUser"), ids.epochs.user)
         assertEquals(atomic("R3_user"), "u", after[USER_EPOCH])
         assertEquals(atomic("R3_userMarker"), true, after[MAY_CONTAIN_PREMIUM])
-        assertEquals(atomic("R3_journal"), "A|u0||USER", after[PURGE_JOURNAL])
+        assertEquals(atomic("R3_journal"), "A|u0||USER|UNKNOWN", after[PURGE_JOURNAL])
         val fresh = interpreted(after, ControlKind.DEMAND).map { it.value }.filterIsInstance<DemandV1>().single { it.id == ids.requestId }
         assertEquals(atomic("R3_strength"), FORCE_PREMIUM, fresh.intent)
     }
@@ -188,7 +188,7 @@ class RecoverIntentRetirementContractTest {
         assertTrue(atomic("R4_confirmed"), result is ControlStoreResult.Confirmed)
         assertEquals(atomic("R4_user"), "u", after[USER_EPOCH])
         assertEquals(atomic("R4_userMarker"), true, after[MAY_CONTAIN_PREMIUM])
-        assertEquals(atomic("R4_journal"), "B|||USER", after[PURGE_JOURNAL])
+        assertEquals(atomic("R4_journal"), "B|||USER|UNKNOWN", after[PURGE_JOURNAL])
         assertTrue(atomic("R4_noRequest"), interpreted(after, ControlKind.DEMAND).none { it.value.id == plan(c).ids.requestId })
     }
 
@@ -225,7 +225,7 @@ class RecoverIntentRetirementContractTest {
         assertNull(atomic("R7_noOrder"), plan(c).requestOrder)
         assertEquals(atomic("R7_supplierUntouched"), 21L, checkNotNull(orders.issue(bindingStart = 1)).previous)
         assertEquals(atomic("R7_krx"), "k", after[KRX_EPOCH])
-        assertEquals(atomic("R7_journal"), "|||CAPABILITY", after[PURGE_JOURNAL])
+        assertEquals(atomic("R7_journal"), "|||CAPABILITY|UNKNOWN", after[PURGE_JOURNAL])
         assertTrue(atomic("R7_noRequest"), interpreted(after, ControlKind.DEMAND).isEmpty())
         val equalTarget = intent(null, "CAPABILITY", "k")
         val seeded = record("u", "k", listOf(equalTarget))

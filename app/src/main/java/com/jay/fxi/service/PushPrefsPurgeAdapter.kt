@@ -23,7 +23,8 @@ internal sealed interface PushPrefsStored {
 }
 
 /**
- * Clears all keys from the supplied push registration preferences for a USER purge request.
+ * Clears the dedicated push registration preferences for a USER purge request.
+ * Checks the persisted scope before opening the file and the instance scope before editing.
  * A successful outcome requires a successful synchronous commit, an empty `all` snapshot from the
  * same instance, and [stored] answering that storage holds nothing. An empty initial snapshot still
  * takes the commit path, and neither the commit's answer nor the snapshot stands in for [stored]:
@@ -32,7 +33,7 @@ internal sealed interface PushPrefsStored {
  * The current app uses these preferences for a legacy token and a device-wide registration flag.
  * Registration also requires the current eligibility checks. The caller must serialize this clear
  * and the journal completion with push registration and local writers across session lifetimes,
- * and must supply a [stored] that verifies the same preferences name and storage location as [prefs],
+ * and must supply [verifyScope] and [stored] for the same preferences name and storage location as [prefs],
  * independently of any in-memory preferences cache.
  *
  * The outcome covers this preferences target alone. The server registration ledger and the
@@ -41,7 +42,8 @@ internal sealed interface PushPrefsStored {
 internal class PushPrefsPurgeAdapter(
     private val prefs: () -> SharedPreferences,
     private val stored: () -> PushPrefsStored,
-    private val io: CoroutineDispatcher
+    private val io: CoroutineDispatcher,
+    private val verifyScope: () -> Unit = {}
 ) : PurgeTargetAdapter {
 
     override suspend fun purge(request: PurgeRequest): TargetOutcome {
@@ -55,8 +57,13 @@ internal class PushPrefsPurgeAdapter(
         }
         return try {
             withContext(io) {
+                verifyScope()
                 val store = prefs()
-                val had = store.all.isNotEmpty()
+                val before = store.all
+                if (!isPushPrefsScope(before)) {
+                    return@withContext TargetOutcome.Failed("push prefs contain an unknown key or type")
+                }
+                val had = before.isNotEmpty()
                 if (!store.edit().clear().commit()) {
                     return@withContext TargetOutcome.Failed("push prefs clear was not written")
                 }

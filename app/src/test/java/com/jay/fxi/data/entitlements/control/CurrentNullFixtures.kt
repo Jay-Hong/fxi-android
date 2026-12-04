@@ -78,7 +78,8 @@ internal object CurrentNullFixtures {
         }.toTypedArray())
         val axes = s.nullTargets.map { (it.text("axis") as FieldRead.Present).value }.toSet()
         val lines = listOf("USER", "CAPABILITY").filter { it in axes }.map { "${s.before.ownerUid.orEmpty()}|||$it" }
-        val missing = lines.filterNot { it in initial[PURGE_JOURNAL].orEmpty().split('\n') }
+        val existing = initial[PURGE_JOURNAL].orEmpty().split('\n')
+        val missing = lines.filterNot { it in existing || "$it|UNKNOWN" in existing }.map { "$it|UNKNOWN" }
         if (missing.isNotEmpty()) this[PURGE_JOURNAL] = (listOfNotNull(initial[PURGE_JOURNAL]) + missing).joinToString("\n")
         val old = read(initial).arrays.getValue(ControlKind.DEMAND).entries.map { (it as ControlEntryRead.Interpreted).original }
         this[ControlStoreTestStorage.DEMAND] = NamespaceSettlementFixtures.jsonArray(*(old + node(demand(s))).toTypedArray())

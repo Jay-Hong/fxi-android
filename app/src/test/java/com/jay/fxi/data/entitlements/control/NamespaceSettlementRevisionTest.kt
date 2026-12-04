@@ -237,7 +237,7 @@ class NamespaceSettlementRevisionTest {
         val spec = input(targets = listOf(nullTarget), before = fence.copy(ownerUid = null), request = demand.copy(ownerUid = null))
         val source = raw(seals = jsonArray(nullTarget)).toMutablePreferences().apply { remove(OWNER_UID) }
         val result = decision(spec, source, context.copy(ownerUid = null)) as RecordTransactionDecision.Confirm
-        assertEquals("|u||USER", result.candidate[PURGE_JOURNAL])
+        assertEquals("|u||USER|UNKNOWN", result.candidate[PURGE_JOURNAL])
     }
 
     @Test fun receiptReportsBothInterpretabilityPolaritiesAcrossAllArrays() {

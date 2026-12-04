@@ -131,7 +131,7 @@ class RecoverIntentWriterContractTest {
         assertEquals(atomic("W1_userAxis"), "u", after[USER_EPOCH])
         assertEquals(atomic("W1_userMarker"), true, after[MAY_CONTAIN_PREMIUM])
         assertEquals(atomic("W1_owner"), "A", after[OWNER_UID])
-        assertEquals(atomic("W1_journal"), "A||k|CAPABILITY", after[PURGE_JOURNAL])
+        assertEquals(atomic("W1_journal"), "A||k|CAPABILITY|UNKNOWN", after[PURGE_JOURNAL])
         // L421/L439 step 5: one new REQUEST with the axis lower bound; existing stronger REQUEST kept, not merged.
         val rows = interpreted(after, ControlKind.DEMAND)
         val fresh = rows.map { it.value }.filterIsInstance<DemandV1>().single { it.id == ids.requestId }
@@ -167,7 +167,7 @@ class RecoverIntentWriterContractTest {
         assertEquals(atomic("W1u_marker"), false, after[MAY_CONTAIN_PREMIUM])
         assertEquals(atomic("W1u_krxAxis"), "k", after[KRX_EPOCH])
         assertEquals(atomic("W1u_krxMarker"), true, after[MAY_CONTAIN_KRX])
-        assertEquals(atomic("W1u_journal"), "A|u||USER", after[PURGE_JOURNAL])
+        assertEquals(atomic("W1u_journal"), "A|u||USER|UNKNOWN", after[PURGE_JOURNAL])
         val fresh = interpreted(after, ControlKind.DEMAND).map { it.value }.filterIsInstance<DemandV1>().single { it.id == ids.requestId }
         assertEquals(atomic("I04_userStrength"), FORCE_PREMIUM, fresh.intent)
         assertTrue(atomic("W1u_sourceRemoved"), interpreted(after, ControlKind.RECOVERY_INTENT).isEmpty())
@@ -187,7 +187,7 @@ class RecoverIntentWriterContractTest {
         assertTrue(atomic("W2_freshUuid"), canonicalUuid(ids.epochs.capability))
         assertEquals(atomic("W2_rotated"), ids.epochs.capability, after[KRX_EPOCH])
         assertEquals(atomic("W2_marker"), false, after[MAY_CONTAIN_KRX])
-        assertEquals(atomic("W2_nullJournal"), "A|||CAPABILITY", after[PURGE_JOURNAL]) // exact null target, not the current "k"
+        assertEquals(atomic("W2_nullJournal"), "A|||CAPABILITY|UNKNOWN", after[PURGE_JOURNAL]) // exact null target, not the current "k"
         assertEquals(atomic("W2_newRequest"), 1, interpreted(after, ControlKind.DEMAND).count { it.value.id == ids.requestId })
         assertTrue(atomic("W2_sourceRemoved"), interpreted(after, ControlKind.RECOVERY_INTENT).isEmpty())
     }
@@ -210,7 +210,7 @@ class RecoverIntentWriterContractTest {
         assertEquals(atomic("W3_user"), "u", after[USER_EPOCH])
         assertEquals(atomic("W3_krxMarker"), true, after[MAY_CONTAIN_KRX])
         assertEquals(atomic("W3_userMarker"), true, after[MAY_CONTAIN_PREMIUM])
-        assertEquals(atomic("W3_journal"), "A||k0|CAPABILITY", after[PURGE_JOURNAL])
+        assertEquals(atomic("W3_journal"), "A||k0|CAPABILITY|UNKNOWN", after[PURGE_JOURNAL])
         val fresh = interpreted(after, ControlKind.DEMAND).map { it.value }.filterIsInstance<DemandV1>().single { it.id == ids.requestId }
         assertEquals(atomic("W3_requestStrength"), FORCE_ENTITLEMENTS, fresh.intent)
         assertTrue(atomic("W3_sourceRemoved"), interpreted(after, ControlKind.RECOVERY_INTENT).isEmpty())
@@ -242,7 +242,7 @@ class RecoverIntentWriterContractTest {
         assertEquals(atomic("W4_owner"), "A", after[OWNER_UID])
         assertEquals(atomic("W4_krx"), "k", after[KRX_EPOCH])
         assertEquals(atomic("W4_marker"), true, after[MAY_CONTAIN_KRX])
-        assertEquals(atomic("W4_journal"), "B|||CAPABILITY", after[PURGE_JOURNAL])
+        assertEquals(atomic("W4_journal"), "B|||CAPABILITY|UNKNOWN", after[PURGE_JOURNAL])
         assertTrue(atomic("W4_sourceRemoved"), interpreted(after, ControlKind.RECOVERY_INTENT).isEmpty())
         assertEquals(atomic("W4_applied"), applied(c, """{"kind":"RECOVERY_INTENT","id":"r","effect":"REMOVE"}"""),
             Json.parseToJsonElement(checkNotNull(after[ControlLifecycleEvidenceFixtures.evidenceKey])))

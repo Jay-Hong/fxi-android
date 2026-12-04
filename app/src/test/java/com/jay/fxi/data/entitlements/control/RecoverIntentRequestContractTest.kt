@@ -121,7 +121,7 @@ class RecoverIntentRequestContractTest {
         val after = disk(file)
         assertNull(atomic("Q3_ownerKept"), after[OWNER_UID])
         assertEquals(atomic("Q3_rotated"), plan.ids.epochs.capability, after[KRX_EPOCH])
-        assertEquals(atomic("Q3_journal"), "||k|CAPABILITY", after[PURGE_JOURNAL])
+        assertEquals(atomic("Q3_journal"), "||k|CAPABILITY|UNKNOWN", after[PURGE_JOURNAL])
         val fresh = FloorGuardFixtures.read(after).arrays.getValue(ControlKind.DEMAND).entries
             .filterIsInstance<ControlEntryRead.Interpreted>().map { it.value }.filterIsInstance<DemandV1>().single { it.id == plan.ids.requestId }
         assertNull(atomic("Q3_requestNullOwner"), fresh.ownerUid)

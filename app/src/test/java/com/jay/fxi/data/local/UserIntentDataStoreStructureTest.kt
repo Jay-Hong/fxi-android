@@ -46,19 +46,20 @@ class UserIntentDataStoreStructureTest {
      *
      * Any literal holding the name counts — a bare name, a path, a file name — so a second store or a
      * direct file writer cannot reach the file under a literal that merely contains the name. The
-     * purge manifest and the deletion implementation each name the pinned target ID once.
+     * purge manifest and both deletion files each name the pinned target ID once.
      */
     @Test
     fun theFileHasOneDeclaration() {
         assertEquals(
             "fxi_user_intent 를 담은 문자열이 선언과 purge id 외에 있다",
-            mapOf(DECLARING to 1, PURGE_MANIFEST to 1, DELETION to 1),
+            mapOf(DECLARING to 1, PURGE_MANIFEST to 1, DELETION to 1, SETTLEMENT_OWNER to 1),
             sites(NAME_IN_A_LITERAL)
         )
-        assertEquals("purge id 가 합의 형태가 아니다", mapOf(PURGE_MANIFEST to 1, DELETION to 1), sites(literal("datastore:fxi_user_intent")))
-        assertTrue(
-            "선언이 합의 형태가 아니다",
-            squash(code.getValue(DECLARING)).contains(DECLARATION)
+        assertEquals("purge id 가 합의 형태가 아니다", mapOf(PURGE_MANIFEST to 1, DELETION to 1, SETTLEMENT_OWNER to 1),
+            sites(literal("datastore:fxi_user_intent")))
+        assertEquals(
+            "선언이 합의 형태가 아니다", 1,
+            source(DECLARING).lines().count { it == DELEGATE }
         )
     }
 
@@ -66,7 +67,7 @@ class UserIntentDataStoreStructureTest {
     @Test
     fun onlyTheTwoConcernsUseTheAccessor() {
         assertEquals(
-            mapOf(DECLARING to 1, RATE_ROW to 2, LAST_BANK to 3, LAST_SOURCE to 2),
+            mapOf(DECLARING to 2, RATE_ROW to 2, LAST_BANK to 3, LAST_SOURCE to 2),
             sites("""\buserIntentDataStore\b""")
         )
     }
@@ -154,7 +155,7 @@ class UserIntentDataStoreStructureTest {
      */
     @Test
     fun theDelegateMoveIntroducesNoOtherStoreConstruction() {
-        assertEquals(1, constructions(DECLARATION))
+        assertEquals(1, constructions(DELEGATE))
         assertEquals(1, constructions("""private val Context.x by preferencesDataStore("fxi_" + "user_intent")"""))
         assertEquals(1, constructions("private const val N = \"fxi_user_intent\"\nprivate val Context.y by preferencesDataStore(name = N)"))
         assertEquals(1, constructions("val s = PreferenceDataStoreFactory.create { f }"))
@@ -195,7 +196,7 @@ class UserIntentDataStoreStructureTest {
     /**
      * The dormant store has no startup or legacy side effects (G10).
      *
-     * The shared file is the four imports and the declaration, nothing else. The bank store's file
+     * The shared file is the five imports and the delegate, file owner, accessors and deletion input. The bank store's file
      * keeps to W1, this land's canonical work rule (not the API; `e5b4a_gaphunt.claude.r3.md` §1):
      * imports from one closed set; every bare identifier an allowed keyword or name or one the file
      * declares; every identifier after `.` one of a closed set of members, which a declaration in
@@ -214,7 +215,7 @@ class UserIntentDataStoreStructureTest {
 
         val sharedSource = source(DECLARING)
         val shared = code.getValue(DECLARING)
-        assertEquals("공유 파일의 import 가 합의 넷이 아니다", DECLARING_IMPORTS, imports(sharedSource))
+        assertEquals("공유 파일의 import 가 합의 다섯이 아니다", DECLARING_IMPORTS, imports(sharedSource))
         assertEquals("공유 파일에 선언 외 코드가 있다", "package com.jay.fxi.data.local $DECLARATION", squash(withoutImports(shared)))
 
         val bank = source(LAST_BANK)
@@ -239,14 +240,23 @@ class UserIntentDataStoreStructureTest {
         val LAST_SOURCE = BASE + "data/local/LastSelectedSourceMemory.kt"
         val DELETION = BASE + "data/entitlements/purge/OwnedPreferenceDeletionPurge.kt"
         val PURGE_MANIFEST = BASE + "data/entitlements/purge/PurgeManifest.kt"
+        val SETTLEMENT_OWNER = BASE + "data/entitlements/DeletionSettlementOwner.kt"
 
         /** A string literal holding the file's name as a whole word, anywhere in it. */
         const val NAME_IN_A_LITERAL = """"[^"\n]*(?<![A-Za-z0-9_])fxi_user_intent(?![A-Za-z0-9_])[^"\n]*""""
-        val DECLARATION = squash(
-            """internal val Context.userIntentDataStore: DataStore<Preferences> by preferencesDataStore(
-                name = "fxi_user_intent"
-            )"""
-        )
+        const val DELEGATE = "private val Context.userIntentDelegate by preferencesDataStore(name = USER_INTENT_STORE_NAME)"
+        val DECLARATION = squash("""
+            private const val USER_INTENT_STORE_NAME = "fxi_user_intent"
+            private val Context.userIntentDelegate by preferencesDataStore(name = USER_INTENT_STORE_NAME)
+            private val userIntentFile = PreferenceWriterFile(USER_INTENT_STORE_NAME) { it.userIntentDelegate }
+            internal val Context.userIntentDataStore: DataStore<Preferences> get() = userIntentFile.open(this)
+            internal val userIntentWriters get() = userIntentFile.writers
+
+            internal fun Context.userIntentDeletionInputs(owner: AuthIdentityFence?): PreferencePurgeInputs<DataStore<Preferences>> {
+                val store = applicationContext.userIntentDataStore
+                return userIntentFile.inputs(this, store, store, owner)
+            }
+        """)
         val INTERFACE = squash(
             """interface LastSelectedBankStore {
                 suspend fun read(uid: String): String?
@@ -264,7 +274,8 @@ class UserIntentDataStoreStructureTest {
         val LAND = listOf(DECLARING, LAST_BANK, RATE_ROW)
         val DECLARING_IMPORTS = setOf(
             "android.content.Context", "androidx.datastore.core.DataStore",
-            "androidx.datastore.preferences.core.Preferences", "androidx.datastore.preferences.preferencesDataStore"
+            "androidx.datastore.preferences.core.Preferences", "androidx.datastore.preferences.preferencesDataStore",
+            "com.jay.fxi.data.auth.AuthIdentityFence"
         )
         val REQUIRED_IMPORTS = listOf("import kotlinx.coroutines.flow.first", "import androidx.datastore.preferences.core.edit")
         val CONSTRUCTION = Regex("""\b(?:preferencesDataStore|preferencesDataStoreFile|PreferenceDataStoreFactory|DataStoreFactory|MultiProcessDataStoreFactory)\b|\bdataStore\s*\(""")

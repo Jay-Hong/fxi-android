@@ -193,6 +193,7 @@ class ControlIssuanceStructureTest {
             // 6-4bC3a: the Lifecycle handoff branch adds five more; calls stay 7.
             "transactRecord" to mapOf(ent + "DataStoreAccessEpochStore.kt" to 1, control + "ControlRecordStore.kt" to 45,
                 ent + "purge/PurgeControlConfirmedRead.kt" to 1, // P3-a confirms one unchanged owner snapshot.
+                ent + "DeletionSettlementOwner.kt" to 1,
                 ent + "purge/PurgeSettlementRunner.kt" to 1), // P3i-6a applies one planned removal in the owner's transaction.
             // Identifier rows include declarations, types, imports, comments and references.
             "RotateAndSettleNamespaces" to mapOf(control + "NamespaceSettlement.kt" to 1,
@@ -209,7 +210,7 @@ class ControlIssuanceStructureTest {
                 control + "ControlLifecycle.kt" to 1, control + "DemandAuthTransition.kt" to 1, control + "RemoveEmptyGuardTransition.kt" to 1, control + "RecoverHoldTransition.kt" to 1,
                 control + "RecoverIntentTransition.kt" to 1,
                 control + "PriorIntentLifetime.kt" to 2,
-                control + "ControlRestartRunner.kt" to 1), // P3-d: the unconnected runner owns only three store-backed restart steps.
+                control + "ControlRestartRunner.kt" to 1, ent + "AccessRestartCoordinator.kt" to 1),
             // 6-1C: the pure dependency projection covers every body kind in one exhaustive when.
             // 6-2B: consume entry, retry dispatch and the attempt's consumption branch each name the Rotation body (2 → 5).
             // 6-4bB2: the handoff gate's requirement-input dispatch names it once more (5 → 6).

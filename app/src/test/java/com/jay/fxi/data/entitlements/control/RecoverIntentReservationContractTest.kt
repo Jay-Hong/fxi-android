@@ -168,6 +168,6 @@ class RecoverIntentReservationContractTest {
         val c = s.control.prepareRecoverIntent(input(src), LifecycleOrderSource(newLife, 21))
         val result = controlTestTimeout("J2 execute") { s.control.execute(c, context(src)) }
         assertTrue(atomic("J2_confirmed"), result is ControlStoreResult.Confirmed)
-        assertEquals(atomic("J2_exactAppended"), "A||k0|CAPABILITY,USER\nA||k0|CAPABILITY", disk(file)[PURGE_JOURNAL])
+        assertEquals(atomic("J2_exactAppended"), "A||k0|CAPABILITY,USER\nA||k0|CAPABILITY|UNKNOWN", disk(file)[PURGE_JOURNAL])
     }
 }

@@ -178,6 +178,7 @@ class SettingsViewModel @Inject internal constructor(
             return
         }
 
+        val pushWriter = pushNotificationManager.capturePushWriter()
         viewModelScope.launch {
             apiService.requireCurrent(deletionIntent)
             _isDeleting.value = true
@@ -281,7 +282,7 @@ class SettingsViewModel @Inject internal constructor(
                 requireOwnerUnlessSignedOut(deletionIntent)
                 pendingFirebaseDeletionOwner = null
                 _serverDeletedButFirebaseFailed.value = false
-                pushNotificationManager.clearLocalRegistrationState()
+                pushNotificationManager.clearLocalRegistrationState(pushWriter, deletionIntent)
                 cacheService.clearAllCache()
 
             } catch (cancelled: CancellationException) {
@@ -315,6 +316,7 @@ class SettingsViewModel @Inject internal constructor(
         }
         val providerId = user.providerData.firstOrNull { it.providerId != "firebase" }?.providerId
 
+        val pushWriter = pushNotificationManager.capturePushWriter()
         viewModelScope.launch {
             apiService.requireCurrent(deletionIntent)
             _isDeleting.value = true
@@ -332,7 +334,7 @@ class SettingsViewModel @Inject internal constructor(
                 _serverDeletedButFirebaseFailed.value = false
 
                 requireOwnerUnlessSignedOut(deletionIntent)
-                pushNotificationManager.clearLocalRegistrationState()
+                pushNotificationManager.clearLocalRegistrationState(pushWriter, deletionIntent)
                 cacheService.clearAllCache()
             } catch (cancelled: CancellationException) {
                 throw cancelled

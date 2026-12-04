@@ -120,10 +120,10 @@ class ControlReleaseStructureTest {
         assertEquals(2, Regex("commands\\.remove").findAll(tracking).count())
         assertFalse(tracking.contains("commands.clear"))
         val all = sources()
-        for (method in listOf("finishRelease", "publishPendingRelease")) {
-            assertEquals(mapOf(control + "ControlCommandTracking.kt" to 1, control + "ControlRecordStore.kt" to 1),
-                SealSourceTripwire.occurrences(all, method))
-        }
+        val trackingAndStore = mapOf(control + "ControlCommandTracking.kt" to 1, control + "ControlRecordStore.kt" to 1)
+        val restart = "main/java/com/jay/fxi/data/entitlements/AccessRestartCoordinator.kt"
+        assertEquals(trackingAndStore + (restart to 4), SealSourceTripwire.occurrences(all, "finishRelease"))
+        assertEquals(trackingAndStore, SealSourceTripwire.occurrences(all, "publishPendingRelease"))
     }
     @Test fun A17_twoRecoverySetsUseOneAtomicCell() {
         val fields = ControlCommandTracking::class.java.declaredFields.filter { it.type == java.util.concurrent.atomic.AtomicReference::class.java }
@@ -202,12 +202,13 @@ class ControlReleaseStructureTest {
             ControlCommandReleaseResult.AlreadyTerminated::class.java))
             assertEquals(type.name, setOf("command", "localUnresolvedCommands", "localPendingReleases"), contractFieldNames(type))
     }
-    @Test fun M09_releaseFacadeHasOneRefAndNoProductionConsumer() {
+    @Test fun M09_releaseFacadeHasOneRefAndOneProductionConsumer() {
         val methods = ControlRecordStore::class.java.declaredMethods.filter { it.name == "releaseAfterConsumption" }
         assertEquals(1, methods.size)
         assertEquals(listOf(CommandRef::class.java, kotlin.coroutines.Continuation::class.java), methods.single().parameterTypes.toList())
         val all = sources()
-        assertEquals(mapOf(control + "ControlRecordStore.kt" to 1, control + "ControlCommandReleaseResult.kt" to 1),
+        assertEquals(mapOf(control + "ControlRecordStore.kt" to 1, control + "ControlCommandReleaseResult.kt" to 1,
+            "main/java/com/jay/fxi/data/entitlements/AccessRestartCoordinator.kt" to 1),
             SealSourceTripwire.occurrences(all, "releaseAfterConsumption"))
         assertEquals(mapOf(control + "ControlRecordStore.kt" to 2), SealSourceTripwire.occurrences(all, "releaseAttempt"))
         val store = all.getValue(control + "ControlRecordStore.kt")

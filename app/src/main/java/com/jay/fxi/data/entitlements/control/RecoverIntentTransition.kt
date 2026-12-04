@@ -10,6 +10,7 @@ import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.TEARDOW
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.USER_EPOCH
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.encode
 import com.jay.fxi.data.entitlements.PendingPurge
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.RecordTransactionDecision
 import com.jay.fxi.data.entitlements.control.ControlRecordStore.Outcome
@@ -128,11 +129,11 @@ internal class RecoverIntentTransition(private val codec: ControlPayloadCodec) {
                 }
             }
         }
-        val existing = shared.canonicalJournal(before.original)
+        val existing = shared.canonicalJournal(before.original, PurgeCause.UNKNOWN)
             ?: return RecoverIntentCandidateBuild.Failed(HoldRecoveryProblem.RecoveryRequired(RecoveryReason.JournalMigrationRequired)) // RI.buildJournal
         val missing = retirement.journal.filter { it !in existing }
         if (missing.isNotEmpty()) candidate[PURGE_JOURNAL] =
-            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString("\n") // RI.buildMissingJournal
+            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode(PurgeCause.UNKNOWN) }).joinToString("\n") // RI.buildMissingJournal
         for (kind in listOf(ControlKind.RECOVERY_INTENT, ControlKind.DEMAND)) {
             val changes = plan.targets.filter { it.target.kind == kind }
             if (changes.isEmpty()) continue // RI.buildUnchangedArray
@@ -162,7 +163,7 @@ internal class RecoverIntentTransition(private val codec: ControlPayloadCodec) {
         if (after.locations(source.intent.id).isNotEmpty()) return false // RI.C01
         if (raw[OWNER_UID] != before.original[OWNER_UID]) return false // RI.C07owner
         if (raw[TEARDOWN_OWED_FOR] != before.original[TEARDOWN_OWED_FOR]) return false // RI.C07teardown
-        val journal = shared.canonicalJournal(raw) ?: return false // RI.C05canonical
+        val journal = shared.canonicalJournal(raw, PurgeCause.UNKNOWN) ?: return false // RI.C05canonical
         for (axis in PurgeScope.entries) {
             val included = axis in source.axes
             val rotate = included && RecoveryRetirementBoundary.rotationRequired(source, axis, input.before)
@@ -220,12 +221,14 @@ internal class RecoverIntentTransition(private val codec: ControlPayloadCodec) {
         for (target in expected.filter { it.effect == LifecycleEffect.CREATE }) {
             if (before.locations(target.id).isNotEmpty()) return false // RI.C05create
         }
-        val oldJournal = shared.canonicalJournal(before.original) ?: return false // RI.candidateOldJournal
-        val actualJournal = shared.canonicalJournal(candidate) ?: return false // RI.candidateJournal
+        val oldJournal = shared.canonicalJournal(before.original, PurgeCause.UNKNOWN) ?: return false // RI.candidateOldJournal
         val requiredJournal = source.axes.sortedBy { it.ordinal }.map { axis -> PendingPurge(source.ownerUid,
             source.targetEpoch(axis).takeIf { axis == PurgeScope.USER },
             source.targetEpoch(axis).takeIf { axis == PurgeScope.CAPABILITY }, setOf(axis)) }
-        if (actualJournal != oldJournal + requiredJournal.filter { it !in oldJournal }) return false // RI.C05preserve
+        val missing = requiredJournal.filter { it !in oldJournal }
+        val expectedRaw = if (missing.isEmpty()) before.original[PURGE_JOURNAL] else
+            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode(PurgeCause.UNKNOWN) }).joinToString("\n")
+        if (candidate[PURGE_JOURNAL] != expectedRaw) return false // RI.C05preserve
         if (!evidencePreserved(command, before, after, expected)) return false // RI.evidenceCall
         val allowed = before.original.toMutablePreferences()
         val keys = mutableSetOf(ControlRecordKeys.payload(ControlKind.RECOVERY_INTENT), ControlLifecycleEvidenceKey)

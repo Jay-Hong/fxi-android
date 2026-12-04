@@ -1,5 +1,7 @@
 package com.jay.fxi.ui.premium.graph
 
+import com.jay.fxi.data.graph.GraphSelectionSessionCloses
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +46,8 @@ internal class GraphScreenHost(
     /** Per tab, the last holder's close: true only once [closeHolder] returned normally. No entry: nothing to wait for. */
     private val closes = HashMap<String, CompletableDeferred<Boolean>>()
     private val mounted = ArrayList<GraphV2ScreenStateHolder>()
+    /** Holders whose close has been scheduled and has not returned normally. */
+    private val retiring = LinkedHashSet<GraphV2ScreenStateHolder>()
     private var opened: GraphScreenMount? = null
 
     fun open(): GraphScreenMount {
@@ -62,6 +66,9 @@ internal class GraphScreenHost(
     }
 
     fun holders(): List<GraphV2ScreenStateHolder> = mounted.toList()
+
+    /** The settlement's full list: the started holders and every holder still closing (P3i-6b unit 3). */
+    fun retirementHolders(): List<GraphV2ScreenStateHolder> = mounted + retiring
 
     fun onTimeEvent() {
         holders().forEach(forwardTimeEvent)
@@ -101,9 +108,12 @@ internal class GraphScreenHost(
     private fun retire(tab: String, holder: GraphV2ScreenStateHolder) {
         val result = CompletableDeferred<Boolean>()
         closes[tab] = result
+        retiring += holder
+        GraphSelectionSessionCloses.begin(holder)
         scope.launch {
             try {
                 closeHolder(holder)
+                retiring.remove(holder)
                 result.complete(true)
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.domain.model.FreeTab
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -18,9 +19,16 @@ interface FreeTabStore {
     suspend fun remember(uid: String, tab: FreeTab)
 }
 
-private val Context.freeTabDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "fxi_free_tab"
-)
+private const val FREE_TAB_STORE_NAME = "fxi_free_tab"
+private val Context.freeTabDelegate by preferencesDataStore(name = FREE_TAB_STORE_NAME)
+private val freeTabFile = PreferenceWriterFile(FREE_TAB_STORE_NAME) { it.freeTabDelegate }
+private val Context.freeTabDataStore: DataStore<Preferences> get() = freeTabFile.open(this)
+internal val freeTabWriters get() = freeTabFile.writers
+
+internal fun Context.freeTabDeletionInputs(owner: AuthIdentityFence?): PreferencePurgeInputs<DataStore<Preferences>> {
+    val store = applicationContext.freeTabDataStore
+    return freeTabFile.inputs(this, store, store, owner)
+}
 
 /**
  * Keeps the last confirmed tab per UID, shared by free and subscriber surfaces. A legacy

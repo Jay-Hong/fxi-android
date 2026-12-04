@@ -26,6 +26,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 
 /**
@@ -38,6 +39,7 @@ import org.junit.rules.Timeout
 @OptIn(ExperimentalCoroutinesApi::class)
 class AuthAccessBinderTest {
 
+    @get:Rule val folder = TemporaryFolder()
     private val processJob = SupervisorJob()
 
     /** The coordinator the last [build] made, for reading its recovery status. */
@@ -99,6 +101,8 @@ class AuthAccessBinderTest {
 
         /** Every read, failed ones included — what shows a start's settlement asked the store at all. */
         var loads = 0
+        var onAccessRead: suspend () -> Unit = {}
+        var settleAfterSignOut: java.io.File? = null
 
         /** Fails the next retirement before it writes anything. */
         var failNextRetire = false
@@ -114,6 +118,14 @@ class AuthAccessBinderTest {
 
         override suspend fun load(): AccessEpochRecord {
             loads += 1
+            onAccessRead()
+            val file = settleAfterSignOut
+            if (file != null && record.ownerUid == null && record.pendingPurges.isNotEmpty()) {
+                // The successful END has landed. Supply the settlement result at its cleanup observation.
+                settleAfterSignOut = null
+                record = settleIdentityFixture(file, record)
+                assertTrue("sign-out fixture settlement saved", record.pendingPurges.isEmpty())
+            }
             blockNextLoadOn?.let { gate -> blockNextLoadOn = null; gate.await() }
             if (failNextLoad) {
                 failNextLoad = false
@@ -428,13 +440,14 @@ class AuthAccessBinderTest {
     @Test
     fun signedOutColdStart_stillRetriesAJournalledPurge() = runTest {
         val calls = mutableListOf<Call>()
-        val purger = RecordingPurger()
-        val binder = build(calls, purger, seedJournal = true)
+        val store = RecordingStore(calls)
+        val binder = build(calls, seedJournal = true, store = store)
 
         binder.start()
         advanceUntilIdle()
 
-        assertEquals(listOf("previous-owner"), purger.attempts)
+        assertTrue(store.loads > 0)
+        assertEquals("previous-owner", store.record.pendingPurges.single().ownerUid)
         assertEquals("no observation yet, so nothing may bind, tear down or retire", emptyList<Call>(), calls)
         processJob.cancel()
     }
@@ -683,11 +696,12 @@ class AuthAccessBinderTest {
     @Test
     fun aRequestFromTheConsumerFailsInsteadOfWaitingOnItself() = runTest {
         val fence = fenceOf("user-a", 7L)
-        val purger = RecordingPurger()
+        val calls = mutableListOf<Call>()
+        val store = RecordingStore(calls)
         lateinit var binder: AuthAccessBinder
         var failure: Throwable? = null
-        purger.onPurge = { failure = runCatching { binder.beginSignOut(fence) }.exceptionOrNull() }
-        binder = build(mutableListOf(), purger = purger, seedJournal = true, live = { fence })
+        store.onAccessRead = { failure = runCatching { binder.beginSignOut(fence) }.exceptionOrNull() }
+        binder = build(calls, store = store, seedJournal = true, live = { fence })
 
         binder.start() // resumes the seeded journal on the consumer
         advanceUntilIdle()
@@ -793,7 +807,8 @@ class AuthAccessBinderTest {
         val fetches = mutableListOf<Boolean>()
         val a = fenceOf("user-a", 7L)
         var live: AuthIdentityFence? = a
-        val binder = build(calls, fetches = fetches, live = { live })
+        val store = RecordingStore(calls)
+        val binder = build(calls, fetches = fetches, live = { live }, store = store)
         binder.start()
         binder.onFenceObserved(a)
         advanceUntilIdle()
@@ -804,6 +819,9 @@ class AuthAccessBinderTest {
         live = null
         val queried = fetches.size
 
+        assertEquals(RecoveryOutcome.CLEANUP_FAILED, binder.recoverSignOut(ticket))
+        assertEquals("user-a", store.record.pendingPurges.single().ownerUid)
+        store.record = settleIdentityFixture(folder.newFolder().resolve("access.preferences_pb"), store.record)
         assertEquals(RecoveryOutcome.FINISHED, binder.recoverSignOut(ticket))
         advanceUntilIdle()
 
@@ -929,7 +947,7 @@ class AuthAccessBinderTest {
     @Test
     fun aHeldEndIsFinishedByItsRetryBeforeTheBarrierRuns() = runTest {
         val calls = mutableListOf<Call>()
-        val store = RecordingStore(calls)
+        val store = RecordingStore(calls).apply { settleAfterSignOut = folder.newFolder().resolve("access.preferences_pb") }
         val a = fenceOf("user-a", 7L)
         var live: AuthIdentityFence? = a
         val binder = build(calls, live = { live }, store = store)
@@ -950,7 +968,7 @@ class AuthAccessBinderTest {
     @Test
     fun aRunWhoseAttemptEndsBehindABlockedItemStopsWithoutWaiting() = runTest {
         val calls = mutableListOf<Call>()
-        val store = RecordingStore(calls)
+        val store = RecordingStore(calls).apply { settleAfterSignOut = folder.newFolder().resolve("access.preferences_pb") }
         val a = fenceOf("user-a", 7L)
         val b = fenceOf("user-b", 3L)
         var current: AuthIdentityFence? = a
@@ -1027,10 +1045,11 @@ class AuthAccessBinderTest {
 
     @Test
     fun aRecoveryRunFromTheConsumerIsRejected() = runTest {
-        val purger = RecordingPurger()
+        val calls = mutableListOf<Call>()
+        val store = RecordingStore(calls)
         var failure: Throwable? = null
-        val binder = build(mutableListOf(), purger = purger, seedJournal = true)
-        purger.onPurge = { failure = runCatching { binder.recoverSignOut(SignOutTicket(1)) }.exceptionOrNull() }
+        val binder = build(calls, store = store, seedJournal = true)
+        store.onAccessRead = { failure = runCatching { binder.recoverSignOut(SignOutTicket(1)) }.exceptionOrNull() }
         binder.start()
         advanceUntilIdle()
 
@@ -1109,7 +1128,7 @@ class AuthAccessBinderTest {
     @Test
     fun anEndQueuedBehindThePreparationIsAppliedBeforeAnythingIsSettled() = runTest {
         val calls = mutableListOf<Call>()
-        val store = RecordingStore(calls)
+        val store = RecordingStore(calls).apply { settleAfterSignOut = folder.newFolder().resolve("access.preferences_pb") }
         val a = fenceOf("user-a", 7L)
         var live: AuthIdentityFence? = a
         lateinit var binder: AuthAccessBinder
@@ -1176,7 +1195,7 @@ class AuthAccessBinderTest {
     @Test
     fun aLateResultForAnEndedAttemptIsNotWritten() = runTest {
         val calls = mutableListOf<Call>()
-        val store = RecordingStore(calls)
+        val store = RecordingStore(calls).apply { settleAfterSignOut = folder.newFolder().resolve("access.preferences_pb") }
         val a = fenceOf("user-a", 7L)
         val b = fenceOf("user-b", 3L)
         var current: AuthIdentityFence? = a
@@ -1365,15 +1384,15 @@ class AuthAccessBinderTest {
     @Test
     fun aStartupPurgeThatThrows_doesNotEndTheConsumer() = runTest {
         val calls = mutableListOf<Call>()
-        val purger = RecordingPurger()
+        val store = RecordingStore(calls)
         var failNext = true
-        purger.onPurge = { if (failNext) { failNext = false; throw java.io.IOException("purge") } }
-        val binder = build(calls, purger, seedJournal = true)
+        store.onAccessRead = { if (failNext) { failNext = false; throw java.io.IOException("purge") } }
+        val binder = build(calls, store = store, seedJournal = true)
 
         binder.start()
         advanceUntilIdle()
 
-        assertTrue("재개가 다시 시도되지 않았다", purger.attempts.size >= 2)
+        assertTrue("재개가 다시 시도되지 않았다", store.loads >= 2)
         binder.onFenceObserved(fenceOf("user-a"))
         advanceUntilIdle()
         assertEquals("소비자가 죽어 뒤 사건이 버려졌다", listOf(Call.OwnerChanged("user-a")), calls)
@@ -1388,15 +1407,15 @@ class AuthAccessBinderTest {
     @Test
     fun aStartupPurgeStillHeld_acceptsNothingBehindIt() = runTest {
         val calls = mutableListOf<Call>()
-        val purger = RecordingPurger()
-        purger.onPurge = { throw java.io.IOException("purge") }
-        val binder = build(calls, purger, seedJournal = true)
+        val store = RecordingStore(calls)
+        store.onAccessRead = { throw java.io.IOException("purge") }
+        val binder = build(calls, store = store, seedJournal = true)
 
         binder.start()
         binder.onFenceObserved(fenceOf("user-a"))
         advanceUntilIdle()
 
-        assertTrue("자동 회차가 돌지 않았다", purger.attempts.size >= 2)
+        assertTrue("자동 회차가 돌지 않았다", store.loads >= 2)
         assertEquals("보류가 선 채로 뒤 사건이 적용됐다", emptyList<Call>(), calls)
         processJob.cancel()
     }
@@ -1457,7 +1476,7 @@ class AuthAccessBinderTest {
 
         assertEquals(emptyList<Call>(), calls)
         assertEquals(landed, store.record)
-        assertTrue("시작 purge 가 journal 을 재개하지 않았다", "user-a" in purger.attempts)
+        assertTrue("시작 후 이전 owner 의 의무가 남아 있다", store.record.pendingPurges.any { it.ownerUid == "user-a" })
         processJob.cancel()
     }
 
@@ -1537,11 +1556,11 @@ class AuthAccessBinderTest {
     @Test
     fun aHeldStartupPurgeKeepsTheSettlementTheSignInAndTheRequestInOrder() = runTest {
         val calls = mutableListOf<Call>()
-        val purger = RecordingPurger()
+        val store = RecordingStore(calls)
         var failNext = true
-        purger.onPurge = { if (failNext) { failNext = false; throw java.io.IOException("purge") } }
+        store.onAccessRead = { if (failNext) { failNext = false; throw java.io.IOException("purge") } }
         val a = fenceOf("user-a")
-        val binder = build(calls, purger, seedJournal = true, live = { a }, replaying = true, initial = null)
+        val binder = build(calls, store = store, seedJournal = true, live = { a }, replaying = true, initial = null)
         binder.start()
         binder.onFenceObserved(a)
         val request = async { binder.beginSignOut(a) }

@@ -1,5 +1,7 @@
 package com.jay.fxi.data.entitlements.control
 
+import com.jay.fxi.data.entitlements.settleFixtureOccurrences
+
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.datastore.preferences.core.edit
@@ -105,9 +107,9 @@ class NamespaceSettlementIntegrationTest {
         assertEquals(RecordTransactionEvidence.CompletedWriteScope, result.proof.storage)
         assertEquals(writes + 1, o.storage.writes)
         val suffix = when (axes) {
-            setOf(PurgeScope.USER) -> "A|u||USER"
-            setOf(PurgeScope.CAPABILITY) -> "A||k|CAPABILITY"
-            else -> "A|u|k|CAPABILITY,USER"
+            setOf(PurgeScope.USER) -> "A|u||USER|UNKNOWN"
+            setOf(PurgeScope.CAPABILITY) -> "A||k|CAPABILITY|UNKNOWN"
+            else -> "A|u|k|CAPABILITY,USER|UNKNOWN"
         }
         val expected = original.toMutablePreferences().apply {
             if (PurgeScope.USER in axes) { this[USER_EPOCH] = newUser; this[MAY_CONTAIN_PREMIUM] = false }
@@ -200,7 +202,7 @@ class NamespaceSettlementIntegrationTest {
     @Test fun journalCompletionAfterUnconfirmedLandingDoesNotInvalidateWitness() = runBlocking {
         val o = open(); o.data.updateData { raw() }; val c = command(o, input())
         o.storage.afterScope = true; failed(o.control.execute(c, context), c, "after completed write scope")
-        o.owner.completePurges(o.owner.load().pendingPurges)
+        settleFixtureOccurrences(o.owner)
         val result = confirmed(o.control.execute(c, context), ConfirmedEffect.PostconditionConfirmed)
         assertNull(result.snapshot.record.original[PURGE_JOURNAL])
         assertEquals(mapOf("s" to JournalObservation.Absent), result.settlement!!.journal)
@@ -218,7 +220,10 @@ class NamespaceSettlementIntegrationTest {
     @Test fun laterRotationSignOutAndUnreadableCurrentHandoverDoNotBlockReconfirmation() = runBlocking {
         val o = open(); o.data.updateData { raw() }; val c = command(o, input())
         o.storage.afterScope = true; failed(o.control.execute(c, context), c, "after completed write scope")
-        o.owner.beginRotation(true, true); o.owner.signOut()
+        o.owner.beginRotation(true, true)
+        val barrierBeforeSignOut = o.raw()[BARRIER] ?: 0L
+        o.owner.signOut()
+        assertEquals("sign-out confirmed the earlier failed read-back", barrierBeforeSignOut + 1, o.raw()[BARRIER])
         o.data.edit {
             it[PURGE_JOURNAL] = "new-format|not-readable"
             it[DEMAND] = "[{\"id\":\"$demandId\",\"future\":true}]"
@@ -227,7 +232,7 @@ class NamespaceSettlementIntegrationTest {
         val before = o.raw()
         val result = confirmed(o.control.execute(c, context.copy(ownerUid = "B", binding = 99,
             originLifetimeId = LifetimeId("next-life"), signOutOpen = true, identityPersistencePending = true)), ConfirmedEffect.PostconditionConfirmed)
-        assertEquals(before.toMutablePreferences().apply { this[BARRIER] = (before[BARRIER] ?: 0L) + 1 }, result.snapshot.record.original)
+        assertEquals(before, result.snapshot.record.original)
         assertEquals(DemandObservation.Uninterpretable, result.settlement!!.demand)
         assertEquals(mapOf("s" to JournalObservation.Uninterpretable), result.settlement!!.journal)
     }

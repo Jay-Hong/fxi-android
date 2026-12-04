@@ -62,8 +62,8 @@ class RetiredStoresSettlementContractTest {
         }
     }
 
-    private fun purge(dir: File, sweeps: Sweeps = Sweeps(), request: PurgeRequest = request()): TargetOutcome =
-        runBlocking { RetiredStoresPurgeAdapter(dir, Dispatchers.IO, sweeps.sweep).purge(request) }
+    private fun purge(dir: File, sweeps: Sweeps? = null, request: PurgeRequest = request()): TargetOutcome =
+        runBlocking { RetiredStoresPurgeAdapter(dir, Dispatchers.IO, sweeps?.sweep).purge(request) }
 
     private fun failure(outcome: TargetOutcome) = PurgeAdapterContract.failure(outcome)
     private fun chainHas(failure: Throwable?, type: Class<out Throwable>, message: String) =
@@ -131,10 +131,14 @@ class RetiredStoresSettlementContractTest {
         if (alias.exists()) failure(outcome) else assertEquals(TargetOutcome.NothingToRemove, outcome)
     }
 
-    @Test fun R04c_aFirstListingThatFailedButNowSeesNothingIsVerifiedAbsent() {
+    @Test fun R04c_aFirstListingFailureKeepsTheObligation() {
         val dir = dir()
+        val positive = Sweeps()
+        assertEquals("B6_PARENT_STABLE positive enumeration", TargetOutcome.NothingToRemove, purge(dir, positive))
+        assertEquals("B6_PARENT_STABLE positive sweep", 1, positive.calls)
         val sweeps = Sweeps { _, d -> RetiredStoreSweep(unreadableDir = d.path) }
-        assertEquals(TargetOutcome.NothingToRemove, purge(dir, sweeps))
+        failure(purge(dir, sweeps))
+        assertEquals("B6_PARENT_STABLE unreadable sweep", 1, sweeps.calls)
     }
 
     @Test fun R05_aRefusalForAFileAnotherSweepRemovedIsVerifiedAbsent() {
@@ -302,6 +306,60 @@ class RetiredStoresSettlementContractTest {
         }
     }
 
+    @Test fun b6RetiredParentCannotBeReinterpreted() {
+        val original = dir()
+        val replacement = dir()
+        val link = File(folder.newFolder(), "datastore").toPath()
+        Files.createSymbolicLink(link, original.toPath())
+        write(original, base)
+        assertEquals("B6_PARENT_STABLE positive linked sweep", TargetOutcome.Removed, purge(link.toFile()))
+        assertFalse("B6_PARENT_STABLE positive linked deletion", File(original, base).exists())
+
+        write(original, base)
+        val untouched = write(replacement, base)
+        val changed = Sweeps { _, pinned ->
+            Files.delete(link)
+            Files.createSymbolicLink(link, replacement.toPath())
+            RetiredStores.purge(pinned)
+        }
+        val outcome = purge(link.toFile(), changed)
+        assertTrue("B6_PARENT_STABLE replacement preserved", untouched.exists())
+        assertTrue("B6_PARENT_STABLE replacement refused", outcome is TargetOutcome.Failed)
+        assertEquals("B6_PARENT_STABLE selected parent enumerated once", 1, changed.calls)
+    }
+
+    @Test fun b6RetiredParentIdentityIncludesTheFileKey() {
+        val original = dir()
+        val moved = File(original.parentFile, "moved").toPath()
+        write(original, base)
+        val changed = Sweeps { _, selected ->
+            RetiredStores.purge(selected).also {
+                Files.move(original.toPath(), moved)
+                Files.createDirectory(original.toPath())
+            }
+        }
+        val outcome = purge(original, changed)
+        assertTrue("B6_PARENT_STABLE same path with a different file key refused", outcome is TargetOutcome.Failed)
+    }
+
+    @Test fun b6RetiredParentChecksBracketTheSweepAndEnumeration() {
+        val source = sources.getValue(main + "data/local/RetiredStores.kt")
+        val expected = """
+            val key = checkNotNull(before.fileKey()) { "cannot identify ${'$'}{directory.path}" }
+            requireSameParent(original, key)
+            val swept = testSweep?.invoke(original.toFile()) ?: RetiredStores.purge(original.toFile())
+            check(swept.unreadableDir == null) { "cannot list ${'$'}{directory.path}" }
+            requireSameParent(original, key)
+            val left = Files.newDirectoryStream(original).use { entries ->
+                entries.map { it.fileName.toString() }.filter(RetiredStores::isRetiredStoreFile).sorted()
+            }
+            requireSameParent(original, key)
+            return Inspection(swept, left)
+        """.trimIndent().prependIndent("        ")
+        assertEquals("B6_PARENT_STABLE identity checks bracket sweep and enumeration", 1,
+            source.split(expected).size - 1)
+    }
+
     private val main = DormantAdapterSourceChecks.MAIN
     private val sources get() = DormantAdapterSourceChecks.sources
     private fun probe(symbol: String) = DormantAdapterSourceChecks.probe("com.jay.fxi.data.local", symbol)
@@ -316,6 +374,7 @@ class RetiredStoresSettlementContractTest {
         val retired = main + "data/local/RetiredStores.kt"
         val adapter = main + "data/local/RetiredStoresPurgeAdapter.kt"
         val manifest = main + "data/entitlements/purge/PurgeManifest.kt"
+        val settlementOwner = main + "data/entitlements/DeletionSettlementOwner.kt"
         listOf("BankPreferenceManager", "BankPreferenceViewModel", "bankPreferenceDataStore", "RetiredStores").forEach(::probe)
         val table = mapOf(
             // The only instance is injected into a view model no screen asks for.
@@ -323,9 +382,9 @@ class RetiredStoresSettlementContractTest {
             "BankPreferenceViewModel" to mapOf(viewModel to 1),
             "bankPreferenceDataStore" to mapOf(manager to 3),
             // The store's name as a token, in code, strings or paths (`fxi_bank_preferences_v2` is another store).
-            "fxi_bank_preferences" to mapOf(manager to 1, retired to 1, manifest to 1, adapter to 1),
+            "fxi_bank_preferences" to mapOf(manager to 1, retired to 1, manifest to 1, adapter to 1, settlementOwner to 1),
             // Its name list, which a new store could otherwise be opened with.
-            "RetiredStores" to mapOf(retired to 2, adapter to 2, manifest to 1)
+            "RetiredStores" to mapOf(retired to 3, manifest to 1)
         )
         SealSourceTripwire.verify(code(sources), table)
         // The counts cannot see a writer made callable from elsewhere; the reviewed bytes of the retired writer can.
@@ -365,7 +424,7 @@ class RetiredStoresSettlementContractTest {
     @Test fun W02_theAdapterIsDormant() {
         val adapter = main + "data/local/RetiredStoresPurgeAdapter.kt"
         probe("RetiredStoresPurgeAdapter")
-        val table = mapOf("RetiredStoresPurgeAdapter" to mapOf(adapter to 1))
+        val table = mapOf("RetiredStoresPurgeAdapter" to mapOf(adapter to 1, main + "data/local/RetiredStores.kt" to 2))
         SealSourceTripwire.verify(code(sources), table)
         val added = main + "di/Added.kt"
         refuses(table, "alias import") { it + (added to "import com.jay.fxi.data.local.RetiredStoresPurgeAdapter as A") }

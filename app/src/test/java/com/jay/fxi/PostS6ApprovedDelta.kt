@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "c0128db17d38b615c762ffeee02031e2478e69021c0f417dd598f3e8c41607d3"
+    const val APPROVED_SHA256 = "6c3ebb333bf11cc3f5407fcd4f3edfbbe9d264c06f7de5e7795fdb64390db221"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,31 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * P3i-6b predecessors at [P3I6B_PARENT] (the P3i-6a land), comment-free text with no KRX reference:
+     * - 96ebf019… data/local/AppGraphCacheCutover.kt, no KRX references.
+     * - 58745555… data/local/BackupableUserIntentStore.kt, no KRX references.
+     * - 2add4ed4… data/local/CutoverSettlement.kt, no KRX references.
+     * - 213f424b… data/local/FreeTabStore.kt, no KRX references.
+     * - b85b4b50… data/local/FreeVisibleSeriesStore.kt, no KRX references.
+     * - b5b133eb… data/local/GraphCacheCutover.kt, no KRX references.
+     * - 35e9424a… data/local/GraphCacheMigration.kt, no KRX references.
+     * - a63aa30e… data/local/LastBankSelectionMigration.kt, no KRX references.
+     * - b5dd999b… data/local/LastSelectedBankMemory.kt, no KRX references.
+     * - 1162b465… data/local/LastSelectedSourceMemory.kt, no KRX references.
+     * - 933e8fac… data/local/RatesCacheCutover.kt, no KRX references.
+     * - 534ad86e… data/local/RatesCacheMigration.kt, no KRX references.
+     * - ff2a71eb… data/local/RetiredStores.kt, no KRX references.
+     * - 98cc89bb… data/local/RetiredStoresPurgeAdapter.kt, no KRX references.
+     * - 62ac2ff6… data/local/UserIntentDataStore.kt, no KRX references.
+     * - a53e5a28… service/PushIntentReconciler.kt, no KRX references.
+     * - 1d8281c7… service/PushNotificationManager.kt, no KRX references.
+     * - 9e157043… service/PushPrefsPurgeAdapter.kt, no KRX references.
+     * - b4bb09e8… service/PushRegistrationCoordinator.kt, no KRX references.
+     * - 606e9609… ui/free/FreeSnapshotViewModel.kt, no KRX references.
+     * - 7fb88070… ui/premium/PremiumTopicConsumer.kt, no KRX references.
+     * - 611ce928… ui/premium/graph/GraphRuntimeRetirementPort.kt, no KRX references.
+     * - 5c382784… ui/premium/graph/GraphScreenHost.kt, no KRX references.
+     * - ab0c6778… ui/settings/SettingsViewModel.kt, no KRX references.
      * S10-7 predecessors at [S107_PARENT] (the S10-6 land), with no KRX reference anywhere, comments included:
      * - 6a96f3e9… AuthViewModel.kt.
      * - dc307960… FreeSnapshotRoute.kt.
@@ -119,6 +144,30 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "96ebf0196863ace66910288433e568bf75007bad70cd1e64cce5d2871c278c89", // P3i-6b: AppGraphCacheCutover.kt
+        "58745555b764413ab9f1f09329522189764fc251be527df488ffc72920c42fe7", // P3i-6b: BackupableUserIntentStore.kt
+        "2add4ed40d37e0fb72775e67e2a6ed134d23a6995e8611ed550dd632540ed13f", // P3i-6b: CutoverSettlement.kt
+        "213f424b1fca8f3358b4e3adc80e3aa978fe50d3eb9b02e00d064e1c3c63e851", // P3i-6b: FreeTabStore.kt
+        "b85b4b509606bb7d5f4cdf257dc805e97fd7ddc5e44e4496d4091fc304fd7d66", // P3i-6b: FreeVisibleSeriesStore.kt
+        "b5b133eb93784ada9a4c6ded31ed96c8d432ead50866cf85da94ca9acb7fd3ed", // P3i-6b: GraphCacheCutover.kt
+        "35e9424af960b6a9f61c1bcc519573bdb6e5ce0e03f249e8d2451397749fe2cf", // P3i-6b: GraphCacheMigration.kt
+        "a63aa30e498729f2fbc5062fd2f8d1b66a4511c76af5eb4ca997cc1909d6af88", // P3i-6b: LastBankSelectionMigration.kt
+        "b5dd999b5500e206ad6e1d3f639c5946043fd4bca11ffce5701594b5173a34f2", // P3i-6b: LastSelectedBankMemory.kt
+        "1162b4659959380c8ad42c451c0013746f54e9f6da77e2dfedbf3fc799815618", // P3i-6b: LastSelectedSourceMemory.kt
+        "933e8fac4225325ee643829d981215d5b6cb2b74f3dfeaba82e08bb52fb82bc5", // P3i-6b: RatesCacheCutover.kt
+        "534ad86ef6239b92500b3feb3b02a6f40004bc5b2d25a41fe1b91e9e4ef37c15", // P3i-6b: RatesCacheMigration.kt
+        "ff2a71eb73eb2d077011a19519cbfe6d10792ca85acb2e0d439637afef1fabf1", // P3i-6b: RetiredStores.kt
+        "98cc89bbbd5461e41ddb759e12b51d6183605a96d4a23cfa0e5befea3e34dbf0", // P3i-6b: RetiredStoresPurgeAdapter.kt
+        "62ac2ff61a956667ff0f30b35220879373e6ac6de281bafd124208a9a36e49d0", // P3i-6b: UserIntentDataStore.kt
+        "a53e5a2887f76941e856fd29aed965442370217246e1a85bf986cf127bed7c55", // P3i-6b: PushIntentReconciler.kt
+        "1d8281c7c964a0763a48a0c43ea0a8d6fd2efed997cb4dc3f150275b74ae1c1c", // P3i-6b: PushNotificationManager.kt
+        "9e157043f659fab43dcb319cf7913a5da7a76d80e13140d93b112f571fc8c52e", // P3i-6b: PushPrefsPurgeAdapter.kt
+        "b4bb09e8fef53920cb52c16a2776cc100855ad5fe9516f475a38ef79ce259d4e", // P3i-6b: PushRegistrationCoordinator.kt
+        "606e9609a6590e7dffa0363c7d4a17a52bb56a53766d0bb87eb55a849798e15a", // P3i-6b: FreeSnapshotViewModel.kt
+        "7fb88070921dc6b8530d39510e8e553b60e30098ddb1404abfa1801c27c1ee16", // P3i-6b: PremiumTopicConsumer.kt
+        "611ce92838167706902c5a6ef89d673ed79a1040146cc96ec442fa8d210c65cd", // P3i-6b: GraphRuntimeRetirementPort.kt
+        "5c38278473f6f3c2ab26ee91970f216b5f5f5e085a12f1a800ada59f9321ddd4", // P3i-6b: GraphScreenHost.kt
+        "ab0c6778fc65624c912151059f7a1a730ff77e9e0e58a24870af62449a575894", // P3i-6b: SettingsViewModel.kt
         "fa136d33ac8c826c7bdf50efca1c0735c07c571be12ea2261955139a9b033c0a", // P3i-4: RetiredStores.kt
         "16c70a58612eb218e256cba9af338503783325070e52dcdef80ecd410a6b9dca", // P3i-2: CacheService.kt
         "7f9af54c77279d2f7c36a187eba40f14195f072b9e8c45b11a15d31a31cd16c5", // P3i-2: GraphCacheMigration.kt
@@ -253,6 +302,8 @@ internal object PostS6ApprovedDelta {
      *   deletion's send right, cancel and order, the probe's transaction binding and the deletion request's own admission.
      * - S10-4 (R4c/S10/s10_456/user_decision_s10_456_forbidden.r1.md): confirmed projection in
      *   DeletionAdmissionStore.kt. The predecessor and successor have no KRX lines, comments included.
+     * - P3i-6b (`R4c/S10/p3i/decision_p3i6b_s6_scope.r4.md`, Claude·Codex under the user's standing delegation): the
+     *   settlement's production wiring — restart restore, the settlement owner and its ports, the writer boundary.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -293,6 +344,12 @@ internal object PostS6ApprovedDelta {
     // core exception whose pinned KRX lines are the ones P3i-1 pinned.
     internal const val P3I6A_PARENT = "cb49c64347fd239c857f5a6036bac20060c4eb61"
     internal const val P3I6A_DECISION = "bd7083e5c5a6819b5b95e4245159f84b095371a1b31045687413675831d2a606"
+    // P3i-6b S6 scope decision (R4c/S10/p3i/decision_p3i6b_s6_scope.r4.md). The settlement is wired into production:
+    // 36 changes to forbidden S6 surfaces, one exact core exception each with its comment-free KRX lines pinned (the
+    // lines themselves change in 14 of them), and 7 additions under a forbidden prefix, one exact path exception
+    // each, 5 of them with pinned KRX lines. Its other 24 changes and 4 additions lie outside the forbidden scope.
+    internal const val P3I6B_PARENT = "18a728168326f6fc8ae4783f29ac12d3ab5f842d"
+    internal const val P3I6B_DECISION = "933b308356aa1f7c9a99c9b567b643762241a144daf9d4e945c7613bd2c33c4c"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -324,6 +381,25 @@ internal object PostS6ApprovedDelta {
     }
 
     val ADDED_EXCEPTIONS = setOf(
+        AddedException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/AccessRestartCoordinator.kt",
+            "febd1314e69b086d5ff6402ee12f3f2c617f8c5b5990b9b270015eb39903b5f8",
+            krxLinesSha256 = "e9edbe66e8ce4fcb5e43cfee5e1490bbd9c86624cdc443f8c1e8943782b9170e"),
+        AddedException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/DeletionSettlementOwner.kt",
+            "c9f20ae06370f7f163c53cb3cdfaf95e711d45e8cb10cbb50865beed888c0428",
+            krxLinesSha256 = "3772be9ab977e8660ac08b120e0638770dfa71d033dd4a53c8a030f2c89c689c"),
+        AddedException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/purge/DerivedHereSettlementKeepPort.kt",
+            "84a0111187d54e4d73e436df22823a9b4e890c9eab890961ca79216b39d2b864",
+            krxLinesSha256 = "769b5b04de341e0549f155a8b2c99efa6df9f97fa6e903b63998c4b7bc65b7c9"),
+        AddedException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/purge/KnownRowKeepSettlement.kt",
+            "a2ad79174866d40a0d379d395f64c5ff3babe1f78b9fbd446bd23622962e49d9",
+            krxLinesSha256 = "7b6e269a107746727bdcb831829f4aa246e79f718c4db954e391717572f956c4"),
+        AddedException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/purge/SettlementAxisExecutor.kt",
+            "b43ea13b9dd35f4e3e7f9843aae030c2d995e1102703206616ba0ea419a3caa6",
+            krxLinesSha256 = "6759275cfba227a866cad8b3b4c8d844e1970b825d0d5c93f21508d85291cfff"),
+        AddedException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/purge/SettlementPassHold.kt",
+            "07e60e36b14827b26704290b7c79cadba0dd9ac75489eaeb3b04e018c88fffe0"),
+        AddedException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "di/SettlementModule.kt",
+            "8cbbeaf8c5c32d085adfb8e47af8ba213852b239277a3549b0c856cb8ce38764"),
         AddedException("P3i-6a", P3I6A_PARENT, P3I6A_DECISION, BASE + "data/entitlements/purge/PurgeSettlementRunner.kt",
             "2d1766c0aa272d7dfee4ca5dd7c75ecc5ff550318c6c257d653e2db308fc3ce0"),
         AddedException("P3i-5b", P3I5B_PARENT, P3I5B_DECISION, BASE + "data/entitlements/purge/GraphSelectionDeletionPurge.kt",
@@ -355,6 +431,150 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/AccessEpochStore.kt",
+            "99b30f7f09d2ea48eab90bb0db89acd0039d69b2007938fd91f286af37d13caa",
+            "5e673896f90e53846318fd6aafbdb27e99729adc51fe72ad6e344f1942f9d9cc",
+            "2f15f82b021312951ffc56c16d9ad69b99488c7df60dade68579b90e7a1ec45e"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/AccountDeletionCoordinator.kt",
+            "f6b13a0032d91006e93d066b66632f4ecf566b160c46cae469208b66cc0ec403",
+            "9f5c80a065e9946b747b30c8c78c8b491e860246231f644719ce1e448cec982d",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/AuthAccessBinder.kt",
+            "c1c29faf3b21825dedc3eb501c3ec10749a9a31126797c49d6be77ce7c7f899d",
+            "a05425c45e3f47bde66d204d700df8878c35dbb41fa8c0aed99d7da93958f72c",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/DataStoreAccessEpochStore.kt",
+            "e351c4da9442753aab7f4f22213e547a70277240898b2d6edb29d8d67c910db9",
+            "52fcc81f7a70660794e349075c43769f224ad392dade607bc5bfcf0a6323c51b",
+            "213340a8faf61f1cf4507ac00fdf9013c4a6c103b2128058d3ee30675ffb698a"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/DeletionAuthorizationSource.kt",
+            "d8d8e6d6bc42088098759f2e13a6a35286980a49fcaf1b3f4acae33d9effb71f",
+            "9d472a345f2cd6e4e0ce686f7888cf2bccb90bc167fb00c1da039ac65978fea5",
+            "7cc7d402fe1d1241d586cce0d7d9d8428276e2a6d7d25416e10436799b5282ff"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/PremiumAccessCoordinator.kt",
+            "a71ec0ba6e7434b8329d117ba925aa966dea58ed250090e59c42c2547d2f4934",
+            "0adbb20e77991b7ac2320ec4d70c71ce6e3187c35a50c813d3b2e44d56225cc5",
+            "0a4a00eb92147d5229c916e0220191a6b6c3bbfd8e260f0b20a0e484cadf8052"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/control/ControlLifecycle.kt",
+            "453f62c7572e7232044614fc72b771f4e424856f4b8c0136cb5eac294a4bced8",
+            "d0d72c4573702465b309ea1cfd46ec5464966f302dddae6ea5b0629cc55c000b",
+            "23c7cc104f6a47273f44f3300126c5d8fbbe4e80f931fe6b38034655bf98ba61"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/control/ControlRecordStore.kt",
+            "03166d5003b55821969d9dc83c33d9131b3af8468c6c4549da06daebc520d995",
+            "72f0750d627f44ef1015c9bf408a6966be67888f687e74fa173dce3f37f16621",
+            "4f2d9e82f098e766009f3b7886a07b03d6efedf84b855614f4bd21e9a4a153e6"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/control/ControlRestartModel.kt",
+            "4f34b1633239f49b1e4d1a737e586ad135d2af275946a7171bf78c6cd3cd5658",
+            "a8e05797cb9181ef85e64ef44b9b46000ca28b8e24d066ebf3cfd9ec7d8f45d4",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/control/ControlRestartRunner.kt",
+            "a4f8ebf11b07a6976a34f02971c64ddda9d09933413a16c1aedbbe15ab2a051c",
+            "ed9ae7fd5acaf4ce050e0d61b34cc565cf7c9a3736266d516a0dc559e3218653",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/control/CurrentNullSettlementTransition.kt",
+            "097b2001c956e7cd76521a0d852ab6e0d584daff4e7207dc695209e8923625b8",
+            "d7cd3e5025054cb539d64cadba254ffc2a2f7cabdbccf0fda01501f1a4c05e76",
+            "0c392a418ac1da8a4dd698cf8628816d28db0fe1be94392b741272ecdf90cfd3"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/control/NamespaceSettlementTransition.kt",
+            "4d91b38b71684a986c2d6f4968a9dcf952978cd8c67998897767a8f5d6ab8687",
+            "ef6a85219ebd078cd4a1045125d46ba58bc4545c792fefc67f0ae793680b72dd",
+            "a6a17cd9ffceee81e928105aff5cd6af2b4bff78b3173c4c7b9b379f46177aca"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/control/RecoverHoldTransition.kt",
+            "4de546bdcc99662e9e94462dc6d640cebb4a0719532746ef3c7ff75c93d657be",
+            "b4f75868e2ee972d61b8a8267de438aed0d085bc44acca34843b30bb2231ee6c",
+            "18c1be13f18837461cc3e05b3b90d95180e0b5a18c98005ae096b16e6346dc76"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/control/RecoverIntentTransition.kt",
+            "d79c51294b90c4e3103d0d399976c57b2c4094d65f9b6c3beea57cc65f3c8ae4",
+            "5ed4205b200c595b0a7a75c7093316bc3058f245229fef106f150336eac429e1",
+            "ee4b72088114ef9644d0f76b69961b763cc0a368f5971ee8ee13254cf551060d"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/control/RecoverSchemaAbsentLegacy.kt",
+            "6193459fbffff344f221f3f3fad94ad4dcdaa8130dd2bea2d62de9d073dd2388",
+            "9796f120c72d63cb518e655e9968a460243bacfddbcaa7e2028d9ada6b7ba0be",
+            "d5d8d525e0543a8e0f8b86c734a76fad2e7bab1fa3f1b0e34c3d48305016e866"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/control/RetiredNamespaceSettlementTransition.kt",
+            "9234e8c5fc9f9993d137ca6e7b5cb97c1104dfec40414881162c9874e6a007c8",
+            "5f990c48cb02c55c1342d10ba0d0ce9c06776b2f5640916cdd783b4697a41a55",
+            "96bf657628a0503e396160e50f532bda53a762dede46f45d5ba88eedd5310200"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/control/RetiredNullSettlementTransition.kt",
+            "afe9d48f748de1f79d374234aaeb5444feedcd568e8b38464a9be1324c1cc386",
+            "20a59335b6aa2d1180bd384a92a91e114d625135b5a52163b62ab580878ae93d",
+            "79f0aaeca4272d74ba281fe17f4dcb028a29ff98d6a26965bb8e4a9f4a73fea1"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/purge/PurgeControlSnapshotReader.kt",
+            "36dba039b6780f246cf4f17cf8cdbb0437513a5025abd37ae2e45187d040f5ba",
+            "e36367a29031313438c18a37cb704dfd030fc0d15cb8c70a3aff76cd1b12e41b",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/purge/PurgeJournalCodec.kt",
+            "9194f2f81d2431f689e7a026071e2604cfdfbdcf8b24097fd542d7aaf88ff711",
+            "97adf21694caa0a3c39b32bfb99cdf9117241edbea53f47624540149ac3530fb",
+            "076ad79f2692b0f430ecadc62518b6da3b81bcdf75efb6e494946718ead1022c"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/purge/PurgeSettlementEngine.kt",
+            "4e9bcf1d067deab9eec7d6c299be15a4ce9cb42aea48ccee711ec31179787ad0",
+            "13b74340af9e33a2dabb403e0b4b73061ecda16f7a93701e437fb9f76a17e592",
+            "859add1ccdc1ba6b4cbd221b60a4dce14c379a310e84a3554d2b4628d4f6fcea"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/graph/GraphRecorder.kt",
+            "1bb584fbbc938c41643832a869d005e8e0c9f4f308e962d48d9e6bdb05e428bc",
+            "fd9e7f0544f2747219c5188798c3083e2a7e0625f941f2201f4214c9075a5580",
+            "0d94ed1d788474fb7db9bbb0631458c74407f070bb6efba806c022f922f26e3e"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/graph/GraphRecorderTopicSink.kt",
+            "64d41199863e7dc9a3f93f63f8b6e5ffc834797a291110db8055abc3723ad46d",
+            "b7d602896c7486e79cd8c7be0a9080399f9377e54ec0b43c06ae34db56318ba2",
+            "e3b85e89f7a1111929eeac2e60eade2db50625d17f5087bbf307db6668fd41a1"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/graph/GraphSeriesSelectionSession.kt",
+            "75e770fedc161fc6eb554be8a06b74cb13f87126e8c493b8b087157c5cf03161",
+            "5b5513298fe75e3514f40cf51e31a9c316348cf711f376c2fef622fe948cf5d8",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/graph/GraphV2DiskStore.kt",
+            "1c5972f7d0652c98ad2d6d303bd747dfc8fb34a704fe82d947b76aa176861a94",
+            "5455e33f275ad2a6202730167d9a1f0283b5431cab8b7c641292725c265300a0",
+            "16c9da79d5d200d5f2367bd942cb33422692b88aaa2e31dd5a5f3a409338e7e6"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/graph/GraphV2RequestCoordinator.kt",
+            "fe78ef8c7256134cabf971537c5a3cca9eae0fa5b56e1cefecc2471c72be31e9",
+            "c2e8ebfac476213f60402a5cebc78e235ee7df3ca0778b5dbbc3f8e6aefb21ee",
+            "7cbd662553dc7cf795a9973385f1f07acfd532f20afd86830646c16e70299edb"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/graph/KrxGraphMemoryPurge.kt",
+            "fa27bedb89675c972eb58fd8a3e0fc4d354f737e8d4b230c3f3ded59f7dd30f3",
+            "867ac6590bdc4c25c663573b8750b5a35836d6aa4384b8e4c779c2e0d8415659",
+            "58cf7a1cd4a76faca4d6635bb42612472a5d51bb50cd2e2d977a51703202863b"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/graph/ProcessGraphBuilder.kt",
+            "2b5391786f22f0d9ab7c77c2959b6654acd80e425296dfcdc1d4914ebbd63b69",
+            "bdabcc24a3b8212c87df1e2ba41f0bf510fd9a18ec9050d187c0f3600401df20",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/local/TopicLastKnownStore.kt",
+            "15fb04e2f573f3525c5e8368c40d01231acc7a6fa9d3cd29f81e0b33fda7f61f",
+            "dbba24fff35877443d85f32d22e37d3ff0ebcc95fdcd15046e56362ed48e2dd6",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/remote/TopicFocusProvider.kt",
+            "a31bb3c78061a9ee7a40ad12a4d217c5c6061f3053de860f3935bfada911ef0b",
+            "54326b353068e22957479ac220f16487ea34e68403651eb196ebb6bb8fac642c",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/remote/TopicGraphLossLedger.kt",
+            "00e3ddc6688c4ba30f3a1487bb387eb9c8b3a26b9a9ee9d2565159a5825b77db",
+            "f8e6a7d712377857fcc37d1ce49592c6584e2163ef2e4b6dd5efefd39572d4f0",
+            "29a1759417e3aba83848901c9390c0591826a7c5b49a99b48ff46b10c1490eb8"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/remote/TopicRuntime.kt",
+            "9868dd2899829d33ef748b83f9e4f3a9eedc4772610be5f935c08a559d715fcc",
+            "740673ecef1046dfdf82f5b1b7bf800b76c01ca2a4be4b6201236e3d86da9863",
+            "02691d175f058f252fe15f7b3d480d75384d64a932b6613fd96c1335c2e8701d"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/remote/TopicRuntimeOwner.kt",
+            "6d59050226db832f59653c97cf53898c3721fccd54681b20dffacb10d0a55277",
+            "87b4030ec0d5cebe051b678b3aa80b0dc6a82be97bbd265634fed3330ce92c9d",
+            "234ddcf3be22830a470b42544091ab75bed096e27e420f9dee5158bc1f307260"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/remote/TopicSessionCoordinator.kt",
+            "aacc1f52e4d42b8912f4348465f713657ea70c070fb377d8ea06b2768e5a989a",
+            "8bd20b9fbba46c61f595d9ead83a4253f7dd4ed1bcb843b5b50f41e69bdd572a",
+            "733d7f18a8ab5b98d2c8d4571c319a57ce20e482b130148892f83f1eccdb0500"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "di/EntitlementsModule.kt",
+            "9537ca1da7ccb3baf965a9eedc9344c742ca8f49a61a1a20cf3da35588475086",
+            "b55a39608f33c923b1112653a22bc8908685df8a92b7bc466917a8bae2d25db9",
+            "5f4c513bf47f5f3d8275f977cacf867009fd00d2dddd8ccb64411734c13aaa62"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "ui/premium/graph/GraphV2ScreenStateHolder.kt",
+            "dbe6b0279924e9116924ea1bbc0e63604db863ccc1d8ec79c5cbfeba4a4fdc02",
+            "9ea384bbd12059e5550ef1be1957e417b4ed41c2055db47e9d1540db47237dc2",
+            "bcb9b80cb17402ca6336edb2a5fc13c230378b17b5ed99e237e3004c7f7b024d"),
+        CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "ui/viewmodel/AlertViewModel.kt",
+            "a1442a693dbccf8a087946ff9a212e90ed84dd412d850c592608711fedac4c83",
+            "df235779cba4b6ab2d3870d107e42482a81bf477c838fb359665c95d93e6ac22",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         CoreException("P3i-6a", P3I6A_PARENT, P3I6A_DECISION, BASE + "data/entitlements/purge/PurgeSettlementEngine.kt",
             "ddb010bc315e84c4c6023646df6e59585956feb1f6167d3990e9138f086b9e91",
             "4e9bcf1d067deab9eec7d6c299be15a4ce9cb42aea48ccee711ec31179787ad0",

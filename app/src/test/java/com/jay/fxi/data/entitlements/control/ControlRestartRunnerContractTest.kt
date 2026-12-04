@@ -23,8 +23,7 @@ import org.junit.Test
  * confirmed step. At most one owned step runs per call: no owned step leads to another in the P2-M order, so an owned
  * step decided again after a confirmed one is NoProgress (battery r1: a step cap was unobservable). Every other step
  * is a closed handoff with no write; an unconfirmed re-read after a confirmed step is Handoff(ReRead) (battery r2:
- * the separate guard was unobservable). Nothing in production calls it.
- * The implementation reads but does not edit this file.
+ * the separate guard was unobservable). D12 pins the production restart coordinator.
  */
 class ControlRestartRunnerContractTest {
     private val journalKey = stringPreferencesKey("pending_purge_journal")
@@ -162,9 +161,13 @@ class ControlRestartRunnerContractTest {
         assertEquals("D14 retry", RestartRunResult.Handoff(RestartStep.AwaitFreshApproval), run(s))
     }
 
-    @Test fun D12_lock_noProductionCaller() {
-        val callers = File("src/main/java").walkTopDown().filter { it.isFile && it.extension == "kt" && it.name != "ControlRestartRunner.kt" }
-            .filter { it.readText().contains("ControlRestartRunner") }.map { it.name }.toList()
-        assertEquals("D12", emptyList<String>(), callers)
+    @Test fun D12_restartCaller() {
+        val root = SealSourceTripwire.sourceRoot(File(checkNotNull(System.getProperty("user.dir"))), System.getProperty("fxi.seal.sourceRoot"))
+        val sources = SealSourceTripwire.read(root)
+        val base = "main/java/com/jay/fxi/data/entitlements/"
+        val declaration = base + "control/ControlRestartRunner.kt"
+        assertTrue("D12 declaration", "class ControlRestartRunner" in sources.getValue(declaration))
+        assertEquals("D12", setOf(base + "AccessRestartCoordinator.kt"),
+            sources.filter { (path, text) -> path != declaration && "ControlRestartRunner" in text }.keys)
     }
 }

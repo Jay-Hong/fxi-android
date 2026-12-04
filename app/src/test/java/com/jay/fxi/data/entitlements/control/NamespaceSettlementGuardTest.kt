@@ -140,8 +140,8 @@ class NamespaceSettlementGuardTest(private val guard: String) {
                     expected = RecoveryReason.UnreadableEpochState
                 }
                 guard.startsWith("G26.") -> {
-                    snapshot[PURGE_JOURNAL] = mapOf("empty" to "", "malformed" to "A|u|USER", "order" to "A|u|k|USER,CAPABILITY",
-                        "duplicate" to "A|u||USER,USER", "five" to "A|u||USER|UNKNOWN", "newline" to "A|u||USER\n").getValue(guard.substringAfter('.'))
+                    snapshot[PURGE_JOURNAL] = mapOf("empty" to "", "malformed" to "A|u|USER", "order" to "A|u|k|USER,CAPABILITY,FUTURE",
+                        "duplicate" to "A|u||USER,USER", "five" to "A|u||USER|FUTURE", "newline" to "A|u||USER\n").getValue(guard.substringAfter('.'))
                     expected = RecoveryReason.JournalMigrationRequired
                 }
                 guard.startsWith("G27.") -> {

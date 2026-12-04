@@ -2,6 +2,12 @@ package com.jay.fxi.data.entitlements
 
 import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthCredentialRecovery
+import com.jay.fxi.data.entitlements.control.CommandRef
+import com.jay.fxi.data.entitlements.control.ControlBuilder
+import com.jay.fxi.data.entitlements.control.ControlScalar
+import com.jay.fxi.data.entitlements.control.RestartIdentity
+import com.jay.fxi.data.entitlements.control.RestartStep
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.remote.TopicGrantToken
 import com.jay.fxi.data.remote.TopicSessionFence
@@ -68,7 +74,7 @@ internal data class KrxContestView(
  * consumes it once the server ordering contract exists; until then an executed teardown would be
  * a client-side rule with no server guarantee behind it.
  */
-class PremiumAccessCoordinator(
+class PremiumAccessCoordinator internal constructor(
     private val source: EntitlementsSource,
     store: AccessEpochStore,
     private val userPurger: UserScopePurger,
@@ -99,9 +105,27 @@ class PremiumAccessCoordinator(
      * that protection and under [mutex]. Production leaves it empty.
      */
     private val beforeRejectionRecheckArmed: suspend () -> Unit = {},
-    private val krxContest: KrxContestSwitch = KrxContestSwitch.OFF
+    private val krxContest: KrxContestSwitch = KrxContestSwitch.OFF,
+    private val restart: AccessRestartCoordinator? = null
 ) {
     private val mutex = Mutex()
+    private val fresh = FreshAccessAdmission().apply { if (restart != null) close(PurgeScope.entries.toSet()) }
+    private var settlementWorker: Job? = null
+    private var barrierBinding: Pair<SignOutTicket, AuthIdentityFence>? = null
+    @Volatile internal var onFreshApprovalRequiredForTest: ((Long) -> Unit)? = null
+
+    /** Told under the lock, before any check, the start order and intent of each answer [apply] takes, and whether it is active. */
+    @Volatile internal var onAnswerForTest: ((order: Long, intent: RefreshIntent, active: Boolean) -> Unit)? = null
+    private val rememberedCauses = mutableMapOf<LossTarget, PurgeCause>()
+    internal val restoresControl get() = restart != null
+    internal suspend fun awaitRestartRetry() {
+        try {
+            restart?.drainIfRequested()
+        } catch (_: java.io.IOException) {
+            // The source stays closed and the same drain is requested again.
+        }
+        delay(persistenceRetryDelayMillis)
+    }
 
     /** Contest state exists only with the dormant switch enabled. All mutable inputs are mutex-owned. */
     private var contestState: KrxContestState? = if (krxContest.enabled) KrxContestState.INITIAL else null
@@ -501,6 +525,11 @@ class PremiumAccessCoordinator(
                 "the held identity event is retried before any other: held $pending, got $identity"
             }
         }
+        if (restart != null) {
+            barrierBinding = null
+            restart.forgetBinding()
+            fresh.close(PurgeScope.entries.toSet())
+        }
         recordBindingEndLocked(TopicAccessEndReason.IDENTITY_CHANGED)
         decisionGeneration += 1
         publishAccessSnapshotLocked()
@@ -815,30 +844,19 @@ class PremiumAccessCoordinator(
 
     /** What the purge resume at the end of a head task did. */
     private enum class CleanupOutcome {
-        /**
-         * The resume was accepted. Completed entries were dropped; deferred ones stay journalled,
-         * which is what the current wiring always answers — so this does not mean the journal is
-         * empty.
-         */
+        /** The confirmed access observation has no outstanding settlement. */
         DONE,
 
-        /** Cleanup returned false: a purger reported [PurgeResult.Failed], or an open attempt caught a throw. */
+        /** Settlement remains owed. The worker owns the next attempt. */
         FAILED,
 
-        /** The resume threw with nobody to own it, so the hold parked at [PendingPersistence.Phase.CleanupPending]. */
+        /** Reading the obligation failed after the identity edit landed. */
         HELD
     }
 
     /**
-     * Resumes purges at the end of a head task, holding rather than throwing when nobody owns it.
-     *
-     * A throw and a reported [PurgeResult.Failed] are not the same fact, and only the throw holds.
-     * The throw can come from the load, a purger, or the completion write — all three are inside
-     * this step — and it says nothing about what ran, so an automatic round is worth having and,
-     * without the hold, the exception would end the consumer. A normal false return means a purger
-     * answered [PurgeResult.Failed]; those entries stay journalled and are not dropped, and this
-     * slice keeps the existing behaviour of completing the identity task on it rather than locking
-     * a signed-in session out over an old namespace. Neither result says the store is healthy.
+     * Observes the remaining obligations and schedules their worker. A failed access read parks
+     * the identity task so it can retry the observation without repeating its landed edit.
      *
      * The write is already on disk by the time this runs, which is why the hold parks at
      * [PendingPersistence.Phase.CleanupPending] and not at a phase that would run the write again.
@@ -849,7 +867,7 @@ class PremiumAccessCoordinator(
     ): CleanupOutcome {
         if (attempt != null) return if (cleanupLocked()) CleanupOutcome.DONE else CleanupOutcome.FAILED
         return try {
-            if (resumePendingPurgesLocked()) CleanupOutcome.DONE else CleanupOutcome.FAILED
+            if (requestSettlementLocked()) CleanupOutcome.DONE else CleanupOutcome.FAILED
         } catch (failed: Exception) {
             openOrExtendHoldLocked(work, PendingPersistence.Phase.CleanupPending(completion))
             currentCoroutineContext().ensureActive()
@@ -1141,7 +1159,7 @@ class PremiumAccessCoordinator(
     private suspend fun cleanupLocked(): Boolean {
         check(attempt != null) { "cleanupLocked requires an open sign-out attempt" }
         return try {
-            resumePendingPurgesLocked()
+            requestSettlementLocked()
         } catch (failed: Exception) {
             currentCoroutineContext().ensureActive()
             false
@@ -1280,6 +1298,12 @@ class PremiumAccessCoordinator(
         }
 
     private suspend fun bindBarrierLocked(open: SignOutAttempt.Recovering, candidate: AuthIdentityFence): BarrierOutcome {
+        val binding = open.ticket to candidate
+        if (restart != null && barrierBinding != binding) {
+            barrierBinding = binding
+            restart.forgetBinding()
+            fresh.close(PurgeScope.entries.toSet())
+        }
         recordBindingEndLocked(TopicAccessEndReason.IDENTITY_CHANGED)
         decisionGeneration += 1
         publishAccessSnapshotLocked()
@@ -1335,6 +1359,7 @@ class PremiumAccessCoordinator(
     internal fun liveIdentity(): AuthIdentityFence? = liveFence()
 
     private fun setAttemptLocked(next: SignOutAttempt?) {
+        if (next?.ticket != barrierBinding?.first) barrierBinding = null
         attempt = next
         // Before the signals below: a waiter woken by them reads the snapshot next.
         publishAccessSnapshotLocked()
@@ -1572,7 +1597,7 @@ class PremiumAccessCoordinator(
             // an unowned END read-back needs; the guard covers every Unknown phase because the
             // phase alone does not say which edit is waiting.
             if (identityPersistencePending?.phase is PendingPersistence.Phase.Unknown) return@withLock
-            resumePendingPurgesLocked()
+            requestSettlementLocked()
         }
     }
 
@@ -1638,16 +1663,19 @@ class PremiumAccessCoordinator(
             }
             val record = store.load()
             if (requireProbeCurrent?.invoke() == false) return
+            if (restart != null && !restart.protect(record, PurgeScope.entries.toSet(), starting = true)) return
+            if (queryIntent == RefreshIntent.FORCE_PREMIUM && forcePremiumToken != null && forcePremiumOwner == record.ownerUid) return
+            val order = nextOrder()
+            if (restart != null && !restart.registerQuery(order, record.fence(), boundIdentityLocked(), decisionGeneration,
+                    probeEpoch, queryIntent, userAccessInvalidations)) return
             if (queryIntent == RefreshIntent.FORCE_PREMIUM) {
                 // Owner-bound, not a global flag: an escalation still running for a signed-out
                 // user must not suppress the new user's first query.
-                if (forcePremiumToken != null && forcePremiumOwner == record.ownerUid) return
                 token = ++nextRequestToken
                 forcePremiumToken = token
                 forcePremiumOwner = record.ownerUid
             }
             schedule.recordQueryStarted()
-            val order = nextOrder()
             val startedAt = clock.elapsedMillis()
             if (krxContest.enabled) lastEntitlementsStartedAt = startedAt
             inFlightQueries[order] = InFlightQuery(probeEpoch, queryIntent)
@@ -1667,6 +1695,7 @@ class PremiumAccessCoordinator(
             // again once it cannot answer any more (S1r-2a §2.4).
             withContext(NonCancellable) {
                 mutex.withLock {
+                    restart?.endQuery(started.order)
                     inFlightQueries.remove(started.order)
                     if (started.binding == probeEpoch) ensureDemandArmedLocked()
                 }
@@ -1751,6 +1780,8 @@ class PremiumAccessCoordinator(
         val markKrx = krx && facts.capabilityAllowed && krxCapabilityEpoch != null &&
             record.krxCapabilityEpoch == krxCapabilityEpoch
         try {
+            val axes = if (markKrx) PurgeScope.entries.toSet() else setOf(PurgeScope.USER)
+            if (restart?.protect(record, axes) == false) return@withLock GraphDataMarking.Refused("control")
             GraphDataMarking.Marked(store.markMayContainData(premium = true, krx = markKrx))
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1772,6 +1803,11 @@ class PremiumAccessCoordinator(
 
     private suspend fun issueTopicGrantLocked(): TopicSessionFence? {
         val context = issuableContextLocked() ?: return null
+        if (restart != null) {
+            val record = lossSeals.lastConfirmed ?: return null
+            if (!restart.protect(record, setOf(PurgeScope.USER)) ||
+                liveFence() != AuthIdentityFence(context.identity.ownerUid, context.identity.authGeneration)) return null
+        }
         val issued = issuedTopicGrant?.takeIf { it.context == context }
             ?: IssuedTopicGrant(TopicGrantToken(++nextTopicGrant), context, TopicGrantCause.Context, lineage = emptySet()).also {
                 issuedTopicGrant = it
@@ -1791,12 +1827,12 @@ class PremiumAccessCoordinator(
      */
     private suspend fun issuableContextLocked(): TopicGrantContext? {
         if (!accessAdmittedLocked()) return null
-        if (_state.value.state != PremiumAccessState.PremiumConfirmed) return null
+        if (fresh.blocked(PurgeScope.USER) || _state.value.state != PremiumAccessState.PremiumConfirmed) return null
         // Refused without touching the issued grant: a hold is not a loss, and it must not make its own candidate stale.
         if (lossCandidates.any { PurgeScope.USER in it.axes }) return null
         val bound = boundIdentityLocked() ?: return null
         val record = store.load()
-        if (record.ownerUid != bound.ownerUid) return null
+        if (record.ownerUid != bound.ownerUid || fresh.blocked(PurgeScope.USER)) return null
         // Checked against the record just confirmed, not a value computed before it (S1r-2b §5).
         if (PurgeScope.USER in lossSeals.sealedAxes(bound.ownerUid)) return null
         if (source.currentIdentity() != bound) return null
@@ -2071,6 +2107,9 @@ class PremiumAccessCoordinator(
 
     private data class InFlightQuery(val binding: Long, val intent: RefreshIntent)
 
+    private fun currentStartLocked(order: Long): Boolean =
+        restart == null || PurgeScope.entries.all { fresh.eligible(it, order) }
+
     private suspend fun apply(
         intent: RefreshIntent,
         outcome: EntitlementsOutcome,
@@ -2090,8 +2129,10 @@ class PremiumAccessCoordinator(
         // reaches back through its fire-time callback, which runs in its own coroutine after both
         // locks are released.
         mutex.withLock {
-            // An answer landing while a sign-out is open is dropped without arming anything.
-            if (!accessAdmittedLocked() || requireProbeCurrent?.invoke() == false) return
+            onAnswerForTest?.invoke(started.order, intent, outcome is EntitlementsOutcome.StableActive)
+            // Check the request order before an unreadable record can turn an old response into a durable hold.
+            if (!accessAdmittedLocked() || requireProbeCurrent?.invoke() == false ||
+                !currentStartLocked(started.order)) return
             val record = try {
                 store.load()
             } catch (failed: Exception) {
@@ -2107,6 +2148,13 @@ class PremiumAccessCoordinator(
             //  - auth session: the same uid on a session the transport has since superseded,
             //  - bound session: an answer for a session this binding was never standing on.
             if (started.generation != decisionGeneration) return
+            if (!currentStartLocked(started.order)) return
+            val changed = restart?.journalChangesSinceStart(started.order).orEmpty()
+            if (changed.isNotEmpty()) {
+                fresh.close(changed)
+                requestSettlementLocked()
+                return
+            }
             if (record.fence() != started.fence) return
 
             // Set by the decision's follow-up, which runs once it is published; read only on a normal return.
@@ -2121,6 +2169,24 @@ class PremiumAccessCoordinator(
             var publication: KrxQueryPublication? = null
             suspend fun decideAnswer(): AccessDecision {
                 publication = krxQueryPublicationLocked(started, candidate = false)
+                if (outcome is EntitlementsOutcome.StableActive && restart != null && answeredAs != null) {
+                    // A premium-forced answer approves what it grants. Any other answer grants no premium, so it can
+                    // approve only a capability that is waiting for an approval started after its settlement.
+                    val axes = when {
+                        intent == RefreshIntent.FORCE_PREMIUM ->
+                            if (outcome.krxVisible) PurgeScope.entries.toSet() else setOf(PurgeScope.USER)
+                        outcome.krxVisible && fresh.blocked(PurgeScope.CAPABILITY) -> setOf(PurgeScope.CAPABILITY)
+                        else -> emptySet()
+                    }
+                    if (axes.isEmpty()) Unit
+                    else if (restart.protect(record, axes) && restart.consumeApproval(started.order, answeredAs, outcome) &&
+                        liveFence()?.let { it.uid == answeredAs.ownerUid && it.authGeneration == answeredAs.authGeneration } == true) {
+                        axes.forEach { fresh.approve(it, started.order) }
+                    } else {
+                        fresh.close(axes)
+                        requestSettlementLocked()
+                    }
+                }
                 return decideLocked(record, intent, outcome, publication, followUp)
             }
             // Null means the answer was held back rather than decided.
@@ -2442,7 +2508,8 @@ class PremiumAccessCoordinator(
         val rotated = try {
             // Settled even when the caller is cancelled: once the write starts, its outcome is classified and the loss
             // published before cancellation is allowed through.
-            val landed = fresh.isEmpty() || withContext(NonCancellable) { rotateLossTargetsLocked(record, fresh) }
+            val landed = fresh.isEmpty() || withContext(NonCancellable) { rotateLossTargetsLocked(record, fresh,
+                if (outcome.isAuthoritativeLoss()) PurgeCause.PREMIUM_REVOKE else PurgeCause.CAPABILITY_REVOKE) }
 
             if (outcome.isAuthoritativeLoss()) {
                 decisionGeneration += 1
@@ -2483,16 +2550,30 @@ class PremiumAccessCoordinator(
      *
      * A null target is never ended by a read-back: its release needs a rotation that returned (S1r-2b §3B).
      */
-    private suspend fun rotateLossTargetsLocked(record: AccessEpochRecord, fresh: List<LossTarget>): Boolean {
+    private suspend fun rotateAfterLossLocked(record: AccessEpochRecord, targets: Collection<LossTarget>, cause: PurgeCause): AccessEpochRecord {
+        val axes = targets.mapTo(mutableSetOf()) { it.axis }
+        val rotate: suspend (Set<PurgeScope>) -> AccessEpochRecord = { selected ->
+            store.beginRotation(PurgeScope.USER in selected, PurgeScope.CAPABILITY in selected, cause)
+        }
+        val runtime = restart ?: return rotate(axes)
+        val nulls = targets.filterIsInstance<LossTarget.NullNamespace>().mapTo(mutableSetOf()) { it.axis }
+        val after = runtime.rotateAfterConfirmation(record, axes, probeEpoch, nulls, cause, rotate)
+        runtime.consumeNullLandings(lossSeals)
+        return if (nulls.isEmpty()) after else store.load()
+    }
+
+    private suspend fun rotateLossTargetsLocked(record: AccessEpochRecord, fresh: List<LossTarget>, cause: PurgeCause): Boolean {
+        fresh.forEach { rememberedCauses[it] = cause }
         try {
-            store.beginRotation(
-                rotateUser = fresh.any { it.axis == PurgeScope.USER },
-                rotateKrx = fresh.any { it.axis == PurgeScope.CAPABILITY }
-            )
+            rotateAfterLossLocked(record, fresh, cause)
             return true
         } catch (failed: Exception) {
-            // Classified below. The write may have landed, so its cleanup is owed from here whatever the read-back says.
+            // Retain admission and let the control owner finish the same command across response loss.
             lossCleanupOwed = true
+            if (restart != null) {
+                this.fresh.close(fresh.mapTo(mutableSetOf()) { it.axis })
+                startSettlementLocked()
+            }
         }
         val readBack = try {
             store.load()
@@ -2574,11 +2655,11 @@ class PremiumAccessCoordinator(
 
     /**
      * The purge behind a landed loss rotation. A reported failure or a throw is not the caller's: loss recovery keeps
-     * the cleanup owed and retries it without rotating again (S1r-2b §6). Deferred is a hand-over, not a failure.
+     * the journal and retries the handoff without rotating again. The occurrence worker verifies removal.
      */
     private suspend fun purgeOrHandOverLocked() {
         val clean = try {
-            resumePendingPurgesLocked()
+            requestSettlementLocked()
         } catch (failed: Exception) {
             lossCleanupOwed = true
             kickLossRecoveryLocked()
@@ -2587,7 +2668,7 @@ class PremiumAccessCoordinator(
             currentCoroutineContext().ensureActive()
             false
         }
-        if (!clean) {
+        if (!clean && restart != null && settlementWorker?.isActive != true) {
             lossCleanupOwed = true
             kickLossRecoveryLocked()
         }
@@ -2654,25 +2735,28 @@ class PremiumAccessCoordinator(
         }
         try {
             val record = store.load()
+            restart?.consumeNullLandings(lossSeals)
             val owner = record.ownerUid
             val current = lossSeals.obligations().filter {
                 it.ownerUid == owner && lossSeals.status(it) == ObligationStatus.STILL_CURRENT
             }
             val releasable = lossSeals.nullTargets().filter { rotationCanRelease(it, record) }
-            val axes = current.map { it.axis } + releasable.map { it.axis }
+            val owed = current.map { LossTarget.Namespace(it) } + releasable.map { LossTarget.NullNamespace(it) }
+            val group = owed.groupBy { rememberedCauses[it] ?: PurgeCause.UNKNOWN }.entries.firstOrNull()
+            val axes = group?.value.orEmpty().map { it.axis }
             val rotateUser = PurgeScope.USER in axes
             val rotateKrx = PurgeScope.CAPABILITY in axes
             if (rotateUser || rotateKrx) {
                 // Owed from the attempt: a rotation that lands and then throws is retired by the next read, and its
                 // journal must not be left behind.
                 lossCleanupOwed = true
-                val after = store.beginRotation(rotateUser = rotateUser, rotateKrx = rotateKrx)
-                releasable.forEach { lossSeals.releaseByRotation(it, record, after) }
+                val after = rotateAfterLossLocked(record, checkNotNull(group).value, group.key)
+                releasable.filter { it.axis in axes }.forEach { lossSeals.releaseByRotation(it, record, after) }
                 publishAccessSnapshotLocked()
             }
             lossSeals.obligations().filter { lossSeals.status(it) == ObligationStatus.UNKNOWN }.forEach {
                 lossCleanupOwed = true
-                store.journalRetired(it)
+                store.journalRetired(it, rememberedCauses[LossTarget.Namespace(it)] ?: PurgeCause.UNKNOWN)
             }
             // Before the cleanup: a purge that keeps failing must not keep a resolved binding from being asked again.
             lossSeals.takeReapproval(probeEpoch, _state.value.uid)?.let { axes ->
@@ -2692,7 +2776,14 @@ class PremiumAccessCoordinator(
                     ensureDemandArmedLocked()
                 }
             }
-            if (lossCleanupOwed) lossCleanupOwed = !resumePendingPurgesLocked()
+            if (lossCleanupOwed) {
+                val settled = requestSettlementLocked()
+                // The occurrence worker owns retries after handoff. A missing port leaves the raw row for the next owner.
+                lossCleanupOwed = !settled && restart != null && settlementWorker?.isActive != true
+            }
+            val remaining = lossSeals.obligations().map { LossTarget.Namespace(it) } +
+                lossSeals.nullTargets().map { LossTarget.NullNamespace(it) }
+            rememberedCauses.keys.retainAll(remaining.toSet())
         } catch (failed: Exception) {
             // A CancellationException thrown by the store or a purger is a failed round; this run being cancelled is not.
             currentCoroutineContext().ensureActive()
@@ -3093,7 +3184,8 @@ class PremiumAccessCoordinator(
         val outcome: EntitlementsOutcome,
         val provenance: CandidateProvenance,
         /** The stated server floor as an absolute time, taken once when the hold was made; null without one. */
-        val floorNotBefore: Long?
+        val floorNotBefore: Long?,
+        val durableHold: CommandRef? = null
     )
 
     private sealed interface CandidateCheck {
@@ -3145,6 +3237,7 @@ class PremiumAccessCoordinator(
             if (lossCandidates.any { PurgeScope.USER in it.axes }) add(TopicAccessBlock.LOSS_CANDIDATE)
             if (owner != null && PurgeScope.USER in explicit) add(TopicAccessBlock.EXPLICIT_SEAL)
             if (ownRecord != null && ownRecord.userAccessEpoch == null) add(TopicAccessBlock.DERIVED_SEAL)
+            if (fresh.blocked(PurgeScope.USER)) add(TopicAccessBlock.CONTEXT_UNCERTAIN)
             if (userContextUncertain) add(TopicAccessBlock.CONTEXT_UNCERTAIN)
         }
         val capabilityBlocks = buildSet {
@@ -3152,6 +3245,7 @@ class PremiumAccessCoordinator(
             if (lossCandidates.any { PurgeScope.CAPABILITY in it.axes }) add(TopicAccessBlock.LOSS_CANDIDATE)
             if (owner != null && PurgeScope.CAPABILITY in explicit) add(TopicAccessBlock.EXPLICIT_SEAL)
             if (ownRecord != null && ownRecord.krxCapabilityEpoch == null) add(TopicAccessBlock.DERIVED_SEAL)
+            if (fresh.blocked(PurgeScope.CAPABILITY)) add(TopicAccessBlock.CONTEXT_UNCERTAIN)
             if (capabilityContextUncertain) add(TopicAccessBlock.CONTEXT_UNCERTAIN)
             if (krxContest.enabled && _krx.value == KrxCapabilityState.VISIBLE &&
                 contestState?.phase != KrxContestPhase.OPEN
@@ -3272,7 +3366,7 @@ class PremiumAccessCoordinator(
         publishAccessSnapshotLocked()
         val decided = _state.value
         _effectiveState.value =
-            if (decided.state.grantsPremiumRuntime && lossCandidates.any { PurgeScope.USER in it.axes }) {
+            if (decided.state.grantsPremiumRuntime && (fresh.blocked(PurgeScope.USER) || lossCandidates.any { PurgeScope.USER in it.axes })) {
                 decided.copy(state = PremiumAccessState.NoGrant)
             } else {
                 decided
@@ -3280,7 +3374,8 @@ class PremiumAccessCoordinator(
         // KRX opens only under a premium runtime (PremiumAccessReducer). Following that here too keeps a boundary — NoGrant
         // written before HIDDEN — from showing KRX again in between once it has dropped the holds.
         _effectiveKrx.value =
-            if (!decided.state.grantsPremiumRuntime || lossCandidates.any { PurgeScope.CAPABILITY in it.axes } ||
+            if (!decided.state.grantsPremiumRuntime || fresh.blocked(PurgeScope.USER) || fresh.blocked(PurgeScope.CAPABILITY) ||
+                lossCandidates.any { PurgeScope.CAPABILITY in it.axes } ||
                 (krxContest.enabled && contestState?.phase != KrxContestPhase.OPEN)
             ) {
                 KrxCapabilityState.HIDDEN
@@ -3298,6 +3393,47 @@ class PremiumAccessCoordinator(
      * the hand-over; a CancellationException the store threw while the caller is still active is a failed read like any
      * other. Callers hold [mutex].
      */
+    private fun ControlBuilder.fenceValue(value: AccessFence) {
+        set("ownerUid", value.ownerUid?.let(ControlScalar::Text) ?: ControlScalar.Null)
+        set("userAccessEpoch", value.userAccessEpoch?.let(ControlScalar::Text) ?: ControlScalar.Null)
+        set("krxCapabilityEpoch", value.krxCapabilityEpoch?.let(ControlScalar::Text) ?: ControlScalar.Null)
+    }
+
+    private fun ControlBuilder.identityValue(name: String, value: EntitlementsIdentity?) {
+        if (value == null) set(name, ControlScalar.Null) else objectField(name) {
+            set("ownerUid", ControlScalar.Text(value.ownerUid))
+            set("authGeneration", ControlScalar.Integer(value.authGeneration))
+        }
+    }
+
+    private fun ControlBuilder.holdProvenance(value: CandidateProvenance) {
+        when (value) {
+            is CandidateProvenance.Query -> {
+                val query = value.started
+                set("kind", ControlScalar.Text("QUERY"))
+                objectField("started") {
+                    objectField("fence") { fenceValue(query.fence) }
+                    identityValue("boundIdentity", query.boundIdentity)
+                    set("generation", ControlScalar.Integer(query.generation))
+                    set("order", ControlScalar.Integer(query.order))
+                    set("binding", ControlScalar.Integer(query.binding))
+                    set("intent", ControlScalar.Text(query.intent.name))
+                    set("userInvalidations", ControlScalar.Integer(query.userInvalidations))
+                }
+                identityValue("answeredAs", value.answeredAs)
+            }
+            is CandidateProvenance.Topic -> {
+                set("kind", ControlScalar.Text("TOPIC"))
+                set("grant", ControlScalar.Integer(value.grant.value))
+                objectField("context") {
+                    identityValue("identity", value.context.identity)
+                    objectField("access") { fenceValue(value.context.access) }
+                    set("generation", ControlScalar.Integer(value.context.generation))
+                }
+            }
+        }
+    }
+
     private suspend fun holdUnreadableLossLocked(
         outcome: EntitlementsOutcome,
         provenance: CandidateProvenance,
@@ -3314,7 +3450,8 @@ class PremiumAccessCoordinator(
                 axes = axes,
                 outcome = outcome,
                 provenance = provenance,
-                floorNotBefore = floor?.let { clock.elapsedMillis() + it }
+                floorNotBefore = floor?.let { clock.elapsedMillis() + it },
+                durableHold = restart?.prepareHold(probeEpoch, axes, outcome) { holdProvenance(provenance) }
             )
             onHeld()
             republishEffectiveLocked()
@@ -3382,6 +3519,14 @@ class PremiumAccessCoordinator(
             if (!accessAdmittedLocked()) {
                 return RecoveryNext.AwaitAdmission(attemptSignal.value, _persistenceSignal.value)
             }
+            val durable = candidate.durableHold
+            if (durable != null) {
+                if (!checkNotNull(restart).confirmHold(durable)) return RecoveryNext.Retry
+                fresh.close(candidate.axes)
+                releaseCandidateLocked(candidate, stale = true)
+                requestSettlementLocked()
+                continue
+            }
             if (krxContest.enabled && candidate.provenance is CandidateProvenance.Topic &&
                 candidate.provenance.contestPermitSeq != null
             ) {
@@ -3421,7 +3566,8 @@ class PremiumAccessCoordinator(
         when (val provenance = candidate.provenance) {
             is CandidateProvenance.Query -> {
                 val started = provenance.started
-                if (started.probeCurrent?.invoke() == false ||
+                if (!fresh.eligible(PurgeScope.USER, started.order) || !fresh.eligible(PurgeScope.CAPABILITY, started.order) ||
+                    started.probeCurrent?.invoke() == false ||
                     started.generation != decisionGeneration || record.fence() != started.fence
                 ) return CandidateCheck.Stale
                 val answeredAs = provenance.answeredAs ?: return CandidateCheck.Valid(record)
@@ -3557,7 +3703,9 @@ class PremiumAccessCoordinator(
             if (!unconfirmed) {
                 // Something retired here was handed to a journal that still needs cleaning, whoever's call this was —
                 // an identity task that completes on a failed purge does not end that.
+                if (restart != null) fresh.close(result.pendingPurges.flatMapTo(mutableSetOf()) { it.scopes })
                 if (lossSeals.observe(op, before, result)) lossCleanupOwed = true
+                if (restart != null) republishEffectiveLocked()
                 publishAccessSnapshotLocked()
                 // New evidence can make a seal recovery had given up on actionable again. A waiting retry keeps its deadline.
                 if (lossRecovery == null && (lossCleanupOwed || lossRecoveryHasWorkLocked())) kickLossRecoveryLocked()
@@ -3573,47 +3721,92 @@ class PremiumAccessCoordinator(
         override suspend fun beginSignOut(uid: String) = call(StoreOp.BEGIN_SIGN_OUT) { delegate.beginSignOut(uid) }
         override suspend fun beginRotation(rotateUser: Boolean, rotateKrx: Boolean) =
             call(StoreOp.BEGIN_ROTATION) { delegate.beginRotation(rotateUser, rotateKrx) }
-        override suspend fun completePurges(completed: Collection<PendingPurge>) =
-            call(StoreOp.COMPLETE_PURGES) { delegate.completePurges(completed) }
+        override suspend fun beginRotation(rotateUser: Boolean, rotateKrx: Boolean, cause: PurgeCause) =
+            call(StoreOp.BEGIN_ROTATION) {
+                if (restart == null) delegate.beginRotation(rotateUser, rotateKrx)
+                else delegate.beginRotation(rotateUser, rotateKrx, cause)
+            }
+        override suspend fun completePurges(completed: Collection<PendingPurge>): AccessEpochRecord =
+            throw UnsupportedOperationException("Removal requires a confirmed occurrence plan")
+        override suspend fun journalRetired(obligation: LossObligation, cause: PurgeCause) =
+            call(StoreOp.JOURNAL_RETIRED) {
+                if (restart == null) delegate.journalRetired(obligation)
+                else delegate.journalRetired(obligation, cause)
+            }
         override suspend fun journalRetired(obligation: LossObligation) =
             call(StoreOp.JOURNAL_RETIRED) { delegate.journalRetired(obligation) }
         override suspend fun markMayContainData(premium: Boolean, krx: Boolean) =
             call(StoreOp.MARK_MAY_CONTAIN_DATA) { delegate.markMayContainData(premium, krx) }
     }
 
-    /**
-     * Runs every outstanding journal entry and drops only the ones that actually completed.
-     *
-     * Per entry, not per journal: a chain of account switches leaves several superseded
-     * namespaces, and clearing them together would strand whichever ones the purger could not
-     * finish.
-     *
-     * Returns false when a purger reported [PurgeResult.Failed]. [PurgeResult.Deferred] is not a
-     * failure: it is what the current wiring always answers.
-     */
-    private suspend fun resumePendingPurgesLocked(): Boolean {
+    private suspend fun requestSettlementLocked(): Boolean {
         val record = store.load()
-        if (record.pendingPurges.isEmpty()) return true
-        var failed = false
-        val completed = record.pendingPurges.filter { entry ->
-            val namespace = PurgeNamespace(
-                ownerUid = entry.ownerUid,
-                currentUserAccessEpoch = record.userAccessEpoch,
-                currentKrxCapabilityEpoch = record.krxCapabilityEpoch,
-                pending = entry
-            )
-            val results = entry.scopes.map { purgeScope ->
-                when (purgeScope) {
-                    PurgeScope.USER -> userPurger.purgeUserScope(namespace)
-                    PurgeScope.CAPABILITY -> capabilityPurger.purgeCapabilityScope(namespace)
-                }
-            }
-            if (results.any { it is PurgeResult.Failed }) failed = true
-            results.all { it == PurgeResult.Completed }
-        }
-        if (completed.isNotEmpty()) store.completePurges(completed)
-        return !failed
+        if (record.pendingPurges.isEmpty() && !fresh.needsSettlement()) return true
+        startSettlementLocked()
+        return false
     }
+
+    private fun startSettlementLocked() {
+        if (restart != null && settlementWorker?.isActive != true) settlementWorker = scope.launch { settleUntilReady() }
+    }
+
+    private suspend fun settleUntilReady() {
+        val owner = checkNotNull(restart)
+        while (true) {
+            val step = try {
+                mutex.withLock {
+                    if (attempt is SignOutAttempt.Unresolved ||
+                        identityPersistencePending?.phase is PendingPersistence.Phase.Unknown) return@withLock RestartStep.ReRead
+                    val record = store.load()
+                    val fence = liveFence()
+                    if (fence?.uid != record.ownerUid) return@withLock RestartStep.ReRead
+                    val decision = owner.step(RestartIdentity.SAME_UID, probeEpoch, fence?.authGeneration,
+                        inFlightQueries.isEmpty() && lossCandidates.isEmpty(), decisionGeneration)
+                    owner.consumeNullLandings(lossSeals)
+                    if (decision == RestartStep.AwaitFreshApproval) {
+                        val floor = nextOrder()
+                        fresh.awaitFreshApproval(floor)
+                        onFreshApprovalRequiredForTest?.invoke(floor)
+                        if (fence != null) {
+                            raiseDemandLocked(RefreshIntent.FORCE_PREMIUM, independent = true)
+                            ensureDemandArmedLocked()
+                        }
+                        settlementWorker = null
+                    }
+                    decision
+                }
+            } catch (_: java.io.IOException) { RestartStep.ReRead }
+            catch (_: ClassCastException) { RestartStep.ReRead }
+            when (step) {
+                RestartStep.AwaitFreshApproval -> return
+                RestartStep.Purge -> {
+                    val saved = try { owner.purgePass() } catch (_: java.io.IOException) { false }
+                    if (!saved) delay(persistenceRetryDelayMillis)
+                }
+                RestartStep.ReRead -> awaitRestartRetry()
+                is RestartStep.Blocked, is RestartStep.IdentityFirst,
+                is RestartStep.IdentityWithLegacyRecovery -> delay(persistenceRetryDelayMillis)
+                else -> Unit
+            }
+        }
+    }
+
+    internal suspend fun permitsInitialIdentity(uid: String?): Boolean = mutex.withLock {
+        val owner = restart ?: return@withLock true
+        val record = try { store.load() } catch (_: ClassCastException) { return@withLock false }
+        val identity = when {
+            uid == null -> RestartIdentity.NO_UID
+            uid != record.ownerUid -> RestartIdentity.UID_CHANGED
+            else -> RestartIdentity.SAME_UID
+        }
+        when (val step = owner.step(identity, probeEpoch, liveFence()?.authGeneration, inFlightQueries.isEmpty() && lossCandidates.isEmpty(), decisionGeneration)) {
+            is RestartStep.IdentityFirst -> step.identity != RestartIdentity.DELETION_PENDING
+            is RestartStep.IdentityWithLegacyRecovery -> true
+            is RestartStep.Blocked, RestartStep.ReRead -> false
+            else -> true
+        }
+    }
+
 }
 
 /**

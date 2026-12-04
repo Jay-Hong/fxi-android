@@ -1,5 +1,7 @@
 package com.jay.fxi.data.entitlements.control
 
+import com.jay.fxi.data.entitlements.settleFixtureOccurrences
+
 import androidx.datastore.preferences.core.Preferences
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore
 import com.jay.fxi.data.entitlements.PurgeScope
@@ -163,7 +165,7 @@ class MutationsRecoverySuccessorEndToEndContractTest {
         val before = controlTestTimeout("load") { epochs.load() }
         val capability = before.pendingPurges.filter { PurgeScope.CAPABILITY in it.scopes }
         assertTrue("fixture: a pending CAPABILITY purge to settle, got ${before.pendingPurges}", capability.isNotEmpty())
-        val settled = controlTestTimeout("complete purges") { epochs.completePurges(capability) }
+        val settled = controlTestTimeout("complete purges") { settleFixtureOccurrences(epochs) { PurgeScope.CAPABILITY in it } }
         assertTrue("fixture: settled", settled.pendingPurges.none { it in capability })
         val rotated = controlTestTimeout("rotate") { epochs.beginRotation(rotateUser = false, rotateKrx = true) }
         assertTrue("fixture: KRX rotated", rotated.krxCapabilityEpoch != settled.krxCapabilityEpoch)

@@ -528,7 +528,7 @@ class PostS6ApprovedDeltaContractTest {
     private fun unitsWithN1(changedN1: JsonObject) = withUnits(unit(0), unit(1), unit(2), changedN1)
 
     @Test fun E11_theN1CoreExceptionValidates_andItsKrxLinesAreTheReviewedOnes() {
-        val separatelyCheckedUnits = setOf("S10-5", "S10-6", "P3i-3", "P3i-6a")
+        val separatelyCheckedUnits = setOf("S10-5", "S10-6", "P3i-3", "P3i-6a", "P3i-6b")
         assertEquals("the exceptions in unit order: S7-E5c continues the service and first changes the activity, S8-6 continues both",
             listOf("S7-c" to owner, "S7-N1" to messaging, "S7-E5a2" to transport, "S7-E5c" to messaging, "S7-E5c" to activity,
                 "S8-6" to messaging, "S8-6" to activity, "S9-5" to messaging, "S9-5" to activity,
@@ -5273,7 +5273,9 @@ class PostS6ApprovedDeltaContractTest {
             p3i3Registry, p3i3RegistryHash, p3i3KrxPins.getValue(p3i3Registry))
         assertEquals(added, PostS6ApprovedDelta.ADDED_EXCEPTIONS.single { it.unitId == "P3i-3" })
         assertEquals(before.lastAddedKrx + (p3i3Registry to added), ledger.lastAddedKrx)
-        assertEquals(ledger.lastAddedKrx.values.toSet(), PostS6ApprovedDelta.ADDED_EXCEPTIONS.filter { it.krxLinesSha256 != null }.toSet())
+        // P3i-6b pins further additions; its own section counts every unit's.
+        assertEquals(ledger.lastAddedKrx.values.toSet(),
+            PostS6ApprovedDelta.ADDED_EXCEPTIONS.filter { it.krxLinesSha256 != null && it.unitId != "P3i-6b" }.toSet())
 
         val core = PostS6ApprovedDelta.CORE_EXCEPTIONS.filter { it.unitId == "P3i-3" }
         assertEquals(p3i3Changed.keys.sorted(), core.map { it.path }.sorted())
@@ -5897,7 +5899,7 @@ class PostS6ApprovedDeltaContractTest {
 
     private val pinP3i5b = "48c4b50f5316faf89890480bf49e8f97a864bde95871afb0c1e820b0bae0dfe0"
     private val rawP3i5b by lazy {
-        (PostS6ApprovedDelta.raw().toString(Charsets.UTF_8).substringBeforeLast(",\n    {\n      \"id\": \"P3i-6a\"") + "\n  ]\n}\n")
+        (rawP3i6a.toString(Charsets.UTF_8).substringBeforeLast(",\n    {\n      \"id\": \"P3i-6a\"") + "\n  ]\n}\n")
             .toByteArray().also { assertEquals(pinP3i5b, PostS6ApprovedDelta.sha(it)) }
     }
     private val jsonP3i5b by lazy { Json.parseToJsonElement(rawP3i5b.toString(Charsets.UTF_8)).jsonObject }
@@ -5909,7 +5911,7 @@ class PostS6ApprovedDeltaContractTest {
 
     /** Reconstruct P3i-5b from the checkout: drop the settlement runner and restore the engine's dormancy paragraph at cb49c643. */
     private val sourcesP3i5b by lazy {
-        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        val files = sourcesP3i6a.toMutableMap()
         assertEquals(p3i6aRunnerHash, PostS6ApprovedDelta.sha(checkNotNull(files.remove(p3i6aRunner))))
         val link = p3i6aChanged.getValue(p3i1Engine)
         val bytes = files.getValue(p3i1Engine)
@@ -5926,13 +5928,13 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I6A_F01_exactManifestLedgerAndSources() {
-        val raw = PostS6ApprovedDelta.raw()
-        val latest = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).jsonObject
+        val raw = rawP3i6a
+        val latest = jsonP3i6a
         assertEquals(jsonP3i5b.with("units", JsonArray(jsonP3i5b.getValue("units").jsonArray + expectedP3i6a)), latest)
-        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(raw))
+        assertEquals(pinP3i6a, PostS6ApprovedDelta.sha(raw))
 
         val before = ledgerP3i5b
-        val ledger = PostS6ApprovedDelta.ledger()
+        val ledger = ledgerP3i6a
         val from = p3i6aChanged.mapValues { it.value.str("from") }
         val finalHashes = p3i6aChanged.mapValues { it.value.str("to") } + (p3i6aRunner to p3i6aRunnerHash)
         assertFalse("P3I6A premise: a new path", p3i6aRunner in before.final)
@@ -5960,7 +5962,7 @@ class PostS6ApprovedDeltaContractTest {
                 finalHashes.getValue(p3i1Engine), p3i6aEngineKrx),
             listOf(core.sourceParent, core.approvalRecordSha256, core.path, core.from, core.to, core.krxLinesSha256))
 
-        val actual = PostS6ApprovedDelta.actualSources()
+        val actual = sourcesP3i6a
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
         assertFalse(p3i6aRunner in sourcesP3i5b)
         assertEquals(actual.keys - p3i6aRunner, sourcesP3i5b.keys)
@@ -5982,8 +5984,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I6A_F02_pinFailsFirstForEveryChangedTail() {
-        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
-        val pin = PostS6ApprovedDelta.APPROVED_SHA256
+        val text = rawP3i6a.toString(Charsets.UTF_8)
+        val pin = pinP3i6a
         assertEquals(emptyList<String>(), errorsRaw(text, pin))
         val start = text.lastIndexOf("\"id\": \"P3i-6a\"")
         assertTrue(start >= 0)
@@ -5999,7 +6001,7 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I6A_F03_withoutTheFilePinEachFieldStillBindsBothExceptions() {
-        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        val text = rawP3i6a.toString(Charsets.UTF_8)
         assertEquals(emptyList<String>(), errorsRaw(text))
         val start = text.lastIndexOf("\"id\": \"P3i-6a\"")
         assertTrue(start >= 0)
@@ -6040,8 +6042,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I6A_F04_contaminatedSourcesAreRejectedAndStayVisible() {
-        val actual = PostS6ApprovedDelta.actualSources()
-        val ledger = PostS6ApprovedDelta.ledger()
+        val actual = sourcesP3i6a
+        val ledger = ledgerP3i6a
         assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
         for ((path, lineError) in mapOf(p3i6aRunner to "krx-reference", p3i1Engine to "core-krx-lines")) {
             val bytes = actual.getValue(path) + "\nprivate const val P3I6A_PROBE = \"krx\"\n".toByteArray()
@@ -6053,8 +6055,8 @@ class PostS6ApprovedDeltaContractTest {
     }
 
     @Test fun P3I6A_F05_theEnginePinnedLinesFollowTheCoreException() {
-        val ledger = PostS6ApprovedDelta.ledger()
-        val actual = PostS6ApprovedDelta.actualSources()
+        val ledger = ledgerP3i6a
+        val actual = sourcesP3i6a
         val engine = actual.getValue(p3i1Engine).toString(Charsets.UTF_8)
         fun errors(text: String) = PostS6ApprovedDelta.actualErrors(ledger, actual + (p3i1Engine to text.toByteArray()))
         val key = "\"krx_capability_epoch\""
@@ -6087,5 +6089,526 @@ class PostS6ApprovedDeltaContractTest {
             mapOf(p3i6aRunner to ledger.lastFrom.getValue(p3i1Engine)))
         assertEquals("P3I6A: the exact pair does not carry the core pin to another path", listOf("krx-reference $p3i6aRunner"),
             PostS6ApprovedDelta.actualErrors(otherPath, mapOf(p3i6aRunner to actual.getValue(p3i1Engine))))
+    }
+    // P3i-6b wires the settlement into production (S6 scope decision R4c/S10/p3i/decision_p3i6b_s6_scope.r4.md).
+    // 36 changes touch forbidden S6 surfaces: one exact core exception each, with its comment-free KRX lines pinned; 14 of
+    // them change those lines. 24 changes lie outside the forbidden scope and start from reviewed KRX-free bytes. 7
+    // additions lie under a forbidden prefix: one exact path exception each, 5 of them with pinned KRX lines. 4 additions
+    // lie outside it.
+    private class P3i6bCore(val path: String, val from: String, val to: String, val krx: String)
+    private val p3i6bCores = listOf(
+        P3i6bCore(base + "data/entitlements/AccessEpochStore.kt",
+            "99b30f7f09d2ea48eab90bb0db89acd0039d69b2007938fd91f286af37d13caa",
+            "5e673896f90e53846318fd6aafbdb27e99729adc51fe72ad6e344f1942f9d9cc",
+            "2f15f82b021312951ffc56c16d9ad69b99488c7df60dade68579b90e7a1ec45e"),
+        P3i6bCore(base + "data/entitlements/AccountDeletionCoordinator.kt",
+            "f6b13a0032d91006e93d066b66632f4ecf566b160c46cae469208b66cc0ec403",
+            "9f5c80a065e9946b747b30c8c78c8b491e860246231f644719ce1e448cec982d",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        P3i6bCore(base + "data/entitlements/AuthAccessBinder.kt",
+            "c1c29faf3b21825dedc3eb501c3ec10749a9a31126797c49d6be77ce7c7f899d",
+            "a05425c45e3f47bde66d204d700df8878c35dbb41fa8c0aed99d7da93958f72c",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        P3i6bCore(base + "data/entitlements/DataStoreAccessEpochStore.kt",
+            "e351c4da9442753aab7f4f22213e547a70277240898b2d6edb29d8d67c910db9",
+            "52fcc81f7a70660794e349075c43769f224ad392dade607bc5bfcf0a6323c51b",
+            "213340a8faf61f1cf4507ac00fdf9013c4a6c103b2128058d3ee30675ffb698a"),
+        P3i6bCore(base + "data/entitlements/DeletionAuthorizationSource.kt",
+            "d8d8e6d6bc42088098759f2e13a6a35286980a49fcaf1b3f4acae33d9effb71f",
+            "9d472a345f2cd6e4e0ce686f7888cf2bccb90bc167fb00c1da039ac65978fea5",
+            "7cc7d402fe1d1241d586cce0d7d9d8428276e2a6d7d25416e10436799b5282ff"),
+        P3i6bCore(base + "data/entitlements/PremiumAccessCoordinator.kt",
+            "a71ec0ba6e7434b8329d117ba925aa966dea58ed250090e59c42c2547d2f4934",
+            "0adbb20e77991b7ac2320ec4d70c71ce6e3187c35a50c813d3b2e44d56225cc5",
+            "0a4a00eb92147d5229c916e0220191a6b6c3bbfd8e260f0b20a0e484cadf8052"),
+        P3i6bCore(base + "data/entitlements/control/ControlLifecycle.kt",
+            "453f62c7572e7232044614fc72b771f4e424856f4b8c0136cb5eac294a4bced8",
+            "d0d72c4573702465b309ea1cfd46ec5464966f302dddae6ea5b0629cc55c000b",
+            "23c7cc104f6a47273f44f3300126c5d8fbbe4e80f931fe6b38034655bf98ba61"),
+        P3i6bCore(base + "data/entitlements/control/ControlRecordStore.kt",
+            "03166d5003b55821969d9dc83c33d9131b3af8468c6c4549da06daebc520d995",
+            "72f0750d627f44ef1015c9bf408a6966be67888f687e74fa173dce3f37f16621",
+            "4f2d9e82f098e766009f3b7886a07b03d6efedf84b855614f4bd21e9a4a153e6"),
+        P3i6bCore(base + "data/entitlements/control/ControlRestartModel.kt",
+            "4f34b1633239f49b1e4d1a737e586ad135d2af275946a7171bf78c6cd3cd5658",
+            "a8e05797cb9181ef85e64ef44b9b46000ca28b8e24d066ebf3cfd9ec7d8f45d4",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        P3i6bCore(base + "data/entitlements/control/ControlRestartRunner.kt",
+            "a4f8ebf11b07a6976a34f02971c64ddda9d09933413a16c1aedbbe15ab2a051c",
+            "ed9ae7fd5acaf4ce050e0d61b34cc565cf7c9a3736266d516a0dc559e3218653",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        P3i6bCore(base + "data/entitlements/control/CurrentNullSettlementTransition.kt",
+            "097b2001c956e7cd76521a0d852ab6e0d584daff4e7207dc695209e8923625b8",
+            "d7cd3e5025054cb539d64cadba254ffc2a2f7cabdbccf0fda01501f1a4c05e76",
+            "0c392a418ac1da8a4dd698cf8628816d28db0fe1be94392b741272ecdf90cfd3"),
+        P3i6bCore(base + "data/entitlements/control/NamespaceSettlementTransition.kt",
+            "4d91b38b71684a986c2d6f4968a9dcf952978cd8c67998897767a8f5d6ab8687",
+            "ef6a85219ebd078cd4a1045125d46ba58bc4545c792fefc67f0ae793680b72dd",
+            "a6a17cd9ffceee81e928105aff5cd6af2b4bff78b3173c4c7b9b379f46177aca"),
+        P3i6bCore(base + "data/entitlements/control/RecoverHoldTransition.kt",
+            "4de546bdcc99662e9e94462dc6d640cebb4a0719532746ef3c7ff75c93d657be",
+            "b4f75868e2ee972d61b8a8267de438aed0d085bc44acca34843b30bb2231ee6c",
+            "18c1be13f18837461cc3e05b3b90d95180e0b5a18c98005ae096b16e6346dc76"),
+        P3i6bCore(base + "data/entitlements/control/RecoverIntentTransition.kt",
+            "d79c51294b90c4e3103d0d399976c57b2c4094d65f9b6c3beea57cc65f3c8ae4",
+            "5ed4205b200c595b0a7a75c7093316bc3058f245229fef106f150336eac429e1",
+            "ee4b72088114ef9644d0f76b69961b763cc0a368f5971ee8ee13254cf551060d"),
+        P3i6bCore(base + "data/entitlements/control/RecoverSchemaAbsentLegacy.kt",
+            "6193459fbffff344f221f3f3fad94ad4dcdaa8130dd2bea2d62de9d073dd2388",
+            "9796f120c72d63cb518e655e9968a460243bacfddbcaa7e2028d9ada6b7ba0be",
+            "d5d8d525e0543a8e0f8b86c734a76fad2e7bab1fa3f1b0e34c3d48305016e866"),
+        P3i6bCore(base + "data/entitlements/control/RetiredNamespaceSettlementTransition.kt",
+            "9234e8c5fc9f9993d137ca6e7b5cb97c1104dfec40414881162c9874e6a007c8",
+            "5f990c48cb02c55c1342d10ba0d0ce9c06776b2f5640916cdd783b4697a41a55",
+            "96bf657628a0503e396160e50f532bda53a762dede46f45d5ba88eedd5310200"),
+        P3i6bCore(base + "data/entitlements/control/RetiredNullSettlementTransition.kt",
+            "afe9d48f748de1f79d374234aaeb5444feedcd568e8b38464a9be1324c1cc386",
+            "20a59335b6aa2d1180bd384a92a91e114d625135b5a52163b62ab580878ae93d",
+            "79f0aaeca4272d74ba281fe17f4dcb028a29ff98d6a26965bb8e4a9f4a73fea1"),
+        P3i6bCore(base + "data/entitlements/purge/PurgeControlSnapshotReader.kt",
+            "36dba039b6780f246cf4f17cf8cdbb0437513a5025abd37ae2e45187d040f5ba",
+            "e36367a29031313438c18a37cb704dfd030fc0d15cb8c70a3aff76cd1b12e41b",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        P3i6bCore(base + "data/entitlements/purge/PurgeJournalCodec.kt",
+            "9194f2f81d2431f689e7a026071e2604cfdfbdcf8b24097fd542d7aaf88ff711",
+            "97adf21694caa0a3c39b32bfb99cdf9117241edbea53f47624540149ac3530fb",
+            "076ad79f2692b0f430ecadc62518b6da3b81bcdf75efb6e494946718ead1022c"),
+        P3i6bCore(base + "data/entitlements/purge/PurgeSettlementEngine.kt",
+            "4e9bcf1d067deab9eec7d6c299be15a4ce9cb42aea48ccee711ec31179787ad0",
+            "13b74340af9e33a2dabb403e0b4b73061ecda16f7a93701e437fb9f76a17e592",
+            "859add1ccdc1ba6b4cbd221b60a4dce14c379a310e84a3554d2b4628d4f6fcea"),
+        P3i6bCore(base + "data/graph/GraphRecorder.kt",
+            "1bb584fbbc938c41643832a869d005e8e0c9f4f308e962d48d9e6bdb05e428bc",
+            "fd9e7f0544f2747219c5188798c3083e2a7e0625f941f2201f4214c9075a5580",
+            "0d94ed1d788474fb7db9bbb0631458c74407f070bb6efba806c022f922f26e3e"),
+        P3i6bCore(base + "data/graph/GraphRecorderTopicSink.kt",
+            "64d41199863e7dc9a3f93f63f8b6e5ffc834797a291110db8055abc3723ad46d",
+            "b7d602896c7486e79cd8c7be0a9080399f9377e54ec0b43c06ae34db56318ba2",
+            "e3b85e89f7a1111929eeac2e60eade2db50625d17f5087bbf307db6668fd41a1"),
+        P3i6bCore(base + "data/graph/GraphSeriesSelectionSession.kt",
+            "75e770fedc161fc6eb554be8a06b74cb13f87126e8c493b8b087157c5cf03161",
+            "5b5513298fe75e3514f40cf51e31a9c316348cf711f376c2fef622fe948cf5d8",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        P3i6bCore(base + "data/graph/GraphV2DiskStore.kt",
+            "1c5972f7d0652c98ad2d6d303bd747dfc8fb34a704fe82d947b76aa176861a94",
+            "5455e33f275ad2a6202730167d9a1f0283b5431cab8b7c641292725c265300a0",
+            "16c9da79d5d200d5f2367bd942cb33422692b88aaa2e31dd5a5f3a409338e7e6"),
+        P3i6bCore(base + "data/graph/GraphV2RequestCoordinator.kt",
+            "fe78ef8c7256134cabf971537c5a3cca9eae0fa5b56e1cefecc2471c72be31e9",
+            "c2e8ebfac476213f60402a5cebc78e235ee7df3ca0778b5dbbc3f8e6aefb21ee",
+            "7cbd662553dc7cf795a9973385f1f07acfd532f20afd86830646c16e70299edb"),
+        P3i6bCore(base + "data/graph/KrxGraphMemoryPurge.kt",
+            "fa27bedb89675c972eb58fd8a3e0fc4d354f737e8d4b230c3f3ded59f7dd30f3",
+            "867ac6590bdc4c25c663573b8750b5a35836d6aa4384b8e4c779c2e0d8415659",
+            "58cf7a1cd4a76faca4d6635bb42612472a5d51bb50cd2e2d977a51703202863b"),
+        P3i6bCore(base + "data/graph/ProcessGraphBuilder.kt",
+            "2b5391786f22f0d9ab7c77c2959b6654acd80e425296dfcdc1d4914ebbd63b69",
+            "bdabcc24a3b8212c87df1e2ba41f0bf510fd9a18ec9050d187c0f3600401df20",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        P3i6bCore(base + "data/local/TopicLastKnownStore.kt",
+            "15fb04e2f573f3525c5e8368c40d01231acc7a6fa9d3cd29f81e0b33fda7f61f",
+            "dbba24fff35877443d85f32d22e37d3ff0ebcc95fdcd15046e56362ed48e2dd6",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        P3i6bCore(base + "data/remote/TopicFocusProvider.kt",
+            "a31bb3c78061a9ee7a40ad12a4d217c5c6061f3053de860f3935bfada911ef0b",
+            "54326b353068e22957479ac220f16487ea34e68403651eb196ebb6bb8fac642c",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        P3i6bCore(base + "data/remote/TopicGraphLossLedger.kt",
+            "00e3ddc6688c4ba30f3a1487bb387eb9c8b3a26b9a9ee9d2565159a5825b77db",
+            "f8e6a7d712377857fcc37d1ce49592c6584e2163ef2e4b6dd5efefd39572d4f0",
+            "29a1759417e3aba83848901c9390c0591826a7c5b49a99b48ff46b10c1490eb8"),
+        P3i6bCore(base + "data/remote/TopicRuntime.kt",
+            "9868dd2899829d33ef748b83f9e4f3a9eedc4772610be5f935c08a559d715fcc",
+            "740673ecef1046dfdf82f5b1b7bf800b76c01ca2a4be4b6201236e3d86da9863",
+            "02691d175f058f252fe15f7b3d480d75384d64a932b6613fd96c1335c2e8701d"),
+        P3i6bCore(base + "data/remote/TopicRuntimeOwner.kt",
+            "6d59050226db832f59653c97cf53898c3721fccd54681b20dffacb10d0a55277",
+            "87b4030ec0d5cebe051b678b3aa80b0dc6a82be97bbd265634fed3330ce92c9d",
+            "234ddcf3be22830a470b42544091ab75bed096e27e420f9dee5158bc1f307260"),
+        P3i6bCore(base + "data/remote/TopicSessionCoordinator.kt",
+            "aacc1f52e4d42b8912f4348465f713657ea70c070fb377d8ea06b2768e5a989a",
+            "8bd20b9fbba46c61f595d9ead83a4253f7dd4ed1bcb843b5b50f41e69bdd572a",
+            "733d7f18a8ab5b98d2c8d4571c319a57ce20e482b130148892f83f1eccdb0500"),
+        P3i6bCore(base + "di/EntitlementsModule.kt",
+            "9537ca1da7ccb3baf965a9eedc9344c742ca8f49a61a1a20cf3da35588475086",
+            "b55a39608f33c923b1112653a22bc8908685df8a92b7bc466917a8bae2d25db9",
+            "5f4c513bf47f5f3d8275f977cacf867009fd00d2dddd8ccb64411734c13aaa62"),
+        P3i6bCore(base + "ui/premium/graph/GraphV2ScreenStateHolder.kt",
+            "dbe6b0279924e9116924ea1bbc0e63604db863ccc1d8ec79c5cbfeba4a4fdc02",
+            "9ea384bbd12059e5550ef1be1957e417b4ed41c2055db47e9d1540db47237dc2",
+            "bcb9b80cb17402ca6336edb2a5fc13c230378b17b5ed99e237e3004c7f7b024d"),
+        P3i6bCore(base + "ui/viewmodel/AlertViewModel.kt",
+            "a1442a693dbccf8a087946ff9a212e90ed84dd412d850c592608711fedac4c83",
+            "df235779cba4b6ab2d3870d107e42482a81bf477c838fb359665c95d93e6ac22",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"))
+    private val p3i6bReviewed get() = mapOf(
+        base + "data/local/AppGraphCacheCutover.kt" to changedEntry(
+            "96ebf0196863ace66910288433e568bf75007bad70cd1e64cce5d2871c278c89",
+            "f3351d2e84aad20f510c39f3a7fe2c472859124882e12efc047a1e07fce725e5"),
+        base + "data/local/BackupableUserIntentStore.kt" to changedEntry(
+            "58745555b764413ab9f1f09329522189764fc251be527df488ffc72920c42fe7",
+            "f64c9ec886048bb6ee968861a0d03d6a008f5a3f5e097f1cab76bebb4c365b2a"),
+        base + "data/local/CutoverSettlement.kt" to changedEntry(
+            "2add4ed40d37e0fb72775e67e2a6ed134d23a6995e8611ed550dd632540ed13f",
+            "0832f9e65dac578dbcdcafc0a534a468a47617797a62cc1e6e2d9597207697b1"),
+        base + "data/local/FreeTabStore.kt" to changedEntry(
+            "213f424b1fca8f3358b4e3adc80e3aa978fe50d3eb9b02e00d064e1c3c63e851",
+            "f51b273e47d8db0b0a6ffe06568fcd684f0cff29a7e565c45acc91169a92026c"),
+        base + "data/local/FreeVisibleSeriesStore.kt" to changedEntry(
+            "b85b4b509606bb7d5f4cdf257dc805e97fd7ddc5e44e4496d4091fc304fd7d66",
+            "b7aaa6823a3e487c1875001135619ff35faed11957962fb04c6dcc30bab6ace5"),
+        base + "data/local/GraphCacheCutover.kt" to changedEntry(
+            "b5b133eb93784ada9a4c6ded31ed96c8d432ead50866cf85da94ca9acb7fd3ed",
+            "2ef5d65609a3221370158a7c21ac55a43d213613a35ee02577a8f11494e4898a"),
+        base + "data/local/GraphCacheMigration.kt" to changedEntry(
+            "35e9424af960b6a9f61c1bcc519573bdb6e5ce0e03f249e8d2451397749fe2cf",
+            "d0ea99bbf98e88e32b052140abb2eb84d8e315c9ff43130b444a1cc1d39f2f60"),
+        base + "data/local/LastBankSelectionMigration.kt" to changedEntry(
+            "a63aa30e498729f2fbc5062fd2f8d1b66a4511c76af5eb4ca997cc1909d6af88",
+            "69a6cff25e2a59dfd876487c9fcbcee4c10310515a936525e05fecdb273b3def"),
+        base + "data/local/LastSelectedBankMemory.kt" to changedEntry(
+            "b5dd999b5500e206ad6e1d3f639c5946043fd4bca11ffce5701594b5173a34f2",
+            "3c15a5e1024842e1f3db8baac88ff0ccc12736ca868f20e3c392b2299fc942ee"),
+        base + "data/local/LastSelectedSourceMemory.kt" to changedEntry(
+            "1162b4659959380c8ad42c451c0013746f54e9f6da77e2dfedbf3fc799815618",
+            "78cd5caed4cc3291fa54e482bd8ca1fc7324fd31666b4e0c97204055a0d34d90"),
+        base + "data/local/RatesCacheCutover.kt" to changedEntry(
+            "933e8fac4225325ee643829d981215d5b6cb2b74f3dfeaba82e08bb52fb82bc5",
+            "85f97675195d250d56722dbd6f927ec95f27e336c2ea597a3f013278e721c335"),
+        base + "data/local/RatesCacheMigration.kt" to changedEntry(
+            "534ad86ef6239b92500b3feb3b02a6f40004bc5b2d25a41fe1b91e9e4ef37c15",
+            "7ab258534309aba2a1cb18ca8c1c441b71afd3c697218b8a2f9579a15141e721"),
+        base + "data/local/RetiredStores.kt" to changedEntry(
+            "ff2a71eb73eb2d077011a19519cbfe6d10792ca85acb2e0d439637afef1fabf1",
+            "cd9279170490297d861ac4dd2bb5b3ab9e09b3ab25fbb9bb3f11c26d9d351768"),
+        base + "data/local/RetiredStoresPurgeAdapter.kt" to changedEntry(
+            "98cc89bbbd5461e41ddb759e12b51d6183605a96d4a23cfa0e5befea3e34dbf0",
+            "e29788c417ac983fdcde2637091cf461d17030dc62e9730014aa67fae3dda3b0"),
+        base + "data/local/UserIntentDataStore.kt" to changedEntry(
+            "62ac2ff61a956667ff0f30b35220879373e6ac6de281bafd124208a9a36e49d0",
+            "b8a47c8a990284ed19560e648cd82d45445c092eaca24153ecb792024d6650ff"),
+        base + "service/PushIntentReconciler.kt" to changedEntry(
+            "a53e5a2887f76941e856fd29aed965442370217246e1a85bf986cf127bed7c55",
+            "2c100ee38107aa6a6ffefca6b4e113b99b2d8d8e8bce92b71dadcd35ff7a3ee1"),
+        base + "service/PushNotificationManager.kt" to changedEntry(
+            "1d8281c7c964a0763a48a0c43ea0a8d6fd2efed997cb4dc3f150275b74ae1c1c",
+            "81a3dfba10b304c2254ecaaef601a81cb389fc636e3f7bb0f7e2a37ccd4c26ae"),
+        base + "service/PushPrefsPurgeAdapter.kt" to changedEntry(
+            "9e157043f659fab43dcb319cf7913a5da7a76d80e13140d93b112f571fc8c52e",
+            "91665a4fb0cc69f82216559788454143ba48af494c13faf6444d5fc855efbaa1"),
+        base + "service/PushRegistrationCoordinator.kt" to changedEntry(
+            "b4bb09e8fef53920cb52c16a2776cc100855ad5fe9516f475a38ef79ce259d4e",
+            "13a3f06d23c41e2e2c70f0c0f1e1ac5d33b6d92dc12a7929c8fe22fa8b1496cd"),
+        base + "ui/free/FreeSnapshotViewModel.kt" to changedEntry(
+            "606e9609a6590e7dffa0363c7d4a17a52bb56a53766d0bb87eb55a849798e15a",
+            "7464569f35eb2f4b7d1066651e8224084fae1711fe3f22a89edd82901b3ddc88"),
+        base + "ui/premium/PremiumTopicConsumer.kt" to changedEntry(
+            "7fb88070921dc6b8530d39510e8e553b60e30098ddb1404abfa1801c27c1ee16",
+            "5c23277a9c093ecfb5edfe7ee7964e7d7a460ba7c4e5af2f76150fe515f3a9fa"),
+        base + "ui/premium/graph/GraphRuntimeRetirementPort.kt" to changedEntry(
+            "611ce92838167706902c5a6ef89d673ed79a1040146cc96ec442fa8d210c65cd",
+            "bebfabc5a33fc0e2e367237ef5159c1d86df29b5be73750ed3154cea897d0c7f"),
+        base + "ui/premium/graph/GraphScreenHost.kt" to changedEntry(
+            "5c38278473f6f3c2ab26ee91970f216b5f5f5e085a12f1a800ada59f9321ddd4",
+            "a11bb134441ac3b96fcc14e63bb57d7f07050d2f13ca530b2df1a46324ece8f8"),
+        base + "ui/settings/SettingsViewModel.kt" to changedEntry(
+            "ab0c6778fc65624c912151059f7a1a730ff77e9e0e58a24870af62449a575894",
+            "57fce7ebb45f9c256bb57d85317ce0324217747ad25ccedb4cbd1130c311ce84"))
+    /** Added under a forbidden prefix: the file's hash and its pinned KRX lines, null when it names no KRX outside comments. */
+    private val p3i6bAddedExcepted = mapOf<String, Pair<String, String?>>(
+        base + "data/entitlements/AccessRestartCoordinator.kt" to ("febd1314e69b086d5ff6402ee12f3f2c617f8c5b5990b9b270015eb39903b5f8" to
+            "e9edbe66e8ce4fcb5e43cfee5e1490bbd9c86624cdc443f8c1e8943782b9170e"),
+        base + "data/entitlements/DeletionSettlementOwner.kt" to ("c9f20ae06370f7f163c53cb3cdfaf95e711d45e8cb10cbb50865beed888c0428" to
+            "3772be9ab977e8660ac08b120e0638770dfa71d033dd4a53c8a030f2c89c689c"),
+        base + "data/entitlements/purge/DerivedHereSettlementKeepPort.kt" to ("84a0111187d54e4d73e436df22823a9b4e890c9eab890961ca79216b39d2b864" to
+            "769b5b04de341e0549f155a8b2c99efa6df9f97fa6e903b63998c4b7bc65b7c9"),
+        base + "data/entitlements/purge/KnownRowKeepSettlement.kt" to ("a2ad79174866d40a0d379d395f64c5ff3babe1f78b9fbd446bd23622962e49d9" to
+            "7b6e269a107746727bdcb831829f4aa246e79f718c4db954e391717572f956c4"),
+        base + "data/entitlements/purge/SettlementAxisExecutor.kt" to ("b43ea13b9dd35f4e3e7f9843aae030c2d995e1102703206616ba0ea419a3caa6" to
+            "6759275cfba227a866cad8b3b4c8d844e1970b825d0d5c93f21508d85291cfff"),
+        base + "data/entitlements/purge/SettlementPassHold.kt" to ("07e60e36b14827b26704290b7c79cadba0dd9ac75489eaeb3b04e018c88fffe0" to
+            null),
+        base + "di/SettlementModule.kt" to ("8cbbeaf8c5c32d085adfb8e47af8ba213852b239277a3549b0c856cb8ce38764" to
+            null))
+    private val p3i6bAddedPlain = mapOf(
+        base + "data/local/ConfirmedDeletionCutover.kt" to
+            "34d03ed42054710d70e5ea6761c26ff7fa155919019d30d423898386fe3ec164",
+        base + "data/local/CutoverRetrySignal.kt" to
+            "b557ba59165cb342d48d8dbbc092d26aeb14dc07afd7f5e87ed3995ccbb84ebc",
+        base + "data/local/PurgeWriterLifetime.kt" to
+            "4c683bde3fc2d886f63cd9ca641a89ea9a6aea4842c8a49ce71d6412a462d1c0",
+        base + "service/PushPrefsStorage.kt" to
+            "5f16cdfb72d16859729eb78b591522e9690c08a2bcace7acd401f88fef53c703")
+    /** The core paths whose comment-free KRX lines differ from their parent's. */
+    private val p3i6bKrxLinesChanged = setOf(
+        base + "data/entitlements/AccessEpochStore.kt",
+        base + "data/entitlements/DataStoreAccessEpochStore.kt",
+        base + "data/entitlements/DeletionAuthorizationSource.kt",
+        base + "data/entitlements/PremiumAccessCoordinator.kt",
+        base + "data/entitlements/control/RecoverHoldTransition.kt",
+        base + "data/entitlements/purge/PurgeSettlementEngine.kt",
+        base + "data/graph/GraphRecorder.kt",
+        base + "data/graph/GraphRecorderTopicSink.kt",
+        base + "data/graph/GraphV2DiskStore.kt",
+        base + "data/graph/GraphV2RequestCoordinator.kt",
+        base + "data/graph/KrxGraphMemoryPurge.kt",
+        base + "data/remote/TopicGraphLossLedger.kt",
+        base + "data/remote/TopicSessionCoordinator.kt",
+        base + "di/EntitlementsModule.kt")
+    private val p3i6bChanged get() = p3i6bCores.associate { it.path to changedEntry(it.from, it.to) } + p3i6bReviewed
+    private val p3i6bAdded get() = p3i6bAddedExcepted.mapValues { it.value.first } + p3i6bAddedPlain
+    private val p3i6bExcepted get() = p3i6bCores.map { it.path } + p3i6bAddedExcepted.keys
+    private val expectedP3i6b get() = JsonObject(mapOf(
+        "id" to JsonPrimitive("P3i-6b"),
+        "source_parent" to JsonPrimitive(PostS6ApprovedDelta.P3I6B_PARENT),
+        "approval_record_sha256" to JsonPrimitive(PostS6ApprovedDelta.P3I6B_DECISION),
+        "changed" to JsonObject(p3i6bChanged),
+        "added" to JsonObject(p3i6bAdded.mapValues { JsonPrimitive(it.value) })))
+
+    private val pinP3i6a = "c0128db17d38b615c762ffeee02031e2478e69021c0f417dd598f3e8c41607d3"
+    private val rawP3i6a by lazy {
+        (PostS6ApprovedDelta.raw().toString(Charsets.UTF_8).substringBeforeLast(",\n    {\n      \"id\": \"P3i-6b\"") + "\n  ]\n}\n")
+            .toByteArray().also { assertEquals(pinP3i6a, PostS6ApprovedDelta.sha(it)) }
+    }
+    private val jsonP3i6a by lazy { Json.parseToJsonElement(rawP3i6a.toString(Charsets.UTF_8)).jsonObject }
+    private val ledgerP3i6a by lazy {
+        val (found, ledger) = PostS6ApprovedDelta.parse(rawP3i6a, inventory, s64b, pinP3i6a)
+        assertEquals(emptyList<String>(), found)
+        checkNotNull(ledger)
+    }
+
+    /**
+     * `krx/post_s6/p3i6b_parent_lines.json`: for each path this unit changed, the line ranges that differ from its parent and the
+     * lines they held there, last range first (zero-based, half-open ranges of the current UTF-8 source lines). The restored bytes
+     * are checked against the unit's `from`, so the resource vouches for nothing by itself.
+     */
+    private val p3i6bParentLines by lazy {
+        val stream = checkNotNull(javaClass.getResourceAsStream("/krx/post_s6/p3i6b_parent_lines.json")) { "premise: the parent lines exist" }
+        val json = stream.use { Json.parseToJsonElement(it.readBytes().toString(Charsets.UTF_8)).jsonObject }
+        assertEquals(setOf("schema", "parent", "files"), json.keys)
+        assertEquals(JsonPrimitive(1), json["schema"])
+        assertEquals(PostS6ApprovedDelta.P3I6B_PARENT, json.str("parent"))
+        json.getValue("files").jsonObject.mapValues { (_, edits) ->
+            edits.jsonArray.map { edit ->
+                val (start, end, lines) = edit.jsonArray
+                Triple(start.jsonPrimitive.content.toInt(), end.jsonPrimitive.content.toInt(), lines.jsonArray.map { it.jsonPrimitive.content })
+            }
+        }
+    }
+
+    /** Reconstruct P3i-6a from the checkout: drop this unit's additions and restore each changed file's lines at 18a72816. */
+    private val sourcesP3i6a by lazy {
+        val files = PostS6ApprovedDelta.actualSources().toMutableMap()
+        for ((path, hash) in p3i6bAdded) assertEquals(path, hash, PostS6ApprovedDelta.sha(checkNotNull(files.remove(path)) { "missing $path" }))
+        assertEquals("P3I6B premise: parent lines for exactly the changed paths", p3i6bChanged.keys, p3i6bParentLines.keys)
+        for ((path, entry) in p3i6bChanged) {
+            val bytes = files.getValue(path)
+            assertEquals(path, entry.str("to"), PostS6ApprovedDelta.sha(bytes))
+            files[path] = bytes.restoreLines {
+                for ((start, end, original) in p3i6bParentLines.getValue(path)) replaceLines(start, end, *original.toTypedArray())
+            }.also { assertEquals(path, entry.str("from"), PostS6ApprovedDelta.sha(it)) }
+        }
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledgerP3i6a, files))
+        files
+    }
+
+    @Test fun P3I6B_F01_exactManifestLedgerAndSources() {
+        val raw = PostS6ApprovedDelta.raw()
+        val latest = Json.parseToJsonElement(raw.toString(Charsets.UTF_8)).jsonObject
+        assertEquals(jsonP3i6a.with("units", JsonArray(jsonP3i6a.getValue("units").jsonArray + expectedP3i6b)), latest)
+        assertEquals(PostS6ApprovedDelta.APPROVED_SHA256, PostS6ApprovedDelta.sha(raw))
+
+        val before = ledgerP3i6a
+        val ledger = PostS6ApprovedDelta.ledger()
+        val from = p3i6bChanged.mapValues { it.value.str("from") }
+        val to = p3i6bChanged.mapValues { it.value.str("to") }
+        val pinnedAdditions = p3i6bAddedExcepted.filterValues { it.second != null }
+        assertEquals("P3I6B premise: 60 changed and 11 added paths, none in both", 60 + 11, (p3i6bChanged.keys + p3i6bAdded.keys).size)
+        assertEquals("P3I6B premise: one row per core path", 36, p3i6bCores.map { it.path }.toSet().size)
+        assertEquals("P3I6B premise: the other tables", listOf(24, 7, 5, 4, 14),
+            listOf(p3i6bReviewed.size, p3i6bAddedExcepted.size, pinnedAdditions.size, p3i6bAddedPlain.size, p3i6bKrxLinesChanged.size))
+        for (path in p3i6bAdded.keys) assertFalse("P3I6B premise: a new path $path", path in before.final)
+        val firstLinks = from.filterKeys { it !in before.original }
+        assertEquals("P3I6B premise: the paths this unit changes for the first time since the freeze", 38, firstLinks.size)
+        for ((path, hash) in from - firstLinks.keys) assertEquals("P3I6B premise: $path continues from its last link", hash, before.final[path])
+        assertEquals(before.original + firstLinks + p3i6bAdded.keys.associateWith { null }, ledger.original)
+        assertEquals(before.final + to + p3i6bAdded, ledger.final)
+        assertEquals(before.lastFrom + from + p3i6bAdded.keys.associateWith { null }, ledger.lastFrom)
+        assertEquals(before.changed + firstLinks.keys, ledger.changed)
+        assertEquals(before.added + p3i6bAdded.keys, ledger.added)
+        assertEquals("P3I6B: a changed path leaves its addition's pin; this unit's pinned additions join",
+            (before.lastAddedKrx - from.keys).mapValues { it.value.krxLinesSha256 } + pinnedAdditions.mapValues { it.value.second },
+            ledger.lastAddedKrx.mapValues { it.value.krxLinesSha256 })
+        assertEquals("P3I6B: the pinned additions are P3i-1's, P3i-3's and this unit's", mapOf("P3i-1" to 1, "P3i-3" to 1, "P3i-6b" to 5),
+            PostS6ApprovedDelta.ADDED_EXCEPTIONS.filter { it.krxLinesSha256 != null }.groupingBy { it.unitId }.eachCount())
+
+        fun forbidden(path: String) = path in PostS6ApprovedDelta.FORBIDDEN_PATHS || PostS6ApprovedDelta.FORBIDDEN_PREFIXES.any { path.startsWith(it) }
+        for (path in p3i6bExcepted) assertTrue("P3I6B premise: a forbidden S6 surface: $path", forbidden(path))
+        for (path in p3i6bAddedExcepted.keys) assertFalse("P3I6B premise: under a prefix, not a listed path: $path", path in PostS6ApprovedDelta.FORBIDDEN_PATHS)
+        for (path in p3i6bReviewed.keys + p3i6bAddedPlain.keys) assertFalse("P3I6B premise: outside the forbidden scope: $path", forbidden(path))
+        for ((path, entry) in p3i6bReviewed) {
+            assertTrue("$path: the bytes before P3i-6b are reviewed KRX-free", entry.str("from") in PostS6ApprovedDelta.NO_KRX_REVIEWED)
+        }
+        for (core in p3i6bCores) {
+            assertFalse("${core.path}: an excepted path's parent is not on the KRX-free list", core.from in PostS6ApprovedDelta.NO_KRX_REVIEWED)
+        }
+        val cores = PostS6ApprovedDelta.CORE_EXCEPTIONS.filter { it.unitId == "P3i-6b" }
+        assertEquals("P3I6B: one core exception per forbidden change", p3i6bCores.size, cores.size)
+        assertEquals(
+            p3i6bCores.associate { it.path to listOf(PostS6ApprovedDelta.P3I6B_PARENT, PostS6ApprovedDelta.P3I6B_DECISION, it.from, it.to, it.krx) },
+            cores.associate { it.path to listOf(it.sourceParent, it.approvalRecordSha256, it.from, it.to, it.krxLinesSha256) })
+        val additions = PostS6ApprovedDelta.ADDED_EXCEPTIONS.filter { it.unitId == "P3i-6b" }
+        assertEquals("P3I6B: one path exception per forbidden addition", p3i6bAddedExcepted.size, additions.size)
+        assertEquals(
+            p3i6bAddedExcepted.mapValues { listOf(PostS6ApprovedDelta.P3I6B_PARENT, PostS6ApprovedDelta.P3I6B_DECISION, it.value.first, it.value.second) },
+            additions.associate { it.path to listOf(it.sourceParent, it.approvalRecordSha256, it.to, it.krxLinesSha256) })
+
+        val actual = PostS6ApprovedDelta.actualSources()
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
+        val parents = sourcesP3i6a
+        assertEquals(actual.keys - p3i6bAdded.keys, parents.keys)
+        val krx = Regex("(?i)krx")
+        fun text(files: Map<String, ByteArray>, path: String) = files.getValue(path).toString(Charsets.UTF_8)
+        fun namesKrx(source: String) = krx.containsMatchIn(PostS6ApprovedDelta.codeAndStrings(source))
+        for (core in p3i6bCores) {
+            assertEquals(core.path, core.to, PostS6ApprovedDelta.sha(actual.getValue(core.path)))
+            assertEquals(core.path, core.from, PostS6ApprovedDelta.sha(parents.getValue(core.path)))
+            assertEquals(core.path, core.krx, PostS6ApprovedDelta.krxLinesSha256(text(actual, core.path)))
+            assertEquals("P3I6B: ${core.path} changes its KRX lines exactly when the decision lists it", core.path in p3i6bKrxLinesChanged,
+                PostS6ApprovedDelta.krxLinesSha256(text(parents, core.path)) != core.krx)
+        }
+        assertTrue("P3I6B premise: the listed paths are core paths", p3i6bCores.map { it.path }.containsAll(p3i6bKrxLinesChanged))
+        for (path in p3i6bReviewed.keys) {
+            assertFalse("P3I6B: $path named no KRX outside comments", namesKrx(text(parents, path)))
+            assertFalse("P3I6B: $path names no KRX outside comments", namesKrx(text(actual, path)))
+        }
+        for ((path, added) in p3i6bAddedExcepted) {
+            val (hash, pin) = added
+            assertEquals(path, hash, PostS6ApprovedDelta.sha(actual.getValue(path)))
+            if (pin == null) assertFalse("P3I6B: $path names no KRX outside comments", namesKrx(text(actual, path)))
+            else {
+                assertTrue("P3I6B premise: $path names KRX outside comments", namesKrx(text(actual, path)))
+                assertEquals(path, pin, PostS6ApprovedDelta.krxLinesSha256(text(actual, path)))
+            }
+        }
+        for ((path, hash) in p3i6bAddedPlain) {
+            assertEquals(path, hash, PostS6ApprovedDelta.sha(actual.getValue(path)))
+            assertFalse("P3I6B: $path names no KRX outside comments", namesKrx(text(actual, path)))
+        }
+        assertEquals("P3I6B: a history path at its final bytes goes back to its history hash; a path added after the freeze is dropped",
+            ledger.original.filterKeys { it in p3i6bChanged || it in p3i6bAdded }.mapNotNull { (path, hash) -> hash?.let { path to it } }.toMap(),
+            PostS6ApprovedDelta.project(to + p3i6bAdded, ledger))
+    }
+
+    @Test fun P3I6B_F02_pinFailsFirstForEveryChangedTail() {
+        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        val pin = PostS6ApprovedDelta.APPROVED_SHA256
+        assertEquals(emptyList<String>(), errorsRaw(text, pin))
+        val start = text.lastIndexOf("\"id\": \"P3i-6b\"")
+        assertTrue(start >= 0)
+        val prefix = text.take(start)
+        val tail = text.drop(start)
+        val fields = listOf("P3i-6b", PostS6ApprovedDelta.P3I6B_PARENT, PostS6ApprovedDelta.P3I6B_DECISION) +
+            p3i6bChanged.keys + p3i6bChanged.values.flatMap { listOf(it.str("from"), it.str("to")) } + p3i6bAdded.keys + p3i6bAdded.values
+        for (field in fields) {
+            assertTrue(field, field in tail)
+            assertEquals(field, "approval-pin", errorsRaw(prefix + tail.replace(field, someHash), pin).firstOrNull())
+        }
+        assertEquals(listOf("approval-pin"), errorsRaw(text + " ", pin))
+    }
+
+    @Test fun P3I6B_F03_withoutTheFilePinEachFieldStillBindsItsException() {
+        val text = PostS6ApprovedDelta.raw().toString(Charsets.UTF_8)
+        assertEquals(emptyList<String>(), errorsRaw(text))
+        val start = text.lastIndexOf("\"id\": \"P3i-6b\"")
+        assertTrue(start >= 0)
+        val prefix = text.take(start)
+        val tail = text.drop(start)
+        fun edited(label: String, old: String, new: String): List<String> {
+            assertEquals("P3I6B premise: $label occurs once in the unit", 2, tail.split(old).size)
+            return errorsRaw(prefix + tail.replace(old, new))
+        }
+        for ((label, edit) in listOf(
+            "unit" to ("\"id\": \"P3i-6b\"" to "\"id\": \"P3i-6b-probe\""),
+            "parent" to (PostS6ApprovedDelta.P3I6B_PARENT to "0".repeat(39) + "1"),
+            "approval" to (PostS6ApprovedDelta.P3I6B_DECISION to someHash)
+        )) {
+            val errors = edited(label, edit.first, edit.second)
+            for (path in p3i6bExcepted) assertTrue("P3I6B: a different $label is not excepted for $path", "forbidden $path" in errors)
+        }
+        fun moved(path: String) = path.removeSuffix(".kt") + "Probe.kt"
+        for (core in p3i6bCores) {
+            for ((label, old) in listOf("from" to core.from, "to" to core.to)) {
+                val errors = edited("${core.path} $label", old, someHash)
+                assertTrue("P3I6B: a different $label is not excepted for ${core.path}, got $errors", "forbidden ${core.path}" in errors)
+            }
+            val errors = edited("${core.path} path", "\"${core.path}\"", "\"${moved(core.path)}\"")
+            assertTrue("P3I6B: the exception does not follow ${core.path} to another path, got $errors",
+                "krx-before-unreviewed ${moved(core.path)}" in errors)
+        }
+        for ((path, entry) in p3i6bReviewed) {
+            val errors = edited("$path from", entry.str("from"), someHash)
+            assertTrue("P3I6B: $path may not start from unreviewed bytes, got $errors", "krx-before-unreviewed $path" in errors)
+        }
+        val existing = base + "data/entitlements/DeletionRecord.kt"
+        assertTrue("P3I6B premise: an existing path this unit leaves alone", existing in ledgerP3i6a.final && existing !in p3i6bChanged)
+        for ((path, added) in p3i6bAddedExcepted) {
+            val hash = added.first
+            assertTrue("P3I6B: a different hash is not excepted for $path", "forbidden $path" in edited("$path hash", hash, someHash))
+            assertTrue("P3I6B: the exception does not follow $path to another path",
+                "forbidden ${moved(path)}" in edited("$path path", "\"$path\"", "\"${moved(path)}\""))
+            assertTrue("P3I6B: $path may not replace an existing path",
+                "added-existing $existing" in edited("$path as existing", "\"$path\"", "\"$existing\""))
+            val exception = PostS6ApprovedDelta.ADDED_EXCEPTIONS.single { it.unitId == "P3i-6b" && it.path == path }
+            assertTrue(path, exception.matches("P3i-6b", expectedP3i6b, path, hash, existed = false))
+            assertFalse("P3I6B: a new path only: $path", exception.matches("P3i-6b", expectedP3i6b, path, hash, existed = true))
+        }
+    }
+
+    @Test fun P3I6B_F04_contaminatedSourcesAreRejectedAndStayVisible() {
+        val actual = PostS6ApprovedDelta.actualSources()
+        val ledger = PostS6ApprovedDelta.ledger()
+        assertEquals(emptyList<String>(), PostS6ApprovedDelta.actualErrors(ledger, actual))
+        val lineError = p3i6bCores.associate { it.path to "core-krx-lines" } +
+            p3i6bAddedExcepted.mapValues { if (it.value.second != null) "added-krx-lines" else "krx-reference" } +
+            (p3i6bReviewed.keys + p3i6bAddedPlain.keys).associateWith { "krx-reference" }
+        assertEquals(p3i6bChanged.keys + p3i6bAdded.keys, lineError.keys)
+        for ((path, error) in lineError) {
+            val bytes = actual.getValue(path) + "\nprivate const val P3I6B_PROBE = \"krx\"\n".toByteArray()
+            assertEquals(path, listOf("actual-hash $path", "$error $path"), PostS6ApprovedDelta.actualErrors(ledger, actual + (path to bytes)))
+            val hash = PostS6ApprovedDelta.sha(bytes)
+            assertEquals(path, mapOf(path to hash), PostS6ApprovedDelta.project(mapOf(path to hash), ledger))
+        }
+    }
+
+    @Test fun P3I6B_F05_thePinnedLinesFollowTheExactLastLink() {
+        val ledger = PostS6ApprovedDelta.ledger()
+        val actual = PostS6ApprovedDelta.actualSources()
+        val krx = Regex("(?i)krx")
+        fun namesKrx(path: String) = krx.containsMatchIn(PostS6ApprovedDelta.codeAndStrings(actual.getValue(path).toString(Charsets.UTF_8)))
+        val pinnedAdditions = p3i6bAddedExcepted.filterValues { it.second != null }.keys
+        for (path in p3i6bCores.map { it.path } + pinnedAdditions) {
+            val comment = actual.getValue(path) + "\n// krx\n".toByteArray()
+            assertEquals("P3I6B: a KRX word in a comment only: $path", listOf("actual-hash $path"),
+                PostS6ApprovedDelta.actualErrors(ledger, actual + (path to comment)))
+        }
+        // Without this unit's exact from/to pair no rule vouches for a core path's KRX lines.
+        for (core in p3i6bCores) {
+            val otherFrom = PostS6ApprovedDelta.Ledger(ledger.original, ledger.final, ledger.lastFrom + (core.path to someHash), ledger.lastAddedKrx)
+            assertEquals("P3I6B: the pin binds through the exact last link only: ${core.path}",
+                if (namesKrx(core.path)) listOf("krx-reference ${core.path}") else emptyList(),
+                PostS6ApprovedDelta.actualErrors(otherFrom, actual))
+        }
+        // Without its exception as the last link, a pinned addition falls back to the KRX-free rule.
+        for (path in pinnedAdditions) {
+            val unpinned = PostS6ApprovedDelta.Ledger(ledger.original, ledger.final, ledger.lastFrom, ledger.lastAddedKrx - path)
+            assertEquals("P3I6B: the pin binds through the addition's exception only: $path", listOf("krx-reference $path"),
+                PostS6ApprovedDelta.actualErrors(unpinned, actual))
+            val later = PostS6ApprovedDelta.Ledger(ledger.original, ledger.final, ledger.lastFrom + (path to someHash), ledger.lastAddedKrx)
+            assertEquals("P3I6B: a later link ends the addition's pin: $path", listOf("krx-reference $path"),
+                PostS6ApprovedDelta.actualErrors(later, actual))
+        }
+        assertTrue("P3I6B premise: some core path names no KRX, so its pinned lines are the empty text",
+            p3i6bCores.any { !namesKrx(it.path) && it.krx == PostS6ApprovedDelta.sha(ByteArray(0)) })
     }
 }

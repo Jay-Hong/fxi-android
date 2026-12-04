@@ -11,6 +11,7 @@ import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.TEARDOW
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.USER_EPOCH
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.encode
 import com.jay.fxi.data.entitlements.PendingPurge
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.RecordTransactionDecision
 import com.jay.fxi.data.entitlements.RefreshIntent
@@ -18,7 +19,10 @@ import com.jay.fxi.data.entitlements.StoreOp
 import com.jay.fxi.data.entitlements.control.ControlRecordStore.Outcome
 
 /** N: current NULL obligations and the complete fixed set of current namespace companions. */
-internal class CurrentNullSettlementTransition(private val codec: ControlPayloadCodec) {
+internal class CurrentNullSettlementTransition(
+    private val codec: ControlPayloadCodec,
+    private val cause: PurgeCause = PurgeCause.UNKNOWN
+) {
     private val shared = NamespaceSettlementTransition(codec)
 
     fun decide(command: CommandRef, input: CurrentNullSettlement, read: ControlRecordRead.Supported,
@@ -95,8 +99,8 @@ internal class CurrentNullSettlementTransition(private val codec: ControlPayload
         if (latestCompanions.groupBy { (it.value as SealV1).key }.any { it.value.size > 1 }) return conflict(ConflictReason.AmbiguousSealKey)
         if (latestCompanions.associate { it.value.id to it.original.toPayloadEntry() } !=
             input.accompanying.associate { it.seal.id to it.original.toPayloadEntry() }) return conflict(ConflictReason.TargetChanged)
-        val journal = shared.canonicalJournal(raw) ?: return recovery(RecoveryReason.JournalMigrationRequired)
-        if (!shared.epochsAreUnused(input.newEpochs().filterNotNull(), read, journal)) return reject("EpochNotFresh")
+        val journal = shared.canonicalJournal(raw, cause) ?: return recovery(RecoveryReason.JournalMigrationRequired)
+        if (!shared.epochsAreUnused(input.newEpochs().filterNotNull(), read, shared.canonicalJournal(raw) ?: return recovery(RecoveryReason.JournalMigrationRequired))) return reject("EpochNotFresh")
         if (read.locations(input.demandId).isNotEmpty()) return conflict(ConflictReason.IdCollision)
         val candidate = when (val built = buildCandidate(command, input, read, journal)) {
             is Candidate.Rejected -> return negative(ControlStoreResult.Rejected(command, emptySet(), emptySet(), built.reason, read))
@@ -164,7 +168,7 @@ internal class CurrentNullSettlementTransition(private val codec: ControlPayload
             is NamespaceSettlementTransition.ChangedPayload.Encoded -> candidate[ControlRecordKeys.payload(ControlKind.SEAL)] = encoded.text
         }
         val missing = journals(input).filterNot { it in journal }
-        if (missing.isNotEmpty()) candidate[PURGE_JOURNAL] = (listOfNotNull(read.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString(ENTRY_SEPARATOR)
+        if (missing.isNotEmpty()) candidate[PURGE_JOURNAL] = (listOfNotNull(read.original[PURGE_JOURNAL]) + missing.map { it.encode(cause) }).joinToString(ENTRY_SEPARATOR)
         val node = demandNode(input) ?: return Candidate.Rejected(RejectionReason.InvalidRequest("InvalidDemand"))
         val rows = read.arrays.getValue(ControlKind.DEMAND).entries.map { it.payload() } + node.toPayloadEntry()
         when (val encoded = shared.encodeChanged(ControlKind.DEMAND, rows)) {
@@ -195,10 +199,10 @@ internal class CurrentNullSettlementTransition(private val codec: ControlPayload
             if (actual.settlement == null || !shared.witnessMatches(actual.settlement, witness(input, target.seal))) return false
         }
         if (seals(after).filter { it.settlement?.operationId == input.operationId }.map { it.id }.toSet() != targetIds) return false
-        val oldJournal = shared.canonicalJournal(before.original) ?: return false
+        val oldJournal = shared.canonicalJournal(before.original, cause) ?: return false
         val missing = journals(input).filterNot { it in oldJournal }
         val expectedJournal = if (missing.isEmpty()) before.original[PURGE_JOURNAL] else
-            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString(ENTRY_SEPARATOR)
+            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode(cause) }).joinToString(ENTRY_SEPARATOR)
         if (candidate[PURGE_JOURNAL] != expectedJournal) return false
         val expectedDemands = before.arrays.getValue(ControlKind.DEMAND).entries.map { it.payload() } + checkNotNull(demandNode(input)).toPayloadEntry()
         if (after.arrays.getValue(ControlKind.DEMAND).entries.map { it.payload() } != expectedDemands) return false
@@ -243,7 +247,7 @@ internal class CurrentNullSettlementTransition(private val codec: ControlPayload
         } as? ControlWriteResult.Written)?.node
     }
     internal fun receipt(input: CurrentNullSettlement, read: ControlRecordRead.Supported): HandoverSettlementReceipt {
-        val journal = shared.canonicalJournal(read.original)
+        val journal = shared.canonicalJournal(read.original, cause)
         val observations = input.targets.associate { target -> target.seal.id to when {
             journal == null -> JournalObservation.Uninterpretable
             PendingPurge(input.before.ownerUid, null, null, setOf(target.seal.key.axis)) in journal -> JournalObservation.Present

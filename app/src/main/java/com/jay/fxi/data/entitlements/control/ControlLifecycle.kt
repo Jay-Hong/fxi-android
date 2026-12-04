@@ -8,6 +8,7 @@ import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.OWNER_U
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.PURGE_JOURNAL
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.TEARDOWN_OWED_FOR
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.USER_EPOCH
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import com.jay.fxi.data.entitlements.PendingPurge
 import com.jay.fxi.data.entitlements.RecordTransactionDecision
 import java.util.Collections
@@ -212,7 +213,7 @@ internal class ControlLifecycleConfirmation(private val codec: ControlPayloadCod
                 if (!ControlLifecycleBoundary.fence(read.original, namespace.after)) return conflict(ConflictReason.TargetChanged)
                 if (namespace.userMayContain != null && read.original[MAY_CONTAIN_PREMIUM] != namespace.userMayContain) return conflict(ConflictReason.TargetChanged)
                 if (namespace.krxMayContain != null && read.original[MAY_CONTAIN_KRX] != namespace.krxMayContain) return conflict(ConflictReason.TargetChanged)
-                val journal = shared.canonicalJournal(read.original) ?: return recovery(RecoveryReason.JournalMigrationRequired)
+                val journal = journal(input, read) ?: return recovery(RecoveryReason.JournalMigrationRequired)
                 if (!journal.containsAll(namespace.journal)) return conflict(ConflictReason.TargetMissing)
             }
             return RecordTransactionDecision.Confirm(read.original, Outcome.Positive(
@@ -291,8 +292,15 @@ internal class ControlLifecycleConfirmation(private val codec: ControlPayloadCod
         }
     }
 
+    private fun journal(input: ControlLifecycleDescriptor, read: ControlRecordRead.Supported): List<PendingPurge>? {
+        val hold = input.recoverHold
+        val cause = if (hold == null) PurgeCause.UNKNOWN else
+            HoldRecoverySource.from(hold.input.source)?.journalCause() ?: return null
+        return shared.canonicalJournal(read.original, cause)
+    }
+
     internal fun receipt(input: ControlLifecycleDescriptor, read: ControlRecordRead.Supported): ControlLifecycleReceipt {
-        val journal = shared.canonicalJournal(read.original)
+        val journal = journal(input, read)
         return ControlLifecycleReceipt(input.transition, input.operationId,
             input.targets.map { ControlLifecycleBoundary.observe(read, it) }, input.namespace?.before, input.namespace?.after,
             input.namespace?.journal.orEmpty().associateWith {

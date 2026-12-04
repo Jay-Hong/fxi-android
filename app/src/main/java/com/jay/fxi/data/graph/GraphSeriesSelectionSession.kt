@@ -114,7 +114,7 @@ class GraphSeriesSelectionSession(
     fun bind(identity: AuthIdentityFence?): GraphSelectionBinding? = synchronized(lock) {
         generation = Math.incrementExact(generation)
         if (closed) return@synchronized null
-        binding = identity?.let {
+        binding = identity?.takeIf(store::acceptsGraphSelection)?.let {
             GraphSelectionBinding(it, GraphSelectionKey(it.uid, audience, tab), generation)
         }
         mutablePublication.value = binding?.let { GraphSelectionPublication.AwaitingRestore(it) }
@@ -169,7 +169,7 @@ class GraphSeriesSelectionSession(
                 }
             }
         }
-        val written = store.writeGraphSelection(binding.key, replacement)
+        val written = store.writeGraphSelection(binding.identity, binding.key, replacement)
         return synchronized(lock) {
             if (!isCurrent(binding)) return@synchronized GraphSelectionApplyResult.StaleBinding
             when (written) {
@@ -205,13 +205,16 @@ class GraphSeriesSelectionSession(
 
     /** Retire bindings and acceptance first; the worker finishes started I/O and drops retired queued commands. */
     suspend fun close() {
-        synchronized(lock) {
-            closed = true
-            binding = null
-            mutablePublication.value = GraphSelectionPublication.Unbound
-            queue.close()
-        }
+        beginClose()
         worker.join()
+    }
+
+    internal fun beginClose() = synchronized(lock) {
+        closed = true
+        binding = null
+        mutablePublication.value = GraphSelectionPublication.Unbound
+        queue.close()
+        Unit
     }
 
     // Called only under lock. Equality includes the identity fence, captured key and binding generation. close() and the
@@ -224,7 +227,7 @@ class GraphSeriesSelectionSession(
         action: suspend () -> T
     ): T {
         val work = synchronized(lock) {
-            if (!isCurrent(binding)) return stale
+            if (!isCurrent(binding) || !store.acceptsGraphSelection(binding.identity)) return stale
             Work(action).also { check(queue.trySend(it).isSuccess) }
         }
         return work.result.await()

@@ -248,6 +248,9 @@ internal class TopicRuntime internal constructor(
     private var started = false
     private var stopped = false
 
+    /** P3i-6b: the session this runtime owns, for its owner's settlement. */
+    internal val ownedSession: TopicSessionCoordinator get() = session
+
     @Synchronized
     fun start() {
         if (started || stopped) return

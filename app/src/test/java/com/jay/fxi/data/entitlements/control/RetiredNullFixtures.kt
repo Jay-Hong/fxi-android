@@ -69,7 +69,8 @@ internal object RetiredNullFixtures {
         }.toTypedArray())
         val lines = ordered(s).map { val seal = (ControlObligations.read(ControlKind.SEAL, it) as ControlEntryRead.Interpreted).value as SealV1
             "${seal.key.ownerUid.orEmpty()}|||${seal.key.axis.name}" }
-        val missing = lines.filterNot { it in initial[PURGE_JOURNAL].orEmpty().split('\n') }
+        val existing = initial[PURGE_JOURNAL].orEmpty().split('\n')
+        val missing = lines.filterNot { it in existing || "$it|UNKNOWN" in existing }.map { "$it|UNKNOWN" }
         if (missing.isNotEmpty()) this[PURGE_JOURNAL] = (listOfNotNull(initial[PURGE_JOURNAL]) + missing).joinToString("\n")
         val e = ControlRecordKeys.payload(ControlPayloadKey.COMMAND_EVIDENCE)
         this[e] = initial[e]!!.dropLast(1) + (if (initial[e] == "[]") "" else ",") + applied(c, s) + "]"

@@ -366,6 +366,14 @@ Non-blocking architecture     : SV-0 중앙 evaluator 전환(O1) · SV-3 알림 
 > **개정:** P3-i 전 그래프 runtime에 한해 다음 한시적 순서 예외를 둔다. 그래프 runtime 배선의 선행조건은 (1) 프로세스 안 봉인·재확인 요구·P4 보류·`CONTEXT_UNCERTAIN` 계약을 실제 issuer로 구동해 그래프의 protected read/render·가격 채택·실제 송신·옛 완료 적용이 0임을 확인한 통합 계약 — USER 종료·명시적 손실은 폐기된 자료·pending·옛 완료가 부활하지 않고, 종료 없는 P4 보류는 자료와 복구 요구를 보존하되 사용 0이며 해제 뒤 fresh lifetime의 정당한 사용은 허용하고, CAPABILITY만 차단되면 KRX 사용만 막는다(보류 해소를 위한 제어 조회·재검증은 금지하지 않는다), (2) 실제 purger 설계(purger 설계 v3 final, AGREE_DESIGN), (3) 7번 대조 기록이다. process death 지속 저장·선행 의도·미정산 namespace 은퇴·실제 purger의 운영 활성화는 17번대로 P3-i가 맡는다. 이 예외는 8·14·16번의 지속성 계약이나 S1·S4 최종 DoD를 충족했다고 선언하지 않는다. S4 상위 설계 r1의 "F2 연결은 P3-i 뒤" 순서는 이 개정으로 대체된다.
 > **수용하는 잔여 위험(P3-i 전):** 봉인·손실 후보 보류·재확인 요구는 프로세스 메모리에 있다. 명시적 손실의 회전 저장이 실패한 뒤나 미해결 P4 보류 중에 process death가 나면 재시작에서 그 차단 근거를 잃을 수 있고, 옛 epoch가 유지된 채 fresh 승인이 다시 허용되면 그 namespace의 디스크 자료가 재사용될 수 있다. S3 last-known 복원도 C4에서 같은 계열의 조건으로 운영 주입됐지만, 그것만으로 그래프의 재개방 조건이 같다고 입증되지는 않는다. 공개 arming은 D24대로 계속 차단하며 P3-i 전에는 열지 않는다.
 > **유형 판정:** 2형 명시적 개정이다. 그래프 runtime 선행 게이트의 범위를 좁히고 17번과의 모순을 정리하기 때문이다. 새 D-결정은 만들지 않고 §9.1의 삭제 소유권, 슬라이스 DoD와 release gate를 완화하지 않는다. 이 기록 자체는 구현·배선·arming·rollout·deploy를 열지 않는다.
+>
+> **동결 후 19번 명시적 개정 기록(2026-12-04, 사용자 결정 위임에 따른 Claude·Codex 설계 합의).** §9.1의 네 USER target에 대해, 계정삭제 서버 성공을 저장·재확인한 같은 설치의 `DeletionPending`에서 삭제 정산과 소비자 전환의 순서를 한정해 개정한다.
+>
+> **개정.** 일반 입장과 해당 writer의 수락이 닫히고 기존 작업의 배수가 확인된 동안, S3의 rates, S7의 last-bank, S4의 graph cache 파일과 graph preferences는 각 소유 migration이 자기 mutex 안에서 해당 범위를 sweep하고 다시 읽어 부재를 확인할 수 있다. 삭제 operation 자신의 USER 의무와, 그 operation의 예약 또는 원문 확인을 막아 먼저 정산해야 하는 기존 USER 의무에 적용한다. 각 행은 자기 원인과 축을 유지한다. 이 경로는 migration stage를 전이시키지 않으며, `null`·`DETECTED`에서도 소비자 ready를 요구하지 않는다. `REQUESTING_SERVER`, 미확인 record, 다른 operation, 판독할 수 없는 stage에는 적용하지 않는다.
+>
+> **후속 기동.** confirmed `Empty` 뒤의 정상 기동은 남아 있는 stage에서 기존 검출·소비자 전환·삭제 절차를 수행한다. 선행 sweep 결과로 소비자 전환이나 다른 target의 완료를 기록하지 않는다. UID 원본 선호의 삭제 허가, 17번의 실제 정산·fresh 승인·최종 DoD와 공개 gate는 유지한다.
+>
+> **유형 판정.** 2형 명시적 개정이다. 계획 2132–2135, 2144–2145행(§9.1 legacy 삭제 표의 네 행과 그 아래 migration journal 규칙)의 물리 삭제 선행조건을 바꾼다. 계획 1457행(S4의 `clearAllCache()` 문장)은 v1 graph 파일에 대한 기존 동작을 뒷받침하며 나머지 세 target의 권한 근거는 이 개정이다. 이 기록만으로 구현·arming·rollout을 열지 않는다.
 
 ---
 

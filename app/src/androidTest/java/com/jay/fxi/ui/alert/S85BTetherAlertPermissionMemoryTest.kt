@@ -263,7 +263,7 @@ class S85BTetherAlertPermissionMemoryTest {
 
     @Test fun s85b_d2b_eachUidRestoresItsOwnLastAdd_fromTheRealDataStore() {
         val store = FlakyStore(DataStoreLastSelectedSourceStore(context))
-        fun memory() = LastSelectedSourceMemory(store, Dispatchers.Main.immediate, CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it }) { }
+        fun memory() = LastSelectedSourceMemory(store, Dispatchers.Main.immediate, CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it }, com.jay.fxi.data.local.DirectPreferenceWriter) { }
         fun holderOver(seam: Seam, identity: AuthIdentityFence) = onMain {
             SourceAlertSectionHolder(seam, identity, sources, main(), isShown = { true }, liveQuotes = { mapOf("upbit" to 1500.0, "bithumb" to 1490.0, "gopax" to 1480.0, "korbit" to 1470.0) },
                 permission = { it() }, enableNotifications = {}).also { it.start() }

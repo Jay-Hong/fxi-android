@@ -10,6 +10,7 @@ import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.TEARDOW
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.USER_EPOCH
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.encode
 import com.jay.fxi.data.entitlements.PendingPurge
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.RecordTransactionDecision
 import com.jay.fxi.data.entitlements.control.ControlRecordStore.Outcome
@@ -132,11 +133,12 @@ internal class RecoverHoldTransition(private val codec: ControlPayloadCodec) {
                 }
             }
         }
-        val existing = shared.canonicalJournal(before.original)
+        val source = checkNotNull(HoldRecoverySource.from(plan.input.source))
+        val existing = shared.canonicalJournal(before.original, source.journalCause())
             ?: return RecoverHoldCandidateBuild.Failed(HoldRecoveryProblem.RecoveryRequired(RecoveryReason.JournalMigrationRequired))
         val missing = retirement.journal.filter { it !in existing }
         if (missing.isNotEmpty()) candidate[PURGE_JOURNAL] =
-            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode() }).joinToString("\n")
+            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode(source.journalCause()) }).joinToString("\n")
         for (kind in listOf(ControlKind.HOLD, ControlKind.DEMAND)) {
             val changes = plan.targets.filter { it.target.kind == kind }
             if (changes.isEmpty()) continue
@@ -166,7 +168,7 @@ internal class RecoverHoldTransition(private val codec: ControlPayloadCodec) {
         if (after.locations(source.hold.id).isNotEmpty()) return false // RH.C01
         if (raw[OWNER_UID] != before.original[OWNER_UID]) return false // RH.C07owner
         if (raw[TEARDOWN_OWED_FOR] != before.original[TEARDOWN_OWED_FOR]) return false // RH.C07teardown
-        val journal = shared.canonicalJournal(raw) ?: return false // RH.C05canonical
+        val journal = shared.canonicalJournal(raw, source.journalCause()) ?: return false // RH.C05canonical
         for (axis in PurgeScope.entries) {
             val included = axis in source.axes
             val rotate = included && RecoveryRetirementBoundary.rotationRequired(source, axis, input.before)
@@ -220,13 +222,15 @@ internal class RecoverHoldTransition(private val codec: ControlPayloadCodec) {
         for (target in expected.filter { it.effect == LifecycleEffect.CREATE }) {
             if (before.locations(target.id).isNotEmpty()) return false // RH.C05create
         }
-        val oldJournal = shared.canonicalJournal(before.original) ?: return false
-        val actualJournal = shared.canonicalJournal(candidate) ?: return false
         val source = checkNotNull(HoldRecoverySource.from(plan.input.source))
+        val oldJournal = shared.canonicalJournal(before.original, source.journalCause()) ?: return false
         val requiredJournal = source.axes.sortedBy { it.ordinal }.map { axis -> PendingPurge(source.subject.ownerUid,
             source.subject.epoch(axis).takeIf { axis == PurgeScope.USER },
             source.subject.epoch(axis).takeIf { axis == PurgeScope.CAPABILITY }, setOf(axis)) }
-        if (actualJournal != oldJournal + requiredJournal.filter { it !in oldJournal }) return false // RH.C05preserve
+        val missing = requiredJournal.filter { it !in oldJournal }
+        val expectedRaw = if (missing.isEmpty()) before.original[PURGE_JOURNAL] else
+            (listOfNotNull(before.original[PURGE_JOURNAL]) + missing.map { it.encode(source.journalCause()) }).joinToString("\n")
+        if (candidate[PURGE_JOURNAL] != expectedRaw) return false // RH.C05preserve
         if (!evidencePreserved(command, before, after, expected)) return false // RH.evidenceCall
         val allowed = before.original.toMutablePreferences()
         val keys = mutableSetOf(ControlRecordKeys.payload(ControlKind.HOLD), ControlLifecycleEvidenceKey)
@@ -306,4 +310,11 @@ internal class RecoverHoldTransition(private val codec: ControlPayloadCodec) {
 internal sealed interface RecoverHoldCandidateBuild {
     data class Built(val candidate: Preferences) : RecoverHoldCandidateBuild
     data class Failed(val problem: HoldRecoveryProblem) : RecoverHoldCandidateBuild
+}
+
+internal fun HoldRecoverySource.journalCause(): PurgeCause = when (hold.outcome.kind) {
+    HoldOutcomeKind.STABLE_INACTIVE, HoldOutcomeKind.PREMIUM_REQUIRED -> PurgeCause.PREMIUM_REVOKE
+    HoldOutcomeKind.KRX_ENTITLEMENT_REQUIRED -> PurgeCause.CAPABILITY_REVOKE
+    HoldOutcomeKind.STABLE_ACTIVE, HoldOutcomeKind.PENDING ->
+        if (hold.outcome.krxVisible == false) PurgeCause.CAPABILITY_REVOKE else PurgeCause.UNKNOWN
 }

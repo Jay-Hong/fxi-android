@@ -11,6 +11,7 @@ import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.TEARDOW
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.USER_EPOCH
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore.Companion.encode
 import com.jay.fxi.data.entitlements.PendingPurge
+import com.jay.fxi.data.entitlements.purge.PurgeCause
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.RecordTransactionDecision
 import com.jay.fxi.data.entitlements.RefreshIntent
@@ -85,7 +86,7 @@ internal class RetiredNamespaceSettlementTransition(private val codec: ControlPa
         val epoch = input.before.epoch(seal.key.axis)
         if (epoch == null) return recovery(RecoveryReason.UnreadableEpochState)
         if (epoch == seal.key.epoch) return conflict(ConflictReason.TargetChanged)
-        val journal = shared.canonicalJournal(raw) ?: return recovery(RecoveryReason.JournalMigrationRequired)
+        val journal = shared.canonicalJournal(raw, PurgeCause.UNKNOWN) ?: return recovery(RecoveryReason.JournalMigrationRequired)
         if (input.demandId != null && read.locations(input.demandId).isNotEmpty()) return conflict(ConflictReason.IdCollision)
 
         val candidate = when (val built = buildCandidate(command, input, read, journal)) {
@@ -152,7 +153,7 @@ internal class RetiredNamespaceSettlementTransition(private val codec: ControlPa
             is NamespaceSettlementTransition.ChangedPayload.Encoded -> candidate[ControlRecordKeys.payload(ControlKind.SEAL)] = encoded.text
         }
         val exact = journal(input)
-        if (exact !in journal) candidate[PURGE_JOURNAL] = listOfNotNull(read.original[PURGE_JOURNAL], exact.encode()).joinToString(ENTRY_SEPARATOR)
+        if (exact !in journal) candidate[PURGE_JOURNAL] = listOfNotNull(read.original[PURGE_JOURNAL], exact.encode(PurgeCause.UNKNOWN)).joinToString(ENTRY_SEPARATOR)
         if (input.demand != null) {
             val node = demandNode(input) ?: return Candidate.Rejected(RejectionReason.InvalidRequest("InvalidDemand"))
             val rows = read.arrays.getValue(ControlKind.DEMAND).entries.map { it.payload() } + node.toPayloadEntry()
@@ -176,9 +177,9 @@ internal class RetiredNamespaceSettlementTransition(private val codec: ControlPa
         if (!shared.immutableSealMatches(located.original, input.target)) return false
         if (actual.settlement == null || !shared.witnessMatches(actual.settlement, witness(input))) return false
         if (seals(after).filter { it.settlement?.operationId == input.operationId }.map { it.id }.toSet() != setOf(seal.id)) return false
-        val oldJournal = shared.canonicalJournal(before.original) ?: return false
+        val oldJournal = shared.canonicalJournal(before.original, PurgeCause.UNKNOWN) ?: return false
         val expectedJournal = if (journal(input) in oldJournal) before.original[PURGE_JOURNAL] else
-            listOfNotNull(before.original[PURGE_JOURNAL], journal(input).encode()).joinToString(ENTRY_SEPARATOR)
+            listOfNotNull(before.original[PURGE_JOURNAL], journal(input).encode(PurgeCause.UNKNOWN)).joinToString(ENTRY_SEPARATOR)
         if (candidate[PURGE_JOURNAL] != expectedJournal) return false
         val expectedDemands = before.arrays.getValue(ControlKind.DEMAND).entries.map { it.payload() } + listOfNotNull(demandNode(input)?.toPayloadEntry())
         if (after.arrays.getValue(ControlKind.DEMAND).entries.map { it.payload() } != expectedDemands) return false
@@ -240,7 +241,7 @@ internal class RetiredNamespaceSettlementTransition(private val codec: ControlPa
     }
     internal fun receipt(input: RetiredNamespaceSettlement, read: ControlRecordRead.Supported): HandoverSettlementReceipt {
         val seal = checkNotNull(target(input))
-        val journal = shared.canonicalJournal(read.original)
+        val journal = shared.canonicalJournal(read.original, PurgeCause.UNKNOWN)
         val observedJournal = when {
             journal == null -> JournalObservation.Uninterpretable
             journal(input) in journal -> JournalObservation.Present

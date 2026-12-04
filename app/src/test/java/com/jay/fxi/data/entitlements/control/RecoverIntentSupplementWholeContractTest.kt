@@ -65,7 +65,7 @@ class RecoverIntentSupplementWholeContractTest {
     private fun applied(c: CommandRef, lifetime: String = c.ownerTrackingLifetimeId.value) = "[" + ControlLifecycleEvidenceFixtures.wire("RECOVER_INTENT",
         """{"kind":"RECOVERY_INTENT","id":"r","effect":"REMOVE"},{"kind":"DEMAND","id":"new-request","effect":"CREATE"}""", c.id, lifetime) + "]"
     /** L412/L443 good candidate on [raw]: rotate KRX, marker false, append exact journal, remove r, append REQUEST, Applied. */
-    private fun good(raw: Preferences, c: CommandRef, journal: String = listOfNotNull(raw[PURGE_JOURNAL], "A||k|CAPABILITY").joinToString("\n"),
+    private fun good(raw: Preferences, c: CommandRef, journal: String = listOfNotNull(raw[PURGE_JOURNAL], "A||k|CAPABILITY|UNKNOWN").joinToString("\n"),
         demand: List<ControlNode> = listOf(newRequest)) = edit(raw) {
         it[KRX_EPOCH] = krxFresh; it[MAY_CONTAIN_KRX] = false
         it[PURGE_JOURNAL] = journal
