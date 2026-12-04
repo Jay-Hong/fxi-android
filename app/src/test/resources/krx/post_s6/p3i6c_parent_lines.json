@@ -1,0 +1,385 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/admission/DeletionGate.kt": [
+   [
+    432,
+    433,
+    []
+   ],
+   [
+    426,
+    428,
+    []
+   ],
+   [
+    405,
+    406,
+    []
+   ],
+   [
+    152,
+    173,
+    []
+   ],
+   [
+    124,
+    128,
+    [
+     "        if (value is DeletionSnapshot.Active) lockedOperation = value.record.operationId"
+    ]
+   ],
+   [
+    91,
+    93,
+    []
+   ],
+   [
+    32,
+    38,
+    []
+   ],
+   [
+    14,
+    15,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/auth/FirebaseAuthTokenSource.kt": [
+   [
+    193,
+    198,
+    [
+     "    private var generation: Long = if (initialUid == null) 0L else 1L"
+    ]
+   ],
+   [
+    63,
+    65,
+    []
+   ],
+   [
+    42,
+    43,
+    [
+     ") : AuthTokenSource, AuthFenceStream {"
+    ]
+   ],
+   [
+    26,
+    34,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/DeletionSettlementOwner.kt": [
+   [
+    75,
+    80,
+    [
+     "            try { block(fence) } finally { withContext(NonCancellable) { reopenPush() } }"
+    ]
+   ],
+   [
+    26,
+    31,
+    []
+   ],
+   [
+    12,
+    14,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/BackupableUserIntentStore.kt": [
+   [
+    34,
+    35,
+    [
+     "private val graphSelectionWriters get() = backupableFile.writers"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/CacheService.kt": [
+   [
+    83,
+    86,
+    []
+   ],
+   [
+    54,
+    70,
+    []
+   ],
+   [
+    8,
+    9,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/local/PurgeWriterLifetime.kt": [
+   [
+    105,
+    110,
+    []
+   ],
+   [
+    59,
+    94,
+    [
+     "    override suspend fun <T> write(owner: AuthIdentityFence, body: suspend () -> T): T? = writing.withLock {",
+     "        currentCoroutineContext().ensureActive()",
+     "        if (!accepts(owner)) return@withLock null",
+     "        // Once a DataStore edit starts, await its own acknowledgement even if the UI goes away.",
+     "        withContext(NonCancellable) { body() }"
+    ]
+   ],
+   [
+    57,
+    58,
+    [
+     "        owner.authGeneration > (retiredThrough[owner.uid] ?: Long.MIN_VALUE)"
+    ]
+   ],
+   [
+    55,
+    56,
+    [
+     "    @Synchronized"
+    ]
+   ],
+   [
+    51,
+    53,
+    []
+   ],
+   [
+    40,
+    50,
+    [
+     "/** Serializes physical mutations of one file. Each queued operation carries its original auth fence. */",
+     "internal class PurgeWriterLifetime : PreferenceWriter {"
+    ]
+   ],
+   [
+    12,
+    13,
+    []
+   ],
+   [
+    8,
+    11,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/TopicRuntimeOwner.kt": [
+   [
+    195,
+    211,
+    [
+     "            graphStartup?.settlementGraph(dispatcher) ?: SettlementOwner.Unconfirmed"
+    ]
+   ],
+   [
+    192,
+    193,
+    [
+     "    internal suspend fun settlementGraph(): SettlementOwner<SettlementGraphOwners> {"
+    ]
+   ],
+   [
+    187,
+    191,
+    [
+     "    internal suspend fun settlementSession(): SettlementOwner<TopicSessionCoordinator> = withContext(mainDispatcher) {",
+     "        graphStartup?.settlementSession() ?: SettlementOwner.Unconfirmed",
+     "    }"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/di/SettlementModule.kt": [
+   [
+    240,
+    245,
+    []
+   ],
+   [
+    233,
+    239,
+    [
+     "        check(record == null) { \"The deletion terminal is not bound\" }"
+    ]
+   ],
+   [
+    227,
+    232,
+    [
+     "private object OrdinaryPassWriters : SettlementWriterExclusion {"
+    ]
+   ],
+   [
+    222,
+    226,
+    [
+     " * The ordinary pass touches none of the four preference writers, so it closes none and passes no fence.",
+     " * A deletion record cannot arrive here: the deletion terminal is not bound in this unit."
+    ]
+   ],
+   [
+    176,
+    190,
+    []
+   ],
+   [
+    167,
+    173,
+    []
+   ],
+   [
+    162,
+    165,
+    [
+     "            // Deletion terminal obligations: unbound in this unit, and unreachable without a deletion record.",
+     "            registration = { ObligationState.PENDING },",
+     "            cacheRemainder = { ObligationState.PENDING },"
+    ]
+   ],
+   [
+    139,
+    140,
+    [
+     "            writers = OrdinaryPassWriters,"
+    ]
+   ],
+   [
+    129,
+    136,
+    [
+     "        hold: Optional<SettlementPassHold>",
+     "    ): AccessPurgePort {",
+     "        val owner = DeletionSettlementOwner("
+    ]
+   ],
+   [
+    114,
+    115,
+    [
+     "    fun provideAccessPurgePort("
+    ]
+   ],
+   [
+    109,
+    111,
+    [
+     "     * The settlement owner is built here and handed out as the pass only, so nothing can reach its",
+     "     * deletion terminal in a build that has not bound one."
+    ]
+   ],
+   [
+    103,
+    105,
+    [
+     "        graph = { runtime.get().settlementGraph() },",
+     "        topicSession = { runtime.get().settlementSession() },"
+    ]
+   ],
+   [
+    72,
+    76,
+    [
+     " * Only the ordinary pass is bound. A row caused by an account deletion stays held: the pass runs without",
+     " * a deletion record, and no build but the journey build can create one. Binding the deletion terminal",
+     " * (the writers of every generation, the push and cache obligations) is a later unit."
+    ]
+   ],
+   [
+    63,
+    64,
+    []
+   ],
+   [
+    50,
+    51,
+    []
+   ],
+   [
+    47,
+    49,
+    []
+   ],
+   [
+    45,
+    46,
+    []
+   ],
+   [
+    41,
+    42,
+    []
+   ],
+   [
+    22,
+    23,
+    []
+   ],
+   [
+    21,
+    21,
+    [
+     "import com.jay.fxi.data.entitlements.ObligationState"
+    ]
+   ],
+   [
+    17,
+    18,
+    []
+   ],
+   [
+    13,
+    14,
+    []
+   ],
+   [
+    6,
+    8,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/PushNotificationManager.kt": [
+   [
+    63,
+    67,
+    []
+   ],
+   [
+    7,
+    9,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/PushPrefsStorage.kt": [
+   [
+    84,
+    93,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/PushRegistrationCoordinator.kt": [
+   [
+    551,
+    558,
+    []
+   ],
+   [
+    141,
+    170,
+    []
+   ],
+   [
+    4,
+    7,
+    []
+   ]
+  ]
+ },
+ "parent": "6c8164e61554ddff71c01d9e3b75ab0efb307ec0",
+ "schema": 1
+}

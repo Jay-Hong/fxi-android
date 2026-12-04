@@ -24,6 +24,14 @@ fun interface AuthFenceStream {
 }
 
 /**
+ * P3i-6c D5: the process's current auth generation, signed in or not. Read without the source's lock: the deletion gate
+ * asks under its own monitor, and a transition racing the read is a generation issued around the release either way.
+ */
+internal fun interface AuthGenerationSource {
+    fun currentGeneration(): Long
+}
+
+/**
  * Process-local Firebase identity tracker.
  *
  * Generation changes on every observed UID transition, including the null transition between a
@@ -32,7 +40,7 @@ fun interface AuthFenceStream {
 @Singleton
 internal class FirebaseAuthTokenSource @Inject constructor(
     private val auth: FirebaseAuth
-) : AuthTokenSource, AuthFenceStream {
+) : AuthTokenSource, AuthFenceStream, AuthGenerationSource {
     private val identityLock = Any()
 
     private val generationTracker = auth.currentUser.let { initialUser ->
@@ -53,6 +61,8 @@ internal class FirebaseAuthTokenSource @Inject constructor(
     init {
         auth.addAuthStateListener(authStateListener)
     }
+
+    override fun currentGeneration(): Long = generationTracker.currentGeneration
 
     override fun observe(onFence: (AuthIdentityFence?) -> Unit) {
         synchronized(identityLock) { generationTracker.subscribe(onFence) }
@@ -181,7 +191,11 @@ internal class AuthSessionGenerationTracker(
 ) {
     private var observedUid: String? = initialUid
     private var observedSessionMarker: Any? = initialSessionMarker
-    private var generation: Long = if (initialUid == null) 0L else 1L
+    // Volatile for the lock-free [currentGeneration]; every change is still made under the owner's lock.
+    @Volatile private var generation: Long = if (initialUid == null) 0L else 1L
+
+    /** P3i-6c D5: the generation as last advanced, signed in or not. */
+    val currentGeneration: Long get() = generation
 
     private val subscribers = mutableListOf<(AuthIdentityFence?) -> Unit>()
     private val outbox = mutableListOf<Delivery>()

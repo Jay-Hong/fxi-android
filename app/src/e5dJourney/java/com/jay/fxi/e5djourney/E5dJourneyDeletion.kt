@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.jay.fxi.data.local.userIntentWriters
 import okio.buffer
+import okio.sink
 import okio.source
 import com.jay.fxi.FXiApplication
 import com.jay.fxi.data.auth.AuthTokenProvider
@@ -17,21 +18,21 @@ import com.jay.fxi.data.auth.RestoredUser
 import com.jay.fxi.data.auth.SdkOutcome
 import com.jay.fxi.data.entitlements.AccountDeletionCoordinator
 import com.jay.fxi.data.entitlements.AuthenticatedDeletionServer
-import com.jay.fxi.data.entitlements.DeletionEpochs
 import com.jay.fxi.data.entitlements.DeletionFinalizer
 import com.jay.fxi.data.entitlements.DeletionOrdering
 import com.jay.fxi.data.entitlements.DeletionRecord
 import com.jay.fxi.data.entitlements.DeletionRecordStore
-import com.jay.fxi.data.entitlements.DeletionRetirement
 import com.jay.fxi.data.entitlements.DeletionRetirementPort
 import com.jay.fxi.data.entitlements.DeletionServerApi
 import com.jay.fxi.data.entitlements.DeletionServerOrdering
 import com.jay.fxi.data.entitlements.DeletionSnapshot
+import com.jay.fxi.data.entitlements.Obligation
+import com.jay.fxi.data.entitlements.ObligationState
 import com.jay.fxi.data.entitlements.OwnedAuthTransitions
-import com.jay.fxi.data.entitlements.RetirementObservation
 import com.jay.fxi.data.entitlements.TerminalObligations
 import com.jay.fxi.data.entitlements.purge.PurgeControlSnapshotRead
-import com.jay.fxi.data.entitlements.purge.PurgeJournalCodec
+import com.jay.fxi.data.entitlements.referencedRow
+import com.jay.fxi.data.entitlements.retirementObservation
 import com.jay.fxi.data.remote.AuthenticatedApiClient
 import com.jay.fxi.di.ServerEndpoints
 import dagger.Module
@@ -45,13 +46,17 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
  * S10-6 ②-B (design record `s10_6_b2b_design.record.r1.md` §1–§3): the journey's account-deletion coordinator, on the app's
- * own writer, process gate, auth fence, owned auth transitions and authenticated transport. Only the server, the Firebase SDK
- * and the retirement owner are fixtures, answered by the test APK's ledger, which survives the replacement of this PID.
+ * own writer, process gate, auth fence, owned auth transitions and authenticated transport. Only the server and the Firebase
+ * SDK are fixtures, answered by the test APK's ledger, which survives the replacement of this PID.
+ *
+ * P3i-6c (design r2 §4): the record store, the retirement port and the terminal obligations are the application graph's own —
+ * the one settlement owner the app binds. The journey only observes them, and can name one obligation as unfinished.
  */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -64,19 +69,20 @@ internal object E5dJourneyDeletionModule {
         api: AuthenticatedApiClient,
         transitions: AuthTransitionCoordinator,
         endpoints: ServerEndpoints,
-        identity: E5dJourneyIdentity
+        identity: E5dJourneyIdentity,
+        store: DeletionRecordStore,
+        obligations: TerminalObligations,
+        retirement: DeletionRetirementPort
     ): AccountDeletionCoordinator {
         val app = context.applicationContext as FXiApplication
         val gate = app.deletionGate
-        // The application's own admission projection, the one its writer publishes into.
-        val store = DeletionRecordStore.forInstallation(context, app.deletionAdmission.get())
         val owned = object : OwnedAuthTransitions {
             override suspend fun <T> run(block: suspend () -> T): T = transitions.withOwnedTransition(block)
         }
         val auth = S106DeletionAuth(context, identity)
-        val finalizer = DeletionFinalizer(store, gate, TerminalObligations.UNSETTLED, owned, auth)
+        val finalizer = DeletionFinalizer(store, gate, S106ObservedObligations(context, obligations), owned, auth)
         return AccountDeletionCoordinator(store, gate, tokens::currentIdentityFence, S106LoggedServer(AuthenticatedDeletionServer(api)), auth,
-            owned, S106Control.ordering(context), S106Retirement(store), finalizer,
+            owned, S106Control.ordering(context), S106ObservedRetirement(retirement), finalizer,
             endpoints.restBaseUrl.trimEnd('/') + "/api/user/me", CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }
 }
@@ -103,25 +109,34 @@ internal class S106LoggedServer(private val delegate: DeletionServerApi) : Delet
     }
 }
 
-/** The fixed retirement plan the fixture owner reserves; the real owner arrives with P3-i (②-B record §3). */
-internal class S106Retirement(private val store: DeletionRecordStore) : DeletionRetirementPort {
-    private val plan = DeletionRetirement(DeletionEpochs("s106-u1", "s106-c1"), DeletionEpochs("s106-u2", "s106-c2"))
+/**
+ * P3i-6c (Sol 6c r1 ⑥): the app's own retirement port. Each resume that carries a reservation is recorded as the port received
+ * it, then handed on unchanged.
+ */
+internal class S106ObservedRetirement(private val delegate: DeletionRetirementPort) : DeletionRetirementPort {
+    override suspend fun reserve(record: DeletionRecord): DeletionRecord? = delegate.reserve(record)
 
-    private fun before(uid: String) = RetirementObservation(uid, plan.before, PurgeControlSnapshotRead.Journal.Absent)
-
-    /** The rotation confirmed for the reservation the record itself carries, never a plan re-derived here (Sol ②-B r1 ⑥). */
-    private fun after(uid: String, reserved: DeletionRetirement): RetirementObservation {
-        val row = PurgeJournalCodec.encode(reserved.obligation(uid))
-        return RetirementObservation(uid, reserved.after, PurgeControlSnapshotRead.Journal.Present(row, listOf(PurgeJournalCodec.decode(row))))
-    }
-
-    override suspend fun reserve(record: DeletionRecord): DeletionRecord? = store.reserve(record, plan, before(record.ownerUid))
+    override suspend fun clearPredecessors(record: DeletionRecord): Boolean = delegate.clearPredecessors(record)
 
     override suspend fun resume(record: DeletionRecord): DeletionRecord? {
-        val reserved = record.retirement ?: return record
-        if (record.journalReference != null) return record
-        S106Control.resumed(record)
-        return store.confirmRotation(record, after(record.ownerUid, reserved))
+        if (record.retirement != null) S106Control.resumed(record)
+        return delegate.resume(record)
+    }
+}
+
+/**
+ * P3i-6c (Sol 6c r1 ⑧ ⑩): the app's own terminal obligations, as the finalizer reads them. The owner's confirmation always runs,
+ * so its effects on disk are the real ones; both its list and the reported one are kept for `inspect`. A run that keeps its D
+ * names one obligation as unfinished (the stored `incomplete`): that one is reported PENDING whatever the owner confirmed.
+ */
+internal class S106ObservedObligations(private val context: Context, private val delegate: TerminalObligations) : TerminalObligations {
+    override suspend fun confirm(record: DeletionRecord): List<Obligation> {
+        val confirmed = delegate.confirm(record)
+        val held = S106Control.prefs(context).getString(S106Control.INCOMPLETE, null)?.takeIf { it.isNotEmpty() }
+        val reported = if (held == null) confirmed
+        else confirmed.filter { it.name != held } + Obligation(held, ObligationState.PENDING)
+        S106Control.confirmed(confirmed, reported)
+        return reported
     }
 }
 
@@ -187,6 +202,19 @@ internal object S106Control {
 
     /** Set by `seed-journal`; while it is stored the app's own settlement pass is not run. */
     const val HOLD_SETTLEMENT = "hold-settlement"
+
+    /**
+     * P3i-6c: the terminal obligation this run reports as unfinished, so its D is kept (the deferred-D rows). `configure` names
+     * one; `answer` with an empty value clears it for the rows that finish the deletion.
+     */
+    const val INCOMPLETE = "incomplete"
+    private const val KEPT_D_OBLIGATION = "rc"
+
+    /** P3i-6c B6_FIVE N2: a key the push preferences never hold. */
+    private const val PUSH_PREFS_PROBE = "e5d_unregistered_probe"
+
+    /** P3i-6c B6_FIVE: a key in the cache store that no cutover owns. */
+    private val CACHE_PROBE = androidx.datastore.preferences.core.stringPreferencesKey("e5d_unowned_probe")
     private val points = ConcurrentHashMap<String, AtomicInteger>()
 
     fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, 0)
@@ -228,10 +256,26 @@ internal object S106Control {
     }
 
     @Volatile private var resumeInput: JSONObject? = null
+    @Volatile private var obligations: JSONObject? = null
+
+    /**
+     * P3i-6c Q1: the preference write `pref-start` started, answered by `pref-joined` once it has finished. The provider takes
+     * one command at a time, so no command waits for a write: one that waited for the first deletion read would hold back the
+     * command that ends that read. [prefEditEntered] is set on the write body's first line.
+     */
+    @Volatile private var prefWrite: kotlinx.coroutines.Deferred<Boolean>? = null
+    @Volatile private var prefEditEntered = false
+    private val prefScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** The record a retirement resume was handed, as the port received it (⑥). */
     fun resumed(record: DeletionRecord) {
         resumeInput = fields(record)
+    }
+
+    /** The last terminal confirmation in this PID: the owner's list and the one reported to the finalizer, name to state. */
+    fun confirmed(owner: List<Obligation>, reported: List<Obligation>) {
+        fun named(list: List<Obligation>) = JSONObject().apply { list.forEach { put(it.name, it.state.name) } }
+        obligations = JSONObject().put("owner", named(owner)).put("reported", named(reported))
     }
 
     /** The record evidence a death report and `inspect` share. */
@@ -306,6 +350,7 @@ internal object S106Control {
         val report = fields(record).put("run", stored.getString("run", "")).put("pid", android.os.Process.myPid())
             .put("nonce", E5dJourneyRecord.nonce).put("point", key)
             .put("identity", identityNow(context) ?: JSONObject.NULL).put("purgeJournal", journal(context))
+            .put("accessEpochs", accessEpochs(context))
         if (record == null) report.put("op", JSONObject.NULL).put("phase", JSONObject.NULL)
         val (status, _) = ledger("POST", "/api/s106/death", report)
         // Without the ACK the run fails rather than dying unrecorded.
@@ -321,7 +366,8 @@ internal object S106Control {
         val stored = prefs(context)
         when (val action = extras.getString("action")) {
             "configure" -> check(stored.edit().clear().putBoolean("enabled", true)
-                .putString("identity", extras.getString("identity", E5dJourneyIdentity.UID)).commit())
+                .putString("identity", extras.getString("identity", E5dJourneyIdentity.UID))
+                .putString(INCOMPLETE, KEPT_D_OBLIGATION).commit())
             "disable" -> check(stored.edit().clear().commit())
             "arm" -> check(stored.edit().putString("armed", checkNotNull(extras.getString("point")))
                 .putString("run", extras.getString("run", ""))
@@ -341,18 +387,56 @@ internal object S106Control {
                 extras.getString("sdk")?.let { edit.putString("sdk", SdkOutcome.valueOf(it).name) }
                 extras.getString("signin")?.let { edit.putString("signin", it) }
                 if (extras.containsKey("reauth")) edit.putBoolean("reauth", extras.getBoolean("reauth"))
+                extras.getString(INCOMPLETE)?.let { edit.putString(INCOMPLETE, it) }
                 check(edit.commit())
             }
-            // A user's own rate-row preference through the app's per-UID store (B row): written for an explicit UID.
-            "pref-write" -> kotlinx.coroutines.runBlocking {
+            // A user's own rate-row preference through the app's per-UID store (B row): written for an explicit UID. P3i-6c Q1
+            // (Sol commit r1 F1, plan r1): the write starts on this command's thread and runs until it first suspends; the command
+            // does not wait for it.
+            "pref-start" -> {
+                check(prefWrite?.isCompleted != false) { "S106 preference write still pending" }
                 val owner = checkNotNull(entry.tokens().currentIdentityFence())
                 check(owner.uid == checkNotNull(extras.getString("uid")))
-                checkNotNull(userIntentWriters.write(owner) {
-                    EntryAccessS106.rateRows(context).remember(owner.uid,
-                        com.jay.fxi.domain.model.RateRowList.FX_BANKS,
-                        com.jay.fxi.domain.model.RateRowPreference(hidden = checkNotNull(extras.getString("hidden")).split(",").toSet()))
-                }) { "Journey rate-row lifetime retired" }
+                val hidden = checkNotNull(extras.getString("hidden")).split(",").toSet()
+                prefEditEntered = false
+                prefWrite = prefScope.async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    userIntentWriters.write(owner) {
+                        prefEditEntered = true
+                        EntryAccessS106.rateRows(context).remember(owner.uid,
+                            com.jay.fxi.domain.model.RateRowList.FX_BANKS,
+                            com.jay.fxi.domain.model.RateRowPreference(hidden = hidden))
+                    } != null
+                }
             }
+            // The started write's answer, never waited for: `done` is false while it runs, else `written` says whether it wrote.
+            "pref-joined" -> {
+                val write = checkNotNull(prefWrite) { "No S106 preference write was started" }
+                if (!write.isCompleted) return mapOf("done" to false, "pid" to android.os.Process.myPid())
+                return mapOf("done" to true, "written" to kotlinx.coroutines.runBlocking { write.await() },
+                    "pid" to android.os.Process.myPid())
+            }
+            // P3i-6c B6_FIVE N2 (Sol plan r1 §2): a key the push preferences never hold, written by Android's own commit through
+            // the instance the app's push storage shares. The push purge refuses the file, so the record's original row stays.
+            "push-prefs-probe" -> check(pushPrefs(context).edit().putString(PUSH_PREFS_PROBE, "e5d").commit())
+            "push-prefs-unprobe" -> check(pushPrefs(context).edit().remove(PUSH_PREFS_PROBE).commit())
+            // P3i-6c B6_FIVE N1 (Sol plan r1 §4): the push registration ledger made a file that holds nothing, which the ledger
+            // reads as corrupt. Its bytes before, or that it had none, are kept beside it for the repair.
+            "break-push-ledger" -> {
+                val (ledger, bytes, absent) = ledgerFiles(context)
+                check(!bytes.exists() && !absent.exists()) { "S106 push ledger already broken" }
+                if (ledger.exists()) ledger.copyTo(bytes) else check(absent.createNewFile())
+                checkNotNull(ledger.parentFile).mkdirs()
+                ledger.writeBytes(ByteArray(0))
+            }
+            "repair-push-ledger" -> {
+                val (ledger, bytes, absent) = ledgerFiles(context)
+                when {
+                    bytes.exists() -> { bytes.copyTo(ledger, overwrite = true); check(bytes.delete()) }
+                    absent.exists() -> { check(ledger.delete()); check(absent.delete()) }
+                    else -> error("S106 push ledger was not broken")
+                }
+            }
+            "plant-cache-probe" -> plantCacheProbe(context)
             // A normal session of the given account (B row: B's own preference read before the A work).
             "session" -> entry.identity().signInAs(checkNotNull(extras.getString("uid")))
             // The same auth seam the coordinator uses, called once from here: its restoration (⑥ S+null) or its sign-out (B
@@ -390,6 +474,20 @@ internal object S106Control {
             "points" to points.mapValues { it.value.get() },
             "purgeJournal" to journal(context),
             "accessOwner" to kotlinx.coroutines.runBlocking { EntryAccessS106.accessEpochStore(context).load().ownerUid },
+            // P3i-6c (Sol 6c r1 ⑥ B): the access file's owner and live epochs, as a reservation reads them.
+            "accessEpochs" to accessEpochs(context),
+            "obligations" to obligations,
+            // P3i-6c (Sol 6c r1 ⑩): whether the journal holds the row the record references; null when it references none.
+            "originalRow" to record?.referencedRow()?.let { row ->
+                (accessFile(context)?.journal as? PurgeControlSnapshotRead.Journal.Present)?.raw?.split('\n')?.contains(row) ?: false
+            },
+            // P3i-6c Q1: a write `pref-start` started that has not finished, and whether its body has begun.
+            "prefPending" to (prefWrite?.isCompleted == false),
+            "prefEditEntered" to prefEditEntered,
+            // P3i-6c B6_FIVE: the injected push key and Android's recovery copy on disk, the ledger file, the cache key on disk.
+            "pushPrefsDisk" to pushPrefsDisk(context),
+            "pushLedger" to ledgerFiles(context).first.let { JSONObject().put("exists", it.exists()).put("size", it.length()) },
+            "cacheProbe" to cacheFile(context).let { it.exists() && CACHE_PROBE in readPreferences(it) },
             // The current session's own rate-row preference, read through the same per-UID store the app reads (B row).
             "prefsUid" to identity,
             "prefsHidden" to identity?.let { uid -> kotlinx.coroutines.runBlocking {
@@ -403,17 +501,77 @@ internal object S106Control {
         dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext, E5dJourneyEntryPoint::class.java)
             .identity().currentUid()
 
+    private fun pushPrefs(context: Context) =
+        context.applicationContext.getSharedPreferences(com.jay.fxi.service.PUSH_PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun pushPrefsDisk(context: Context): JSONObject {
+        val main = java.io.File(context.applicationContext.dataDir, "shared_prefs/${com.jay.fxi.service.PUSH_PREFS_NAME}.xml")
+        return JSONObject().put("probe", main.isFile && "name=\"$PUSH_PREFS_PROBE\"" in main.readText())
+            .put("bak", java.io.File(main.path + ".bak").exists())
+    }
+
+    /** The push registration ledger's file, its kept bytes, and the mark that it had none. */
+    private fun ledgerFiles(context: Context): Triple<java.io.File, java.io.File, java.io.File> {
+        val app = context.applicationContext
+        return Triple(app.preferencesDataStoreFile(com.jay.fxi.service.PUSH_REGISTRATION_LEDGER_NAME),
+            java.io.File(app.noBackupFilesDir, "e5d_push_ledger.bytes"), java.io.File(app.noBackupFilesDir, "e5d_push_ledger.absent"))
+    }
+
+    /** The cache store's file. CacheService's DataStore is private to its file, and one file takes one DataStore per process. */
+    private fun cacheFile(context: Context) = context.applicationContext.preferencesDataStoreFile("fxi_cache")
+
+    private fun readPreferences(file: java.io.File) = kotlinx.coroutines.runBlocking {
+        file.inputStream().use { input -> androidx.datastore.preferences.core.PreferencesSerializer.readFrom(input.source().buffer()) }
+    }
+
+    /**
+     * P3i-6c B6_FIVE (Sol plan r1 §1 (v)): a key no cutover owns, added to the cache store's file by a held D's PID whose pass has
+     * ended, just before that PID is replaced. Written as DataStore writes it: the stored preferences and the key, to a temporary
+     * file renamed over the store's. The next PID reads the store from the file.
+     */
+    private fun plantCacheProbe(context: Context) {
+        val file = cacheFile(context)
+        check(file.parentFile?.isDirectory == true) { "S106 cache store directory missing" }
+        val planted = (if (file.exists()) readPreferences(file) else androidx.datastore.preferences.core.emptyPreferences())
+            .toMutablePreferences().apply { this[CACHE_PROBE] = "e5d" }
+        val tmp = java.io.File(file.path + ".e5d.tmp")
+        kotlinx.coroutines.runBlocking {
+            java.io.FileOutputStream(tmp).use { out ->
+                val sink = out.sink().buffer()
+                androidx.datastore.preferences.core.PreferencesSerializer.writeTo(planted, sink)
+                sink.flush()
+                out.fd.sync()
+            }
+        }
+        check(tmp.renameTo(file)) { "S106 cache key was not renamed into place" }
+    }
+
+    /** The access-epoch store's file as stored, read through the production snapshot reader (its DataStore is private to it). */
+    private fun accessFile(context: Context): com.jay.fxi.data.entitlements.purge.PurgeControlSnapshotRead? {
+        val file = context.applicationContext.preferencesDataStoreFile(com.jay.fxi.data.entitlements.ACCESS_EPOCH_STORE_NAME)
+        if (!file.exists()) return null
+        val preferences = kotlinx.coroutines.runBlocking {
+            file.inputStream().use { input -> androidx.datastore.preferences.core.PreferencesSerializer.readFrom(input.source().buffer()) }
+        }
+        return com.jay.fxi.data.entitlements.purge.PurgeControlSnapshotReader().read(preferences)
+    }
+
+    /**
+     * P3i-6c: the owner and live epochs of the access file, as the deletion's reservation observes them (no lock is taken, so a
+     * death point may read it). `readable` is false when that observation has none.
+     */
+    fun accessEpochs(context: Context): JSONObject {
+        val observed = accessFile(context)?.retirementObservation() ?: return JSONObject().put("readable", false)
+        return JSONObject().put("readable", true).put("owner", observed.ownerUid ?: JSONObject.NULL)
+            .put("user", observed.epochs.user).put("capability", observed.epochs.capability)
+    }
+
     /**
      * The access-epoch store's purge journal exactly as stored: its raw value, read through the production snapshot reader
      * from the store's own file (the store's DataStore is private to it), with the value's SHA-256 and its rows.
      */
     fun journal(context: Context): JSONObject {
-        val file = context.applicationContext.preferencesDataStoreFile(com.jay.fxi.data.entitlements.ACCESS_EPOCH_STORE_NAME)
-        if (!file.exists()) return JSONObject().put("present", false)
-        val preferences = kotlinx.coroutines.runBlocking {
-            file.inputStream().use { input -> androidx.datastore.preferences.core.PreferencesSerializer.readFrom(input.source().buffer()) }
-        }
-        val read = com.jay.fxi.data.entitlements.purge.PurgeControlSnapshotReader().read(preferences).journal
+        val read = accessFile(context)?.journal ?: return JSONObject().put("present", false)
         val present = read as? PurgeControlSnapshotRead.Journal.Present ?: return JSONObject().put("present", false)
             .put("kind", read.javaClass.simpleName)
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(present.raw.toByteArray(Charsets.UTF_8))

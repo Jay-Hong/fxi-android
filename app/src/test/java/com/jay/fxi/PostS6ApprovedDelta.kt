@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "6c3ebb333bf11cc3f5407fcd4f3edfbbe9d264c06f7de5e7795fdb64390db221"
+    const val APPROVED_SHA256 = "eac0425001d32ea630a8d535ed0a4d2fb14a6a84cdab70ae2d3ca9e7e6c9126c"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,13 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * P3i-6c predecessors at [P3I6C_PARENT] (the P3i-6b land), comment-free text with no KRX reference:
+     * - f64c9ec8… data/local/BackupableUserIntentStore.kt, no KRX references.
+     * - 02820fd4… data/local/CacheService.kt, no KRX references.
+     * - 4c683bde… data/local/PurgeWriterLifetime.kt, no KRX references.
+     * - 81a3dfba… service/PushNotificationManager.kt, no KRX references.
+     * - 5f16cdfb… service/PushPrefsStorage.kt, no KRX references.
+     * - 13a3f06d… service/PushRegistrationCoordinator.kt, no KRX references.
      * P3i-6b predecessors at [P3I6B_PARENT] (the P3i-6a land), comment-free text with no KRX reference:
      * - 96ebf019… data/local/AppGraphCacheCutover.kt, no KRX references.
      * - 58745555… data/local/BackupableUserIntentStore.kt, no KRX references.
@@ -144,6 +151,12 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "f64c9ec886048bb6ee968861a0d03d6a008f5a3f5e097f1cab76bebb4c365b2a", // P3i-6c: BackupableUserIntentStore.kt
+        "02820fd4c0b411a46160a8ff19f573b7d970165ed85a43c33fe82e8832113ef3", // P3i-6c: CacheService.kt
+        "4c683bde3fc2d886f63cd9ca641a89ea9a6aea4842c8a49ce71d6412a462d1c0", // P3i-6c: PurgeWriterLifetime.kt
+        "81a3dfba10b304c2254ecaaef601a81cb389fc636e3f7bb0f7e2a37ccd4c26ae", // P3i-6c: PushNotificationManager.kt
+        "5f16cdfb72d16859729eb78b591522e9690c08a2bcace7acd401f88fef53c703", // P3i-6c: PushPrefsStorage.kt
+        "13a3f06d23c41e2e2c70f0c0f1e1ac5d33b6d92dc12a7929c8fe22fa8b1496cd", // P3i-6c: PushRegistrationCoordinator.kt
         "96ebf0196863ace66910288433e568bf75007bad70cd1e64cce5d2871c278c89", // P3i-6b: AppGraphCacheCutover.kt
         "58745555b764413ab9f1f09329522189764fc251be527df488ffc72920c42fe7", // P3i-6b: BackupableUserIntentStore.kt
         "2add4ed40d37e0fb72775e67e2a6ed134d23a6995e8611ed550dd632540ed13f", // P3i-6b: CutoverSettlement.kt
@@ -304,6 +317,8 @@ internal object PostS6ApprovedDelta {
      *   DeletionAdmissionStore.kt. The predecessor and successor have no KRX lines, comments included.
      * - P3i-6b (`R4c/S10/p3i/decision_p3i6b_s6_scope.r4.md`, Claude·Codex under the user's standing delegation): the
      *   settlement's production wiring — restart restore, the settlement owner and its ports, the writer boundary.
+     * - P3i-6c (`R4c/S10/p3i/decision_p3i6c_s6_scope.r1.md`, Claude·Codex under the user's standing delegation): the
+     *   deletion terminal's binding — the writers closed per operation, the push and cache obligations, the runtime's absence.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -350,6 +365,11 @@ internal object PostS6ApprovedDelta {
     // each, 5 of them with pinned KRX lines. Its other 24 changes and 4 additions lie outside the forbidden scope.
     internal const val P3I6B_PARENT = "18a728168326f6fc8ae4783f29ac12d3ab5f842d"
     internal const val P3I6B_DECISION = "933b308356aa1f7c9a99c9b567b643762241a144daf9d4e945c7613bd2c33c4c"
+    // P3i-6c S6 scope decision (R4c/S10/p3i/decision_p3i6c_s6_scope.r1.md). The deletion terminal is bound: 5 changes to forbidden
+    // S6 surfaces, one exact core exception each with its comment-free KRX lines pinned (the lines themselves change in
+    // 0 of them). Its other 6 changes lie outside the forbidden scope; no path is added.
+    internal const val P3I6C_PARENT = "6c8164e61554ddff71c01d9e3b75ab0efb307ec0"
+    internal const val P3I6C_DECISION = "096c7b6824f1f8eda9a227f79d22146b7c2f30d72f6fdb85e7c899fd95bff998"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -431,6 +451,26 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("P3i-6c", P3I6C_PARENT, P3I6C_DECISION, BASE + "admission/DeletionGate.kt",
+            "6fcc983c7d03c3052c022a00fda2d2d0fcaef1ad07f9133eb9c2b23e170ebef6",
+            "99bca694ba613cdfe890746d698716bfcb84ee42d5f2af02e136c64296293d48",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("P3i-6c", P3I6C_PARENT, P3I6C_DECISION, BASE + "data/auth/FirebaseAuthTokenSource.kt",
+            "8871b96c1a343ec844efaeb5c1835c242ea6060ab9ad8de2b57a754dfe32ddac",
+            "3e4e3be28ff216496c24626ce1b355cc15de74eb58bc860ab5586f9e111efe90",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("P3i-6c", P3I6C_PARENT, P3I6C_DECISION, BASE + "data/entitlements/DeletionSettlementOwner.kt",
+            "c9f20ae06370f7f163c53cb3cdfaf95e711d45e8cb10cbb50865beed888c0428",
+            "ce3b7fa6d254457288e19d155633d61a3aa6a9428f21f44dd14f4f1041d03838",
+            "3772be9ab977e8660ac08b120e0638770dfa71d033dd4a53c8a030f2c89c689c"),
+        CoreException("P3i-6c", P3I6C_PARENT, P3I6C_DECISION, BASE + "data/remote/TopicRuntimeOwner.kt",
+            "87b4030ec0d5cebe051b678b3aa80b0dc6a82be97bbd265634fed3330ce92c9d",
+            "5d2f6d3cd148332860c71db1a4fffa68a59d656c8173e6353951f136f0e5eaba",
+            "234ddcf3be22830a470b42544091ab75bed096e27e420f9dee5158bc1f307260"),
+        CoreException("P3i-6c", P3I6C_PARENT, P3I6C_DECISION, BASE + "di/SettlementModule.kt",
+            "8cbbeaf8c5c32d085adfb8e47af8ba213852b239277a3549b0c856cb8ce38764",
+            "f0befb42f2ec5e1200a4ff441efa8a57c79512095de8f34547b4ab66ed9425b6",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         CoreException("P3i-6b", P3I6B_PARENT, P3I6B_DECISION, BASE + "data/entitlements/AccessEpochStore.kt",
             "99b30f7f09d2ea48eab90bb0db89acd0039d69b2007938fd91f286af37d13caa",
             "5e673896f90e53846318fd6aafbdb27e99729adc51fe72ad6e344f1942f9d9cc",

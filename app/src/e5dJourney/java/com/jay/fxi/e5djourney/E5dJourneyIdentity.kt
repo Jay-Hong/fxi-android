@@ -1,6 +1,7 @@
 package com.jay.fxi.e5djourney
 
 import com.jay.fxi.data.auth.AuthFenceStream
+import com.jay.fxi.data.auth.AuthGenerationSource
 import com.jay.fxi.data.auth.AuthIdentity
 import com.jay.fxi.data.auth.AuthIdentityChangedException
 import com.jay.fxi.data.auth.AuthIdentityFence
@@ -27,7 +28,7 @@ internal class E5dJourneyIdentity(
     private val post: (Runnable) -> Unit,
     initial: String? = UID,
     private val persist: (String?) -> Unit = {}
-) : AuthUserObservation, AuthTokenSource, AuthFenceStream {
+) : AuthUserObservation, AuthTokenSource, AuthFenceStream, AuthGenerationSource {
     private val lock = Any()
     private var session = Any()
     private var uid: String = initial ?: UID
@@ -38,6 +39,8 @@ internal class E5dJourneyIdentity(
     private val pump = SerialDeliveryPump { synchronized(lock) { tracker.drainOutbox() } }
     private var signedIn = initial != null
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+    override fun currentGeneration(): Long = tracker.currentGeneration
 
     fun signIn() = transition(to = true, account = synchronized(lock) { uid })
 

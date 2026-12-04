@@ -1050,6 +1050,11 @@ internal class CutoverSettlementBoundaryTest : SettlementFiles() {
         // P3i-6b D1: the upgrade journey's build reads the legacy file's bytes to see what the upgrade left; it writes nothing.
         // The whole read helper is the permitted text, so a write or delete added to it leaves `fxi_cache` behind.
         val upgradeJourney = "e5dJourney/java/com/jay/fxi/e5djourney/E5dJourneyUpgrade.kt"
+        // P3i-6c B6_FIVE (Sol plan r1 §1 (v)): the deletion journey names the cache file once, in the helper through which it
+        // reads it back and plants one key no cutover owns just before a held D's PID ends. That helper is the permitted text.
+        val deletionJourney = "e5dJourney/java/com/jay/fxi/e5djourney/E5dJourneyDeletion.kt"
+        val deletionCacheFile =
+            """private fun cacheFile(context: Context) = context.applicationContext.preferencesDataStoreFile("fxi_cache")"""
         val upgradeRead = """private fun cache(context: Context): Map<String, Any?> {
             val file = context.applicationContext.preferencesDataStoreFile("fxi_cache")
             if (!file.exists()) return mapOf("present" to false)
@@ -1070,7 +1075,11 @@ internal class CutoverSettlementBoundaryTest : SettlementFiles() {
             viewModelScope.launch { cacheService.saveLastSelectedBank(currency, bankCode) }
         }"""
         fun flat(source: String) = source.replace(Regex("""\s+"""), " ").trim()
+        // P3i-6c D9b: the deletion terminal's remainder sweep names the cutovers' keys only to leave them alone.
+        val cutoverOwned = flat("""private fun ownedByCutover(name: String) = name == LegacyRateCacheKeys.RATES.name ||
+            name == LegacyRateCacheKeys.RATES_TIMESTAMP.name || name.startsWith(KEY_LAST_BANK_PREFIX)""")
         val code = sources.mapValues { flat(it.value) }
+        assertTrue("C03 the remainder sweep's owner predicate appears once", Regex(Regex.escape(cutoverOwned)).findAll(code.getValue(cache)).count() == 1)
         assertTrue("C03 retains the two writer definitions", flat(writer) in code.getValue(cache) && flat(wrapper) in code.getValue(view))
         assertEquals("C03 rejects writer function references", emptySet<String>(),
             code.filterValues { Regex("""::\s*`?saveLastSelectedBank\b""").containsMatchIn(it) }.keys)
@@ -1086,7 +1095,8 @@ internal class CutoverSettlementBoundaryTest : SettlementFiles() {
 
         val bankHits = rest.mapValues { (path, text) ->
             when (path) {
-                cache -> text.replaceFirst("""private const val KEY_LAST_BANK_PREFIX = "last_bank_"""".trim(), "")
+                cache -> text.replaceFirst(cutoverOwned, "")
+                    .replaceFirst("""private const val KEY_LAST_BANK_PREFIX = "last_bank_"""".trim(), "")
                     .replaceFirst("it.startsWith(KEY_LAST_BANK_PREFIX)", "")
                     .replaceFirst("it.name.startsWith(KEY_LAST_BANK_PREFIX)", "")
                     .replaceFirst(flat("""suspend fun loadLastSelectedBank(currency: String): String? {
@@ -1100,6 +1110,7 @@ internal class CutoverSettlementBoundaryTest : SettlementFiles() {
                     .replaceFirst("datastore:fxi_cache#rates", "").replaceFirst("datastore:fxi_cache#last_bank", "")
                 settlement -> text.replaceFirst("datastore:fxi_cache#rates", "").replaceFirst("datastore:fxi_cache#last_bank", "")
                 upgradeJourney -> text.replaceFirst(flat(upgradeRead), "")
+                deletionJourney -> text.replaceFirst(flat(deletionCacheFile), "")
                 else -> text
             }
         }
@@ -1114,7 +1125,8 @@ internal class CutoverSettlementBoundaryTest : SettlementFiles() {
                 }"""), "")
                     .replaceFirst("preferences.remove(LegacyRateCacheKeys.RATES)", "")
                     .replaceFirst("preferences.remove(LegacyRateCacheKeys.RATES_TIMESTAMP)", "")
-                cache -> text.replaceFirst("it == LegacyRateCacheKeys.RATES.name || it == LegacyRateCacheKeys.RATES_TIMESTAMP.name", "")
+                cache -> text.replaceFirst(cutoverOwned, "")
+                    .replaceFirst("it == LegacyRateCacheKeys.RATES.name || it == LegacyRateCacheKeys.RATES_TIMESTAMP.name", "")
                 main + "data/remote/dto/WebSocketMessage.kt" -> text.replaceFirst("""const val RATES = "rates"""", "")
                 else -> text
             }

@@ -82,6 +82,15 @@ internal class PushPrefsStorage(
         }
     }
 
+    /**
+     * P3i-6c D9a: both copies as the deletion terminal reads them, only while the writer is closed. Null while it is
+     * open, since a key read then could be written again before the answer is used. Read errors propagate.
+     */
+    suspend fun readClosedForTerminal(): Map<String, Any>? = purges.withLock {
+        if (!synchronized(lock) { closed }) return@withLock null
+        withContext(Dispatchers.IO) { readPushPrefsFiles(file) }
+    }
+
     /** The settlement owner calls this after journal and terminal work release device-wide exclusion. */
     suspend fun reopen() = purges.withLock {
         synchronized(lock) { closed = false }

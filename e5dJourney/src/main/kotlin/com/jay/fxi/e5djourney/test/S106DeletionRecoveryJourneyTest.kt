@@ -84,6 +84,12 @@ class S106DeletionRecoveryJourneyTest {
     }
 
     @Before fun setup() {
+        // P3i-6c: a deletion's state is its record and the app's own access file together, and a scene that ends inside a
+        // deletion leaves its rotation row in that file. Every scene starts from a cleared installation, as the upgrade
+        // journey does (P3i6bUpgradeJourneyTest.setup).
+        preview.endProcess()
+        assertEquals("premise: the installation is cleared", "Success",
+            run.device.executeShellCommand("pm clear ${E5dJourneyControlClient.PACKAGE}").trim())
         // One setting: the ledger's tombstone guard is what the app's ordering evidence reports (Sol ②-B r1 §3).
         server.ordered = true
         run.launch()
@@ -199,6 +205,52 @@ class S106DeletionRecoveryJourneyTest {
 
     private fun epochs(retirement: JSONObject) =
         listOf("beforeUser", "beforeCapability", "afterUser", "afterCapability").map { retirement.getString(it) }
+
+    /** P3i-6c: the access file's owner and live epochs, as the deletion's reservation reads them (inspect's or a death's). */
+    private fun access(answer: JSONObject): JSONObject = checkNotNull(obj(answer, "accessEpochs")).also {
+        assertTrue("the access file is readable: $it", it.getBoolean("readable"))
+    }
+
+    private fun live(answer: JSONObject) = access(answer).let { listOf(it.getString("user"), it.getString("capability")) }
+
+    /** P3i-6c: this run finishes its deletion — no terminal obligation is reported unfinished (the deferred-D rows keep one). */
+    private fun finishing() = s106("answer") { putExtra("incomplete", "") }
+
+    /**
+     * P3i-6c Q1 (Sol plan r1 §3): a preference write started through the control provider, then its answer polled; the provider
+     * never waits for a write. True when it was written.
+     */
+    private fun writePref(uid: String, hidden: String): Boolean {
+        s106("pref-start") { putExtra("uid", uid); putExtra("hidden", hidden) }
+        var joined = JSONObject()
+        until("$uid's preference write is answered") { s106("pref-joined").also { joined = it }.getBoolean("done") }
+        return joined.getBoolean("written")
+    }
+
+    /** P3i-6c B6_FIVE: the push key on disk and whether Android left a recovery copy. */
+    private fun pushPrefsDisk(answer: JSONObject) = checkNotNull(obj(answer, "pushPrefsDisk")).let {
+        listOf(it.getBoolean("probe"), it.getBoolean("bak"))
+    }
+
+    /** P3i-6c B6_FIVE: this PID's terminal confirmation has run and its deferral's notice is shown. */
+    private fun deferredWithConfirmation(label: String): JSONObject {
+        var answer = JSONObject()
+        until(label) {
+            inspect().also { answer = it }.let { obj(it, "obligations") != null && it.optString("notice") == "CleanupPending" }
+        }
+        return answer
+    }
+
+    /** The gate and the published snapshot are both Empty. */
+    private fun confirmedEmpty(answer: JSONObject = inspect()) =
+        answer.getString("destination") == "Empty" && answer.getString("snapshot") == "Empty"
+
+    /** P3i-6c B6_FIVE: the app's own owner confirmed all five, as this PID's last terminal confirmation reported them. */
+    private fun assertFiveSettled(answer: JSONObject) {
+        val owner = checkNotNull(obj(answer, "obligations")) { "no terminal confirmation in this PID" }.getJSONObject("owner")
+        for (name in listOf("user-purge", "capability-purge", "push", "cache", "rc"))
+            assertTrue("$name settled: $owner", owner.optString(name) in setOf("DONE", "ABSENT"))
+    }
 
     private fun shown(text: String) = run.onScreen(By.textContains(text)).isNotEmpty()
 
@@ -537,6 +589,8 @@ class S106DeletionRecoveryJourneyTest {
         startFromSettings()
         val death = relaunchAfterDeath("s106-s-saved")
         assertEquals("no reservation at the death", JSONObject.NULL, death.opt("retirement") ?: JSONObject.NULL)
+        // P3i-6c (Sol 6c r1 ⑥): the access file the reservation will read is A's at the death.
+        assertEquals("u1", access(death).getString("owner"))
         lockShown()
         // The restoration continues what needs no user: the reservation is made here, once, and resumed (coordinator resume()).
         until("restored S, reserved and resumed") {
@@ -548,6 +602,10 @@ class S106DeletionRecoveryJourneyTest {
         val record = checkNotNull(obj(restored, "record")).getJSONObject("retirement")
         val input = checkNotNull(obj(restored, "resumeInput")).getJSONObject("retirement")
         assertEquals("the resume was handed the reservation the record carries", epochs(record), epochs(input))
+        // The app's own owner reserved from A's epochs in the access file and rotated that file once, to the reserved ones.
+        assertEquals("the reservation starts from A's epochs at the death", live(death), epochs(record).take(2))
+        assertEquals("the access file rotated to the reserved epochs", epochs(record).drop(2), live(restored))
+        assertEquals("still A's access file", "u1", access(restored).getString("owner"))
         untilShown("계정 삭제 마무리")
         SystemClock.sleep(2_000)
         assertTrue("no SDK call before the finishing CTA", server.sdkAttempts().isEmpty())
@@ -565,6 +623,9 @@ class S106DeletionRecoveryJourneyTest {
         startFromSettings()
         val death = relaunchAfterDeath("s106-reserved")
         val reserved = epochs(death.getJSONObject("retirement"))
+        // P3i-6c (Sol 6c r1 ⑥): the reservation was made from A's epochs in the access file, not yet rotated at the death.
+        assertEquals("u1", access(death).getString("owner"))
+        assertEquals("not rotated at the death", reserved.take(2), live(death))
         lockShown()
         // The saved reservation is resumed by the restoration itself; no new one is made.
         until("restored S, resumed") {
@@ -577,6 +638,7 @@ class S106DeletionRecoveryJourneyTest {
             reserved, epochs(checkNotNull(obj(restored, "record")).getJSONObject("retirement")))
         assertEquals("the resume was handed the same four",
             reserved, epochs(checkNotNull(obj(restored, "resumeInput")).getJSONObject("retirement")))
+        assertEquals("the access file rotated to the reserved epochs", reserved.drop(2), live(restored))
         untilShown("계정 삭제 마무리")
         SystemClock.sleep(2_000)
         assertTrue("no SDK call before the finishing CTA", server.sdkAttempts().isEmpty())
@@ -675,6 +737,8 @@ class S106DeletionRecoveryJourneyTest {
     }
 
     @Test fun aRemoteSuccessWithoutItsCallbackIsResumedToDeletedByTheNextProcess() {
+        // P3i-6c (Sol 6c r1 ⑧): this row finishes the restored D on the app's own owner.
+        finishing()
         arm("s106-sdk-remote-committed")
         startFromSettings()
         // The next PID's restoration is held: nothing may be inferred before it completes.
@@ -704,16 +768,27 @@ class S106DeletionRecoveryJourneyTest {
         assertFalse(death.getBoolean("externalIdentityChange"))
         assertTrue("the remote deletion committed", server.remoteDeleted("u1"))
         assertEquals("the callback was never delivered", 0, server.callbacks())
+        // D is saved by this PID's inference, then finished at once, so the saved D is read from its observation point.
         until("the restored F is settled", 60_000) {
-            inspect().let { it.optString("phase") == "FIREBASE_DELETED" || it.optString("notice") == "OwnerRequired" }
+            inspect().let { points(it).optInt("s106-d-saved") > 0 || it.optString("notice") == "OwnerRequired" }
         }
         val answer = inspect()
-        assertLiteral("S106_REMOTE_SUCCESS_NOT_RESUMED", "FIREBASE_DELETED", answer.optString("phase"))
-        assertEquals(death.getString("op"), answer.getString("op"))
+        assertLiteral("S106_REMOTE_SUCCESS_NOT_RESUMED", "1", points(answer).optInt("s106-d-saved").toString())
+        assertEquals("the dead PID's one deletion", 1, server.accountDeletes().size)
         // The new PID's one restoration found the local A gone remotely: restored null.
         assertEquals(listOf(Triple(nonce, "u1", true)), server.restorations().filter { it.first == nonce })
         assertEquals("no second SDK call", listOf("u1:DELETED"), server.sdkAttempts())
         assertNull(answer.opt("identity")?.takeUnless { it == JSONObject.NULL })
+        // P3i-6c (design r2 B6_FIVE, §4): the restored D is finished in this PID, before any topic or graph started here — the
+        // app's owner confirms all five, the absent owner is signed out once inside the lease, and the record is cleared once.
+        until("the final clear", 60_000) { confirmedEmpty() }
+        val cleared = inspect()
+        assertFiveSettled(cleared)
+        assertEquals("one final sign-out", 1, points(cleared).optInt("s106-final-sign-out-entered"))
+        assertEquals("one final clear", 1, points(cleared).optInt("s106-finalize-entered"))
+        assertEquals("no deferral", 0, points(cleared).optInt("s106-terminal-deferred"))
+        // The deleted owner is signed out: the login screen, not the normal root.
+        run.waitText(LOGIN_MARKER, 30_000)
     }
 
     @Test fun aDeathAfterTheSdkReturnedResumesFromTheSavedAttemptToDeleted() {
@@ -792,6 +867,141 @@ class S106DeletionRecoveryJourneyTest {
         assertEquals("B is intact", setOf("B"), server.accountRows())
     }
 
+    /**
+     * P3i-6c (design r2 B6_FIVE): with no obligation held, the same confirmation finishes the deletion on the app's own owner —
+     * the five settled, one final sign-out, one clear, the normal root back, B intact. Then the same account signs in again and
+     * writes, and so does another one: the finalized release ended the deletion's writer closures (D5).
+     */
+    @Test fun settingsConfirmationFinishesTheDeletionOnceAndALaterSessionWrites() {
+        finishing()
+        startFromSettings()
+        // The deletion runs on to its final clear, so the lock screen may already be gone when it is looked for: not waited.
+        until("the final clear") { confirmedEmpty() }
+        val answer = inspect()
+        assertEquals(1, points(answer).optInt("s106-d-saved"))
+        assertFiveSettled(answer)
+        assertEquals("one final sign-out", 1, points(answer).optInt("s106-final-sign-out-entered"))
+        assertEquals("one final clear", 1, points(answer).optInt("s106-finalize-entered"))
+        assertEquals("no deferral", 0, points(answer).optInt("s106-terminal-deferred"))
+        assertEquals(1, server.accountDeletes().size)
+        assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
+        assertEquals("B is intact", setOf("B"), server.accountRows())
+        run.waitText(LOGIN_MARKER, 30_000)
+        for ((uid, hidden) in listOf("u1" to "kb", "u2" to "hana")) {
+            s106("session") { putExtra("uid", uid) }
+            until("$uid signed in") { inspect().optString("fenceUid") == uid }
+            assertTrue("$uid's write was admitted", writePref(uid, hidden))
+            assertEquals("$uid's write landed", uid to hidden, inspect().let { it.optString("prefsUid") to it.optString("prefsHidden") })
+        }
+    }
+
+    /**
+     * P3i-6c Q1 (Sol commit r1 F1, plan r1 §3): a preference write that starts before the first deletion read waits for that
+     * read without entering its edit, and once the read reflects its owner's own record the write is refused, still without
+     * entering it. The write runs off the provider's command lock, so the command that ends the read is still taken.
+     */
+    @Test fun aWriteBeforeTheFirstDeletionReadWaitsAndTheRecordsOwnerIsRefused() {
+        val before = inspect()
+        assertEquals("premise: u1 is signed in", "u1", before.optString("fenceUid"))
+        val hiddenBefore = before.optString("prefsHidden")
+        // u1's Q, written by the app's own record store.
+        s105("seed-q")
+        s105("pause-next")
+        restart()
+        until("the first deletion read is parked") { s105("inspect").optInt("read-waiting") == 1 }
+        assertEquals("premise: the read has not been reflected", "Reading", s105("inspect").getString("destination"))
+        assertEquals("premise: the same owner's fence", "u1", inspect().optString("fenceUid"))
+        s106("pref-start") { putExtra("uid", "u1"); putExtra("hidden", "kb") }
+        // The write ran on the command's own thread until it first suspended. Before the read the writer admits every uid, so a
+        // write that did not wait for the read would already be inside its edit.
+        inspect().let {
+            assertTrue("S106_WRITE_BEFORE_READ: the write waits for the first deletion read", it.getBoolean("prefPending"))
+            assertFalse("S106_WRITE_BEFORE_READ: its edit has not begun", it.getBoolean("prefEditEntered"))
+        }
+        s105("resume")
+        until("the read reflects u1's record") { s105("inspect").getString("destination") == "Active" }
+        var joined = JSONObject()
+        until("the write is answered") { s106("pref-joined").also { joined = it }.getBoolean("done") }
+        assertFalse("the record's owner is refused after the read", joined.getBoolean("written"))
+        val after = inspect()
+        assertFalse("the refused write never entered its edit", after.getBoolean("prefEditEntered"))
+        assertEquals("u1's preference is unchanged", hiddenBefore, after.optString("prefsHidden"))
+    }
+
+    /**
+     * P3i-6c B6_FIVE negatives on the app's own owner and storage (Sol commit r1 F2, plan r1 §1, §2, §4). A held D's next PIDs
+     * are kept by the app's own failures alone, each repaired in turn on the same D:
+     * - N2: an unregistered key in the push preferences makes the push purge fail, so the record's original row is not removed
+     *   and the owner confirms nothing;
+     * - N1: a push registration ledger that exists but holds nothing makes the push obligation FAILED while the other four
+     *   settle, and the cache obligation removes a key no cutover owns from disk;
+     * - repaired, the next PID settles all five and finishes once.
+     */
+    @Test fun theAppsOwnFailuresKeepTheDeletedRecordUntilEachIsRepaired() {
+        startFromSettings()
+        lockShown()
+        untilPhase("FIREBASE_DELETED")
+        val held = deferredWithConfirmation("the held D's deferral")
+        val op = held.getString("op")
+        val revision = held.getLong("revision")
+        // From here no obligation is reported unfinished: only the app's own failures keep the D.
+        finishing()
+        assertEquals("premise: no push key yet", listOf(false, false), pushPrefsDisk(held))
+        s106("push-prefs-probe")
+        assertEquals("premise: the key is on disk, without a recovery copy", listOf(true, false), pushPrefsDisk(inspect()))
+        restart()
+        lockShown()
+        val n2 = deferredWithConfirmation("N2's deferral")
+        assertEquals("FIREBASE_DELETED", n2.getString("phase"))
+        assertEquals("the same D", op, n2.getString("op"))
+        assertEquals(revision, n2.getLong("revision"))
+        assertEquals("Active", n2.getString("destination"))
+        assertEquals("B6_FIVE_N2: the owner's executed confirmation is empty", 0,
+            checkNotNull(obj(n2, "obligations")).getJSONObject("owner").length())
+        assertEquals("B6_FIVE_N2: the record's original row stays journalled", true, n2.opt("originalRow"))
+        assertEquals("the key is still on disk, without a recovery copy", listOf(true, false), pushPrefsDisk(n2))
+        assertEquals("no final sign-out", 0, points(n2).optInt("s106-final-sign-out-entered"))
+        assertEquals("no final clear", 0, points(n2).optInt("s106-finalize-entered"))
+        // This PID's pass has ended. N1 and the cache key are injected first, then N2 is repaired.
+        s106("break-push-ledger")
+        s106("plant-cache-probe")
+        s106("push-prefs-unprobe")
+        val boundary = inspect()
+        assertEquals("premise: the ledger file holds nothing", true to 0L,
+            checkNotNull(obj(boundary, "pushLedger")).let { it.getBoolean("exists") to it.getLong("size") })
+        assertTrue("premise: the unowned cache key is on disk", boundary.getBoolean("cacheProbe"))
+        assertEquals("premise: the push key is gone", listOf(false, false), pushPrefsDisk(boundary))
+        assertEquals("premise: still the same D", op, boundary.getString("op"))
+        restart()
+        lockShown()
+        val n1 = deferredWithConfirmation("N1's deferral")
+        assertEquals("FIREBASE_DELETED", n1.getString("phase"))
+        assertEquals("the same D", op, n1.getString("op"))
+        assertEquals(revision, n1.getLong("revision"))
+        assertEquals("Active", n1.getString("destination"))
+        assertEquals("the record's original row was settled out", false, n1.opt("originalRow"))
+        val owner = checkNotNull(obj(n1, "obligations")).getJSONObject("owner")
+        assertEquals("B6_FIVE_N1: the push obligation failed on the ledger: $owner", "FAILED", owner.optString("push"))
+        // Sol commit r2 §3: the cache remainder answers DONE or PENDING (CacheService.removeUnowned), so DONE is pinned; ABSENT
+        // would be a remainder that reports nothing to do after removing the planted key.
+        assertEquals("B6_FIVE cache: the remainder was settled", "DONE", owner.optString("cache"))
+        for (name in listOf("user-purge", "capability-purge", "rc"))
+            assertTrue("$name settled: $owner", owner.optString(name) in setOf("DONE", "ABSENT"))
+        assertFalse("B6_FIVE cache: the unowned key was removed from disk", n1.getBoolean("cacheProbe"))
+        assertEquals("no final sign-out", 0, points(n1).optInt("s106-final-sign-out-entered"))
+        assertEquals("no final clear", 0, points(n1).optInt("s106-finalize-entered"))
+        s106("repair-push-ledger")
+        restart()
+        until("the final clear", 60_000) { confirmedEmpty() }
+        val done = inspect()
+        assertFiveSettled(done)
+        assertEquals("one final sign-out", 1, points(done).optInt("s106-final-sign-out-entered"))
+        assertEquals("one final clear", 1, points(done).optInt("s106-finalize-entered"))
+        assertEquals(1, server.accountDeletes().size)
+        assertEquals("B is intact", setOf("B"), server.accountRows())
+        run.waitText(LOGIN_MARKER, 30_000)
+    }
+
     @Test fun theDeferredDeletedRecordKeepsTheAppsOwnPurgeJournalByteForByteAcrossTheDeath() {
         // Positive control in this normal PID: the root and the free service are counted where they run.
         until("the normal root and free service run", 30_000) {
@@ -824,6 +1034,10 @@ class S106DeletionRecoveryJourneyTest {
         }
         val before = inspect()
         val beforeJournal = journal(before)
+        // P3i-6c (Sol 6c r1 ⑩): on disk, the deletion's own owner reserved, rotated its row in and settled it out under the
+        // terminal confirmation; the seeded rows, an obligation of A's that only the held ordinary pass settles, are untouched.
+        assertTrue("reserved and rotated", before.getBoolean("reserved") && before.getBoolean("journalReference"))
+        assertEquals("the record's own row was settled out", false, before.opt("originalRow"))
         assertTrue("the seeded rows are still there", beforeJournal.getString("raw").contains(seeded.getString("raw")))
         // The next PID restores this D and finalizes it again; it dies at the deferral (no adopt: it is meant to die).
         arm("s106-terminal-deferred")
@@ -922,7 +1136,7 @@ class S106DeletionRecoveryJourneyTest {
         // The app's store takes a preference only from its signed-in owner (P3i-6b), so B writes it in B's own session.
         s106("session") { putExtra("uid", "u2") }
         until("a normal B session") { inspect().optString("fenceUid") == "u2" }
-        s106("pref-write") { putExtra("uid", "u2"); putExtra("hidden", "hana") }
+        assertTrue("B's write was admitted", writePref("u2", "hana"))
         bIntact("normal B session")
         s106("session") { putExtra("uid", "u1") }
         until("back to A") { inspect().optString("fenceUid") == "u1" }
@@ -934,6 +1148,8 @@ class S106DeletionRecoveryJourneyTest {
         arm("s106-s-saved", signOutOnDeath = true)
         startFromSettings()
         val death = relaunchAfterDeath("s106-s-saved")
+        // P3i-6c (Sol 6c r1 B): the access file is A's at the death; the reservation reads it, not a session's answer.
+        assertEquals("u1", access(death).getString("owner"))
         lockShown()
         s106("answer") { putExtra("signin", "other") }
         run.tapText("계정 삭제 마무리")
@@ -964,6 +1180,17 @@ class S106DeletionRecoveryJourneyTest {
         untilPhase("FIREBASE_DELETED")
         assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
         assertEquals(bDevice, server.deviceOf("B"))
+        // P3i-6c (Sol 6c r1 B): A's reservation came from A's epochs in the access file at the death, and its rotation stays A's
+        // beside B's session; A's terminal settlement kept B's session and B's own preference.
+        until("A's terminal confirmation ran") { points().optInt("s106-terminal-deferred") > 0 }
+        val terminal = inspect()
+        val plan = epochs(checkNotNull(obj(terminal, "record")).getJSONObject("retirement"))
+        assertEquals("from A's epochs at the death", live(death), plan.take(2))
+        assertEquals("rotated to the reserved ones", plan.drop(2), live(terminal))
+        assertEquals("A's access file", "u1", access(terminal).getString("owner"))
+        s106("session") { putExtra("uid", "u2") }
+        until("B again") { inspect().optString("fenceUid") == "u2" }
+        bIntact("after A's terminal settlement")
     }
 
     private companion object {
@@ -974,5 +1201,8 @@ class S106DeletionRecoveryJourneyTest {
         /** The free header's settings button and a row only the settings' main screen shows (as in S107). */
         const val FREE_SETTINGS = "free-settings"
         const val SETTINGS_MAIN_MARKER = "앱 정보"
+
+        /** The login screen's button (as in S107): where a finished deletion leaves its signed-out owner. */
+        const val LOGIN_MARKER = "Google로 계속하기"
     }
 }

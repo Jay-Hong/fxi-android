@@ -5,6 +5,8 @@ import android.util.Log
 import com.google.firebase.messaging.FirebaseMessaging
 import com.jay.fxi.admission.ReleaseAdmission
 import com.jay.fxi.data.auth.AuthIdentityFence
+import com.jay.fxi.data.entitlements.DeletionRecord
+import com.jay.fxi.data.entitlements.ObligationState
 import com.jay.fxi.data.entitlements.OwnedPremiumAccess
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
 import com.jay.fxi.data.entitlements.confirmsPremiumFor
@@ -59,6 +61,10 @@ class PushNotificationManager @Inject constructor(
     internal suspend fun purgePushPreferences(request: PurgeRequest): TargetOutcome = storage.purge(request)
 
     internal suspend fun reopenPushPreferenceWriters() = storage.reopen()
+
+    /** P3i-6c D9a: the deletion terminal's registration obligation for [record]. */
+    internal suspend fun settleDeleted(record: DeletionRecord): ObligationState =
+        coordinator.settleDeleted(record, storage::readClosedForTerminal)
 
     /** Registration and sign-out teardown, serialised over the ledger. */
     private val coordinator = PushRegistrationCoordinator(

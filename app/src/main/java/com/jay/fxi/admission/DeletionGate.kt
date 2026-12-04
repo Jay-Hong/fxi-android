@@ -12,6 +12,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 
 /** Installed by the Application constructor, before providers, services or Activity injection. */
 internal class DeletionGate {
@@ -29,6 +30,12 @@ internal class DeletionGate {
 
     /** Told once per move to Empty, outside the monitor; the application starts its confirmed services from it. */
     @Volatile var opened: (() -> Unit)? = null
+
+    /**
+     * P3i-6c D5: told under the monitor by [releaseFinalized], before Empty is published, with the released record's uid
+     * and operation. The settlement binding releases that operation's preference-writer closures from it.
+     */
+    @Volatile var releasing: ((uid: String, operationId: String) -> Unit)? = null
 
     class Refused : IOException("Deletion admission is closed")
     enum class Destination { Reading, Empty, Held, Active, Recovery }
@@ -82,6 +89,8 @@ internal class DeletionGate {
     private var snapshot: DeletionSnapshot = DeletionSnapshot.Closed
     private var sequence = 0L
     private var lockedOperation: String? = null
+    // P3i-6c D5: the uid of the locked operation's record, refused by the preference writers until the lock is released.
+    private var lockedOwner: String? = null
     private val attempts = mutableListOf<SendAttempt>()
     private val sends: MutableSet<DeletionSend> = Collections.newSetFromMap(IdentityHashMap())
     private val cancels = mutableMapOf<String, CancelApproval>()
@@ -113,7 +122,10 @@ internal class DeletionGate {
     // Called with the monitor held; true when this reflection opened the gate.
     private fun reflect(value: DeletionSnapshot): Boolean {
         snapshot = value
-        if (value is DeletionSnapshot.Active) lockedOperation = value.record.operationId
+        if (value is DeletionSnapshot.Active) {
+            lockedOperation = value.record.operationId
+            lockedOwner = value.record.ownerUid
+        }
         val next = when (value) {
             DeletionSnapshot.Closed -> Destination.Reading
             DeletionSnapshot.Empty -> when {
@@ -138,6 +150,27 @@ internal class DeletionGate {
             retired.forEach { it() }
         }
         return next == Destination.Empty
+    }
+
+    /**
+     * P3i-6c D5: whether the reflected deletion state admits a preference write by [uid]. Null before the first read. An
+     * unreadable state admits no uid; a locked operation refuses its own record's uid until the lock is released.
+     */
+    @Synchronized
+    fun writerAdmits(uid: String): Boolean? = when (snapshot) {
+        DeletionSnapshot.Closed -> null
+        is DeletionSnapshot.Corrupt, DeletionSnapshot.IoFailure -> false
+        else -> lockedOwner != uid
+    }
+
+    /** P3i-6c D5 and §4: the reflected snapshot is [operationId]'s Active record at SERVER_DELETED or later. */
+    @Synchronized
+    fun reflectsDeleted(operationId: String): Boolean = (snapshot as? DeletionSnapshot.Active)?.record
+        ?.let { it.operationId == operationId && it.phase >= DeletionPhase.SERVER_DELETED } == true
+
+    /** P3i-6c D5 Q1: returns once the first deletion read has been reflected. */
+    suspend fun awaitRead() {
+        state.first { it.destination != Destination.Reading }
     }
 
     fun capture(): Permit? = publication.value.let {
@@ -370,6 +403,7 @@ internal class DeletionGate {
             claimed = false
             cancelled = false
             lockedOperation = null
+            lockedOwner = null
             move(Destination.Empty)
         }
         if (open) opened?.invoke()
@@ -390,10 +424,13 @@ internal class DeletionGate {
             if (finals[approval.operationId] !== approval || lockedOperation != approval.operationId) return false
             if (snapshot != DeletionSnapshot.Empty || sequence <= approval.after) return false
             finals.remove(approval.operationId)
+            // P3i-6c D5: the operation's writer closures end before Empty is published, under this monitor.
+            lockedOwner?.let { releasing?.invoke(it, approval.operationId) }
             hold = null
             claimed = false
             cancelled = false
             lockedOperation = null
+            lockedOwner = null
             move(Destination.Empty)
         }
         if (open) opened?.invoke()

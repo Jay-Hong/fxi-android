@@ -6,7 +6,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.jay.fxi.BuildConfig
+import com.jay.fxi.admission.DeletionGate
+import com.jay.fxi.admission.ReleaseAdmission
 import com.jay.fxi.data.auth.AuthIdentityFence
+import com.jay.fxi.shouldStartAppOwnedServices
 import com.jay.fxi.data.entitlements.purge.PurgeRequest
 import java.io.File
 import java.nio.file.Files
@@ -34,20 +38,60 @@ internal object DirectPreferenceWriter : PreferenceWriter {
     override suspend fun <T> write(owner: AuthIdentityFence, body: suspend () -> T): T = body()
 }
 
-/** Serializes physical mutations of one file. Each queued operation carries its original auth fence. */
-internal class PurgeWriterLifetime : PreferenceWriter {
+/**
+ * Serializes physical mutations of one file. Each queued operation carries its original auth fence.
+ *
+ * P3i-6c D5: [deletion] is the process's deletion gate, absent where no deletion read runs. A write waits for that read and
+ * is then refused for the uid of a locked deletion, or for every uid while the state is unreadable; [accepts] answers true
+ * before the read. A deletion operation's [close] refuses every generation of its uid until that operation's [release].
+ */
+internal class PurgeWriterLifetime(
+    private val deletion: () -> DeletionGate? = ::processDeletionGate
+) : PreferenceWriter {
     private val retiredThrough = HashMap<String, Long>()
+    private val closures = HashMap<String, String>()
+    private val released = HashSet<String>()
     private val writing = Mutex()
 
-    @Synchronized
+    // The gate's monitor is taken and left before this writer's own; the gate's release calls in under its monitor.
     override fun accepts(owner: AuthIdentityFence): Boolean =
-        owner.authGeneration > (retiredThrough[owner.uid] ?: Long.MIN_VALUE)
+        deletion()?.writerAdmits(owner.uid) != false && acceptsFence(owner)
 
-    override suspend fun <T> write(owner: AuthIdentityFence, body: suspend () -> T): T? = writing.withLock {
-        currentCoroutineContext().ensureActive()
-        if (!accepts(owner)) return@withLock null
-        // Once a DataStore edit starts, await its own acknowledgement even if the UI goes away.
-        withContext(NonCancellable) { body() }
+    @Synchronized
+    private fun acceptsFence(owner: AuthIdentityFence): Boolean =
+        owner.uid !in closures && owner.authGeneration > (retiredThrough[owner.uid] ?: Long.MIN_VALUE)
+
+    override suspend fun <T> write(owner: AuthIdentityFence, body: suspend () -> T): T? {
+        deletion()?.awaitRead()
+        return writing.withLock {
+            currentCoroutineContext().ensureActive()
+            if (!accepts(owner)) return@withLock null
+            // Once a DataStore edit starts, await its own acknowledgement even if the UI goes away.
+            withContext(NonCancellable) { body() }
+        }
+    }
+
+    /**
+     * P3i-6c D5: marks [uid] closed for [operationId], refusing every generation of it, and raises its threshold to
+     * [generation]. Does not wait. A call for an operation already released closes nothing.
+     */
+    @Synchronized
+    fun close(uid: String, operationId: String, generation: Long) {
+        if (operationId in released) return
+        retiredThrough[uid] = maxOf(retiredThrough[uid] ?: Long.MIN_VALUE, generation)
+        closures[uid] = operationId
+    }
+
+    /**
+     * P3i-6c D5: ends [operationId]'s own closure of [uid]. Generations through [generation], the current one at release, stay
+     * refused; only a generation issued afterwards writes.
+     */
+    @Synchronized
+    fun release(uid: String, operationId: String, generation: Long) {
+        released += operationId
+        if (closures[uid] != operationId) return
+        closures.remove(uid)
+        retiredThrough[uid] = maxOf(retiredThrough[uid] ?: Long.MIN_VALUE, generation)
     }
 
     suspend fun closeAndDrain(owner: AuthIdentityFence) {
@@ -59,6 +103,11 @@ internal class PurgeWriterLifetime : PreferenceWriter {
     }
 
     suspend fun awaitWrites() = writing.withLock { }
+}
+
+/** The installed gate, where this process reads the deletion state at all: its app-owned services start. */
+internal fun processDeletionGate(): DeletionGate? = DeletionGate.process?.takeIf {
+    shouldStartAppOwnedServices(ReleaseAdmission.isOpen, BuildConfig.BENCHMARK_NO_DATA_MODE)
 }
 
 /**

@@ -10,6 +10,8 @@ import com.jay.fxi.data.entitlements.purge.PurgeSettlementEngine.Plan
 import com.jay.fxi.data.entitlements.purge.PurgeSettlementRunner.Result.Attempt
 import com.jay.fxi.data.local.*
 import java.io.IOException
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -22,6 +24,11 @@ import kotlinx.coroutines.withContext
  * through its return. Supply the captured local fence or verified cold absence. */
 internal interface SettlementWriterExclusion {
     suspend fun <T> withWritersClosed(record: DeletionRecord?, use: suspend (AuthIdentityFence?) -> T): T
+}
+
+/** P3i-6c §4: the deletion operation of the pass running in this context; the keep path's runtime questions carry it. */
+internal class DeletionPassOperation(val operationId: String) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<DeletionPassOperation>
 }
 
 internal class DeletionPreferenceInputs(
@@ -66,7 +73,11 @@ internal class DeletionSettlementOwner(
     private suspend fun <T> excluded(record: DeletionRecord?, block: suspend (AuthIdentityFence?) -> T): T =
         writers.withWritersClosed(record) { fence ->
             require(record == null || fence == null || fence.uid == record.ownerUid)
-            try { block(fence) } finally { withContext(NonCancellable) { reopenPush() } }
+            try {
+                if (record == null) block(fence) else withContext(DeletionPassOperation(record.operationId)) { block(fence) }
+            } finally {
+                withContext(NonCancellable) { reopenPush() }
+            }
         }
 
     /** Only a saved removal can release the restart coordinator's uncertainty latch. */

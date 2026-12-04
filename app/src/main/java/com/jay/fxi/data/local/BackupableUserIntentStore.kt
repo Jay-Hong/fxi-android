@@ -32,7 +32,7 @@ private const val BACKUPABLE_USER_INTENT_STORE_NAME = "fxi_backupable_user_inten
 private val Context.backupableUserIntentDelegate by preferencesDataStore(name = BACKUPABLE_USER_INTENT_STORE_NAME)
 private val backupableFile = PreferenceWriterFile(BACKUPABLE_USER_INTENT_STORE_NAME) { it.backupableUserIntentDelegate }
 private val Context.backupableUserIntentDataStore get() = backupableFile.open(this)
-private val graphSelectionWriters get() = backupableFile.writers
+internal val graphSelectionWriters get() = backupableFile.writers
 
 enum class GraphSelectionAudience(val storageValue: String) {
     FREE("free"),

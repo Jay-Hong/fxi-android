@@ -272,7 +272,8 @@ class PurgeJournalCodecTest {
         assertEquals("B6_RAW_READ codec callers", setOf(base + "DataStoreAccessEpochStore.kt",
             base + "DeletionSettlementOwner.kt", base + "DeletionAuthorizationSource.kt",
             base + "purge/PurgeControlSnapshotReader.kt", base + "control/RecoverSchemaAbsentLegacy.kt",
-            base + "control/NamespaceSettlementTransition.kt", "e5dJourney/java/com/jay/fxi/e5djourney/E5dJourneyDeletion.kt"),
+            // P3i-6c: the journey's retirement is the app's own owner, so the journey encodes no row.
+            base + "control/NamespaceSettlementTransition.kt"),
             sources.filter { (path, text) -> path != declaration && "PurgeJournalCodec" in text }.keys)
     }
 }

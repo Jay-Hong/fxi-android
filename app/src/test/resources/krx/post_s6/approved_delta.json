@@ -1300,6 +1300,58 @@
         "src/main/java/com/jay/fxi/di/SettlementModule.kt": "8cbbeaf8c5c32d085adfb8e47af8ba213852b239277a3549b0c856cb8ce38764",
         "src/main/java/com/jay/fxi/service/PushPrefsStorage.kt": "5f16cdfb72d16859729eb78b591522e9690c08a2bcace7acd401f88fef53c703"
       }
+    },
+    {
+      "id": "P3i-6c",
+      "source_parent": "6c8164e61554ddff71c01d9e3b75ab0efb307ec0",
+      "approval_record_sha256": "096c7b6824f1f8eda9a227f79d22146b7c2f30d72f6fdb85e7c899fd95bff998",
+      "changed": {
+        "src/main/java/com/jay/fxi/admission/DeletionGate.kt": {
+          "from": "6fcc983c7d03c3052c022a00fda2d2d0fcaef1ad07f9133eb9c2b23e170ebef6",
+          "to": "99bca694ba613cdfe890746d698716bfcb84ee42d5f2af02e136c64296293d48"
+        },
+        "src/main/java/com/jay/fxi/data/auth/FirebaseAuthTokenSource.kt": {
+          "from": "8871b96c1a343ec844efaeb5c1835c242ea6060ab9ad8de2b57a754dfe32ddac",
+          "to": "3e4e3be28ff216496c24626ce1b355cc15de74eb58bc860ab5586f9e111efe90"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/DeletionSettlementOwner.kt": {
+          "from": "c9f20ae06370f7f163c53cb3cdfaf95e711d45e8cb10cbb50865beed888c0428",
+          "to": "ce3b7fa6d254457288e19d155633d61a3aa6a9428f21f44dd14f4f1041d03838"
+        },
+        "src/main/java/com/jay/fxi/data/local/BackupableUserIntentStore.kt": {
+          "from": "f64c9ec886048bb6ee968861a0d03d6a008f5a3f5e097f1cab76bebb4c365b2a",
+          "to": "53b2d0f3eeaede960fc042415bbda3918d5f640944553fc8ad2e359724571dea"
+        },
+        "src/main/java/com/jay/fxi/data/local/CacheService.kt": {
+          "from": "02820fd4c0b411a46160a8ff19f573b7d970165ed85a43c33fe82e8832113ef3",
+          "to": "ec9d06d8d116cc7779719da54e0163bd1d92e14789e3c00d12a309b192dda6e2"
+        },
+        "src/main/java/com/jay/fxi/data/local/PurgeWriterLifetime.kt": {
+          "from": "4c683bde3fc2d886f63cd9ca641a89ea9a6aea4842c8a49ce71d6412a462d1c0",
+          "to": "4c0b9e2d26092de0b71d17b47e09e7e6e68baaa1fd04170dfbf2cce16f517641"
+        },
+        "src/main/java/com/jay/fxi/data/remote/TopicRuntimeOwner.kt": {
+          "from": "87b4030ec0d5cebe051b678b3aa80b0dc6a82be97bbd265634fed3330ce92c9d",
+          "to": "5d2f6d3cd148332860c71db1a4fffa68a59d656c8173e6353951f136f0e5eaba"
+        },
+        "src/main/java/com/jay/fxi/di/SettlementModule.kt": {
+          "from": "8cbbeaf8c5c32d085adfb8e47af8ba213852b239277a3549b0c856cb8ce38764",
+          "to": "f0befb42f2ec5e1200a4ff441efa8a57c79512095de8f34547b4ab66ed9425b6"
+        },
+        "src/main/java/com/jay/fxi/service/PushNotificationManager.kt": {
+          "from": "81a3dfba10b304c2254ecaaef601a81cb389fc636e3f7bb0f7e2a37ccd4c26ae",
+          "to": "3c4f6a9c15f9bfa060ace7a0e571ad81f3c27694f86e53bf892c9407fd82bedb"
+        },
+        "src/main/java/com/jay/fxi/service/PushPrefsStorage.kt": {
+          "from": "5f16cdfb72d16859729eb78b591522e9690c08a2bcace7acd401f88fef53c703",
+          "to": "1167b8387b3020059d00b7fc531557c2a9af4e638cef60aada8d6ca1ad9a50c1"
+        },
+        "src/main/java/com/jay/fxi/service/PushRegistrationCoordinator.kt": {
+          "from": "13a3f06d23c41e2e2c70f0c0f1e1ac5d33b6d92dc12a7929c8fe22fa8b1496cd",
+          "to": "77f896c2cb0a47681286ee05b66fa49f02077bb112df4f5d94b4c8c42c474f31"
+        }
+      },
+      "added": {}
     }
   ]
 }

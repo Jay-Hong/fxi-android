@@ -2,6 +2,9 @@ package com.jay.fxi.service
 
 import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.auth.AuthIdentityFence
+import com.jay.fxi.data.entitlements.DeletionPhase
+import com.jay.fxi.data.entitlements.DeletionRecord
+import com.jay.fxi.data.entitlements.ObligationState
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
@@ -136,6 +139,35 @@ internal class PushRegistrationCoordinator(
             withContext(permit ?: EmptyCoroutineContext) { registerAdmitted(owner, knownToken, permit) }
         } catch (closed: DeletionGate.Refused) {
             RegisterOutcome.HELD
+        }
+    }
+
+    /**
+     * P3i-6c D9a: [record]'s registration obligation at its deletion terminal, under the registration lock.
+     *
+     * A record at [DeletionPhase.SERVER_DELETED] or later stands for the 204 of a DELETE the deletion's ordering evidence
+     * admitted, and the server answers it only after deleting every device of the uid. So the uid's ledger entries and its
+     * unrecorded marks are settled without a DELETE of their own; other uids are left as they are. Done only when a fresh
+     * read finds none of the uid's entries and [readPrefs] finds the closed preferences empty (null: not closed). A ledger
+     * or preference failure is failed; cancellation propagates.
+     */
+    internal suspend fun settleDeleted(record: DeletionRecord, readPrefs: suspend () -> Map<String, Any>?): ObligationState {
+        if (record.phase < DeletionPhase.SERVER_DELETED) return ObligationState.PENDING
+        val uid = record.ownerUid
+        return try {
+            network.withLock {
+                ledger.entries().filter { it.uid == uid }.forEach { ledger.complete(it) }
+                memory.settleUid(uid)
+                when {
+                    ledger.entries().any { it.uid == uid } -> ObligationState.PENDING
+                    readPrefs()?.isEmpty() != true -> ObligationState.PENDING
+                    else -> ObligationState.DONE
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            ObligationState.FAILED
         }
     }
 
@@ -517,4 +549,11 @@ internal class UnrecordedObligations {
 
     @Synchronized
     fun tokensFor(uid: String): List<Pair<String, String>> = tokens.keys.filter { it.first == uid }
+
+    /** P3i-6c D9a: the server deleted every device of [uid]; nothing it owes stays. Other uids keep theirs. */
+    @Synchronized
+    fun settleUid(uid: String) {
+        uidMarks.remove(uid)
+        tokens.keys.removeAll { it.first == uid }
+    }
 }

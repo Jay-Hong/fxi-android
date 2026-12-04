@@ -8,6 +8,18 @@ import org.junit.Test
 
 class AuthSessionGenerationTrackerTest {
 
+    /** P3i-6c D5: the lock-free generation is the one the last transition reached, signed in or not. */
+    @Test
+    fun currentGeneration_followsEveryTransitionSignedInOrNot() {
+        val tracker = AuthSessionGenerationTracker("user-a", Any())
+        assertEquals("the initial signed-in generation", 1L, tracker.currentGeneration)
+        assertEquals(null, tracker.observe(null, null))
+        assertEquals("the sign-out's generation", 2L, tracker.currentGeneration)
+        val next = tracker.observe("user-b", Any())!!
+        assertEquals("the next sign-in's generation", next.authGeneration, tracker.currentGeneration)
+        assertEquals("a signed-out start", 0L, AuthSessionGenerationTracker(null, null).currentGeneration)
+    }
+
     @Test
     fun initialListenerReconciliation_doesNotRotateGeneration() {
         val session = Any()

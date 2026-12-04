@@ -4,19 +4,23 @@ import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
 import com.jay.fxi.admission.DeletionGate
+import com.jay.fxi.data.auth.AuthFenceStream
+import com.jay.fxi.data.auth.AuthGenerationSource
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.entitlements.AccessPurgePort
 import com.jay.fxi.data.entitlements.AccessRestartCoordinator
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
+import com.jay.fxi.data.entitlements.DeletionPassOperation
 import com.jay.fxi.data.entitlements.DeletionPreferenceInputs
 import com.jay.fxi.data.entitlements.DeletionRecord
 import com.jay.fxi.data.entitlements.DeletionRecordStore
+import com.jay.fxi.data.entitlements.DeletionRetirementPort
 import com.jay.fxi.data.entitlements.DeletionSettlementOwner
 import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.EpochIdGenerator
-import com.jay.fxi.data.entitlements.ObligationState
 import com.jay.fxi.data.entitlements.SettlementWriterExclusion
+import com.jay.fxi.data.entitlements.TerminalObligations
 import com.jay.fxi.data.entitlements.control.BootReading
 import com.jay.fxi.data.entitlements.control.BootReadingSource
 import com.jay.fxi.data.entitlements.control.ControlNode
@@ -35,11 +39,16 @@ import com.jay.fxi.data.local.CutoverSettlement
 import com.jay.fxi.data.local.LastBankSelectionCutover
 import com.jay.fxi.data.local.LegacyMigrationTarget
 import com.jay.fxi.data.local.LegacyStorePurge
+import com.jay.fxi.data.local.PurgeWriterLifetime
 import com.jay.fxi.data.local.RatesCacheCutover
 import com.jay.fxi.data.local.TopicLastKnownStore
 import com.jay.fxi.data.local.freeGraphDeletionInputs
+import com.jay.fxi.data.local.freeGraphWriters
 import com.jay.fxi.data.local.freeTabDeletionInputs
+import com.jay.fxi.data.local.freeTabWriters
+import com.jay.fxi.data.local.graphSelectionWriters
 import com.jay.fxi.data.local.userIntentDeletionInputs
+import com.jay.fxi.data.local.userIntentWriters
 import com.jay.fxi.data.remote.TopicRuntimeOwner
 import com.jay.fxi.service.PushNotificationManager
 import com.jay.fxi.subscription.RevenueCatIdentity
@@ -52,6 +61,7 @@ import java.util.Optional
 import javax.inject.Provider
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 
 /**
  * P3i-6b: the settlement of the access journal, bound to the owners the app really runs.
@@ -60,9 +70,10 @@ import kotlinx.coroutines.Dispatchers
  * asks the port given here, and that port is the settlement owner working on the same access store, the
  * same caches and the same topic runtime as everything else in the process.
  *
- * Only the ordinary pass is bound. A row caused by an account deletion stays held: the pass runs without
- * a deletion record, and no build but the journey build can create one. Binding the deletion terminal
- * (the writers of every generation, the push and cache obligations) is a later unit.
+ * P3i-6c: the deletion terminal is bound too. The same owner is the pass, the terminal's obligations and the
+ * deletion's retirement port; a pass with a deletion record closes the four preference writers for that
+ * operation, and the gate's finalized release ends the closures. Opening account deletion in a production
+ * build is not part of this module.
  */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -90,18 +101,18 @@ internal object SettlementModule {
     ): SettlementKeepPort = DerivedHereSettlementKeepPort(
         disk = disk,
         topicLastKnown = topicLastKnown,
-        graph = { runtime.get().settlementGraph() },
-        topicSession = { runtime.get().settlementSession() },
+        graph = { runtime.get().settlementGraph(currentCoroutineContext()[DeletionPassOperation]?.operationId) },
+        topicSession = { runtime.get().settlementSession(currentCoroutineContext()[DeletionPassOperation]?.operationId) },
         confirm = access::confirmedReadUnderExclusion
     )
 
     /**
-     * The settlement owner is built here and handed out as the pass only, so nothing can reach its
-     * deletion terminal in a build that has not bound one.
+     * P3i-6c: the one settlement owner of the process. Its pass, its terminal obligations and its retirement port are handed
+     * out below from this instance; the releasing hook ends a finalized operation's writer closures under the gate's monitor.
      */
     @Provides
     @Singleton
-    fun provideAccessPurgePort(
+    fun provideDeletionSettlementOwner(
         @ApplicationContext context: Context,
         access: DataStoreAccessEpochStore,
         records: DeletionRecordStore,
@@ -116,13 +127,17 @@ internal object SettlementModule {
         push: dagger.Lazy<PushNotificationManager>,
         retired: LegacyStorePurge,
         revenueCat: RevenueCatIdentity,
-        hold: Optional<SettlementPassHold>
-    ): AccessPurgePort {
-        val owner = DeletionSettlementOwner(
+        generation: AuthGenerationSource
+    ): DeletionSettlementOwner {
+        val writers = DeletionPassWriters(
+            listOf(graphSelectionWriters, userIntentWriters, freeGraphWriters, freeTabWriters), generation
+        ) { DeletionGate.process }
+        DeletionGate.process?.releasing = writers::release
+        return DeletionSettlementOwner(
             owner = access,
             records = records,
             ids = ids,
-            writers = OrdinaryPassWriters,
+            writers = writers,
             keep = keep,
             known = KnownRowKeepSettlement(keep, access::confirmedReadUnderExclusion)::settle,
             preferences = DeletionPreferenceInputs(
@@ -145,14 +160,34 @@ internal object SettlementModule {
             purgePush = { push.get().purgePushPreferences(it) },
             reopenPush = { push.get().reopenPushPreferenceWriters() },
             retiredBank = retired.deletionAdapter(Dispatchers.IO),
-            // Deletion terminal obligations: unbound in this unit, and unreachable without a deletion record.
-            registration = { ObligationState.PENDING },
-            cacheRemainder = { ObligationState.PENDING },
+            // The push manager is resolved while a pass runs: a bound reference would resolve it while this is built.
+            registration = { record -> push.get().settleDeleted(record) },
+            cacheRemainder = { cache.settleTerminalRemainder() },
             retireOwner = revenueCat::retireOwner
         )
+    }
+
+    /** The pass. The journey's hold wraps it, and only it. */
+    @Provides
+    @Singleton
+    fun provideAccessPurgePort(owner: DeletionSettlementOwner, hold: Optional<SettlementPassHold>): AccessPurgePort {
         val around = hold.orElse(null) ?: return owner
         return AccessPurgePort { around.around(owner::settle) }
     }
+
+    @Provides
+    fun provideTerminalObligations(owner: DeletionSettlementOwner): TerminalObligations = owner
+
+    @Provides
+    fun provideDeletionRetirementPort(owner: DeletionSettlementOwner): DeletionRetirementPort = owner
+
+    /**
+     * P3i-6c D5: the generation of the tracker that issued the fences, read through the fence stream so the two cannot differ.
+     * The S5 fixture's tracker (frozen bytes) has none; that build creates no deletion record, so neither use below is reached.
+     */
+    @Provides
+    fun provideAuthGenerationSource(fences: AuthFenceStream): AuthGenerationSource =
+        fences as? AuthGenerationSource ?: AuthGenerationSource { error("This build's auth tracker has no generation") }
 
     /** The only place an [AccessRestartCoordinator] is made: one tracking lifetime of the access file per process. */
     @Provides
@@ -185,13 +220,29 @@ internal abstract class SettlementBindingModule {
 }
 
 /**
- * The ordinary pass touches none of the four preference writers, so it closes none and passes no fence.
- * A deletion record cannot arrive here: the deletion terminal is not bound in this unit.
+ * P3i-6c D5: the four preference writers around a pass. An ordinary pass closes none and passes no fence. A pass with a
+ * record — the gate's reflected Active record of its operation at SERVER_DELETED or later — marks all four closed for that
+ * uid and operation at the current generation, then drains each, then passes no fence. [release] is the gate's releasing
+ * hook: it ends that operation's closures at the generation current then.
  */
-private object OrdinaryPassWriters : SettlementWriterExclusion {
+internal class DeletionPassWriters(
+    private val writers: List<PurgeWriterLifetime>,
+    private val generation: AuthGenerationSource,
+    private val gate: () -> DeletionGate?
+) : SettlementWriterExclusion {
     override suspend fun <T> withWritersClosed(record: DeletionRecord?, use: suspend (AuthIdentityFence?) -> T): T {
-        check(record == null) { "The deletion terminal is not bound" }
+        if (record != null) {
+            check(gate()?.reflectsDeleted(record.operationId) == true) { "The pass's record is not the gate's deleted record" }
+            val at = generation.currentGeneration()
+            writers.forEach { it.close(record.ownerUid, record.operationId, at) }
+            writers.forEach { it.awaitWrites() }
+        }
         return use(null)
+    }
+
+    fun release(uid: String, operationId: String) {
+        val at = generation.currentGeneration()
+        writers.forEach { it.release(uid, operationId, at) }
     }
 }
 

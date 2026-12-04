@@ -185,14 +185,30 @@ internal class TopicRuntimeOwner internal constructor(
     private val mainDispatcher: CoroutineDispatcher
         get() = checkNotNull(main.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher)
 
-    internal suspend fun settlementSession(): SettlementOwner<TopicSessionCoordinator> = withContext(mainDispatcher) {
-        graphStartup?.settlementSession() ?: SettlementOwner.Unconfirmed
-    }
+    internal suspend fun settlementSession(operationId: String? = null): SettlementOwner<TopicSessionCoordinator> =
+        withContext(mainDispatcher) {
+            graphStartup?.settlementSession() ?: neverStarted(operationId)
+        }
 
-    internal suspend fun settlementGraph(): SettlementOwner<SettlementGraphOwners> {
+    internal suspend fun settlementGraph(operationId: String? = null): SettlementOwner<SettlementGraphOwners> {
         val dispatcher = mainDispatcher
         return withContext(dispatcher) {
-            graphStartup?.settlementGraph(dispatcher) ?: SettlementOwner.Unconfirmed
+            graphStartup?.settlementGraph(dispatcher) ?: neverStarted(operationId)
+        }
+    }
+
+    /**
+     * P3i-6c §4, on Main under the gate monitor the start entry holds: with no graph startup, a pass of [operationId] whose
+     * Active record the gate reflects at SERVER_DELETED or later has a runtime that cannot have started. The start entry opens
+     * only on Empty, which that record reaches only by its finalizer's clear, after this pass's confirm returned. Otherwise
+     * the absence is unconfirmed, as before.
+     */
+    private fun neverStarted(operationId: String?): SettlementOwner<Nothing> {
+        val gate = com.jay.fxi.admission.DeletionGate.process
+        if (operationId == null || gate == null) return SettlementOwner.Unconfirmed
+        return synchronized(gate) {
+            if (graphStartup == null && gate.reflectsDeleted(operationId)) SettlementOwner.ClosedAndAbsent
+            else SettlementOwner.Unconfirmed
         }
     }
 

@@ -521,6 +521,22 @@ class PushPrefsSettlementContractTest {
         }
     }
 
+    /** P3i-6c D9a: the deletion terminal reads both copies only while the writer is closed. */
+    @Test fun d9aTerminalReadsThePrefsOnlyWhileTheWriterIsClosed() = runBlocking {
+        val file = File(folder.root, "terminal.xml")
+        file.writeText("""<map><boolean name="should_register" value="true" /></map>""")
+        val prefs = MemoryPrefs(mapOf("should_register" to true), onCommit = {
+            file.writeText("<map />")
+            true
+        })
+        val storage = PushPrefsStorage({ prefs }, file)
+        assertEquals("D9A_TERMINAL_READ open writer", null, storage.readClosedForTerminal())
+        assertEquals("D9A_TERMINAL_READ purge", TargetOutcome.Removed, storage.purge(request()))
+        assertEquals("D9A_TERMINAL_READ closed writer", emptyMap<String, Any>(), storage.readClosedForTerminal())
+        storage.reopen()
+        assertEquals("D9A_TERMINAL_READ reopened writer", null, storage.readClosedForTerminal())
+    }
+
     @Test fun b6PushDeviceWriterDrainsAndOldCallbackStaysClosed() = runBlocking {
         val file = File(folder.root, "writer.xml")
         val flag = """<map><boolean name="should_register" value="true" /></map>"""
@@ -582,10 +598,11 @@ class PushPrefsSettlementContractTest {
 
     /** The file's name, its keys and its writers' entry points, in code or strings, wherever production has them. */
     private val names = mapOf(
-        // Pin the count of each named opener, including calls that compute the file name.
+        // Pin the count of each named opener, including calls that compute the file name. P3i-6c B6_FIVE N2 (Sol plan r1 §2):
+        // the deletion journey opens its own s106 file and, to inject a key the purge refuses, this file through Android's commit.
         "getSharedPreferences" to mapOf(
             storage to 1, alertViewModel to 1, main + "ui/alert/NotificationPermissionAction.kt" to 1,
-            main + "di/InstallSeedModule.kt" to 1, journey + "E5dJourneyControl.kt" to 3, journey + "E5dJourneyDeletion.kt" to 1
+            main + "di/InstallSeedModule.kt" to 1, journey + "E5dJourneyControl.kt" to 3, journey + "E5dJourneyDeletion.kt" to 2
         ),
         "\"push_prefs\"" to mapOf(storage to 1),
         "\"prefs:push_prefs\"" to mapOf(manifest to 1, adapter to 1, settlementOwner to 2),

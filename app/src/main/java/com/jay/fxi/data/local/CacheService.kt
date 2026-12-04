@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.jay.fxi.data.entitlements.ObligationState
 import com.jay.fxi.di.StorageJson
 import com.jay.fxi.domain.model.GraphPeriod
 import com.jay.fxi.domain.model.NewsItem
@@ -51,6 +52,22 @@ class CacheService @Inject constructor(
         suspend fun removeBanks() =
             removeAndVerify { it.startsWith(KEY_LAST_BANK_PREFIX) }
 
+        /**
+         * P3i-6c D9b, the deletion terminal's cache obligation: removes every key no cutover owns, then reads the store
+         * again. The rate and last-bank keys stay with their cutovers, whose own results are the terminal's evidence.
+         * A failed edit or read throws; the settlement owner reports it as failed.
+         */
+        internal suspend fun removeUnowned(): ObligationState {
+            store.edit { preferences ->
+                preferences.asMap().keys.filterNot { ownedByCutover(it.name) }.forEach { preferences.remove(it) }
+            }
+            return if (store.data.first().asMap().keys.all { ownedByCutover(it.name) }) ObligationState.DONE
+            else ObligationState.PENDING
+        }
+
+        private fun ownedByCutover(name: String) = name == LegacyRateCacheKeys.RATES.name ||
+            name == LegacyRateCacheKeys.RATES_TIMESTAMP.name || name.startsWith(KEY_LAST_BANK_PREFIX)
+
         private suspend fun removeAndVerify(matches: (String) -> Boolean): Boolean {
             var removed = false
             store.edit { preferences ->
@@ -64,6 +81,9 @@ class CacheService @Inject constructor(
     }
 
     internal val retiredKeys get() = RetiredKeys(context.dataStore)
+
+    /** P3i-6c D9b: the deletion terminal sweeps the keys no cutover owns, through this service's existing instance. */
+    internal suspend fun settleTerminalRemainder(): ObligationState = RetiredKeys(context.dataStore).removeUnowned()
 
     /** Deletes only retired rate keys through this service's existing fxi_cache instance. */
     internal suspend fun deleteRetiredRateKeys() = deleteLegacyRateKeys(context.dataStore)
