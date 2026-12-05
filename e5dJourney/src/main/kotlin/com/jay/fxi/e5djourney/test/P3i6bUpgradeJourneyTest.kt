@@ -1,13 +1,17 @@
 package com.jay.fxi.e5djourney.test
 
 import android.os.Build
+import android.os.DeadObjectException
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import android.util.Xml
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
+import java.io.StringReader
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,9 +19,11 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.xmlpull.v1.XmlPullParser
 
 /**
  * P3i-6b D1 (design r2 §17, the one new device journey): an upgrade from v1.2.2 through the release-like start path.
@@ -281,8 +287,18 @@ class P3i6bUpgradeJourneyTest {
     /**
      * The upgrade from the seeded storage up to PID 2's settled end state, with the fresh request held: PID 1 dies with the
      * obligation journalled, PID 2 settles it and the late answers open nothing. Returns the fresh request.
+     *
+     * [restart] ends PID 1 while a held request's query is alive and brings PID 2 up on the same storage; [beforeRelease] runs in
+     * PID 2 once its journal rows are checked, before anything is armed or released (S10-9 P-13, design r3 scene 4).
      */
-    private fun upgradeToSettled(): Ticket {
+    private fun upgradeToSettled(
+        restart: () -> Unit = {
+            preview.endProcess()
+            run.launch()
+            adopt()
+        },
+        beforeRelease: () -> Unit = {}
+    ): Ticket {
         writeControl(HOLD_SETTLEMENT, HOLD_ENTITLEMENTS)
         // --- PID 1: the first start after the upgrade ------------------------------------------------------------------
         run.launch()
@@ -300,11 +316,9 @@ class P3i6bUpgradeJourneyTest {
         run.collect(nonce, null)
         // The process dies while the client still waits for a held answer: the call ends with the process, not on its own.
         until("PID 1: a held request whose query is alive") { held().any { alive(it) } }
-        preview.endProcess()
 
         // --- PID 2: the same storage -----------------------------------------------------------------------------------
-        run.launch()
-        adopt()
+        restart()
         val second = run.discover()
         assertNotEquals("a new process", first.getInt("pid"), second.getInt("pid"))
         assertNotEquals(first.getString("nonce"), second.getString("nonce"))
@@ -313,6 +327,7 @@ class P3i6bUpgradeJourneyTest {
         // PID 2 may add rows of its own behind them; the rows PID 1 left are kept as they were.
         val rows = raw.getString("raw").split("\n")
         assertEquals("PID 2: PID 1's journal rows survive", rows, journal(restored).optString("raw").split("\n").take(rows.size))
+        beforeRelease()
         d1("arm")
         run.client.ack("answer", nonce) { putExtra("arg", "active") }
         // A premium request sent while the settlement is held, if the app sends one: its late answer is the negative check.
@@ -727,6 +742,137 @@ class P3i6bUpgradeJourneyTest {
         run.collect(nonce, null)
     }
 
+    // --- S10-9 P-13: the previous build's apply() and a death right after it -------------------------------------------------
+
+    /**
+     * Each path as the app's own user sees it, without following a link: `present <base64>` for a regular file, `other`
+     * for a link or anything else, `absent` only when looking the path itself up answers "No such file or directory"
+     * (ENOENT), and `unread` when it answers anything else, such as a parent that cannot be searched. Only `absent` and
+     * `present` are copies; [pushCopies] fails on the rest.
+     */
+    private fun readAsApp(paths: List<String>): List<String> {
+        val (out, errors) = asApp(paths.joinToString("\n", postfix = "\necho read\n") { path ->
+            "if [ -L $path ]; then echo other; elif [ -f $path ]; then printf 'present '; base64 -w 0 $path; echo; " +
+                "elif [ -e $path ]; then echo other; " +
+                "else case \"$(ls -d $path 2>&1)\" in *'No such file or directory') echo absent;; *) echo unread;; esac; fi"
+        })
+        assertEquals("reading $paths wrote nothing to stderr", "", errors)
+        val lines = out.split("\n")
+        assertEquals("$paths were read to the end: $out", listOf("read", ""), lines.drop(paths.size))
+        return lines.take(paths.size)
+    }
+
+    /** The push preferences' main file and recovery copy: each absent (null) or its bytes; anything else fails. */
+    private fun pushCopies(): Pair<ByteArray?, ByteArray?> {
+        fun copy(line: String): ByteArray? = when {
+            line == "absent" -> null
+            line.startsWith("present ") -> Base64.decode(line.removePrefix("present "), Base64.NO_WRAP)
+            else -> error("a push copy that is neither absent nor a regular file: $line")
+        }
+        val (main, bak) = readAsApp(listOf(PUSH_MAIN, "$PUSH_MAIN.bak"))
+        return copy(main) to copy(bak)
+    }
+
+    /**
+     * Premises for the two readers h judges by, before any app process: [prefsMap] takes only a whole map, and [readAsApp]
+     * reads only a regular file and calls absent only a path that is not there; a copy under a parent the app cannot search
+     * is `unread`, not absent. The probes sit in the app's data directory outside `files/` and `shared_prefs/`, and are
+     * removed before the upgrade starts.
+     */
+    private fun assertTheReadersTakeOnlyWholeCopies() {
+        assertEquals("premise: an empty map is read as one", emptyMap<String, String>(), prefsMap("<map />".toByteArray()))
+        for (bad in NOT_A_MAP) assertNull("premise: not a whole map: $bad", prefsMap(bad.toByteArray()))
+        val (made, madeErrors) = asApp(listOf("set -e", "mkdir $PROBE", "mkdir $PROBE/dir.xml", "ln -s missing.xml $PROBE/broken.xml",
+            "printf '<map />' > $PROBE/file.xml", "ln -s file.xml $PROBE/linked.xml", "mkdir $PROBE/locked",
+            "printf '<map />' > $PROBE/locked/file.xml", "chmod 000 $PROBE/locked", "echo made").joinToString("\n", postfix = "\n"))
+        assertEquals("premise: the probes were made: $made", "" to "made", madeErrors to made.trim())
+        assertEquals("premise: only a regular file is read, only a path that is not there is absent, and a path that " +
+            "cannot be looked up is unread",
+            listOf("other", "other", "other", "absent", "present " + Base64.encodeToString("<map />".toByteArray(), Base64.NO_WRAP),
+                "unread"),
+            readAsApp(listOf("dir.xml", "broken.xml", "linked.xml", "none.xml", "file.xml", "locked/file.xml").map { "$PROBE/$it" }))
+        val (removed, removeErrors) = asApp("chmod 700 $PROBE/locked && rm -r $PROBE && echo removed\n")
+        assertEquals("premise: the probes were removed: $removed", "" to "removed", removeErrors to removed.trim())
+    }
+
+    private fun describe(copy: ByteArray?) = if (copy == null) "absent" else "sha=${sha256(copy)} map=${prefsMap(copy)}"
+
+    /** Absent, or a whole map with no entries. */
+    private fun absentOrEmpty(copy: ByteArray?) = copy == null || prefsMap(copy) == emptyMap<String, String>()
+
+    private fun assertBothAbsentOrEmpty(label: String) {
+        val (main, bak) = pushCopies()
+        Log.i(TAG, "$label: push main=${describe(main)} bak=${describe(bak)}")
+        assertTrue("$label: the push main file is absent or an empty map: ${describe(main)}", absentOrEmpty(main))
+        assertTrue("$label: the push recovery copy is absent or an empty map: ${describe(bak)}", absentOrEmpty(bak))
+    }
+
+    /**
+     * S10-9 P-13 scene 4 (`R4c/S10/s10_9/p13_design.claude.r3.md`): PID 1 writes the legacy token with `apply()`, as the
+     * previous build did, and dies on the same thread right after it returns. Before PID 2 starts, both copies are one of the
+     * three states that death can leave; PID 2 settles what it reads, both copies are then absent or empty, and they stay so
+     * through PID 2's end and PID 3's start, with the fresh answer held throughout.
+     */
+    @Test fun hAnApplyRightBeforeTheDeathIsSettledFromWhatTheNextPidReads() {
+        assertTheReadersTakeOnlyWholeCopies()
+        upgradeToSettled(restart = {
+            val dying = inspect()
+            val (main, bak) = pushCopies()
+            val seeded = V122_FILES.single { it.path == PUSH_MAIN }.sha256
+            Log.i(TAG, "P-13 before the death: main=${describe(main)} bak=${describe(bak)} seeded=$seeded")
+            assertTrue("premise: no push recovery copy before the death", bak == null)
+            val b = checkNotNull(main) { "premise: the push file is there before the death" }
+            val bMap = checkNotNull(prefsMap(b)) { "premise: the push file is a whole map before the death" }
+            assertEquals("premise: it holds the legacy token", "string:$LEGACY_TOKEN", bMap[PUSH_TOKEN])
+
+            val id = "p13-${SystemClock.elapsedRealtimeNanos()}"
+            val death = runCatching { s106("p13-apply-die") { putExtra("id", id) } }.exceptionOrNull()
+            assertTrue("the call ended with the process's death and nothing else: $death",
+                death is IllegalStateException && death.cause is DeadObjectException)
+            // Shell reads only: a provider call would start PID 2.
+            val deadline = SystemClock.elapsedRealtime() + 20_000
+            while (!noProcess()) {
+                check(SystemClock.elapsedRealtime() < deadline) { "PID 1 outlived its kill" }
+                SystemClock.sleep(100)
+            }
+            val record = P13_DIED.find(prefsText("s106").orEmpty())?.groupValues?.get(1)
+            assertEquals("the death is the one this call asked for, in PID 1", "$id|${dying.getInt("pid")}|$nonce", record)
+
+            val (left, leftBak) = pushCopies()
+            val reached = bMap + (PUSH_TOKEN to "string:$P13_VALUE")
+            val state = when {
+                leftBak == null && left != null && left.contentEquals(b) -> "가: not on disk"
+                leftBak == null && left != null && prefsMap(left) == reached -> "나: on disk"
+                leftBak != null && leftBak.contentEquals(b) -> "다: the recovery copy is B"
+                else -> null
+            }
+            Log.i(TAG, "P-13 after the death, before PID 2: main=${describe(left)} bak=${describe(leftBak)} state=$state")
+            assertTrue("the death left one of the three states: main=${describe(left)} bak=${describe(leftBak)}", state != null)
+
+            // A death by its own hand: the new process first, then its screen (as relaunchAfterDeath).
+            adopt(awaitReady = false)
+            run.launch()
+            awaitReady()
+        }, beforeRelease = {
+            until("P-13 PID 2: a settlement pass is held") { passHeld() }
+            val (main, bak) = pushCopies()
+            Log.i(TAG, "P-13 PID 2 with the pass held: main=${describe(main)} bak=${describe(bak)}")
+            // Design r3 §0: an input the production reader cannot read ends the journey here, unjudged.
+            assertTrue("P-13 PID 2 reads every copy as a whole map: main=${describe(main)} bak=${describe(bak)}",
+                listOfNotNull(main, bak).all { prefsMap(it) != null })
+            assertTrue("P-13 PID 2 has a push key to settle: main=${describe(main)} bak=${describe(bak)}",
+                listOfNotNull(main, bak).any { checkNotNull(prefsMap(it)).containsKey(PUSH_TOKEN) })
+        })
+        assertBothAbsentOrEmpty("P-13 PID 2 settled, the fresh answer held")
+        preview.endProcess()
+        assertTrue("premise: no app process before PID 3", noProcess())
+        assertBothAbsentOrEmpty("P-13 before PID 3")
+        run.launch()
+        adopt()
+        assertBothAbsentOrEmpty("P-13 PID 3 at its start, the fresh answer held")
+        run.collect(nonce, null)
+    }
+
     private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     /** One stored file of the v1.2.2 capture: where the app keeps it, its SHA-256 and its bytes in base64. */
@@ -788,6 +934,66 @@ class P3i6bUpgradeJourneyTest {
 
         /** Any stored entry of a shared-preferences file. */
         val PREFS_ENTRY = Regex("""<(string|boolean|int|long|float|set) name=""")
+
+        /** S10-9 P-13: the push preferences file, its token's name and the value the dying PID applies (`E5dJourneyDeletion`). */
+        const val PUSH_MAIN = "shared_prefs/push_prefs.xml"
+        const val PUSH_TOKEN = "fcm_token"
+        const val P13_VALUE = "p13-after-apply"
+
+        /** The dying command's record in the control store: the journey's identifier, the PID and the record's nonce. */
+        val P13_DIED = Regex("""name="p13-died">([^<]*)</string>""")
+
+        /** The readers' probe directory, in the app's data directory outside what the app or [stored] reads. */
+        const val PROBE = "p13_probe"
+
+        /** Bytes the readers must refuse (Sol commit reviews r1 and r2). */
+        val NOT_A_MAP = listOf("<map>broken</map>", "<map unexpected=\"1\" />", "<map><!-- p13 --></map>",
+            "<map><boolean name=\"a\" value=\"yes\" /></map>", "<map xmlns=\"urn:p13\" />", "<map xmlns=\"\" />",
+            "<p:map xmlns:p=\"urn:p13\" />", "<?p13 probe?><map />")
+
+        /**
+         * A shared-preferences map as name → "type:value", or null for bytes that are not one whole map: strict UTF-8, no
+         * comment, CDATA, declaration or processing instruction but a leading XML declaration, a root `<map>` with no
+         * attributes (namespace processing off, so a namespace declaration counts as one, as in the app's reader), and inside
+         * it only whitespace and `<string name>` / `<boolean name value>` entries. Read with Android's pull parser, apart from
+         * the app's reader.
+         */
+        fun prefsMap(bytes: ByteArray): Map<String, String>? = try {
+            val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+            check("<!" !in text && text.indexOf("<?", 1) < 0 && (!text.startsWith("<?") || text.startsWith("<?xml ")))
+            val parser = Xml.newPullParser().apply {
+                setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+                setInput(StringReader(text))
+            }
+            fun next(): Int {
+                var event = parser.next()
+                while (event == XmlPullParser.TEXT && parser.isWhitespace) event = parser.next()
+                return event
+            }
+            check(next() == XmlPullParser.START_TAG && parser.name == "map" && parser.attributeCount == 0)
+            val values = LinkedHashMap<String, String>()
+            while (next() == XmlPullParser.START_TAG) {
+                val key = checkNotNull(parser.getAttributeValue(null, "name"))
+                val value = when (parser.name) {
+                    "string" -> {
+                        check(parser.attributeCount == 1)
+                        "string:${parser.nextText()}"
+                    }
+                    "boolean" -> {
+                        check(parser.attributeCount == 2)
+                        val flag = checkNotNull(parser.getAttributeValue(null, "value"))
+                        check((flag == "true" || flag == "false") && parser.next() == XmlPullParser.END_TAG)
+                        "boolean:$flag"
+                    }
+                    else -> error("<${parser.name}>")
+                }
+                check(values.put(key, value) == null)
+            }
+            check(parser.eventType == XmlPullParser.END_TAG && parser.name == "map" && next() == XmlPullParser.END_DOCUMENT)
+            values
+        } catch (_: Exception) {
+            null
+        }
 
         /** Well inside the app's 15 s read timeout: a request held this long still has its client waiting. */
         const val ALIVE_MILLIS = 12_000L

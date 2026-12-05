@@ -69,8 +69,9 @@ internal class P7PreferenceOwners {
 
     /**
      * The write order both scenes use (design r3), each value a different one: A's values (A must be signed in), B's, then back
-     * to A, whose free series alone is written again once the fence and the access file's owner are both A. [send] is the
-     * scene's `s106` command; [until] its wait.
+     * to A, whose free series alone is written again once the fence and the access file's owner are both A. Each switch waits for
+     * both, B's too: the access file's owner can land after the fence, so a wait for A alone could pass on the owner A left before B
+     * and B's landing could follow it (P-13 journey r3, g). [send] is the scene's `s106` command; [until] its wait.
      */
     fun writeInOrder(send: (String, Intent.() -> Unit) -> JSONObject, until: (String, () -> Boolean) -> Unit) {
         fun write(uid: String, value: String, tab: String?) = record(uid, send("p7-write") {
@@ -78,16 +79,16 @@ internal class P7PreferenceOwners {
             putExtra("value", value)
             if (tab == null) putExtra("seriesOnly", true) else putExtra("tab", tab)
         })
-        fun session(uid: String, access: Boolean) {
+        fun session(uid: String) {
             send("session") { putExtra("uid", uid) }
             until("$uid signed in") {
-                send("inspect") {}.let { it.optString("fenceUid") == uid && (!access || it.optString("accessOwner") == uid) }
+                send("inspect") {}.let { it.optString("fenceUid") == uid && it.optString("accessOwner") == uid }
             }
         }
         write(A, "p7-$A", "JPY")
-        session(B, false)
+        session(B)
         write(B, "p7-$B", "EUR")
-        session(A, true)
+        session(A)
         write(A, "p7-$A-again", null)
     }
 

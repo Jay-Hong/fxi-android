@@ -441,6 +441,16 @@ internal object S106Control {
             "p7-write" -> return p7Write(context, extras, entry)
             // S10-9 P-7: the four files as stored, without the rest of `inspect` (the upgrade reads them before its fresh answer).
             "p7-files" -> return mapOf("pid" to android.os.Process.myPid(), "p7Files" to p7Files(context))
+            // S10-9 P-13 (design r3 scene 4): the previous build's apply() of the legacy token through the instance the app's push
+            // storage shares, and this process's death on the same thread right after it returns. The journey's identifier, this
+            // PID and the record's nonce are committed to the journey's own store first, so the death is told apart from others.
+            "p13-apply-die" -> {
+                check(stored.edit().putString("p13-died",
+                    "${checkNotNull(extras.getString("id"))}|${android.os.Process.myPid()}|${E5dJourneyRecord.nonce}").commit())
+                pushPrefs(context).edit().putString(com.jay.fxi.service.PUSH_PREFS_TOKEN, "p13-after-apply").apply()
+                android.os.Process.killProcess(android.os.Process.myPid())
+                error("S106 P-13: the process outlived its own kill")
+            }
             "inspect" -> Unit
             else -> error("Unknown S106 command $action")
         }
