@@ -354,7 +354,11 @@ jobs:
   cutover-acceptance:
     runs-on: ubuntu-24.04
     # 45 → 75 (S4 CUT-C01 batch 3c, cut_c01_b3c_agreed.r1.md §1 A): the 600 s boundary rows each wait up to about 10 minutes.
-    timeout-minutes: 75
+    # 75 → 120 (2026-12-05): the job took 56.3 to 66.4 minutes in the seven completed runs before edc1a65e, whose run was
+    # cancelled at 75 minutes before its case list finished; there the three RT05-T04 rows waited 515, 499 and 323 s for
+    # their boundary (39, 47 and 329 s in the 56.3-minute run for cdae2654). edc1a65e's four RT01 rows wait up to 150 s each
+    # to stay clear of one.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
 
