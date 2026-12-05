@@ -27,7 +27,11 @@ jobs:
     # stdlib-only tools/performance suite took 331 s and 329 s instead of 166-169 s. Both attempts were
     # cancelled at 60 minutes in step 17 (Macrobenchmark compile) with no failed step. At that pace the whole job is
     # estimated at 70 to 75 minutes.
-    timeout-minutes: 100
+    # 2026-12-05: with the "Benchmark gate parser and evidence fixtures" step (the tools/performance suite) at 326-330 s,
+    # the job took 88.2, 91.1 and 99.4 minutes (4ca4ef6d, 18a72816, 6c8164e6), and the run for 48fa8cc1 was cancelled at
+    # 100 minutes in the R8 minified lane with no failed step (its Unit tests step alone took 69.8 minutes). With that step
+    # at 165-166 s the job took 74.3 and 74.4 minutes (2bc34a0e, 6d483c69).
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
 
