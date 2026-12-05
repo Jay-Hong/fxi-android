@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "f46f782484674f29cc7f49e078c23db54abdd591328fe424fde13c6cd33b1eec"
+    const val APPROVED_SHA256 = "f7847c7f3de6b895582e3d02ab40984dbf1a09280810340ceb80d317a66aecfe"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -340,6 +340,8 @@ internal object PostS6ApprovedDelta {
      *   deletion terminal's binding — the writers closed per operation, the push and cache obligations, the runtime's absence.
      * - `/ordered` activation (`R4c/S10/deletion_open/decision_ordered_s6_scope.r2.md`, Claude·Codex under the user's standing delegation): account
      *   deletion in the release builds — one coordinator provider, the ordered route, the settings' coordinator-only start.
+     * - S10-9 P-12 (`R4c/S10/s10_9/decision_p12_s6_scope.r1.md`, Claude·Codex under the user's standing delegation): the upgrade
+     *   journey's death points — observation calls around the legacy recovery edit and before the purge removal is saved.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -396,6 +398,12 @@ internal object PostS6ApprovedDelta {
     // (the lines themselves change in 0 of them). Its other 9 changes lie outside the forbidden scope; 1 additions under a forbidden prefix, one exact path exception each, and 0 additions outside it.
     internal const val ORDERED_PARENT = "6d483c6922579cfd1e3cd94f6c8cc389f955a495"
     internal const val ORDERED_DECISION = "04261c6338f1f83760318c7676c30b7f45ba6ababd57141e781de736871fb268"
+    // S10-9 P-12 S6 scope decision (R4c/S10/s10_9/decision_p12_s6_scope.r1.md). The death points of the upgrade journey:
+    // 2 changes to forbidden S6 surfaces, each an observation call production leaves unset, one exact core exception each
+    // with its comment-free KRX lines pinned (the lines themselves change in 0 of them). Its other 0 changes lie outside
+    // the forbidden scope; no path is added.
+    internal const val P12_PARENT = "2bc34a0eeb077b09d90d467aa7f98d677d269848"
+    internal const val P12_DECISION = "9797d647f223e98a717438632db37984c8cdf830b7530fdfc7f298029ae2ceff"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -479,6 +487,14 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-9-P12", P12_PARENT, P12_DECISION, BASE + "data/entitlements/control/ControlRestartRunner.kt",
+            "ed9ae7fd5acaf4ce050e0d61b34cc565cf7c9a3736266d516a0dc559e3218653",
+            "042a0e71ea9635b0681635840cc7961a6fdfbdc148bcbe91ada6e482e8a91cff",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-9-P12", P12_PARENT, P12_DECISION, BASE + "data/entitlements/purge/PurgeSettlementRunner.kt",
+            "2d1766c0aa272d7dfee4ca5dd7c75ecc5ff550318c6c257d653e2db308fc3ce0",
+            "9734de8ce6be2105516bbc51e7d674757dfdfe075ca8bffe920b6c1dc3282ca0",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         CoreException("Ordered-Activation", ORDERED_PARENT, ORDERED_DECISION, BASE + "data/entitlements/AccountDeletionCoordinator.kt",
             "9f5c80a065e9946b747b30c8c78c8b491e860246231f644719ce1e448cec982d",
             "4ddb3535963cdd2fdc2b2b069aaa231388220facaff5baec763c11b00cfac63e",

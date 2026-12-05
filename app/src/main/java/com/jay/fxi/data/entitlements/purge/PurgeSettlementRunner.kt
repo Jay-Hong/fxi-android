@@ -1,5 +1,6 @@
 package com.jay.fxi.data.entitlements.purge
 
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore
 import com.jay.fxi.data.entitlements.PurgeResult
 import com.jay.fxi.data.entitlements.PurgeScope
@@ -70,6 +71,8 @@ internal class PurgeSettlementRunner(
             }
         }
         val plan = PurgeSettlementEngine.plan(read, results)
+        // S10-9 P-12 ③: the upgrade journey's death point after the targets ran and before the removal is saved.
+        if (plan is Plan.Remove) DeletionGate.process?.observe?.invoke("p12-targets-run")
         val confirmation = if (plan !is Plan.Remove) null else try {
             val transaction = owner.transactRecord { latest ->
                 caller.ensureActive()

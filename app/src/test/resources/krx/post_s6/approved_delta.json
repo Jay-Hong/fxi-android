@@ -1406,6 +1406,22 @@
       "added": {
         "src/main/java/com/jay/fxi/di/AccountDeletionModule.kt": "c91a5c16a161abb0c646f2300cc5d7a47288124fded63e23047979ced1dcbb32"
       }
+    },
+    {
+      "id": "S10-9-P12",
+      "source_parent": "2bc34a0eeb077b09d90d467aa7f98d677d269848",
+      "approval_record_sha256": "9797d647f223e98a717438632db37984c8cdf830b7530fdfc7f298029ae2ceff",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/entitlements/control/ControlRestartRunner.kt": {
+          "from": "ed9ae7fd5acaf4ce050e0d61b34cc565cf7c9a3736266d516a0dc559e3218653",
+          "to": "042a0e71ea9635b0681635840cc7961a6fdfbdc148bcbe91ada6e482e8a91cff"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/purge/PurgeSettlementRunner.kt": {
+          "from": "2d1766c0aa272d7dfee4ca5dd7c75ecc5ff550318c6c257d653e2db308fc3ce0",
+          "to": "9734de8ce6be2105516bbc51e7d674757dfdfe075ca8bffe920b6c1dc3282ca0"
+        }
+      },
+      "added": {}
     }
   ]
 }

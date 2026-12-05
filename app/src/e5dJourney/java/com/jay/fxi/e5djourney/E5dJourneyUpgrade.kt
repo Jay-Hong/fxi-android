@@ -88,6 +88,66 @@ internal object E5dJourneyUpgrade {
         return entry.ticket
     }
 
+    /** S10-9 P-12: the stored death point, and the record the PID that died there left for the next one. */
+    const val ARMED = "d1-armed"
+    const val DIED = "d1-died"
+
+    /** How often each P-12 point was reached in this PID. */
+    private val reached = ConcurrentHashMap<String, AtomicInteger>()
+
+    /**
+     * S10-9 P-12: every journal row this PID read at a P-12 point, once each, in the order first read. Every row this PID settled
+     * is here: a removal is saved only while the record is still the one its plan read (the settlement engine's
+     * `applyIfCurrent`), and the `p12-targets-run` point reads the journal between the two.
+     */
+    private val seen = LinkedHashSet<String>()
+
+    private fun see(context: Context) {
+        val journal = S106Control.journal(context)
+        if (!journal.getBoolean("present")) return
+        val rows = journal.getString("raw").split("\n").filter { it.isNotBlank() }
+        synchronized(seen) { seen += rows }
+    }
+
+    private fun seenRows(): List<String> = synchronized(seen) { seen.toList() }
+
+    /**
+     * S10-9 P-12: wraps the gate's observer after S106's, from the control provider, before the app's start. Every `p12-` point
+     * the app passes is counted here.
+     */
+    fun install(context: Context) {
+        val gate = com.jay.fxi.admission.DeletionGate.process ?: return
+        val previous = gate.observe
+        gate.observe = { key ->
+            previous?.invoke(key)
+            if (key.startsWith("p12-")) point(context, key)
+        }
+    }
+
+    /**
+     * At the stored point ([ARMED]) the PID records where it died, the journal it left, the rows it read ([seen]) and the
+     * server's lines of its record (the `http` and `ws` streams, which hold every request a use would send), stores both
+     * holds for the next PID — so the journey arms and answers before that PID settles — and ends. Elsewhere it counts and
+     * reads the journal.
+     */
+    private fun point(context: Context, key: String) {
+        reached.getOrPut(key) { AtomicInteger() }.incrementAndGet()
+        E5dJourneyRecord.add("d1", "point $key")
+        see(context)
+        val stored = S106Control.prefs(context)
+        if (stored.getString(ARMED, null) != key) return
+        val page = checkNotNull(E5dJourneyRecord.page(0, E5dJourneyRecord.LIMIT, null)) { "the record could not be read" }
+        val server = page.lines.filter { it.split('\t', limit = 4).getOrNull(2) in setOf("http", "ws") }
+        val died = org.json.JSONObject().put("point", key).put("pid", android.os.Process.myPid())
+            .put("journal", S106Control.journal(context))
+            .put("seen", org.json.JSONArray(seenRows()))
+            .put("server", org.json.JSONArray(server))
+            .put("overflowed", page.overflowed)
+        check(stored.edit().remove(ARMED).putString(DIED, died.toString())
+            .putBoolean(S106Control.HOLD_SETTLEMENT, true).putBoolean(HOLD_ENTITLEMENTS, true).commit())
+        android.os.Process.killProcess(android.os.Process.myPid())
+    }
+
     /** Every settlement pass's outcome, counted; a line only when the outcome differs from the pass before. */
     fun pass(kind: String) {
         passes.getOrPut(kind) { AtomicInteger() }.incrementAndGet()
@@ -104,6 +164,8 @@ internal object E5dJourneyUpgrade {
                 onFreshApprovalRequiredForTest = { floor ->
                     floors += floor
                     E5dJourneyRecord.add("d1", "fresh floor=$floor")
+                    // P-12 ④: the last removal is saved and the fresh request has not started.
+                    point(context, "p12-fresh-floor")
                 }
                 onAnswerForTest = { order, intent, active ->
                     E5dJourneyRecord.add("d1", "answer order=$order intent=$intent active=$active")
@@ -137,6 +199,9 @@ internal object E5dJourneyUpgrade {
             "floors" to floors.toList(),
             "passes" to passes.entries.associate { it.key to it.value.get() },
             "journal" to S106Control.journal(context).toString(),
+            "died" to S106Control.prefs(context).getString(DIED, ""),
+            "reached" to reached.entries.associate { it.key to it.value.get() },
+            "seen" to seenRows(),
             "accessFile" to context.applicationContext
                 .preferencesDataStoreFile(com.jay.fxi.data.entitlements.ACCESS_EPOCH_STORE_NAME).exists(),
             "cache" to cache(context)

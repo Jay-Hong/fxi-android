@@ -52,6 +52,8 @@ internal class E5dJourneyControlProvider : ContentProvider() {
         context?.let(S105Control::install)
         // After S105's observer: the deletion journey's death points wrap it (S10-6 ②-B record §1).
         context?.let(S106Control::install)
+        // S10-9 P-12: the upgrade journey's death points, after both.
+        context?.let(E5dJourneyUpgrade::install)
         return true
     }
 
