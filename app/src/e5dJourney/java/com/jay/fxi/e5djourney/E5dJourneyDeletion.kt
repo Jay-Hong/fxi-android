@@ -3,6 +3,8 @@ package com.jay.fxi.e5djourney
 import android.content.Context
 import android.os.Bundle
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.jay.fxi.data.local.freeGraphWriters
+import com.jay.fxi.data.local.freeTabWriters
 import com.jay.fxi.data.local.userIntentWriters
 import okio.buffer
 import okio.sink
@@ -433,6 +435,12 @@ internal object S106Control {
             "auth-signout" -> kotlinx.coroutines.runBlocking {
                 S106DeletionAuth(context, entry.identity()).signOut(checkNotNull(extras.getString("uid")))
             }
+            // S10-9 P-7 (design r3): one account's own values in the four stores the account deletion purges per owner, each
+            // written by the app's own store through its writer lifetime under the current fence. `seriesOnly` writes the free
+            // series alone, and only when the access file's owner is the same account. Each write's file is read before and after.
+            "p7-write" -> return p7Write(context, extras, entry)
+            // S10-9 P-7: the four files as stored, without the rest of `inspect` (the upgrade reads them before its fresh answer).
+            "p7-files" -> return mapOf("pid" to android.os.Process.myPid(), "p7Files" to p7Files(context))
             "inspect" -> Unit
             else -> error("Unknown S106 command $action")
         }
@@ -481,6 +489,74 @@ internal object S106Control {
                     ?.hidden?.sorted()?.joinToString(",")
             } }
         )
+    }
+
+    /** S10-9 P-7: the stores the account deletion purges per owner (`StoredPreferenceDeletionContractTest`'s four targets). */
+    private val P7_FILES = listOf("fxi_backupable_user_intent", "fxi_user_intent", "fxi_free_tab", "fxi_free_graph")
+
+    /**
+     * One store's file as stored: its SHA-256 and each name with its value, a string as itself and any other type tagged with
+     * its class. The bytes are read once. A file that does not parse fails the command; it is never read as an empty store.
+     */
+    private fun p7File(context: Context, name: String): Map<String, Any?> {
+        val file = context.applicationContext.preferencesDataStoreFile(name)
+        if (!file.exists()) return mapOf("present" to false)
+        val bytes = file.readBytes()
+        val stored = kotlinx.coroutines.runBlocking {
+            androidx.datastore.preferences.core.PreferencesSerializer.readFrom(okio.Buffer().write(bytes))
+        }
+        val values = stored.asMap().entries.associate { (key, value) ->
+            key.name to (value as? String ?: "${value.javaClass.simpleName}:$value")
+        }
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        return mapOf("present" to true, "sha256" to digest, "values" to values)
+    }
+
+    private fun p7Files(context: Context): Map<String, Any?> = P7_FILES.associateWith { p7File(context, it) }
+
+    /**
+     * S10-9 P-7: writes [extras]' `value` for its `uid`, which must be the current fence's account: a graph selection, a last
+     * source, a rate-row axis, a bank choice and a free tab (`tab`), then the free series. Every value goes through the store the
+     * app writes with and that store's writer lifetime; a write the lifetime refuses fails the command.
+     */
+    private fun p7Write(context: Context, extras: Bundle, entry: E5dJourneyEntryPoint): Map<String, Any?> {
+        val uid = checkNotNull(extras.getString("uid"))
+        val value = checkNotNull(extras.getString("value"))
+        val owner = checkNotNull(entry.tokens().currentIdentityFence()) { "S106 P-7: no fence" }
+        check(owner.uid == uid) { "S106 P-7: the fence is ${owner.uid}, not $uid" }
+        val stores = EntryAccessS106.preferences(context)
+        val steps = mutableListOf<Map<String, Any?>>()
+        fun step(target: String, file: String, write: suspend () -> Boolean) {
+            val before = p7File(context, file)
+            check(kotlinx.coroutines.runBlocking { write() }) { "S106 P-7: $uid's $target was not written" }
+            steps += mapOf("target" to target, "file" to file, "before" to before, "after" to p7File(context, file))
+        }
+        val usd = com.jay.fxi.domain.model.FreeTab.USD
+        if (extras.getBoolean("seriesOnly", false)) {
+            val accessOwner = kotlinx.coroutines.runBlocking { EntryAccessS106.accessEpochStore(context).load().ownerUid }
+            check(accessOwner == uid) { "S106 P-7: the access file's owner is $accessOwner, not $uid" }
+        } else {
+            step("graph", "fxi_backupable_user_intent") {
+                stores.graphSelections().writeGraphSelection(owner,
+                    com.jay.fxi.data.local.GraphSelectionKey(uid, com.jay.fxi.data.local.GraphSelectionAudience.FREE, usd.storageValue),
+                    com.jay.fxi.domain.model.GraphSeriesSelection(setOf(value), setOf(value))
+                ) == com.jay.fxi.data.local.GraphSelectionWriteResult.Committed
+            }
+            step("source", "fxi_user_intent") { userIntentWriters.write(owner) { stores.lastSource().remember(uid, value) } != null }
+            step("rate-row", "fxi_user_intent") {
+                userIntentWriters.write(owner) {
+                    stores.rateRowPreferenceStore().remember(uid, com.jay.fxi.domain.model.RateRowList.FX_BANKS,
+                        com.jay.fxi.domain.model.RateRowPreference(hidden = setOf(value)))
+                } != null
+            }
+            step("bank", "fxi_user_intent") { userIntentWriters.write(owner) { entry.lastSelectedBankStore().remember(uid, value) } != null }
+            val tab = com.jay.fxi.domain.model.FreeTab.valueOf(checkNotNull(extras.getString("tab")))
+            step("free-tab", "fxi_free_tab") { freeTabWriters.write(owner) { stores.freeTabs().remember(uid, tab) } != null }
+        }
+        step("free-series", "fxi_free_graph") {
+            freeGraphWriters.write(owner) { stores.freeSeries().remember(uid, usd, setOf(value)) } != null
+        }
+        return mapOf("pid" to android.os.Process.myPid(), "uid" to uid, "steps" to steps)
     }
 
     private fun identityNow(context: Context): String? =
@@ -582,7 +658,15 @@ private object EntryAccessS106 {
         fun accountDeletionCoordinator(): java.util.Optional<AccountDeletionCoordinator>
         fun accessEpochStore(): com.jay.fxi.data.entitlements.AccessEpochStore
         fun rateRowPreferenceStore(): com.jay.fxi.data.local.RateRowPreferenceStore
+        // S10-9 P-7: the other stores the account deletion purges per owner, as the app's graph holds them.
+        fun graphSelections(): com.jay.fxi.data.local.BackupableUserIntentStore
+        fun lastSource(): com.jay.fxi.data.local.DataStoreLastSelectedSourceStore
+        fun freeTabs(): com.jay.fxi.data.local.DataStoreFreeTabStore
+        fun freeSeries(): com.jay.fxi.data.local.DataStoreFreeVisibleSeriesStore
     }
+
+    fun preferences(context: Context): Access =
+        dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext, Access::class.java)
 
     fun rateRows(context: Context): com.jay.fxi.data.local.RateRowPreferenceStore =
         dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext, Access::class.java)

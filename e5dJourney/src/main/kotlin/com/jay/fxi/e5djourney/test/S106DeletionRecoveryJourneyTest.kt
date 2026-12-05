@@ -2,6 +2,7 @@ package com.jay.fxi.e5djourney.test
 
 import android.content.Intent
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.Until
@@ -142,7 +143,7 @@ class S106DeletionRecoveryJourneyTest {
     }
 
     /** The same two confirmations from the free header's settings (S10-7), for an owner the app does not admit to premium. */
-    private fun startFromFreeSettings() {
+    private fun startFromFreeSettings(beforeConfirmation: () -> Unit = {}) {
         run.node(FREE_SETTINGS, 30_000).click()
         run.waitText(SETTINGS_MAIN_MARKER)
         run.tapText("E5d journey", 20_000)
@@ -150,6 +151,7 @@ class S106DeletionRecoveryJourneyTest {
         run.reveal(By.text("계정삭제"), "계정삭제", Direction.DOWN)
         run.tapText("계정삭제")
         run.tapText("계속")
+        beforeConfirmation()
         run.tapText("삭제")
     }
 
@@ -989,6 +991,41 @@ class S106DeletionRecoveryJourneyTest {
             assertTrue("$uid's write was admitted", writePref(uid, hidden))
             assertEquals("$uid's write landed", uid to hidden, inspect().let { it.optString("prefsUid") to it.optString("prefsHidden") })
         }
+    }
+
+    /**
+     * S10-9 P-7b (`R4c/S10/s10_9/p7_design.claude.r3.md`): A and B each write their own values through the app's stores and
+     * writer lifetimes, then A writes the free series again. A's deletion from the free settings (the premium bank section would
+     * read A's bank choice and so remove B's) settles all five, and each store then holds exactly what it held at the
+     * confirmation less the names A owned then: A's free series and A's names beside B's go, B's names and B's rate-row and bank
+     * choices stay.
+     */
+    @Test fun aDeletionRemovesOnlyItsOwnersPreferencesAndKeepsAnotherAccounts() {
+        finishing()
+        val owners = P7PreferenceOwners()
+        owners.writeInOrder({ action, args -> s106(action, args) }) { label, predicate -> until(label, predicate = predicate) }
+        var confirmed: Map<String, Map<String, String>> = emptyMap()
+        startFromFreeSettings {
+            run.waitText("정말 삭제하시겠습니까?")
+            confirmed = P7PreferenceOwners.files(s106("p7-files").getJSONObject("p7Files"))
+        }
+        owners.assertAsWritten("at the confirmation", confirmed)
+        owners.assertBothPresent("at the confirmation", confirmed, P7PreferenceOwners.A, P7PreferenceOwners.B,
+            sideBySide = setOf(P7PreferenceOwners.GRAPH, P7PreferenceOwners.OTHER, P7PreferenceOwners.FREE_TAB),
+            otherFile = P7PreferenceOwners.OTHER, ownerTargets = setOf("source"), otherTargets = setOf("source", "rate-row", "bank"))
+        // The deletion runs on to its final clear, so the lock screen may already be gone when it is looked for: not waited.
+        until("the final clear") { confirmedEmpty() }
+        val answer = inspect()
+        assertFiveSettled(answer)
+        assertEquals("one final clear", 1, points(answer).optInt("s106-finalize-entered"))
+        assertEquals(1, server.accountDeletes().size)
+        assertEquals(listOf("A"), server.deleteUids())
+        assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
+        val after = P7PreferenceOwners.files(s106("p7-files").getJSONObject("p7Files"))
+        val owned = confirmed.mapValues { (file, values) -> owners.owned(P7PreferenceOwners.A, file, values) }
+        Log.i("S106P7", "P-7b at the confirmation: $confirmed; A's names then: $owned; after the final clear: $after")
+        val expected = confirmed.mapValues { (file, values) -> values - owned.getValue(file) }
+        assertEquals("each store holds what it held at the confirmation less A's names then", expected, after)
     }
 
     /**

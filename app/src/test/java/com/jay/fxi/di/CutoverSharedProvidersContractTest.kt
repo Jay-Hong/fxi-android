@@ -68,6 +68,8 @@ class CutoverSharedProvidersContractTest {
     /** S5-4 slice 4b: the S5 fixture's selection seeder, the one fixture file that names the selection store (write and confirm). */
     private val S5_SEEDER = "s5Benchmark/java/com/jay/fxi/s5fixture/S5FixtureSelectionSeeder.kt"
     private val journeyModules = "e5dJourney/java/com/jay/fxi/e5djourney/E5dJourneyModules.kt"
+    /** S10-9 P-7: the journey's deletion control, whose `s106 p7-write` takes the backup store once to write a graph selection. */
+    private val journeyDeletion = "e5dJourney/java/com/jay/fxi/e5djourney/E5dJourneyDeletion.kt"
     private val seedModule = main("di/InstallSeedModule.kt")
     private val schedulerModule = main("di/FreeSnapshotSchedulerModule.kt")
     private val prefetchFile = main("data/free/InstallSeedPrefetch.kt")
@@ -595,7 +597,8 @@ class CutoverSharedProvidersContractTest {
             "GraphSelectionStore" to setOf(main("data/local/BackupableUserIntentStore.kt"), main("data/graph/GraphSeriesSelectionSession.kt"), graphModule,
                 main("data/graph/ProcessGraphBuilder.kt"), S5_SEEDER),
             "BackupableUserIntentStore" to setOf(main("data/local/BackupableUserIntentStore.kt"),
-                main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt"), graphDeletion, graphModule, settlementOwner, settlementModule),
+                main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt"), graphDeletion, graphModule, settlementOwner, settlementModule,
+                journeyDeletion),
             "FileGraphV2DiskStore" to setOf(main("data/graph/GraphV2DiskStore.kt"), graphModule,
                 main("data/graph/ProcessGraphBuilder.kt"), main("data/entitlements/purge/DerivedHereSettlementKeepPort.kt"), settlementModule)
         )
@@ -615,7 +618,7 @@ class CutoverSharedProvidersContractTest {
                 main("data/graph/ProcessGraphBuilder.kt") to 2, S5_SEEDER to 2),
             "BackupableUserIntentStore" to mapOf(main("data/entitlements/purge/GraphSelectionPurgeAdapter.kt") to 2,
                 graphDeletion to 2, main("data/local/BackupableUserIntentStore.kt") to 2, graphModule to 2, settlementOwner to 1,
-                settlementModule to 2),
+                settlementModule to 2, journeyDeletion to 1),
             "FileGraphV2DiskStore" to mapOf(main("data/graph/GraphV2DiskStore.kt") to 1, graphModule to 4,
                 main("data/graph/ProcessGraphBuilder.kt") to 1, main("data/entitlements/purge/DerivedHereSettlementKeepPort.kt") to 2,
                 settlementModule to 2)

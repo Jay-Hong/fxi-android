@@ -272,6 +272,17 @@ class P3i6bUpgradeJourneyTest {
     }
 
     @Test fun aV122UpgradeOpensUseOnlyWithAFreshApprovalAfterTheSettlement() {
+        val candidate = upgradeToSettled()
+        openWithFresh(candidate)
+        run.reveal(CHART)
+        run.collect(nonce, null)
+    }
+
+    /**
+     * The upgrade from the seeded storage up to PID 2's settled end state, with the fresh request held: PID 1 dies with the
+     * obligation journalled, PID 2 settles it and the late answers open nothing. Returns the fresh request.
+     */
+    private fun upgradeToSettled(): Ticket {
         writeControl(HOLD_SETTLEMENT, HOLD_ENTITLEMENTS)
         // --- PID 1: the first start after the upgrade ------------------------------------------------------------------
         run.launch()
@@ -323,9 +334,7 @@ class P3i6bUpgradeJourneyTest {
         // The negative control is in hand before the positive is tried, so a failure of one is not read as the other.
         assertTrue("premise: the coordinator took a premium active answer after a floor above its query was set, and it opened " +
             "nothing: answers=${answersOf(record)} floors=$setFloors", late.isNotEmpty())
-        openWithFresh(candidate)
-        run.reveal(CHART)
-        run.collect(nonce, null)
+        return candidate
     }
 
     /**
@@ -649,6 +658,75 @@ class P3i6bUpgradeJourneyTest {
         settleAndOpen("④ PID 2", died)
     }
 
+    // --- S10-9 P-7a: each account's own preferences through the upgrade's recovery --------------------------------------------
+
+    private fun s106(action: String, args: android.content.Intent.() -> Unit = {}): JSONObject =
+        run.client.ack("s106", nonce) { putExtra("action", action); args() }
+
+    private fun p7Files(): JSONObject = s106("p7-files").getJSONObject("p7Files")
+
+    /** Where a DataStore file of the app is stored, as [stored] lists it. */
+    private fun datastorePath(store: String) = "files/datastore/$store.preferences_pb"
+
+    /**
+     * S10-9 P-7a (`R4c/S10/s10_9/p7_design.claude.r3.md`): A's and B's own values in the four stores the account deletion purges
+     * per owner, written by this app's own stores and writer lifetimes in a cleared installation, are seeded beside the v1.2.2
+     * capture before the upgrade's first PID. The upgrade's recovery settles its obligation and removes nothing of either account:
+     * read before the fresh answer, each store holds exactly what was seeded, and free graph's last owner is A.
+     */
+    @Test fun gV122UpgradeKeepsEachAccountsOwnPreferencesThroughTheRecovery() {
+        // --- the derived input: this app's own writers, in a cleared installation ------------------------------------------
+        preview.endProcess()
+        assertEquals("premise: the installation is cleared", "Success", run.device.executeShellCommand("pm clear ${E5dJourneyControlClient.PACKAGE}").trim())
+        run.launch()
+        adopt()
+        val owners = P7PreferenceOwners()
+        owners.writeInOrder({ action, args -> s106(action, args) }) { label, predicate -> until(label, predicate = predicate) }
+        val written = p7Files()
+        val seeded = P7PreferenceOwners.files(written)
+        owners.assertAsWritten("the derived input", seeded)
+        owners.assertBothPresent("the derived input", seeded, P7PreferenceOwners.A, P7PreferenceOwners.B,
+            sideBySide = setOf(P7PreferenceOwners.GRAPH, P7PreferenceOwners.OTHER, P7PreferenceOwners.FREE_TAB),
+            otherFile = P7PreferenceOwners.OTHER, ownerTargets = setOf("source"), otherTargets = setOf("source", "rate-row", "bank"))
+        val freeGraph = seeded.getValue(P7PreferenceOwners.FREE_GRAPH)
+        assertEquals("the derived input: free graph's last owner is A", freeGraph.keys,
+            owners.owned(P7PreferenceOwners.A, P7PreferenceOwners.FREE_GRAPH, freeGraph))
+        preview.endProcess()
+        assertTrue("premise: no app process while the derived bytes are read", noProcess())
+        val (read, readErrors) = asApp((P7PreferenceOwners.STORES.map { "base64 -w 0 ${datastorePath(it)}; echo" } + "echo read")
+            .joinToString("\n", postfix = "\n"))
+        assertEquals("the derived bytes were read with nothing on stderr", "", readErrors)
+        val lines = read.lines().filter { it.isNotBlank() }
+        assertEquals("the derived bytes were read to the end: $read", "read", lines.lastOrNull())
+        val derived = P7PreferenceOwners.STORES.zip(lines.dropLast(1)).map { (store, base64) ->
+            V122File(datastorePath(store), sha256(Base64.decode(base64, Base64.NO_WRAP)), base64).also {
+                assertEquals("the bytes of $store are the ones the last read parsed", written.getJSONObject(store).getString("sha256"), it.sha256)
+            }
+        }
+        assertEquals("one file per store", P7PreferenceOwners.STORES.size, derived.size)
+
+        // --- the seed: the v1.2.2 capture and the derived files, before the upgrade's first PID ----------------------------
+        assertEquals("premise: the installation is cleared", "Success", run.device.executeShellCommand("pm clear ${E5dJourneyControlClient.PACKAGE}").trim())
+        assertTrue("premise: no app process before the upgrade's first start", noProcess())
+        val seeds = V122_FILES + derived
+        val (seededOut, seedErrors) = asApp((listOf("set -e", "mkdir -p files/datastore shared_prefs") +
+            seeds.map { "echo '${it.base64}' | base64 -d > ${it.path}" } + "echo seeded").joinToString("\n", postfix = "\n"))
+        assertEquals("premise: the seed wrote nothing to stderr", "", seedErrors)
+        assertEquals("premise: the seed finished: $seededOut", "seeded", seededOut.trim())
+        val files = stored()
+        Log.i(TAG, "P-7a seed: v1.2.2 ${V122_FILES.map { it.path to it.sha256 }}; derived ${derived.map { it.path to it.sha256 }}")
+        assertEquals("premise: the v1.2.2 capture's 8 files and the 4 derived ones are in place, and nothing else of the app's: $files",
+            seeds.associate { it.path to it.sha256 }, files)
+        assertTrue("premise: no access file before the first PID", files.keys.none { ACCESS_FILE in it })
+
+        // --- the upgrade, up to PID 2 settled with the fresh request held ------------------------------------------------
+        upgradeToSettled()
+        val kept = p7Files()
+        Log.i(TAG, "P-7a after the settlement, before the fresh answer: $kept")
+        assertEquals("P-7a: each store holds exactly what was seeded, A's and B's", seeded, P7PreferenceOwners.files(kept))
+        run.collect(nonce, null)
+    }
+
     private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     /** One stored file of the v1.2.2 capture: where the app keeps it, its SHA-256 and its bytes in base64. */
@@ -679,6 +757,9 @@ class P3i6bUpgradeJourneyTest {
         )
 
         const val ALERT_PREFS = "shared_prefs/alert_prefs.xml"
+
+        /** The access-epoch store's file name (`ACCESS_EPOCH_STORE_NAME`): the upgrade's first PID finds none. */
+        const val ACCESS_FILE = "fxi_access_epoch"
 
         /** The journey's holds: the app's settlement passes are answered without running, and entitlements requests wait. */
         const val HOLD_SETTLEMENT = """<boolean name="hold-settlement" value="true" />"""
