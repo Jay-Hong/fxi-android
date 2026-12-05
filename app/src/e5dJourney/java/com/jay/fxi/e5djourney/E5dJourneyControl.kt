@@ -54,6 +54,8 @@ internal class E5dJourneyControlProvider : ContentProvider() {
         context?.let(S106Control::install)
         // S10-9 P-12: the upgrade journey's death points, after both.
         context?.let(E5dJourneyUpgrade::install)
+        // S10-9 L2: the seed journey's display reads, after all three.
+        context?.let(E5dJourneySeed::install)
         return true
     }
 
@@ -96,6 +98,7 @@ internal object E5dJourneyControl {
             "s105" -> answer(ACK, S105Control.command(context, extras, entry))
             "s106" -> answer(ACK, S106Control.command(context, extras, entry))
             "d1" -> answer(ACK, E5dJourneyUpgrade.command(context, extras))
+            "seed" -> answer(ACK, E5dJourneySeed.command(context, extras))
             DISCOVER -> answer(ACK, emptyMap())
             START -> answer(ACK, E5dJourneyStart.ack(context, entry))
             PHASE -> {

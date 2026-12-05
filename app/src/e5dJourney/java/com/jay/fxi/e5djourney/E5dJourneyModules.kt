@@ -92,7 +92,10 @@ internal object E5dJourneyEndpointsModule {
     fun provideE5dJourneyServer(@ApplicationContext context: Context): E5dJourneyServer =
         E5dJourneyServer(
             load = { name -> context.assets.open(name).use { it.readBytes() } },
-            holdEntitlements = { request -> E5dJourneyUpgrade.awaitEntitlement(context, request) }
+            holdEntitlements = { request -> E5dJourneyUpgrade.awaitEntitlement(context, request) },
+            holdLive = { what -> E5dJourneySeed.holdLive(context, what) },
+            deferLive = { what, send -> E5dJourneySeed.deferLive(context, what, send) },
+            cutEntitlements = { E5dJourneySeed.cut(context) }
         ).also { it.start() }
 
     @Provides

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.domain.model.RateSanity
 import com.jay.fxi.domain.model.RateSourceSets
 import com.jay.fxi.domain.model.TopicDollarIndex
@@ -115,6 +116,8 @@ internal class TopicLastKnownStore internal constructor(
 
     /** Empty [TopicRates] when absent; invalid entries must never become a display seed. */
     suspend fun restore(owner: TopicLastKnownOwner): TopicRates {
+        // S10-9 L2: the seed journey counts display reads where they begin. Production leaves the observer unset.
+        DeletionGate.process?.observe?.invoke("l2-read-topic ${owner.uid} ${owner.userAccessEpoch}")
         val namespace = namespace(owner)
         synchronized(stateLock) {
             if (isRetired(owner, namespace)) return TopicRates()

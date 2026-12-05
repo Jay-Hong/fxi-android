@@ -1,5 +1,6 @@
 package com.jay.fxi.ui.premium.graph
 
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.graph.GraphDataScope
 import com.jay.fxi.data.graph.GraphKey
@@ -279,6 +280,8 @@ internal class GraphV2ScreenStateHolder(
             signal()
             emptyState(if (activeOwner == null || closed) GraphV2Content.INACTIVE else GraphV2Content.BLOCKED)
         } else admitted
+        // S10-9 L2: the seed journey records chart presence at publication. Production leaves the observer unset.
+        DeletionGate.process?.observe?.invoke("l2-chart ${System.identityHashCode(this)}:${System.identityHashCode(holderJob)} ${safe.tab} ${safe.chart != null}")
         mutableState.value = safe
         return safe
     }

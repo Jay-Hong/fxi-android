@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "f7847c7f3de6b895582e3d02ab40984dbf1a09280810340ceb80d317a66aecfe"
+    const val APPROVED_SHA256 = "f97ee4caaea5d5514c2730acd3cc7eb4a79b86818b1e0638ae55e36d0a77da93"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -342,6 +342,9 @@ internal object PostS6ApprovedDelta {
      *   deletion in the release builds — one coordinator provider, the ordered route, the settings' coordinator-only start.
      * - S10-9 P-12 (`R4c/S10/s10_9/decision_p12_s6_scope.r1.md`, Claude·Codex under the user's standing delegation): the upgrade
      *   journey's death points — observation calls around the legacy recovery edit and before the purge removal is saved.
+     * - S10-9 L2 (`R4c/S10/s10_9/decision_l2_s6_scope.r2.md`, Claude·Codex under the user's standing delegation): the seed
+     *   journey's display reads and chart publications — observation calls where the topic last-known restore and the GENERAL
+     *   graph read begin, and where a premium graph holder publishes the state it returns to the screen.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -404,6 +407,12 @@ internal object PostS6ApprovedDelta {
     // the forbidden scope; no path is added.
     internal const val P12_PARENT = "2bc34a0eeb077b09d90d467aa7f98d677d269848"
     internal const val P12_DECISION = "9797d647f223e98a717438632db37984c8cdf830b7530fdfc7f298029ae2ceff"
+    // S10-9 L2 S6 scope decision (R4c/S10/s10_9/decision_l2_s6_scope.r2.md). The display reads and chart publications the seed journey records:
+    // 3 changes to forbidden S6 surfaces, each an observation call production leaves unset, one exact core exception each
+    // with its comment-free KRX lines pinned (the lines themselves change in 0 of them). Its other 0 changes lie outside
+    // the forbidden scope; no path is added.
+    internal const val L2_PARENT = "b8cf0091feded51ce3311dd076d518cb818083d0"
+    internal const val L2_DECISION = "79c809e285b6bdd5cc6e52d3ececc5937572fb708ceaaa7a760b1b2a65bb7e1d"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -487,6 +496,18 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-9-L2", L2_PARENT, L2_DECISION, BASE + "data/graph/GraphV2DiskStore.kt",
+            "5455e33f275ad2a6202730167d9a1f0283b5431cab8b7c641292725c265300a0",
+            "d5f7c3724d56da88e563fef240bf3302775877de7da86a3222677e82727f0427",
+            "16c9da79d5d200d5f2367bd942cb33422692b88aaa2e31dd5a5f3a409338e7e6"),
+        CoreException("S10-9-L2", L2_PARENT, L2_DECISION, BASE + "data/local/TopicLastKnownStore.kt",
+            "dbba24fff35877443d85f32d22e37d3ff0ebcc95fdcd15046e56362ed48e2dd6",
+            "a31eda1072d7344420e629d94d8ccd0aeaa095430ddd2f2679a03944b5bd848d",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-9-L2", L2_PARENT, L2_DECISION, BASE + "ui/premium/graph/GraphV2ScreenStateHolder.kt",
+            "9ea384bbd12059e5550ef1be1957e417b4ed41c2055db47e9d1540db47237dc2",
+            "a5fea5421878da75a9ff34212a0ad74d40c8eb4436d023b6875bae565723eec9",
+            "bcb9b80cb17402ca6336edb2a5fc13c230378b17b5ed99e237e3004c7f7b024d"),
         CoreException("S10-9-P12", P12_PARENT, P12_DECISION, BASE + "data/entitlements/control/ControlRestartRunner.kt",
             "ed9ae7fd5acaf4ce050e0d61b34cc565cf7c9a3736266d516a0dc559e3218653",
             "042a0e71ea9635b0681635840cc7961a6fdfbdc148bcbe91ada6e482e8a91cff",

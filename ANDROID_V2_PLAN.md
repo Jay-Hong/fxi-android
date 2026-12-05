@@ -373,7 +373,12 @@ Non-blocking architecture     : SV-0 중앙 evaluator 전환(O1) · SV-3 알림 
 >
 > **후속 기동.** confirmed `Empty` 뒤의 정상 기동은 남아 있는 stage에서 기존 검출·소비자 전환·삭제 절차를 수행한다. 선행 sweep 결과로 소비자 전환이나 다른 target의 완료를 기록하지 않는다. UID 원본 선호의 삭제 허가, 17번의 실제 정산·fresh 승인·최종 DoD와 공개 gate는 유지한다.
 >
-> **유형 판정.** 2형 명시적 개정이다. 계획 2132–2135, 2144–2145행(§9.1 legacy 삭제 표의 네 행과 그 아래 migration journal 규칙)의 물리 삭제 선행조건을 바꾼다. 계획 1457행(S4의 `clearAllCache()` 문장)은 v1 graph 파일에 대한 기존 동작을 뒷받침하며 나머지 세 target의 권한 근거는 이 개정이다. 이 기록만으로 구현·arming·rollout을 열지 않는다.
+> **유형 판정.** 2형 명시적 개정이다. 계획 2137–2140, 2149–2150행(§9.1 legacy 삭제 표의 네 행과 그 아래 migration journal 규칙)의 물리 삭제 선행조건을 바꾼다. 계획 1462행(S4의 `clearAllCache()` 문장)은 v1 graph 파일에 대한 기존 동작을 뒷받침하며 나머지 세 target의 권한 근거는 이 개정이다. 이 기록만으로 구현·arming·rollout을 열지 않는다.
+>
+> **동결 후 20번 명시적 개정 기록(2026-12-05, 사용자 결정 위임에 따른 Claude·Codex 설계 합의).** R4 최종 DoD와 S10-9 L2의 same-UID clean cold start seed 복원 장면을 14번과 맞춘다. 14번은 protected 사용을 대상 축의 선행 복구 의도 아래서만 열고, 관련 in-flight 종료·접근 닫힘·제어 의무 정산의 저장을 확인한 뒤에만 선행 의도를 해제한다. 운영 중 RECOVERY_INTENT 행을 정산해 제거하는 경로는 `RecoverIntentPlan`이다. 이전 PID가 남긴 행과 같은 PID에서 더 이상 활성 대상이 아닌 로컬 행 모두 복구할 수 있다. 출처 owner가 현재 owner와 같고 대상 epoch가 null이거나 현재 epoch와 같으면 그 축을 회전시킨다. 현재 seed의 epoch를 보존한 채 의도만 정산하고 끝나는 운영 경로는 찾지 못했다(2026-12-05 Claude·Codex 판독). 현재 epoch를 가리키는 두 intent를 남긴 채 같은 UID로 재시작하면 두 축을 은퇴시키고 옛 topic last-known·GENERAL graph seed를 purge한다. R4 최종 DoD의 "same-UID clean cold start … 승인 뒤 정화된 last-known을 복원해 `refreshingCached`로 표시"는 현재 writer가 쓴 seed로 도달할 수 없다. r8은 원인 관측, r9는 재범위 여정의 통과 기록이다(`R4c/S10/s10_9/l2_device_r8_session`, `R4c/S10/s10_9/l2_device_r9_session`). r9는 정산 완료 기록과 fresh 승인의 순서를 관측했고, 옛 seed·intent의 부재와 빈 journal은 live 해제 뒤 확인했다.
+> **개정.** protected 사용 뒤 재시작의 seed 연속성(재시작 뒤 seed 복원과 `refreshingCached` 표시)을 v2.0 출시 DoD에서 이연한다. S10-9 L2는 기기에서 (1) 미정산 재시작의 같은 owner 두 축 회전, 옛 namespace의 topic seed·GENERAL graph 파일 purge, 옛 의도 정산, 빈 journal과 fresh 승인 전 표시용 read·render 0, (2) 승인 뒤 새 USER epoch 아래의 read만 있고 live를 보류한 동안 seed 가격·차트·저장값 배너 0, live 해제 뒤 가격·차트 채택, (3) 승인된 같은 PID의 오프라인 가격 유지와 오프라인 새 PID의 fresh 전 표시 0·연결 복귀 뒤 자동 진입을 검증한다. seed 표시의 의미(fresh 승인 뒤에만 복원, seed 표식, delivery·freshness 증거 아님, 저장값 배너, 빈 graph slot의 미확인 seed)는 기존 JVM 계약 시험이 맡는다 — `TopicLastKnownRestoreGateContractTest` A1~A3, `TopicSessionCoordinatorTest` R4-B1~B10·C2-01·C2-03·F2-01, `PremiumTopicPresenterTest` C3b-06, `GraphV2RequestCoordinatorCacheTest` C01·C13·C16·E08, 같은 범위 거부 뒤 재승인은 `PremiumGraphCutoverAcceptanceTest` S6B C02. 이 기록은 그 시험들의 기기 재현을 요구하지 않는다.
+> **유지와 영향.** 14번의 은퇴 보장, I4의 fresh 승인 전 protected read/render 0, S4 DoD의 "same-UID fresh ACTIVE 뒤에만 seed 개방·fresh로 오인하지 않음", 같은 프로세스 재승인의 seed 복원 경로는 바뀌지 않는다. iOS v2.0.3은 초기화 때 topic last-known을 읽고 `start()`에서 `hasTopicLastKnown`이면 `.refreshingCached`, 아니면 `.loading`을 선택한다(`FXi/ViewModels/ExchangeRateViewModel.swift` 491–513행). Android의 미정산 재시작에서는 fresh 승인 뒤에도 첫 live 가격과 차트가 각각 도착할 때까지 해당 값이 비어 있다. 느린 망에서는 눈에 띌 수 있으며 정상 망의 공백 길이는 측정하지 않았다. 출시 뒤 개선 후보는 접근 닫힘과 제어 의무 정산을 증명한 상태에서 seed의 epoch를 보존하며 의도를 해제하는 지점이다. 14번의 안전성 논거를 다시 세워야 하며 이 기록은 그 설계를 정하지 않는다. 같은 변경에서 19번의 줄 인용을 이 기록이 더한 다섯 줄만큼 옮긴다(1형 좌표 정정).
+> **유형 판정.** 2형 명시적 개정이다. R4 최종 DoD의 한 조항과 S10-9 L2의 장면을 바꾸기 때문이다. 근거는 2026-12-02 사용자 상시 위임(결정할 일은 Codex와 끝장 토론으로 정하고 계속 진행)과 2026-12-05 Claude·Codex 합의(`R4c/S10/s10_9/l2_restart_retirement.astra.r1.from_log.md` `DECIDED_A_RESCOPE`와 `R4c/S10/s10_9/l2_retirement_followup.astra.r2.from_log.md`)다. 이연한 R4 조항 외의 출시 조건과 기존 D-결정은 유지한다. 이 기록 자체는 구현·배선·arming·rollout·deploy를 열지 않는다.
 
 ---
 
@@ -1332,7 +1337,7 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   3회 공유 budget·시도별 absolute 45초(ACK 비연장)·lease-id hard-expiry·30초 안정 후 reconnect reset / server premium rejection 즉시 무료 전환 /
   최초 delivery watchdog과 persistent-silence owner의 중복 resubscribe 0 / KRX-only가 Tether delivery·freshness를 충족하지 않음 /
   same-UID clean cold start는 fresh server premium 승인 전 protected last-known read/render 0, 승인 뒤 정화된 last-known을
-  복원해 `refreshingCached`로 표시하고 승인된 동일 프로세스의 오프라인에서는 `offline` 표시를 유지하며, 복원 seed는
+  복원해 `refreshingCached`로 표시하고(protected 사용 뒤 재시작의 seed 복원은 동결 후 20번으로 이연) 승인된 동일 프로세스의 오프라인에서는 `offline` 표시를 유지하며, 복원 seed는
   delivery/freshness 증거가 아님 /
   live-wins·5초 write throttle·UID/epoch 전환 purge / Tether payload와 disk cache의 KRX 오염 폐기(D8) /
   표시 병합이 버린 재관측·역순 입력이 관측 인계에 원 시각째 남음 / 무효 가격·검사 실패·KRX 입력의 관측 0 / 권위 종료 뒤 옛
