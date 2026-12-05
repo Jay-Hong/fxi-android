@@ -2,6 +2,7 @@ package com.jay.fxi.e5djourney.test
 
 import android.content.Intent
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.Until
@@ -124,7 +125,7 @@ class S106DeletionRecoveryJourneyTest {
     }
 
     /** Settings' two confirmations, as the user taps them; the lock screen takes over. */
-    private fun startFromSettings(withPremium: Boolean = true) {
+    private fun startFromSettings(withPremium: Boolean = true, beforeConfirmation: () -> Unit = {}) {
         if (withPremium) premium()
         // S10-7 (Sol pre r1 Q2): the free header has its own "설정" button now; the premium one is waited for and tapped by its
         // marker, so a tap during the switch cannot land on the free settings.
@@ -137,11 +138,12 @@ class S106DeletionRecoveryJourneyTest {
         run.reveal(By.text("계정삭제"), "계정삭제", Direction.DOWN)
         run.tapText("계정삭제")
         run.tapText("계속")
+        beforeConfirmation()
         run.tapText("삭제")
     }
 
     /** The same two confirmations from the free header's settings (S10-7), for an owner the app does not admit to premium. */
-    private fun startFromFreeSettings() {
+    private fun startFromFreeSettings(beforeConfirmation: () -> Unit = {}) {
         run.node(FREE_SETTINGS, 30_000).click()
         run.waitText(SETTINGS_MAIN_MARKER)
         run.tapText("E5d journey", 20_000)
@@ -149,6 +151,7 @@ class S106DeletionRecoveryJourneyTest {
         run.reveal(By.text("계정삭제"), "계정삭제", Direction.DOWN)
         run.tapText("계정삭제")
         run.tapText("계속")
+        beforeConfirmation()
         run.tapText("삭제")
     }
 
@@ -538,6 +541,92 @@ class S106DeletionRecoveryJourneyTest {
     @Test fun aDropBeforeTheCommitKeepsQAndTheRetryIsTheFirstDeletion() =
         failedSendKeepsTheAccount(S10DeletionFixture.DeleteMode.DROP_BEFORE_COMMIT, null)
 
+    /**
+     * `/ordered` activation (decision `decision_android_ordered_scope.r1.md` §1, §3-7): a server without SV-G answers the
+     * ordered route 404. The app keeps Q and the account; the next PID (an ordinary end and start, not a death under test)
+     * restores the same Q and sends nothing. A retry without a session or from another account sends nothing, and neither
+     * does the owner's return by itself; the owner's retry is the first deletion, answered 204 and attributed to that send.
+     */
+    @Test fun aServerWithoutTheOrderedRouteAnswers404AndTheNextPidKeepsQUntilTheOwnersRetry() {
+        premium()
+        val token = registerA()
+        server.nextDelete = S10DeletionFixture.DeleteMode.STATUS_404
+        startFromSettings(withPremium = false)
+        lockShown()
+        // A marked Q shows its wording while the request is still out; the notice says when the 404 was handled.
+        until("the app handled the 404") { inspect().optString("notice") == "ServerUncertain" }
+        untilShown("결과를 확인하지 못했습니다")
+        val q = inspect()
+        val firstNonce = nonce
+        val first = server.deleteCallers().single().first
+        val firstWire = listOf("$DELETE -> external 404")
+        assertEquals(listOf(first to firstNonce), server.deleteCallers())
+        assertEquals(listOf(first to "received", first to "response-404"), server.phases(DELETE))
+
+        fun assertUnchangedQ(expectedWire: List<String>) {
+            val current = inspect()
+            assertEquals("REQUESTING_SERVER", current.getString("phase"))
+            assertEquals(q.getString("op"), current.getString("op"))
+            assertEquals(1, current.getInt("serverAttempt"))
+            assertEquals(0, current.getInt("sdkAttempt"))
+            assertEquals(0, points(current).optInt("s106-s-saved"))
+            assertFalse("no cancel after a marked send", shown("취소"))
+            assertEquals(expectedWire, server.accountDeletionWire(run.client.dump(nonce).lines))
+            assertEquals(listOf("A"), server.deleteUids())
+            assertTrue(server.accountDeletes().isEmpty())
+            assertTrue(server.sdkAttempts().isEmpty())
+            assertEquals(0, server.callbacks())
+            assertEquals(setOf("A", "B"), server.accountRows())
+            assertEquals(token, server.deviceOf("A"))
+            assertEquals("sentinel", server.deviceOf("B"))
+        }
+
+        assertUnchangedQ(firstWire)
+        restart()
+        val restored = restoredUncertainQ(q, deletesBefore = 1)
+        assertNotEquals(q.getInt("pid"), restored.getInt("pid"))
+        assertNotEquals(firstNonce, nonce)
+        assertUnchangedQ(emptyList())
+
+        s106("auth-signout") { putExtra("uid", "u1") }
+        until("no active fence") { inspect().isNull("fenceUid") }
+        run.tapText("삭제 다시 시도")
+        until("the stale retry requires the owner") { inspect().optString("notice") == "OwnerRequired" }
+        assertUnchangedQ(emptyList())
+
+        s106("session") { putExtra("uid", "u2") }
+        until("B's fence") { inspect().optString("fenceUid") == "u2" }
+        run.tapText("삭제 다시 시도")
+        SystemClock.sleep(2_000)
+        assertUnchangedQ(emptyList())
+
+        s106("session") { putExtra("uid", "u1") }
+        until("A's fence") { inspect().optString("fenceUid") == "u1" }
+        SystemClock.sleep(2_000)
+        assertUnchangedQ(emptyList())
+        run.tapText("삭제 다시 시도")
+        untilPhase("FIREBASE_DELETED")
+        val (retry, before, after) = server.accountDeletes().single()
+        assertEquals(1 to 0, before to after)
+        assertEquals(listOf(first to firstNonce, retry to nonce), server.deleteCallers())
+        assertEquals(listOf("A", "A"), server.deleteUids())
+        assertEquals(listOf("received", "commit", "response-204"),
+            server.phases(DELETE).filter { it.first == retry }.map { it.second })
+        assertNull("A's device is gone", server.deviceOf("A"))
+        assertEquals(setOf("B"), server.accountRows())
+        assertEquals("sentinel", server.deviceOf("B"))
+        val finished = inspect()
+        assertEquals(q.getString("op"), finished.getString("op"))
+        assertEquals(2, finished.getInt("serverAttempt"))
+        assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
+        assertEquals(1, server.callbacks())
+        val lines = run.client.dump(nonce).lines
+        assertEquals(listOf("$DELETE -> external 204"), server.accountDeletionWire(lines))
+        val progress = listOf("s106-204", "s106-s-saved", "s106-sdk-remote-committed")
+        assertEquals(progress, E5dJourneyTraffic.parse(lines)
+            .filter { it.stream == "s106" && it.text in progress }.map { it.text })
+    }
+
     @Test fun aLostReplyAfterTheCommitKeepsQAndOnlyTheRetrySendsAZeroRowDelete() {
         server.nextDelete = S10DeletionFixture.DeleteMode.COMMIT_THEN_DROP
         arm("s106-reply-lost")
@@ -854,13 +943,22 @@ class S106DeletionRecoveryJourneyTest {
     // --- ⑩ the deferred D --------------------------------------------------------------------------------------------
 
     @Test fun settingsConfirmationRunsOnceToTheDeferredDeletedRecord() {
-        startFromSettings()
+        startFromSettings {
+            // The second dialog's title (waitText matches by containment, so "삭제" alone would match the row behind it).
+            run.waitText("정말 삭제하시겠습니까?")
+            assertTrue(server.accountDeletionWire(run.client.dump(nonce).lines).isEmpty())
+        }
         lockShown()
         untilPhase("FIREBASE_DELETED")
         until("the deferred clear is reached") { points().optInt("s106-terminal-deferred") > 0 }
         val answer = inspect()
         assertEquals("Active", answer.getString("destination"))
-        assertEquals(1, server.accountDeletes().size)
+        val (attempt, before, after) = server.accountDeletes().single()
+        assertEquals(1 to 0, before to after)
+        assertEquals(listOf("A"), server.deleteUids())
+        assertEquals(listOf(attempt to nonce), server.deleteCallers())
+        assertEquals(listOf(attempt to "received", attempt to "commit", attempt to "response-204"), server.phases(DELETE))
+        assertEquals(listOf("$DELETE -> external 204"), server.accountDeletionWire(run.client.dump(nonce).lines))
         assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
         assertEquals("no finalizer sign-out", 0, points(answer).optInt("s106-final-sign-out-entered"))
         assertEquals("no final clear", 0, points(answer).optInt("s106-finalize-entered"))
@@ -893,6 +991,41 @@ class S106DeletionRecoveryJourneyTest {
             assertTrue("$uid's write was admitted", writePref(uid, hidden))
             assertEquals("$uid's write landed", uid to hidden, inspect().let { it.optString("prefsUid") to it.optString("prefsHidden") })
         }
+    }
+
+    /**
+     * S10-9 P-7b (`R4c/S10/s10_9/p7_design.claude.r3.md`): A and B each write their own values through the app's stores and
+     * writer lifetimes, then A writes the free series again. A's deletion from the free settings (the premium bank section would
+     * read A's bank choice and so remove B's) settles all five, and each store then holds exactly what it held at the
+     * confirmation less the names A owned then: A's free series and A's names beside B's go, B's names and B's rate-row and bank
+     * choices stay.
+     */
+    @Test fun aDeletionRemovesOnlyItsOwnersPreferencesAndKeepsAnotherAccounts() {
+        finishing()
+        val owners = P7PreferenceOwners()
+        owners.writeInOrder({ action, args -> s106(action, args) }) { label, predicate -> until(label, predicate = predicate) }
+        var confirmed: Map<String, Map<String, String>> = emptyMap()
+        startFromFreeSettings {
+            run.waitText("정말 삭제하시겠습니까?")
+            confirmed = P7PreferenceOwners.files(s106("p7-files").getJSONObject("p7Files"))
+        }
+        owners.assertAsWritten("at the confirmation", confirmed)
+        owners.assertBothPresent("at the confirmation", confirmed, P7PreferenceOwners.A, P7PreferenceOwners.B,
+            sideBySide = setOf(P7PreferenceOwners.GRAPH, P7PreferenceOwners.OTHER, P7PreferenceOwners.FREE_TAB),
+            otherFile = P7PreferenceOwners.OTHER, ownerTargets = setOf("source"), otherTargets = setOf("source", "rate-row", "bank"))
+        // The deletion runs on to its final clear, so the lock screen may already be gone when it is looked for: not waited.
+        until("the final clear") { confirmedEmpty() }
+        val answer = inspect()
+        assertFiveSettled(answer)
+        assertEquals("one final clear", 1, points(answer).optInt("s106-finalize-entered"))
+        assertEquals(1, server.accountDeletes().size)
+        assertEquals(listOf("A"), server.deleteUids())
+        assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
+        val after = P7PreferenceOwners.files(s106("p7-files").getJSONObject("p7Files"))
+        val owned = confirmed.mapValues { (file, values) -> owners.owned(P7PreferenceOwners.A, file, values) }
+        Log.i("S106P7", "P-7b at the confirmation: $confirmed; A's names then: $owned; after the final clear: $after")
+        val expected = confirmed.mapValues { (file, values) -> values - owned.getValue(file) }
+        assertEquals("each store holds what it held at the confirmation less A's names then", expected, after)
     }
 
     /**
@@ -1196,7 +1329,7 @@ class S106DeletionRecoveryJourneyTest {
     private companion object {
         const val FIXTURE_TOKEN = "s105-fixture-device-token"
         const val POST = "POST /api/register-device"
-        const val DELETE = "DELETE /api/user/me"
+        const val DELETE = "DELETE /api/user/me/ordered"
 
         /** The free header's settings button and a row only the settings' main screen shows (as in S107). */
         const val FREE_SETTINGS = "free-settings"

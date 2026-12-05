@@ -708,7 +708,8 @@ internal class DeletionPreferencePurgeContractTest : DeletionPreferenceFixture()
         val journey = "e5dJourney/java/com/jay/fxi/e5djourney/"
         val seeder = "s5Benchmark/java/com/jay/fxi/s5fixture/S5FixtureSelectionSeeder.kt"
         val table = mapOf(
-            "writeGraphSelection" to mapOf(store to 6, sessionFile to 1, seeder to 1),
+            // S10-9 P-7: the journey's `s106 p7-write` writes one graph selection under the current fence (journey only).
+            "writeGraphSelection" to mapOf(store to 6, sessionFile to 1, seeder to 1, journey + "E5dJourneyDeletion.kt" to 1),
             "store::writeGraphSelection" to mapOf(seeder to 1),
             "store::confirmGraphSelection" to mapOf(seeder to 1),
             "backupableUserIntentDataStore" to mapOf(store to 2),

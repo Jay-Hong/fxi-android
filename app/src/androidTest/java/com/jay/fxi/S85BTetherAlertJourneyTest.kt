@@ -321,7 +321,7 @@ class S85BTetherAlertJourneyTest {
             CompositionLocalProvider(LocalNotificationPermissionEnvironment provides env) {
                 PremiumTopicRoute(consumer = consumer, identity = a1, isActive = true, newsViewModel = vm,
                     userInfo = UserInfo("A", null, null, null, AuthProvider.entries.first()), onSignOut = {},
-                    settingsContent = { _, _, _ -> }, graphHost = null, bankHistoryWiring = history,
+                    settingsContent = { _, _, _, _ -> }, graphHost = null, bankHistoryWiring = history,
                     bankAlertSectionSourceFactory = Bank(), sourceAlertSectionSourceFactory = section,
                     sourceHistoryWiring = CountingSourceHistoryWiring(),
                     comparisonAlertSectionSourceFactory = comparisonTestFactory(consumer))

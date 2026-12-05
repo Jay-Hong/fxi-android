@@ -505,6 +505,7 @@ class E5dJourneyStructureTest {
             "java/com/jay/fxi/e5djourney/E5dJourneyLifecycle.kt",
             "java/com/jay/fxi/e5djourney/E5dJourneyModules.kt",
             "java/com/jay/fxi/e5djourney/E5dJourneyRecord.kt",
+            "java/com/jay/fxi/e5djourney/E5dJourneySeed.kt",
             "java/com/jay/fxi/e5djourney/E5dJourneyServer.kt",
             "java/com/jay/fxi/e5djourney/E5dJourneySettlementHold.kt",
             "java/com/jay/fxi/e5djourney/E5dJourneyStart.kt",

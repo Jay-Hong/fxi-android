@@ -1,5 +1,6 @@
 package com.jay.fxi.data.entitlements.control
 
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.entitlements.purge.PurgeControlConfirmedRead
 
 /** Why the runner stopped; none of these opens a protected entry. */
@@ -25,7 +26,13 @@ internal class ControlRestartRunner(
         if (initial is RestartRead.Unconfirmed) return RestartRunResult.Unconfirmed
         val step = ControlRestartModel.decide(initial, identity, liveIntents)
         val stopped = when (step) {
-            RestartStep.LegacySchemaAbsentRecovery -> store.recoverSchemaAbsentLegacy().stop(step)
+            // S10-9 P-12 ①②: points around the recovery edit for the upgrade journey's deaths; production observes nothing.
+            RestartStep.LegacySchemaAbsentRecovery -> {
+                DeletionGate.process?.observe?.invoke("p12-recovery-edit")
+                store.recoverSchemaAbsentLegacy().also {
+                    if (it is ControlSchemaUpgradeResult.Confirmed) DeletionGate.process?.observe?.invoke("p12-recovery-saved")
+                }.stop(step)
+            }
             RestartStep.SchemaUpgradeV1ToV2 -> store.upgradeControlSchemaV1ToV2().stop(step)
             RestartStep.ReclaimPreviousLifetimeEvidence -> when (store.reclaimPreviousLifetimeEvidence()) {
                 is ControlEvidenceReclamationResult.Confirmed -> null

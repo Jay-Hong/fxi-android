@@ -140,7 +140,7 @@ class ComparisonAlertHistoryRouteTest {
             if (free) FreeSnapshotScreen(FreeSnapshotUiState(uid = a1.uid, selectedTab = FreeTab.USD), {}, {}, {},
                 { _, _, _, _ -> }, {}, {})
             else if (mounted) PremiumTopicRoute(consumer, liveAccount, active, news, null, {},
-                settingsContent = { _, _, _ -> settingsShown++ }, bankHistoryWiring = bankHistory,
+                settingsContent = { _, _, _, _ -> settingsShown++ }, bankHistoryWiring = bankHistory,
                 bankAlertSectionSourceFactory = bank, sourceAlertSectionSourceFactory = sources,
                 sourceHistoryWiring = sourceHistory, comparisonAlertSectionSourceFactory = comparison,
                 comparisonHistoryWiring = factory)

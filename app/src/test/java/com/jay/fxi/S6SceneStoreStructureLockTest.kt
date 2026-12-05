@@ -112,10 +112,14 @@ class S6SceneStoreStructureLockTest {
         }.filterValues { it.isNotEmpty() })
         // The default is the scene's: a rig asks for the restart composition by name or does not get it.
         assertEquals(mapOf(rig to listOf("restores: Boolean = false) : AutoCloseable {")), lines("restores: Boolean =", tests))
+        // The cutover acceptance's RT01 rows (S10-9 L2) check that their production-composition issuer has one.
         assertEquals(mapOf(
             rig to listOf("check(world.pac.restoresControl == restores) {"),
             composition to listOf(
-                "assertTrue(\"premise: this coordinator is on the real store, with a restart coordinator\", rig.pac.restoresControl)")
+                "assertTrue(\"premise: this coordinator is on the real store, with a restart coordinator\", rig.pac.restoresControl)"),
+            "test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt" to List(4) {
+                "assertTrue(\"\$label premise: the issuer has the restart coordinator\", rig.coordinator.restoresControl)"
+            }
         ), lines("restoresControl", tests))
     }
 }

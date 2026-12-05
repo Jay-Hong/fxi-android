@@ -72,21 +72,26 @@ class BankHistoryWiringStructureTest {
     }
 
     /**
-     * S7C_W03s: the deletion revisions are one process singleton — scoped, injected, constructed by nobody — so the settings
-     * screen's publisher and the entry point's reader are the same object; the entry point adds no binding.
+     * S7C_W03s, `/ordered` activation: the deletion revisions are one process singleton — scoped, injected, constructed by nobody in
+     * production — and only read the process deletion gate's publication revision. Nothing publishes into them; the settings
+     * screen no longer names them. The three history consumers read them through their entry points, which add no binding.
      */
     @Test fun S7C_W03s_theDeletionRevisionsAreTheOneSingleton() {
         val text = code.getValue(revisions)
-        assertTrue("scoped and injected", Regex("""@Singleton\s+internal class DeletionAdmissionRevisions @Inject constructor\(\)""").containsMatchIn(text))
-        assertEquals("constructed by nobody", emptySet<String>(), files("""(?<!class )\bDeletionAdmissionRevisions\(\)"""))
-        assertEquals("named by its file, the settings screen and the three history consumers only", setOf(revisions, settings, entry, sourceEntry, comparisonSession),
+        assertTrue("scoped, injected from the application context", Regex(
+            """@Singleton\s+internal class DeletionAdmissionRevisions\(gate: DeletionGate\)\s*\{\s*@Inject constructor\(@ApplicationContext context: Context\)"""
+        ).containsMatchIn(text))
+        assertEquals("the gate's publication revision, read only", 1, count(revisions, """\bval revisions: Flow<Long> = gate\.state\.map \{ it\.revision \}"""))
+        assertFalse("nothing publishes into it", Regex("""\bpublished\b|MutableStateFlow""").containsMatchIn(text))
+        assertEquals("constructed by nobody", emptySet<String>(), files("""(?<!class )\bDeletionAdmissionRevisions\("""))
+        assertEquals("named by its file and the three history consumers only", setOf(revisions, entry, sourceEntry, comparisonSession),
             files("""\bDeletionAdmissionRevisions\b"""))
-        assertEquals("the settings screen takes it injected and hands its publication over", listOf(1, 1),
-            listOf(count(settings, """\brevisions: DeletionAdmissionRevisions\b"""), count(settings, """\brevisions::published\b""")))
         assertFalse("the entry point declares no binding", Regex("""@(Provides|Binds|Module)\b""").containsMatchIn(code.getValue(entry)))
         assertFalse("the source entry point declares no binding", Regex("""@(Provides|Binds|Module)\b""").containsMatchIn(code.getValue(sourceEntry)))
         assertEquals(1, count(comparisonSession, """\bdeletionAdmissionRevisions\(\)\.revisions\b"""))
         assertFalse(Regex("""@(Provides|Binds|Module)\b|\bpublished\b""").containsMatchIn(code.getValue(comparisonSession)))
+        assertEquals("the bank entry reads it once, as its wiring's deletion revisions", 1,
+            count(entry, """\bdeletionAdmissionRevisions\(\)\.revisions\b"""))
         assertEquals("the source entry reads it once, as its wiring's deletion revisions", 1,
             count(sourceEntry, """\bdeletionAdmissionRevisions\(\)\.revisions\b"""))
     }

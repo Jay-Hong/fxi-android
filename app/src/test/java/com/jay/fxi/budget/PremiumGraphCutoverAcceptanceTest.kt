@@ -11,21 +11,45 @@ import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.auth.AuthTokenSource
 import com.jay.fxi.data.entitlements.ACCESS_EPOCH_STORE_NAME
 import com.jay.fxi.data.entitlements.AccessEpochStore
+import com.jay.fxi.data.entitlements.AccessPurgePort
+import com.jay.fxi.data.entitlements.AccessRestartCoordinator
 import com.jay.fxi.data.entitlements.AuthenticatedEntitlementsSource
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
+import com.jay.fxi.data.entitlements.DeletionPassOperation
+import com.jay.fxi.data.entitlements.DeletionPreferenceInputs
+import com.jay.fxi.data.entitlements.DeletionRecord
+import com.jay.fxi.data.entitlements.DeletionRecordStore
+import com.jay.fxi.data.entitlements.DeletionSettlementOwner
+import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.EpochIdGenerator
+import com.jay.fxi.data.entitlements.ObligationState
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
 import com.jay.fxi.data.entitlements.PremiumAccessState
 import com.jay.fxi.data.entitlements.PremiumAccessTopicGrantIssuer
 import com.jay.fxi.data.entitlements.ProbeJitter
+import com.jay.fxi.data.entitlements.PurgeResult
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.RefreshIntent
+import com.jay.fxi.data.entitlements.SettlementWriterExclusion
 import com.jay.fxi.data.entitlements.SnapshotTopicUseAuthority
 import com.jay.fxi.data.entitlements.UnimplementedScopePurger
 import com.jay.fxi.data.entitlements.accessEpochCorruptionHandler
 import com.jay.fxi.data.entitlements.acquireUse
 import com.jay.fxi.data.entitlements.admitsUse
+import com.jay.fxi.data.entitlements.control.BootReading
+import com.jay.fxi.data.entitlements.control.BootReadingSource
+import com.jay.fxi.data.entitlements.purge.DerivedHereSettlementKeepPort
+import com.jay.fxi.data.entitlements.purge.KeepDestination
+import com.jay.fxi.data.entitlements.purge.KnownRowKeepSettlement
+import com.jay.fxi.data.entitlements.purge.PurgeCause
+import com.jay.fxi.data.entitlements.purge.PurgeClassification
+import com.jay.fxi.data.entitlements.purge.PurgeManifest
+import com.jay.fxi.data.entitlements.purge.PurgeTargetAdapter
+import com.jay.fxi.data.entitlements.purge.SettlementKeep
+import com.jay.fxi.data.entitlements.purge.SettlementKeepPort
+import com.jay.fxi.data.entitlements.purge.SettlementOwner
+import com.jay.fxi.data.entitlements.purge.TargetOutcome
 import com.jay.fxi.data.free.FreeSnapshotSchedulePolicy
 import com.jay.fxi.data.free.InstallSeedSource
 import com.jay.fxi.data.graph.AppProcessGraphBuilder
@@ -34,10 +58,13 @@ import com.jay.fxi.data.graph.FileGraphV2DiskStore
 import com.jay.fxi.data.graph.JsonGraphV2EnvelopeCodec
 import com.jay.fxi.data.local.AppGraphCacheCutover
 import com.jay.fxi.data.local.BackupableUserIntentStore
+import com.jay.fxi.data.local.CutoverRetrySignal
+import com.jay.fxi.data.local.CutoverSettlement
 import com.jay.fxi.data.local.FreeTabStore
 import com.jay.fxi.data.local.GraphConsumerReadiness
 import com.jay.fxi.data.local.LocalMigrationJournal
 import com.jay.fxi.data.local.RateRowPreferenceStore
+import com.jay.fxi.data.local.TopicLastKnownStore
 import com.jay.fxi.data.remote.AuthSnapshotInterceptor
 import com.jay.fxi.data.remote.AuthTokenTopicCommandCredentials
 import com.jay.fxi.data.remote.AuthenticatedApiClient
@@ -56,6 +83,7 @@ import com.jay.fxi.data.remote.TopicSnapshotBootstrapService
 import com.jay.fxi.data.remote.TopicUseNetworkInterceptor
 import com.jay.fxi.data.remote.dto.TopicSubscribeRequest
 import com.jay.fxi.di.NetworkModule
+import com.jay.fxi.di.drainedInThisProcess
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.GraphPeriod
 import com.jay.fxi.domain.model.RateRowList
@@ -73,12 +101,14 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -150,7 +180,63 @@ class PremiumGraphCutoverAcceptanceTest {
         const val PERMIT_HEADER = "X-Cut-Permit"
         /** S4 C02 A05t: how late after its target the identity change may start and still count as that row's time. */
         const val A05T_TOLERANCE_MS = 100L
+        /** S10-9 L2: the rows whose Main is [GatedMain] (name prefixes). */
+        val GATED_MAIN_ROWS = listOf("RT01-B02h")
     }
+
+    /**
+     * S10-9 L2 (RT01-B02h): Main on the same acceptance-main thread for a row that holds general Main work. Each task is checked
+     * right before it runs: while held, a task whose context carries neither [L2PassCall] nor [L2ObserveKey] is parked in order;
+     * [release] runs the parked tasks in order there, before anything submitted after it. Unheld it dispatches as
+     * asCoroutineDispatcher() does, a rejected task included (the job is cancelled and the task handed to IO).
+     */
+    private class GatedMain(override val executor: java.util.concurrent.ExecutorService) : ExecutorCoroutineDispatcher() {
+        @Volatile private var held = false
+        /** Confined to acceptance-main. */
+        private val parked = ArrayDeque<Runnable>()
+        /** How many tasks were parked so far. */
+        val parkedTasks = AtomicInteger()
+
+        fun hold() { held = true }
+
+        /** Ends the hold on acceptance-main and runs the parked tasks there; the future completes once they have run. */
+        fun release(): java.util.concurrent.Future<*> = executor.submit {
+            held = false
+            while (parked.isNotEmpty()) parked.removeFirst().run()
+        }
+
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+            try {
+                executor.execute {
+                    if (held && context[L2PassCall] == null && context[L2ObserveKey] == null) {
+                        parked.addLast(block)
+                        parkedTasks.incrementAndGet()
+                    } else block.run()
+                }
+            } catch (rejected: java.util.concurrent.RejectedExecutionException) {
+                context[Job]?.cancel(kotlinx.coroutines.CancellationException("The task was rejected", rejected))
+                Dispatchers.IO.dispatch(context, block)
+            }
+        }
+
+        override fun close() = executor.shutdown()
+    }
+
+    /**
+     * S10-9 L2: the settlement call a keep, stub or hook call ran in. Settlement calls can overlap outside the owner's mutex
+     * (AccessRestartCoordinator.kt:40, DeletionSettlementOwner.kt:84-117), so the id travels with the pass's coroutine, as the
+     * production keep port's graph supplier reads DeletionPassOperation (DeletionSettlementOwner.kt:30-32, 77).
+     */
+    private class L2PassCall(val id: Int) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+        companion object Key : kotlin.coroutines.CoroutineContext.Key<L2PassCall>
+    }
+
+    /** S10-9 L2 (RT01-B02h): a read-only observation on Main that runs while general Main work is held. */
+    private object L2ObserveKey : kotlin.coroutines.CoroutineContext.Key<L2Observe>
+    private class L2Observe : kotlin.coroutines.AbstractCoroutineContextElement(L2ObserveKey)
+
+    /** S10-9 L2: the settlement call this coroutine runs in; 0 outside one. */
+    private suspend fun l2PassId(): Int = currentCoroutineContext()[L2PassCall]?.id ?: 0
 
     @get:Rule val folder = TemporaryFolder()
 
@@ -161,8 +247,17 @@ class PremiumGraphCutoverAcceptanceTest {
     private lateinit var server: MockWebServer
     private val received: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val mainExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "acceptance-main") }
-    /** The platform's Main for this process: one real-time thread, always dispatching. */
-    private val main = mainExecutor.asCoroutineDispatcher()
+    @get:Rule val testName = org.junit.rules.TestName()
+    /** S10-9 L2: the gate of [GatedMain], for the rows named [GATED_MAIN_ROWS] only; null for every other row. */
+    private var mainGate: GatedMain? = null
+    /**
+     * The platform's Main for this process: one real-time thread, always dispatching. Chosen at the first use (setUp) by the
+     * row's name: a row of [GATED_MAIN_ROWS] gets [GatedMain] on the same thread, every other row the plain executor dispatcher.
+     */
+    private val main: ExecutorCoroutineDispatcher by lazy {
+        if (GATED_MAIN_ROWS.any { testName.methodName.orEmpty().startsWith(it) }) GatedMain(mainExecutor).also { mainGate = it }
+        else mainExecutor.asCoroutineDispatcher()
+    }
 
     // --- server scripts -------------------------------------------------------------------------------------------------------
 
@@ -180,7 +275,8 @@ class PremiumGraphCutoverAcceptanceTest {
 
     /** S6-4a-obs (scope r27): the six rows whose permit filter reads the send's receipt. A rig built without one is not observed. */
     private enum class ObservationRow(val label: String) {
-        Q04("RT03b-Q04"), Q04U("RT03b-Q04u"), Q05A("RT03b-Q05a"), Q05C("RT03b-Q05c"), Q05D("RT03b-Q05d"), C08("S6B C08")
+        Q04("RT03b-Q04"), Q04U("RT03b-Q04u"), Q05A("RT03b-Q05a"), Q05C("RT03b-Q05c"), Q05D("RT03b-Q05d"), C08("S6B C08"),
+        B03B("RT01-B03b")
     }
     private val tetherCalls = AtomicInteger()
     private val wire = Json { ignoreUnknownKeys = true }
@@ -216,8 +312,6 @@ class PremiumGraphCutoverAcceptanceTest {
     /** While set, each entitlements answer waits for this gate (B1); [entitlementsHeld] counts the requests that waited. */
     @Volatile private var entitlementsGate: java.util.concurrent.CountDownLatch? = null
     private val entitlementsHeld = AtomicInteger()
-    /** The account deletion route (B1 DeletionPending): 404 until a row scripts it. */
-    @Volatile private var onDelete: (RecordedRequest) -> MockResponse = { MockResponse().setResponseCode(404) }
 
     /** Every topic named by a subscription the server received, in order (B06b). */
     private val subscribed: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -289,7 +383,6 @@ class PremiumGraphCutoverAcceptanceTest {
                         entitlementsGate?.let { gate -> entitlementsHeld.incrementAndGet(); gate.await(30, java.util.concurrent.TimeUnit.SECONDS) }
                         entitlements.poll() ?: ok(PREMIUM_HIDDEN)
                     }
-                    "/api/user/me" -> onDelete(request)
                     "/api/v2/topics/snapshot" ->
                         if (url.queryParameter("topic") == "fx:usd-krw" && usdSnapshotLive) {
                             usdBootstrapHold?.await(30, java.util.concurrent.TimeUnit.SECONDS)
@@ -479,11 +572,33 @@ class PremiumGraphCutoverAcceptanceTest {
         }
     }
 
+    /** S10-9 L2: one answer of the production keep port, as a settlement pass asked it. */
+    private data class KeepCall(
+        /** The settlement call it ran in ([L2PassCall]; 0: none). */
+        val pass: Int,
+        val destination: KeepDestination,
+        val axis: PurgeScope,
+        /** The journal row it settled: index, raw text and cause. */
+        val index: Int,
+        val raw: String,
+        val cause: PurgeCause,
+        val result: PurgeResult
+    )
+
+    /** S10-9 L2: one call a settlement pass made to a target this fixture answers as absent: (settlement call, target, cause). */
+    private data class StubCall(val pass: Int, val target: String, val cause: PurgeCause)
+
     private inner class Rig(
         identity: AuthIdentity? = AuthIdentity("user-a", 1),
         blockDisk: Boolean = false,
         blockKrx: Boolean = false,
-        observationRow: ObservationRow? = null
+        observationRow: ObservationRow? = null,
+        /**
+         * S10-9 L2 (RT01-A02·B01·B02·B03): the issuer gets the production restart coordinator, whose settlement pass is the
+         * production settlement owner over this rig's graph disk, its runtime owner's graph and topic session, and the store.
+         * False for every row before L2: the issuer has no restart coordinator and a journal row stays owed, as accepted.
+         */
+        val settles: Boolean = false
     ) {
         /** S6-4a-obs: built before the client and the graph builder, so both carry it from the row's first send. */
         val observation: GraphSendObservation? = observationRow?.let { GraphSendObservation(it.label) }?.also { observationPort.bind(it) }
@@ -512,12 +627,14 @@ class PremiumGraphCutoverAcceptanceTest {
          * The production epoch store over a temporary Preferences DataStore with its production corruption handler; the marking
          * is observed after the real call returns.
          */
-        val epochStore: AccessEpochStore = DataStoreAccessEpochStore(
+        val realEpochStore = DataStoreAccessEpochStore(
             PreferenceDataStoreFactory.create(corruptionHandler = accessEpochCorruptionHandler(EpochIdGenerator.Random), scope = io) {
                 File(root, "$ACCESS_EPOCH_STORE_NAME.preferences_pb")
             },
             EpochIdGenerator.Random
-        ).let { real ->
+        )
+        /** What the issuer is handed: [realEpochStore] behind the rows' hooks; every call reaches it. */
+        val epochStore: AccessEpochStore = realEpochStore.let { real ->
             object : AccessEpochStore by real {
                 override suspend fun markMayContainData(premium: Boolean, krx: Boolean) =
                     real.markMayContainData(premium, krx).also { marks.incrementAndGet() }
@@ -572,6 +689,39 @@ class PremiumGraphCutoverAcceptanceTest {
         val differentRecoveryIdentity = java.util.concurrent.atomic.AtomicReference<com.jay.fxi.data.entitlements.EntitlementsIdentity?>(null)
         /** S4 C01 3d D3: each read D3 answered, as "thread: Class.method" of its `checkCandidateLocked` frame. */
         val differentRecoveryHits: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        /** S10-9 L2: every settlement pass's result, in order ([settles] only). */
+        val passes: MutableList<PurgeResult> = Collections.synchronizedList(mutableListOf())
+        /** S10-9 L2: settlement calls started so far; a call's id ([L2PassCall]) is its number. */
+        val passCalls = AtomicInteger()
+        /** S10-9 L2: every settlement call's (id, result), in completion order ([settles] only). */
+        val passResults: MutableList<Pair<Int, PurgeResult>> = Collections.synchronizedList(mutableListOf())
+        /** S10-9 L2: run once per settlement call, inside its [L2PassCall], right before the production settle(). */
+        @Volatile var beforeSettle: (suspend (Int) -> Unit)? = null
+        /** S10-9 L2: every keep-port answer of those passes, in order ([settles] only). */
+        val keepCalls: MutableList<KeepCall> = Collections.synchronizedList(mutableListOf())
+        /** S10-9 L2: run right before / after each production keep-port call, on the pass's own coroutine. */
+        @Volatile var beforeKeep: (suspend (KeepDestination, SettlementKeep) -> Unit)? = null
+        @Volatile var afterKeep: (suspend (KeepDestination, SettlementKeep, PurgeResult) -> Unit)? = null
+        /** S10-9 L2 (RT01-A02 #1): every answer of the keep port's graph supplier, as the runtime owner gave it. */
+        val graphOwners: MutableList<SettlementOwner<com.jay.fxi.data.entitlements.purge.SettlementGraphOwners>> =
+            Collections.synchronizedList(mutableListOf())
+        /**
+         * S10-9 L2: the production restart coordinator on the real store (SettlementModule.provideAccessRestartCoordinator), whose
+         * pass is [settlement]'s. The deletion reading is the admission snapshot alone: no deletion gate is installed here.
+         */
+        val restart: AccessRestartCoordinator? = if (!settles) null else AccessRestartCoordinator(
+            owner = realEpochStore,
+            purge = AccessPurgePort {
+                val id = passCalls.incrementAndGet()
+                withContext(L2PassCall(id)) {
+                    beforeSettle?.invoke(id)
+                    checkNotNull(settlement).settle()
+                }.also { passes += it; passResults += id to it }
+            },
+            deletionPending = { deletions.deletionSnapshot.value != DeletionSnapshot.Empty },
+            clock = BootReadingSource { BootReading("cutover-rig", nowMillis()) },
+            drainLocal = ::drainedInThisProcess
+        ) { _, _ -> null }
         /** The issuer on its production scope: a SupervisorJob on Default, independent of Main. */
         val coordinator = budgetCoordinator(api, provider, CoroutineScope(issuerJob + Dispatchers.Default), epochStore,
             { issuerIdentityReadable }, { recoveryIdentityReadable }, { recoveryIdentityDenials.incrementAndGet() },
@@ -581,7 +731,7 @@ class PremiumGraphCutoverAcceptanceTest {
                     differentRecoveryHits += "${Thread.currentThread().name}: ${frame.className.substringAfterLast('.')}.${frame.methodName}"
                 }
             },
-            { fetchReturns += Thread.currentThread().name.substringBefore(" @") to nowMillis() })
+            { fetchReturns += Thread.currentThread().name.substringBefore(" @") to nowMillis() }, restart)
         val uses = SnapshotTopicUseAuthority { coordinator.accessSnapshot }
         val tabs = Tabs(FreeTab.USD)
         val reports: MutableList<Throwable> = Collections.synchronizedList(mutableListOf())
@@ -617,6 +767,75 @@ class PremiumGraphCutoverAcceptanceTest {
         @Volatile var parts: com.jay.fxi.data.graph.ProcessGraphParts? = null
         /** The process's one deletion admission store: the graph's protected admission and the account deletion stage share it (B1). */
         val deletions = DeletionAdmissionStore()
+        /** S10-9 L2: the deletion record store the settlement owner reads; no row writes a record. */
+        val records: DeletionRecordStore? = if (settles) DeletionRecordStore({ File(root, "deletion").apply { mkdirs() } }, deletions) else null
+        /** S10-9 L2: every call the passes made to a target this fixture answers as absent, in order. */
+        val stubCalls: MutableList<StubCall> = Collections.synchronizedList(mutableListOf())
+        /**
+         * S10-9 L2: the production keep port (SettlementModule.provideSettlementKeepPort) over this rig's graph disk, a last-known
+         * store no writer is handed (the rig's runtime factory gets none) and the runtime owner's settlement graph and session,
+         * asked for when a row is settled. Before [startOwner] it is unconfirmed, as the production owner's is before start.
+         */
+        private val keep: SettlementKeepPort? = if (!settles) null else DerivedHereSettlementKeepPort(
+            disk = disk,
+            topicLastKnown = TopicLastKnownStore(
+                PreferenceDataStoreFactory.create(scope = io) { File(root, "last-known.preferences_pb") }, { 0L }, 0L, io
+            ),
+            graph = {
+                if (!::owner.isInitialized) SettlementOwner.Unconfirmed
+                else owner.settlementGraph(currentCoroutineContext()[DeletionPassOperation]?.operationId).also { graphOwners += it }
+            },
+            topicSession = {
+                if (!::owner.isInitialized) SettlementOwner.Unconfirmed
+                else owner.settlementSession(currentCoroutineContext()[DeletionPassOperation]?.operationId)
+            },
+            confirm = realEpochStore::confirmedReadUnderExclusion
+        ).let { real ->
+            SettlementKeepPort { destination, keep ->
+                beforeKeep?.invoke(destination, keep)
+                real.retire(destination, keep).also {
+                    keepCalls += KeepCall(l2PassId(), destination, keep.axis, keep.index, keep.raw, keep.cause, it)
+                    afterKeep?.invoke(destination, keep, it)
+                }
+            }
+        }
+        /**
+         * S10-9 L2: the production settlement owner (SettlementModule.provideDeletionSettlementOwner) on the real store and [keep].
+         * Preference inputs (account-deletion lines), registration, cache remainder and owner retirement are reached only with a
+         * deletion record and answer as in SettlementRealOwnerContractTest; the writers are closed with none. The ordinary pass
+         * also asks the legacy cutovers, push and the retired bank for its CUTOVER_OWNED, UNDER_REVIEW and HANDED_OVER targets
+         * (DeletionSettlementOwner.kt:255-268, :313-331): this fixture has none of those stores, so they answer absent and each
+         * call is recorded with its settlement call, target and cause.
+         */
+        val settlement: DeletionSettlementOwner? = if (!settles) null else checkNotNull(keep).let { keep ->
+            DeletionSettlementOwner(
+                owner = realEpochStore,
+                records = checkNotNull(records),
+                ids = EpochIdGenerator { error("The ordinary pass allocates no epoch") },
+                writers = object : SettlementWriterExclusion {
+                    override suspend fun <T> withWritersClosed(record: DeletionRecord?, use: suspend (AuthIdentityFence?) -> T): T {
+                        check(record == null) { "The ordinary pass has no deletion record" }
+                        return use(null)
+                    }
+                },
+                keep = keep,
+                known = KnownRowKeepSettlement(keep, realEpochStore::confirmedReadUnderExclusion)::settle,
+                preferences = DeletionPreferenceInputs(
+                    { error("The ordinary pass purges no preference") }, { error("The ordinary pass purges no preference") },
+                    { error("The ordinary pass purges no preference") }, { error("The ordinary pass purges no preference") }
+                ),
+                cutover = { target, cause, _ -> stubCalls += StubCall(l2PassId(), target, cause); CutoverSettlement.VerifiedAbsent },
+                signals = setOf(CutoverRetrySignal()),
+                purgePush = { request -> stubCalls += StubCall(l2PassId(), request.target.id, request.cause); TargetOutcome.NothingToRemove },
+                reopenPush = {},
+                retiredBank = PurgeTargetAdapter { request ->
+                    stubCalls += StubCall(l2PassId(), request.target.id, request.cause); TargetOutcome.NothingToRemove
+                },
+                registration = { ObligationState.PENDING },
+                cacheRemainder = { ObligationState.PENDING },
+                retireOwner = { ObligationState.PENDING }
+            )
+        }
         /** Every grant result the deliverer pulled from the production issuer, in order, kept for observation only (B1). */
         val pulls: MutableList<com.jay.fxi.data.entitlements.TopicGrantResult> = Collections.synchronizedList(mutableListOf())
         /** The runtime's serial scope, from the factory's newScope, kept so a row can hold its executor (B1). */
@@ -665,9 +884,48 @@ class PremiumGraphCutoverAcceptanceTest {
 
         /** S1 order: the issuer approves first (entitlements over this client). */
         suspend fun approve(intent: RefreshIntent = RefreshIntent.FORCE_PREMIUM) {
+            if (settles) return approveAfterFloor(intent)
             coordinator.onIdentityChanged(checkNotNull(provider.currentIdentityFence()))
             coordinator.refresh(intent)
             assertEquals("premise: a fresh premium approval", PremiumAccessState.PremiumConfirmed, coordinator.state.value.state)
+        }
+
+        /** S10-9 L2: each fresh-approval floor the restart pass asked for, in order. */
+        val freshFloors: MutableList<Long> = Collections.synchronizedList(mutableListOf())
+
+        /**
+         * S10-9 L2: the production binder's first observation with a restart coordinator (AuthAccessBinder.drive): the initial
+         * identity is admitted, bound, the owed purges resumed, then the server asked. Fresh admission starts closed
+         * (PremiumAccessCoordinator.kt:112) and the binding journals the previous epochs, so the answer that opens admission
+         * is one to a query started after the pass's fresh-approval floor (:3766-3773); the owner is already started, as the
+         * Application starts it right after the binder, so the pass finds the graph installed.
+         */
+        private suspend fun approveAfterFloor(intent: RefreshIntent) {
+            val deadline = nowMillis() + 15_000
+            // The Application's startup read publishes the record store's snapshot; the admission starts Closed until it does.
+            assertEquals("premise(L2): no deletion is recorded", DeletionSnapshot.Empty, checkNotNull(records).read())
+            coordinator.onFreshApprovalRequiredForTest = { freshFloors += it }
+            val fence = checkNotNull(provider.currentIdentityFence())
+            while (!coordinator.permitsInitialIdentity(fence.uid)) {
+                if (nowMillis() > deadline) fail("premise(L2): the initial identity is admitted")
+                coordinator.awaitRestartRetry()
+            }
+            val bound = coordinator.onIdentityChanged(fence)
+            coordinator.resumePendingPurges()
+            coordinator.refresh(intent)
+            var answered = 0
+            try {
+                awaitTrue("premise(L2): a fresh premium approval with the user axis admitted", deadline) {
+                    if (freshFloors.size > answered) {
+                        answered = freshFloors.size
+                        coordinator.refresh(intent)
+                    }
+                    coordinator.state.value.state == PremiumAccessState.PremiumConfirmed && coordinator.accessSnapshot.facts.userAllowed
+                }
+            } finally {
+                println("CUT-L2 approve: bound=$bound state=${coordinator.state.value} floors=$freshFloors " +
+                    "facts=${coordinator.accessSnapshot.facts} record=${realEpochStore.load()}")
+            }
         }
 
         /** The process owner, as the Application starts it once admitted, on Main. */
@@ -708,7 +966,9 @@ class PremiumGraphCutoverAcceptanceTest {
                 newScope = { CoroutineScope(runtimeJob + Dispatchers.Default.limitedParallelism(1)).also { runtimeScope = it } },
                 encode = { wireJson.encodeToString(TopicSubscribeRequest.serializer(), it) },
                 newRequestId = { java.util.UUID.randomUUID().toString() },
-                jitter = { 0.0 }
+                jitter = { 0.0 },
+                // S10-9 L2: as the production factory hands it (TopicRuntime.kt:127); null before L2, as accepted.
+                krxMemorySnapshot = if (settles) ({ coordinator.accessSnapshot }) else null
             )
             owner = TopicRuntimeOwner(
                 factory = factory,
@@ -828,9 +1088,12 @@ class PremiumGraphCutoverAcceptanceTest {
         onRecoveryDenied: () -> Unit = {},
         differentRecoveryIdentityOnce: () -> com.jay.fxi.data.entitlements.EntitlementsIdentity? = { null },
         /** S4 C02 L1(b): called on the querying coroutine's thread right after the production fetch returns. */
-        onFetchReturned: () -> Unit = {}
+        onFetchReturned: () -> Unit = {},
+        /** S10-9 L2: the restart coordinator whose settlement pass settles the journal; null as every row before L2. */
+        restart: AccessRestartCoordinator? = null
     ): PremiumAccessCoordinator {
-        // The production binding for both purgers: it answers Deferred, so every journal entry stays owed.
+        // The production binding for both purgers: it answers Deferred, and with a restart coordinator it is not called (a
+        // journal row is settled by the restart coordinator's pass, EntitlementsModule.provideUnimplementedScopePurger).
         val purger = UnimplementedScopePurger()
         return PremiumAccessCoordinator(
             // The production source; only its identity read can be held unreadable, as Firebase can be for the issuer alone.
@@ -855,7 +1118,8 @@ class PremiumGraphCutoverAcceptanceTest {
             clock = { nowMillis() },
             jitter = ProbeJitter.None,
             liveFence = provider::currentIdentityFence,
-            orders = accessOrders
+            orders = accessOrders,
+            restart = restart
         )
     }
 
@@ -918,8 +1182,14 @@ class PremiumGraphCutoverAcceptanceTest {
 
     /** A cold row up to the graph's first sends: approval, the owner, the screen on usd 1d. */
     private suspend fun Rig.coldStart(deadline: Long, activate: Boolean = true): GraphV2ScreenStateHolder? {
-        approve()
-        startOwner()
+        // S10-9 L2: with a restart coordinator the owner starts first, as the Application starts it right after the binder.
+        if (settles) {
+            startOwner()
+            approve()
+        } else {
+            approve()
+            startOwner()
+        }
         if (!activate) return null
         val holder = openScreen(deadline)
         showSurface(holder, deadline)
@@ -2253,6 +2523,824 @@ class PremiumGraphCutoverAcceptanceTest {
         ColdStartBudget.assertWithin(judgeRow(label))
     }
 
+    // --- S10-9 L2: RT01 rows on the production settlement pass ------------------------------------------------------------
+
+    /** S10-9 L2: a coordinator registration: request id, key and recovery captures, each in full. */
+    private data class L2Registration(val requestId: Long, val key: String, val captures: List<com.jay.fxi.data.graph.GraphRecoveryRequest>)
+
+    /** S10-9 L2: a protected slot: its GENERAL component in full, and whether it holds a KRX half and a KRX graph stamp. */
+    private data class L2Slot(val general: com.jay.fxi.data.graph.GraphV2GeneralEnvelope, val krx: Boolean, val stamp: Boolean)
+
+    /** S10-9 L2: a screen holder read without re-rendering: whether it shows a chart, and its context's user epoch (null: none). */
+    private data class L2Holder(val chart: Boolean, val context: String?)
+
+    /**
+     * S10-9 L2: the graph state a settlement row compares across a delegate. Graph fields are read in one Main step marked
+     * [L2Observe], without re-rendering anything (a holder's currentState() publishes and may retire a stale context itself);
+     * the session's graph loss from its StateFlow; the disk off Main: every settled file as path → SHA-256. Only an atomic
+     * write's dot-named temporary sibling is skipped; any other listing or read failure fails the row.
+     */
+    private data class L2View(
+        val entries: Map<String, List<String>>,
+        val slots: Map<String, L2Slot>,
+        val registered: List<L2Registration>,
+        val released: List<L2Registration>,
+        val recorderScope: com.jay.fxi.data.graph.GraphDataScope?,
+        val recorderSeries: List<String>,
+        val holders: Map<String, L2Holder>,
+        val activeKey: String?,
+        val graphLoss: com.jay.fxi.data.remote.TopicGraphLoss?,
+        val files: Map<String, String>
+    )
+
+    private fun l2Registration(registration: Any): L2Registration {
+        @Suppress("UNCHECKED_CAST")
+        val captures = privateField(registration, "recoveryRequests") as List<com.jay.fxi.data.graph.GraphRecoveryRequest>
+        return L2Registration(privateField(registration, "requestId") as Long, privateField(registration, "key").toString(), captures)
+    }
+
+    private fun l2Key(key: Any?): String? = (key as com.jay.fxi.data.graph.GraphKey?)?.let { "${it.tab}/${it.period.code}" }
+
+    /** [holdAfter]: held in the same Main task, right after the memory read (Sol r4 §2). */
+    private suspend fun Rig.l2View(holdAfter: GatedMain? = null): L2View {
+        val graph = withContext(main + L2Observe()) {
+            val coordinator = assembly.coordinator
+            val recorder = assembly.recorder.state.value
+            L2View(
+                entries = coordinator.state.value.entries.entries.associate { (key, entry) ->
+                    checkNotNull(l2Key(key)) to entry.tab.graph.series.map { it.seriesId }
+                },
+                slots = (privateField(coordinator, "protectedSlots") as Map<*, *>).entries.associate { (key, slot) ->
+                    val components = privateField(slot!!, "components") as com.jay.fxi.data.graph.GraphV2DiskComponents
+                    checkNotNull(l2Key(key)) to L2Slot(components.general, components.krx != null, privateField(slot, "krxGraphStamp") != null)
+                },
+                registered = (privateField(coordinator, "tabRequests") as Map<*, *>).values.map { l2Registration(it!!) },
+                released = (privateField(coordinator, "pendingReleased") as Map<*, *>).values.map { l2Registration(it!!) },
+                recorderScope = recorder.scope,
+                recorderSeries = recorder.series.keys.map { "${it.seriesId}@${it.scope.userAccessEpoch}" },
+                holders = mount?.holders?.value?.mapValues { (_, holder) ->
+                    L2Holder(holder.state.value.chart != null, privateField(holder, "context")?.let {
+                        (privateField(it, "fence") as com.jay.fxi.data.remote.TopicSessionFence).userAccessEpoch
+                    })
+                }.orEmpty(),
+                activeKey = l2Key(privateField(coordinator, "activeKey")),
+                graphLoss = null,
+                files = emptyMap()
+            ).also { holdAfter?.hold() }
+        }
+        val files = withContext(Dispatchers.IO) {
+            diskRoot.walkTopDown().onFail { file, e -> throw AssertionError("the graph disk listing failed at $file", e) }
+                .filter { it.isFile && !it.name.startsWith(".") }
+                .associate { file ->
+                    file.relativeTo(diskRoot).path to java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                        .joinToString("") { "%02x".format(it) }
+                }.toSortedMap()
+        }
+        return graph.copy(graphLoss = session().graphLoss.value, files = files)
+    }
+
+    /** S10-9 L2: a log line of a registration. */
+    private fun L2Registration.brief(): String = "R$requestId $key " + captures.map {
+        "${it.seriesKey.seriesId}@${it.seriesKey.scope.userAccessEpoch.take(8)} v${it.applicationVersion} g${it.capturedGeneration}${if (it.krxGraphStamp != null) " stamp" else ""}"
+    }
+
+    /** S10-9 L2: a log line of a view: series counts, slot response ids and short file hashes. */
+    private fun L2View.brief(): String =
+        "entries=${entries.mapValues { it.value.size }} slots=${slots.mapValues { (_, v) -> "krx=${v.krx} stamp=${v.stamp} general=${v.general.responseId}" }} " +
+            "registered=${registered.map { it.brief() }} released=${released.map { it.brief() }} scope=${recorderScope?.userAccessEpoch?.take(8)} " +
+            "series=$recorderSeries holders=$holders active=$activeKey loss=${graphLoss != null} files=${files.mapValues { it.value.take(12) }}"
+
+    /**
+     * S10-9 L2: a graph-disk path's absence, read directly without following links: only NoSuchFileException is absence; a file,
+     * directory or link left at the path, or any other failure, is not.
+     */
+    private fun Rig.l2Absent(path: String): Boolean = try {
+        java.nio.file.Files.readAttributes(
+            File(diskRoot, path).toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, java.nio.file.LinkOption.NOFOLLOW_LINKS
+        )
+        false
+    } catch (_: java.nio.file.NoSuchFileException) {
+        true
+    }
+
+    /** S10-9 L2: the start of the current 10-minute bucket, taken once by a row as its fixed closed cutoff. */
+    private fun closedCutoff(): Long {
+        val now = System.currentTimeMillis() / 1000
+        return now - now % 600
+    }
+
+    /** S10-9 L2: the recorder's pending kb.usd starts (epoch seconds) of the series under [user], before [cutoff]; read on Main. */
+    private suspend fun Rig.kbPendingBefore(user: String, cutoff: Long): Set<Long> = withContext(main + L2Observe()) {
+        assembly.recorder.state.value.series.filterKeys { it.seriesId == "kb.usd" && it.scope.userAccessEpoch == user }.values
+            .flatMap { series -> series.pending.keys.map { it.epochSeconds } }.filter { it < cutoff }.toSet()
+    }
+
+    /** S10-9 L2: the kb.usd points (epoch seconds → rate) of the coordinator's entry [key] ("tab/period"); read on Main. */
+    private suspend fun Rig.entryKbRates(key: String): Map<Long, Double> = withContext(main + L2Observe()) {
+        assembly.coordinator.state.value.entries.entries.singleOrNull { l2Key(it.key) == key }?.value?.tab?.graph?.series
+            ?.singleOrNull { it.seriesId == "kb.usd" }?.points.orEmpty().associate { it.timestamp.epochSeconds to it.rate }
+    }
+
+    /**
+     * S10-9 L2: the views a row takes around the production keep calls of the journal rows [raws], keyed
+     * "pass:DESTINATION/AXIS#index"; the first call of each key only. [first] is the view at the first keep call of any of [raws]
+     * in each pass.
+     */
+    private class L2Trace(val raws: Set<String>) {
+        constructor(raw: String) : this(setOf(raw))
+        val enter = java.util.concurrent.ConcurrentHashMap<String, L2View>()
+        val exit = java.util.concurrent.ConcurrentHashMap<String, L2View>()
+        val first = java.util.concurrent.ConcurrentHashMap<Int, L2View>()
+        fun entered(pass: Int, key: String): L2View = checkNotNull(enter["$pass:$key"]) { "no entry view of $key in call $pass of $raws" }
+        fun left(pass: Int, key: String): L2View = checkNotNull(exit["$pass:$key"]) { "no exit view of $key in call $pass of $raws" }
+    }
+
+    /**
+     * S10-9 L2: [trace]'s views on the keep hooks (key as in [L2Trace]). [beforeView] runs before the entry view, [onEnter] and
+     * [onExit] after the view of the same call.
+     */
+    private fun Rig.traceKeeps(
+        trace: L2Trace,
+        beforeView: suspend (String, SettlementKeep) -> Unit = { _, _ -> },
+        onEnter: suspend (String, SettlementKeep) -> Unit = { _, _ -> },
+        onExit: suspend (String, SettlementKeep) -> Unit = { _, _ -> }
+    ) {
+        beforeKeep = { d, k ->
+            if (k.raw in trace.raws) {
+                val pass = l2PassId()
+                val key = "$pass:$d/${k.axis}#${k.index}"
+                beforeView(key, k)
+                val view = l2View()
+                trace.first.putIfAbsent(pass, view)
+                trace.enter.putIfAbsent(key, view)
+                onEnter(key, k)
+            }
+        }
+        afterKeep = { d, k, _ ->
+            if (k.raw in trace.raws) {
+                val key = "${l2PassId()}:$d/${k.axis}#${k.index}"
+                trace.exit.putIfAbsent(key, l2View())
+                onExit(key, k)
+            }
+        }
+    }
+
+    /**
+     * S10-9 L2 (design r4 §2): waits until the settlement call that settled the journal row [raw] has completed and the journal is
+     * empty; returns that call's id. A call that only deferred the row does not count.
+     */
+    private suspend fun Rig.awaitRowPass(label: String, raw: String, deadline: Long): Int {
+        var pass = 0
+        awaitTrue("$label: the call that settled $raw completed and the journal is empty", deadline) {
+            val ids = synchronized(keepCalls) { keepCalls.filter { it.raw == raw }.map { it.pass }.toSet() }
+            pass = synchronized(passResults) { passResults.firstOrNull { (id, r) -> id in ids && r == PurgeResult.Completed }?.first } ?: 0
+            pass != 0 && realEpochStore.load().pendingPurges.isEmpty()
+        }
+        return pass
+    }
+
+    /**
+     * S10-9 L2 (design r5 §2): the row's pass binding. No keep answer or stub call ran outside a settlement call; the call [pass]
+     * settled every row of [raws] and each of its keep answers is Completed. The absent stubs it asked carry exactly the causes of
+     * its USER rows: the manifest owns nothing but derived data on the CAPABILITY axis (checked here), so a CAPABILITY-only end
+     * asks none and a USER end asks some. Returns the call's keep answers.
+     */
+    private fun Rig.assertRowPass(label: String, pass: Int, raws: Set<String>): List<KeepCall> {
+        val calls = synchronized(keepCalls) { keepCalls.toList() }
+        val stubs = synchronized(stubCalls) { stubCalls.toList() }
+        assertTrue("$label: no keep answer outside a settlement call", calls.none { it.pass == 0 })
+        assertTrue("$label: no stub call outside a settlement call", stubs.none { it.pass == 0 })
+        val mine = calls.filter { it.pass == pass }
+        assertTrue("$label: call $pass settled every row of the row (${mine.map { it.raw }.toSet()})", mine.map { it.raw }.toSet().containsAll(raws))
+        assertTrue("$label: every keep answer of call $pass is Completed: $mine", mine.all { it.result == PurgeResult.Completed })
+        val asked = stubs.filter { it.pass == pass }
+        assertTrue(
+            "$label premise: the manifest owns nothing but derived data on the CAPABILITY axis",
+            PurgeManifest.TARGETS.none { PurgeScope.CAPABILITY in it.scopes && it.classification != PurgeClassification.DERIVED_HERE }
+        )
+        assertEquals(
+            "$label: call $pass asked the absent stubs with exactly the causes of its USER rows ($asked)",
+            mine.filter { it.axis == PurgeScope.USER }.map { it.cause }.toSet(), asked.map { it.cause }.toSet()
+        )
+        return mine
+    }
+
+    /**
+     * RT01-B02 (S10-9 L2, design `s10_9/l2_rt01_design.claude.r4.md` §3 with r3 §3): a USER end settled by the production pass in
+     * the ordinary order. The held 1d recovery request was released by the context synchronization before the pass; inside the
+     * pass's `#0` USER calls the recorder drops the old scope, the GENERAL delegate the old 1d file, and RUNTIME the released
+     * request's captures and the session's graph loss. The late 200 answer applies nothing, and a re-approval applies under the
+     * new user epoch.
+     */
+    @Test
+    fun `RT01-B02 a USER end settled by the production pass in order clears the old user recorder scope GENERAL file and released captures and a late answer applies nothing`() = runBlocking {
+        val label = "RT01-B02"
+        val prepared = clearOfBoundary(150_000)
+        println("CUT-L2 $label: waited $prepared ms before the start to stay clear of a 600 s boundary")
+        val start = nowMillis()
+        val deadline = start + 120_000
+        val answer = java.util.concurrent.atomic.AtomicReference(PREMIUM_HIDDEN)
+        entitlementsHook = { ok(answer.get()) }
+        val rig = Rig(settles = true)
+        val gate = GraphGate()
+        rig.row {
+            try {
+                assertTrue("$label premise: the issuer has the restart coordinator", rig.coordinator.restoresControl)
+                rig.prepareClosedDemand(deadline)
+                awaitTrue("$label: the bootstraps settled", deadline) { bootstraps().all { it.bodyEnd != null } }
+                rig.awaitWritesDrained(label, deadline)
+                // A FULL loss on the session, handed over to the recorder, so RUNTIME has a graph loss to clear.
+                val session = rig.session()
+                val sink = rig.assembly.sink
+                val sinkLock = checkNotNull(privateField(sink, "lock"))
+                val sinkCost = { synchronized(sinkLock) { (privateField(sink, "queue") as ArrayDeque<*>).size to (privateField(sink, "usedUnits") as Int) } }
+                awaitTrue("$label: the sink is idle", deadline) { sinkCost() == (0 to 0) }
+                val socket = openSockets.last()
+                val second = System.currentTimeMillis() / 1000
+                var hold: ExecutorHold? = holdMain()
+                try {
+                    repeat(512) { i -> assertTrue("$label: frame ${i + 1} handed to the socket", socket.send(usdSnapshotAt(1390.0 + (i % 10) * 0.1, second))) }
+                    awaitTrue("$label: 512 units queued", deadline) { sinkCost().second == 512 }
+                    assertTrue("$label: frame 513 handed to the socket", socket.send(usdSnapshotAt(1391.5, second)))
+                    awaitTrue("$label: the session recorded the FULL", deadline) { session.graphLoss.value != null }
+                    checkNotNull(hold).release()
+                    hold = null
+                } finally {
+                    hold?.release()
+                }
+                awaitTrue("$label: the loss was handed over", deadline) { rig.onMain { rig.assembly.recorder.state.value.pending.lostTopics.isEmpty() } }
+                onTab = {
+                    if (gate.latch.await(40, java.util.concurrent.TimeUnit.SECONDS)) ok(fixture("usd-1d-krx-hidden.json"))
+                    else { gate.expired.set(true); MockResponse().setResponseCode(503) }
+                }
+                val baseline = tabs().size
+                openSockets.last().close(1011, "server restart")
+                awaitTrue("$label: a 1d recovery request with a kb.usd capture is registered and held", deadline) {
+                    tabs().size > baseline && rig.l2View().registered.any { r -> r.captures.any { it.seriesKey.seriesId == "kb.usd" } }
+                }
+                rig.awaitWritesDrained(label, deadline)
+                assertEquals("$label premise: one tab request since the restart", baseline + 1, tabs().size)
+                assertEquals("$label premise: it is the 1d recovery request", "1d", tabs()[baseline].param("period"))
+                val record = rig.realEpochStore.load()
+                val e1 = checkNotNull(record.userAccessEpoch)
+                val c1 = checkNotNull(record.krxCapabilityEpoch)
+                val before = rig.l2View()
+                println("CUT-L2 $label before end: ${before.brief()}")
+                val r = before.registered.single { reg -> reg.captures.any { it.seriesKey.seriesId == "kb.usd" } }
+                assertTrue("$label premise: R's captures are all of E1", r.captures.all { it.seriesKey.scope.userAccessEpoch == e1 })
+                assertEquals("$label premise: the usd holder shows a chart under E1", L2Holder(true, e1), before.holders["usd"])
+                assertEquals("$label premise: the recorder scope is E1", e1, before.recorderScope?.userAccessEpoch)
+                assertNotNull("$label premise: the session holds a graph loss", before.graphLoss)
+                assertTrue("$label premise: the usd 1d entry and slot", "usd/1d" in before.entries && "usd/1d" in before.slots)
+                val general1d = "general/${diskHex("user-a")}/${diskHex(e1)}/${diskHex("usd")}/1d.json"
+                assertTrue("$label premise: the E1 GENERAL 1d file", general1d in before.files)
+                val revoke = "user-a|$e1|$c1|CAPABILITY,USER|PREMIUM_REVOKE"
+                val raws = setOf(revoke, "user-a|$e1||USER|UNKNOWN", "user-a||$c1|CAPABILITY|UNKNOWN")
+                val trace = L2Trace(revoke)
+                val absentAtExit = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+                rig.traceKeeps(trace, onExit = { key, _ -> if (key.endsWith(":GRAPH_V2_GENERAL/USER#0")) absentAtExit.putIfAbsent(key, rig.l2Absent(general1d)) })
+                answer.set(STABLE_INACTIVE)
+                rig.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+                val pass = try {
+                    rig.awaitRowPass(label, revoke, deadline)
+                } finally {
+                    rig.beforeKeep = null
+                    rig.afterKeep = null
+                }
+                rig.assertRowPass(label, pass, raws)
+                println("CUT-L2 $label pass $pass: ${rig.passResults} stubs=${rig.stubCalls.filter { it.pass == pass }.map { "${it.target}:${it.cause}" }}")
+
+                // Before the pass (not the pass's work): the synchronization already emptied entries, slots and the holder.
+                val first = checkNotNull(trace.first[pass]) { "$label: the first keep call of the pass" }
+                assertTrue("$label: at the first keep call the entries and slots are empty: ${first.brief()}", first.entries.isEmpty() && first.slots.isEmpty())
+                assertEquals("$label: at the first keep call the usd holder had no chart and no context", L2Holder(false, null), first.holders["usd"])
+                assertTrue("$label: at the first keep call no E1 registration is left", first.registered.isEmpty())
+                assertEquals("$label: at the first keep call R is released with its captures", listOf(r), first.released)
+                // The pass's #0 USER calls.
+                val recorder = "GRAPH_RECORDER/USER#0"
+                assertEquals("$label: $recorder entered with the E1 scope", e1, trace.entered(pass, recorder).recorderScope?.userAccessEpoch)
+                assertNull("$label: $recorder left no scope", trace.left(pass, recorder).recorderScope)
+                val general = "GRAPH_V2_GENERAL/USER#0"
+                assertEquals("$label: $general entered with the E1 1d file", before.files[general1d], trace.entered(pass, general).files[general1d])
+                assertEquals("$label: $general left the E1 1d file absent", true, absentAtExit["$pass:$general"])
+                val runtime = "RUNTIME/USER#0"
+                assertEquals("$label: $runtime entered with R released and captured", listOf(r), trace.entered(pass, runtime).released)
+                assertNotNull("$label: $runtime entered with the graph loss", trace.entered(pass, runtime).graphLoss)
+                assertEquals("$label: $runtime left R released without captures", listOf(r.copy(captures = emptyList())), trace.left(pass, runtime).released)
+                assertNull("$label: $runtime left no graph loss", trace.left(pass, runtime).graphLoss)
+                val after = rig.realEpochStore.load()
+                assertNotEquals("$label: the user epoch rotated", e1, after.userAccessEpoch)
+                assertFalse("$label: the record holds no premium data", after.mayContainPremiumData)
+
+                // The late answer: the held request ends only after the gate opens, with a 200, and applies nothing.
+                assertNull("$label: the held request has not ended before the gate opens", tabs()[baseline].bodyEnd)
+                gate.open()
+                awaitTrue("$label: the held request ended", deadline) { tabs()[baseline].bodyEnd != null }
+                assertEquals("$label: it ended with the 200 answer", 200, tabs()[baseline].status)
+                assertFalse("$label: the gate did not expire", gate.expired.get())
+                awaitTrue("$label: the released tracking ended", deadline) { rig.l2View().released.isEmpty() }
+                repeat(2) { round ->
+                    if (round == 1) delay(2_000)
+                    val late = rig.l2View()
+                    val nothing = late.entries.isEmpty() && late.slots.isEmpty() && late.registered.isEmpty() && late.released.isEmpty() &&
+                        late.recorderScope == null && late.recorderSeries.none { it.endsWith("@$e1") } && late.graphLoss == null &&
+                        late.files.keys.none { "/${diskHex(e1)}/" in it } && late.holders.values.all { it.context == null }
+                    assertTrue("$label: nothing of E1 after the late answer (${if (round == 0) "at once" else "2 s later"}): ${late.brief()}", nothing)
+                    assertTrue("$label: the E1 1d file stays absent", rig.l2Absent(general1d))
+                }
+
+                // Positive control: a re-approval applies under the new user epoch.
+                onTab = { ok(fixture("usd-1d-krx-hidden.json")) }
+                answer.set(PREMIUM_HIDDEN)
+                rig.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+                awaitTrue("$label: re-approved under a new user epoch", deadline) {
+                    rig.realEpochStore.load().let { it.userAccessEpoch != null && it.userAccessEpoch != e1 && it.mayContainPremiumData }
+                }
+                val e2 = checkNotNull(rig.realEpochStore.load().userAccessEpoch)
+                awaitTrue("$label: the usd 1d applies and is written under E2", deadline) {
+                    rig.l2View().let { v -> "usd/1d" in v.entries && "general/${diskHex("user-a")}/${diskHex(e2)}/${diskHex("usd")}/1d.json" in v.files }
+                }
+                println("CUT-L2 $label re-approved: ${rig.l2View().brief()}")
+            } finally {
+                gate.open()
+                rig.beforeKeep = null
+                rig.afterKeep = null
+            }
+        }
+        assertEquals(emptyList<Throwable>(), rig.reports)
+    }
+
+    /** S10-9 L2 (RT01-B02h): one publication of the graph state: its thread, the keep call it happened in (null: none) and what. */
+    private data class L2Publication(val thread: String, val call: String?, val what: String)
+
+    /**
+     * RT01-B02h (S10-9 L2, design r4 §3.2 and Sol r4 §2; RT01-A02 #1): a USER end settled while general Main work is held from the
+     * moment the bridge fence turns null, so the context synchronization has not run when the pass starts (as when a keep's
+     * confirmation resumes ahead of it). Inside the pass's `#0` the CAPABILITY RUNTIME call retires the usd holder's stale E1
+     * context, the USER recorder call empties the still registered request's captures and drops the scope, the GENERAL delegate
+     * removes the 1d file, and the USER RUNTIME call removes the E1 entry and slot and releases the request. Each removal is
+     * published on acceptance-main inside its call, and the settlement's graph owners are the rig's assembly on its Main. The late
+     * 200 answer applies nothing.
+     */
+    @Test
+    fun `RT01-B02h a USER end settled while general Main work is held clears the live registration entries and holder inside the production delegates`() = runBlocking {
+        val label = "RT01-B02h"
+        val prepared = clearOfBoundary(150_000)
+        println("CUT-L2 $label: waited $prepared ms before the start to stay clear of a 600 s boundary")
+        val start = nowMillis()
+        val deadline = start + 120_000
+        val answer = java.util.concurrent.atomic.AtomicReference(PREMIUM_HIDDEN)
+        entitlementsHook = { ok(answer.get()) }
+        val rig = Rig(settles = true)
+        val gated = checkNotNull(mainGate) { "$label premise: this row's Main is gated" }
+        val gate = GraphGate()
+        var observers: List<Job> = emptyList()
+        rig.row {
+            try {
+                assertTrue("$label premise: the issuer has the restart coordinator", rig.coordinator.restoresControl)
+                rig.prepareClosedDemand(deadline)
+                awaitTrue("$label: the bootstraps settled", deadline) { bootstraps().all { it.bodyEnd != null } }
+                rig.awaitWritesDrained(label, deadline)
+                onTab = {
+                    if (gate.latch.await(40, java.util.concurrent.TimeUnit.SECONDS)) ok(fixture("usd-1d-krx-hidden.json"))
+                    else { gate.expired.set(true); MockResponse().setResponseCode(503) }
+                }
+                val baseline = tabs().size
+                openSockets.last().close(1011, "server restart")
+                awaitTrue("$label: a registered 1d request with a kb.usd capture is held", deadline) {
+                    tabs().size > baseline && rig.l2View().registered.any { r -> r.captures.any { it.seriesKey.seriesId == "kb.usd" } }
+                }
+                rig.awaitWritesDrained(label, deadline)
+                assertEquals("$label premise: one tab request since the restart", baseline + 1, tabs().size)
+                val record = rig.realEpochStore.load()
+                val e1 = checkNotNull(record.userAccessEpoch)
+                val c1 = checkNotNull(record.krxCapabilityEpoch)
+                val general1d = "general/${diskHex("user-a")}/${diskHex(e1)}/${diskHex("usd")}/1d.json"
+                val revoke = "user-a|$e1|$c1|CAPABILITY,USER|PREMIUM_REVOKE"
+                val raws = setOf(revoke, "user-a|$e1||USER|UNKNOWN", "user-a||$c1|CAPABILITY|UNKNOWN")
+                // Publications, each with the keep call it happened in.
+                val call = java.util.concurrent.atomic.AtomicReference<String?>(null)
+                val published = Collections.synchronizedList(mutableListOf<L2Publication>())
+                observers = rig.onMain {
+                    val scope = CoroutineScope(rig.ownerJob + Dispatchers.Unconfined)
+                    val usdHolder = checkNotNull(rig.mount?.holders?.value?.get("usd")) { "$label premise: a usd holder" }
+                    listOf(
+                        scope.launch { rig.assembly.recorder.state.drop(1).collect { published += L2Publication(threadName(), call.get(), "recorder scope=${it.scope?.userAccessEpoch}") } },
+                        scope.launch { rig.assembly.coordinator.state.drop(1).collect { c -> published += L2Publication(threadName(), call.get(), "coordinator entries=${c.entries.keys.map { l2Key(it) }}") } },
+                        scope.launch { usdHolder.state.drop(1).collect { published += L2Publication(threadName(), call.get(), "holder usd chart=${it.chart != null}") } }
+                    )
+                }
+                val trace = L2Trace(revoke)
+                val heldAtExit = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+                val absentAtExit = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+                rig.traceKeeps(trace,
+                    onEnter = { key, k -> call.set("${key.substringAfter(':')} pass=${key.substringBefore(':')} raw=${k.raw}") },
+                    onExit = { key, _ ->
+                        call.set(null)
+                        heldAtExit.putIfAbsent(key, tabs()[baseline].bodyEnd == null)
+                        if (key.endsWith(":GRAPH_V2_GENERAL/USER#0")) absentAtExit.putIfAbsent(key, rig.l2Absent(general1d))
+                    })
+                // Other journal rows' calls mark their publications too.
+                val traced = checkNotNull(rig.beforeKeep)
+                val tracedExit = checkNotNull(rig.afterKeep)
+                rig.beforeKeep = { d, k -> if (k.raw == revoke) traced(d, k) else call.set("$d/${k.axis}#${k.index} pass=${l2PassId()} raw=${k.raw}") }
+                rig.afterKeep = { d, k, res -> if (k.raw == revoke) tracedExit(d, k, res) else call.set(null) }
+                val atSettle = java.util.concurrent.atomic.AtomicReference<L2View?>(null)
+                val armed = java.util.concurrent.atomic.AtomicBoolean(true)
+                rig.beforeSettle = { id ->
+                    if (armed.compareAndSet(true, false)) {
+                        awaitTrue("$label: the bridge fence turned null while the settlement call $id waits", deadline) { rig.bridge() == null }
+                        atSettle.set(rig.l2View())
+                    }
+                }
+                // The last positive memory read and the hold in one Main task.
+                val atHold = rig.l2View(holdAfter = gated)
+                var pass = 0
+                var drained = false
+                try {
+                    answer.set(STABLE_INACTIVE)
+                    rig.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+                    pass = rig.awaitRowPass(label, revoke, deadline)
+                    gated.release().get(30, java.util.concurrent.TimeUnit.SECONDS)
+                    drained = true
+                } finally {
+                    if (!drained) runCatching { gated.release() }
+                    if (!drained) gate.open()
+                    rig.beforeSettle = null
+                    rig.beforeKeep = null
+                    rig.afterKeep = null
+                }
+                println("CUT-L2 $label at hold: ${atHold.brief()}")
+                println("CUT-L2 $label pass $pass: ${rig.passResults} parked=${gated.parkedTasks.get()}")
+
+                // The held state is what the pass found.
+                val r = atHold.registered.single { reg -> reg.captures.any { it.seriesKey.seriesId == "kb.usd" } }
+                assertTrue("$label premise: R's captures are all of E1", r.captures.isNotEmpty() && r.captures.all { it.seriesKey.scope.userAccessEpoch == e1 })
+                assertTrue("$label premise: the usd 1d entry and slot", "usd/1d" in atHold.entries && "usd/1d" in atHold.slots)
+                assertEquals("$label premise: the usd holder shows a chart under E1", L2Holder(true, e1), atHold.holders["usd"])
+                assertEquals("$label premise: the recorder scope is E1", e1, atHold.recorderScope?.userAccessEpoch)
+                assertTrue("$label premise: the E1 GENERAL 1d file", general1d in atHold.files)
+                assertEquals("$label: at settle (fence null, general Main held) the state is the held one", atHold, atSettle.get())
+                assertTrue("$label: general Main work was parked", gated.parkedTasks.get() > 0)
+                val mine = rig.assertRowPass(label, pass, raws)
+                assertEquals("$label: CAPABILITY ran before USER in the revoke row",
+                    listOf(PurgeScope.CAPABILITY, PurgeScope.USER), mine.filter { it.raw == revoke }.map { it.axis }.distinct())
+
+                // #0 RUNTIME/CAPABILITY: the holder's stale context retires; nothing else of E1 moves.
+                val capRuntime = "RUNTIME/CAPABILITY#0"
+                assertEquals("$label: $capRuntime entered with the usd chart under E1", L2Holder(true, e1), trace.entered(pass, capRuntime).holders["usd"])
+                assertEquals("$label: $capRuntime left the usd holder without chart or context", L2Holder(false, null), trace.left(pass, capRuntime).holders["usd"])
+                for ((name, read) in listOf<Pair<String, (L2View) -> Any?>>("entries" to { it.entries }, "slots" to { it.slots }, "registration" to { it.registered })) {
+                    assertEquals("$label: $capRuntime kept the $name", read(trace.entered(pass, capRuntime)), read(trace.left(pass, capRuntime)))
+                }
+                // #0 GRAPH_RECORDER/USER: the still registered request's captures go, with the scope; its answer is still held.
+                val recorder = "GRAPH_RECORDER/USER#0"
+                assertEquals("$label: $recorder entered with R registered and captured", listOf(r), trace.entered(pass, recorder).registered)
+                assertEquals("$label: $recorder entered with the E1 scope", e1, trace.entered(pass, recorder).recorderScope?.userAccessEpoch)
+                assertEquals("$label: $recorder left R registered without captures", listOf(r.copy(captures = emptyList())), trace.left(pass, recorder).registered)
+                assertNull("$label: $recorder left no scope", trace.left(pass, recorder).recorderScope)
+                assertEquals("$label: R's answer was still held when $recorder completed", true, heldAtExit["$pass:$recorder"])
+                // #0 GRAPH_V2_GENERAL/USER: the E1 1d file goes.
+                val general = "GRAPH_V2_GENERAL/USER#0"
+                assertEquals("$label: $general entered with the E1 1d file", atHold.files[general1d], trace.entered(pass, general).files[general1d])
+                assertEquals("$label: $general left the E1 1d file absent", true, absentAtExit["$pass:$general"])
+                // #0 RUNTIME/USER: the live E1 entry and slot go and R is released.
+                val runtime = "RUNTIME/USER#0"
+                val runtimeIn = trace.entered(pass, runtime)
+                val runtimeOut = trace.left(pass, runtime)
+                assertTrue("$label: $runtime entered with the E1 entry and slot and R registered: ${runtimeIn.brief()}",
+                    "usd/1d" in runtimeIn.entries && "usd/1d" in runtimeIn.slots && runtimeIn.registered == listOf(r.copy(captures = emptyList())))
+                assertTrue("$label: $runtime left no entry, slot or registration: ${runtimeOut.brief()}",
+                    runtimeOut.entries.isEmpty() && runtimeOut.slots.isEmpty() && runtimeOut.registered.isEmpty())
+                assertEquals("$label: $runtime released R", listOf(r.copy(captures = emptyList())), runtimeOut.released)
+                val after = rig.realEpochStore.load()
+                assertNotEquals("$label: the user epoch rotated", e1, after.userAccessEpoch)
+                assertFalse("$label: the record holds no premium data", after.mayContainPremiumData)
+
+                // RT01-A02 #1: the settlement's graph owners are the rig's, on its Main, and each removal is published inside its call there.
+                val owners = synchronized(rig.graphOwners) { rig.graphOwners.toList() }.filterIsInstance<SettlementOwner.Installed<com.jay.fxi.data.entitlements.purge.SettlementGraphOwners>>()
+                assertTrue("$label: the keep port got the installed graph owners", owners.isNotEmpty())
+                owners.forEach {
+                    assertSame("$label: the settlement's assembly is the rig's", rig.assembly, it.owner.assembly)
+                    assertSame("$label: the settlement's serial dispatcher is the rig's Main", main, it.owner.serialDispatcher)
+                }
+                val pubs = synchronized(published) { published.toList() }
+                pubs.forEach { println("CUT-L2 $label published: $it") }
+                assertTrue("$label: every recorded publication is on acceptance-main", pubs.all { it.thread == "acceptance-main" })
+                fun inCall(key: String, what: String) = assertTrue("$label: '$what' published inside $key of call $pass",
+                    pubs.any { it.call == "$key pass=$pass raw=$revoke" && it.what == what })
+                inCall(capRuntime, "holder usd chart=false")
+                inCall(recorder, "recorder scope=null")
+                inCall(runtime, "coordinator entries=[]")
+
+                // The late answer: the held request ends only after the gate opens, with a 200, and applies nothing.
+                assertNull("$label: the held request has not ended before the gate opens", tabs()[baseline].bodyEnd)
+                gate.open()
+                awaitTrue("$label: the held request ended", deadline) { tabs()[baseline].bodyEnd != null }
+                assertEquals("$label: it ended with the 200 answer", 200, tabs()[baseline].status)
+                assertFalse("$label: the gate did not expire", gate.expired.get())
+                awaitTrue("$label: the released tracking ended", deadline) { rig.l2View().released.isEmpty() }
+                repeat(2) { round ->
+                    if (round == 1) delay(2_000)
+                    val late = rig.l2View()
+                    val nothing = late.entries.isEmpty() && late.slots.isEmpty() && late.registered.isEmpty() && late.released.isEmpty() &&
+                        late.recorderScope == null && late.recorderSeries.none { it.endsWith("@$e1") } &&
+                        late.files.keys.none { "/${diskHex(e1)}/" in it } && late.holders.values.all { it.context == null }
+                    assertTrue("$label: nothing of E1 after the late answer (${if (round == 0) "at once" else "2 s later"}): ${late.brief()}", nothing)
+                    assertTrue("$label: the E1 1d file stays absent", rig.l2Absent(general1d))
+                }
+            } finally {
+                runCatching { gated.release() }
+                gate.open()
+                rig.beforeSettle = null
+                rig.beforeKeep = null
+                rig.afterKeep = null
+                observers.forEach { it.cancel() }
+            }
+        }
+        assertEquals(emptyList<Throwable>(), rig.reports)
+    }
+
+    /**
+     * RT01-B03 (S10-9 L2, design r4 §4.1 and Sol r4 §3): a CAPABILITY end settled by the production pass with the USD tab
+     * inactive. Under KRX-visible C1 the usd 1d and 3m and the jpy 1d apply with their KRX halves and jpy is the active tab; a
+     * hidden catalog and PREMIUM_HIDDEN rotate the capability. Before the pass the synchronization has dropped every slot's KRX
+     * half (not the pass's work). GRAPH_V2_KRX/CAPABILITY removes the three C1 KRX files and keeps every other file;
+     * RUNTIME/CAPABILITY finds no KRX left and completes with the GENERAL values, registrations and the kb.usd demand unchanged.
+     * The usd GENERAL components and files and the E1 kb.usd demand are the same before the end and after the pass.
+     */
+    @Test
+    fun `RT01-B03 a CAPABILITY end settled by the production pass removes the old KRX files of an inactive tab and keeps its GENERAL data and demand`() = runBlocking {
+        val label = "RT01-B03"
+        val prepared = clearOfBoundary(150_000)
+        println("CUT-L2 $label: waited $prepared ms before the start to stay clear of a 600 s boundary")
+        val start = nowMillis()
+        val deadline = start + 120_000
+        val answer = java.util.concurrent.atomic.AtomicReference(premiumKrxVisible)
+        entitlementsHook = { ok(answer.get()) }
+        val rig = Rig(settles = true)
+        rig.row {
+            try {
+                assertTrue("$label premise: the issuer has the restart coordinator", rig.coordinator.restoresControl)
+                val holder = checkNotNull(rig.prepareClosedDemand(deadline, krx = true, route = true))
+                onTab = { request ->
+                    when {
+                        request.requestUrl!!.queryParameter("tab") == "jpy" -> ok(jpyTab())
+                        request.requestUrl!!.queryParameter("period") == "3m" -> ok(fixture("usd-3m-krx-visible.json"))
+                        else -> ok(fixture("usd-1d-krx-visible.json"))
+                    }
+                }
+                val token = checkNotNull(rig.onMain { holder.currentState().inlineToken })
+                rig.onMain { holder.selectPeriod(token, GraphPeriod.THREE_MONTHS) }
+                awaitTrue("$label: the usd 3m applied", deadline) { "usd/3m" in rig.l2View().entries && tabs().all { it.bodyEnd != null } }
+                rig.moveTo(FreeTab.JPY, from = holder, deadline)
+                val record = rig.realEpochStore.load()
+                val e1 = checkNotNull(record.userAccessEpoch)
+                val c1 = checkNotNull(record.krxCapabilityEpoch)
+                val user = "${diskHex("user-a")}/${diskHex(e1)}"
+                val krxPaths = listOf("usd" to "1d", "usd" to "3m", "jpy" to "1d").map { (t, p) -> "krx/$user/${diskHex(c1)}/${diskHex(t)}/$p.json" }
+                awaitTrue("$label: the jpy tab applied and the three C1 KRX files are written", deadline) {
+                    "jpy/1d" in rig.l2View().entries && tabs().all { it.bodyEnd != null } && rig.l2View().files.keys.containsAll(krxPaths)
+                }
+                rig.awaitWritesDrained(label, deadline)
+                val cutoff = closedCutoff()
+                val before = rig.l2View()
+                val pendingBefore = rig.kbPendingBefore(e1, cutoff)
+                println("CUT-L2 $label before end: ${before.brief()} pending=${pendingBefore.size}")
+                assertEquals("$label premise: jpy is the active tab", "jpy/1d", before.activeKey)
+                assertEquals("$label premise: the jpy holder shows a chart under E1", L2Holder(true, e1), before.holders["jpy"])
+                assertEquals("$label premise: the usd holder holds no context", null, before.holders["usd"]?.context)
+                assertTrue("$label premise: the usd 1d and 3m slots hold KRX halves", before.slots["usd/1d"]?.krx == true && before.slots["usd/3m"]?.krx == true)
+                val generalPaths = listOf("1d", "3m").map { "general/$user/${diskHex("usd")}/$it.json" }
+                assertTrue("$label premise: the usd GENERAL 1d and 3m files", before.files.keys.containsAll(generalPaths))
+                assertTrue("$label premise: kb.usd has closed demand under E1", pendingBefore.isNotEmpty())
+                val usdGeneral = { v: L2View -> listOf("usd/1d", "usd/3m").associateWith { checkNotNull(v.slots[it]) { "$label: the $it slot" }.general } }
+                val revoke = "user-a||$c1|CAPABILITY|CAPABILITY_REVOKE"
+                val raws = setOf(revoke, "user-a||$c1|CAPABILITY|UNKNOWN")
+                val trace = L2Trace(revoke)
+                val absentAtExit = java.util.concurrent.ConcurrentHashMap<String, List<Boolean>>()
+                val pendingAt = java.util.concurrent.ConcurrentHashMap<String, Set<Long>>()
+                rig.traceKeeps(trace,
+                    onEnter = { key, _ -> if (key.endsWith(":RUNTIME/CAPABILITY#0")) pendingAt.putIfAbsent("enter $key", rig.kbPendingBefore(e1, cutoff)) },
+                    onExit = { key, _ ->
+                        if (key.endsWith(":GRAPH_V2_KRX/CAPABILITY#0")) absentAtExit.putIfAbsent(key, krxPaths.map { rig.l2Absent(it) })
+                        if (key.endsWith(":RUNTIME/CAPABILITY#0")) pendingAt.putIfAbsent("exit $key", rig.kbPendingBefore(e1, cutoff))
+                    })
+                onCatalog = { ok(fixture("catalog-krx-hidden.json")) }
+                answer.set(PREMIUM_HIDDEN)
+                rig.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+                val pass = try {
+                    rig.awaitRowPass(label, revoke, deadline)
+                } finally {
+                    rig.beforeKeep = null
+                    rig.afterKeep = null
+                }
+                val mine = rig.assertRowPass(label, pass, raws)
+                assertEquals("$label: the pass settled the CAPABILITY axis only", setOf(PurgeScope.CAPABILITY), mine.map { it.axis }.toSet())
+                assertTrue("$label: the pass reached the recorder, the KRX disk and the runtime",
+                    mine.filter { it.raw == revoke }.map { it.destination }.toSet().containsAll(setOf(KeepDestination.GRAPH_RECORDER, KeepDestination.GRAPH_V2_KRX, KeepDestination.RUNTIME)))
+                rig.awaitWritesDrained(label, deadline)
+                val after = rig.l2View()
+                println("CUT-L2 $label pass $pass: ${rig.passResults} after: ${after.brief()}")
+
+                // Before the pass (not the pass's work): every slot's KRX half is gone.
+                val first = checkNotNull(trace.first[pass]) { "$label: the first keep call of the pass" }
+                assertTrue("$label: at the first keep call no slot holds a KRX half or stamp: ${first.brief()}", first.slots.values.none { it.krx || it.stamp })
+                // GRAPH_V2_KRX/CAPABILITY: the three C1 KRX files go; every other file stays.
+                val krx = "GRAPH_V2_KRX/CAPABILITY#0"
+                val krxIn = trace.entered(pass, krx)
+                assertTrue("$label: $krx entered with the three C1 KRX files", krxIn.files.keys.containsAll(krxPaths))
+                assertEquals("$label: $krx left each C1 KRX file absent", listOf(true, true, true), absentAtExit["$pass:$krx"])
+                assertEquals("$label: $krx kept every other file", krxIn.files - krxPaths.toSet(), trace.left(pass, krx).files - krxPaths.toSet())
+                assertTrue("$label: no C1 KRX file is left", trace.left(pass, krx).files.keys.none { it.startsWith("krx/") && "/${diskHex(c1)}/" in it })
+                // RUNTIME/CAPABILITY: no KRX source or component left; Completed with the observed graph data unchanged.
+                val runtime = "RUNTIME/CAPABILITY#0"
+                val runtimeIn = trace.entered(pass, runtime)
+                val runtimeOut = trace.left(pass, runtime)
+                assertTrue("$label: $runtime entered with no KRX half or stamp in any slot", runtimeIn.slots.values.none { it.krx || it.stamp })
+                assertTrue("$label: $runtime entered with no KRX series in any entry", runtimeIn.entries.values.none { "krx.usd-krw-futures" in it })
+                for ((name, read) in listOf<Pair<String, (L2View) -> Any?>>(
+                    "entries" to { it.entries }, "slots (GENERAL values)" to { it.slots }, "registrations" to { it.registered },
+                    "released" to { it.released }, "recorder scope" to { it.recorderScope }, "recorder series" to { it.recorderSeries }, "files" to { it.files }
+                )) assertEquals("$label: $runtime kept the $name", read(runtimeIn), read(runtimeOut))
+                val pendingIn = checkNotNull(pendingAt["enter $pass:$runtime"])
+                assertTrue("$label: $runtime entered with closed kb.usd demand under E1", pendingIn.isNotEmpty())
+                assertEquals("$label: $runtime kept the closed kb.usd demand", pendingIn, pendingAt["exit $pass:$runtime"])
+                // JPY GENERAL: compared from the pass's first keep call to the exit of the revoke row's last call, RUNTIME
+                // (KnownRowKeepSettlement asks RUNTIME after the derived targets); the active tab may refetch outside that window.
+                val jpyGeneral = "general/$user/${diskHex("jpy")}/1d.json"
+                assertTrue("$label premise: the jpy GENERAL file at the first keep call", first.files[jpyGeneral] != null)
+                assertEquals("$label: the jpy GENERAL file is the same from the first keep call to $runtime's exit", first.files[jpyGeneral], runtimeOut.files[jpyGeneral])
+                assertEquals("$label: the jpy 1d GENERAL components are the same from the first keep call to $runtime's exit",
+                    checkNotNull(first.slots["jpy/1d"]) { "$label: the jpy 1d slot at the first keep call" }.general, runtimeOut.slots["jpy/1d"]?.general)
+                // Unchanged from before the end to after the pass.
+                assertEquals("$label: the usd 1d and 3m GENERAL components", usdGeneral(before), usdGeneral(after))
+                assertEquals("$label: the usd GENERAL files", generalPaths.associateWith { before.files[it] }, generalPaths.associateWith { after.files[it] })
+                assertEquals("$label: the closed kb.usd demand under E1", pendingBefore, rig.kbPendingBefore(e1, cutoff))
+                assertEquals("$label: the recorder scope", before.recorderScope, after.recorderScope)
+                assertTrue("$label: kb.usd under E1 is still observed", after.recorderSeries.contains("kb.usd@$e1"))
+                val rotated = rig.realEpochStore.load()
+                assertEquals("$label: the user epoch", e1, rotated.userAccessEpoch)
+                assertNotEquals("$label: the capability epoch rotated", c1, rotated.krxCapabilityEpoch)
+                assertFalse("$label: the record holds no KRX data", rotated.mayContainKrxData)
+                assertEquals("$label premise: jpy stayed active", "jpy/1d", after.activeKey)
+            } finally {
+                rig.beforeKeep = null
+                rig.afterKeep = null
+            }
+        }
+        assertEquals(emptyList<Throwable>(), rig.reports)
+    }
+
+    /**
+     * RT01-B03b (S10-9 L2, design r4 §4.2 and Sol r4 §3; B01's eligible success): a CAPABILITY end settled while a usd 1d recovery
+     * request is registered with a GENERAL kb.usd capture. The pass is held at its first keep call until that request is
+     * registered; its captures are the same, field by field, across every CAPABILITY call of the pass (the revoke's and the
+     * UNKNOWN row's). The server holds that request alone at the gate, its send origin (the observed join to the registration
+     * the send callback captured) is that registration, and only that answer carries the marker, a rate no earlier answer had.
+     * Released, the same send gets its 200 answer, which applies at the closed starts it was asked for; those starts leave the
+     * recorder's demand, the request's registration ends, the usd demand is met and no KRX file is written under either
+     * capability.
+     */
+    @Test
+    fun `RT01-B03b a registered request keeps its GENERAL capture through a CAPABILITY end and its answer applies and meets the demand`() = runBlocking {
+        val label = "RT01-B03b"
+        val prepared = clearOfBoundary(150_000)
+        println("CUT-L2 $label: waited $prepared ms before the start to stay clear of a 600 s boundary")
+        val start = nowMillis()
+        val deadline = start + 120_000
+        val answer = java.util.concurrent.atomic.AtomicReference(premiumKrxVisible)
+        entitlementsHook = { ok(answer.get()) }
+        // Observed (S6-4a-obs): the server's receipt of each graph request joins the registration its send callback captured.
+        val rig = Rig(settles = true, observationRow = ObservationRow.B03B)
+        val gate = GraphGate()
+        val marker = 1391.7
+        rig.row {
+            try {
+                assertTrue("$label premise: the issuer has the restart coordinator", rig.coordinator.restoresControl)
+                rig.prepareClosedDemand(deadline, krx = true)
+                awaitTrue("$label: the usd 1d files are written", deadline) { rig.l2View().files.size >= 2 }
+                rig.awaitWritesDrained(label, deadline)
+                val record = rig.realEpochStore.load()
+                val e1 = checkNotNull(record.userAccessEpoch)
+                val c1 = checkNotNull(record.krxCapabilityEpoch)
+                val cutoff = closedCutoff()
+                val starts = closedStarts().filter { it < cutoff }
+                assertTrue("$label premise: no earlier answer carries the marker", rig.entryKbRates("usd/1d").values.none { it == marker })
+                onCatalog = { ok(fixture("catalog-krx-hidden.json")) }
+                val tabCalls = AtomicInteger()
+                // Only a request admitted to the gate before the row closes admission answers with the marker; the row closes it
+                // with exactly one request there, whose send origin it checks is R. A request after that answers the plain rate.
+                val admission = Any()
+                var admitted = 0
+                var admissionClosed = false
+                val gatedJoins = mutableListOf<String?>()
+                val lateTabs = AtomicInteger()
+                onTab = { request ->
+                    if (tabCalls.getAndIncrement() == 0) ok(fixture("usd-1d-krx-hidden.json"))
+                    else if (!synchronized(admission) {
+                            if (admissionClosed) false
+                            else { admitted++; gatedJoins += request.getHeader(GraphSendObservation.JOIN_HEADER); true }
+                        }) {
+                        lateTabs.incrementAndGet()
+                        ok(usdTab(starts))
+                    } else if (gate.latch.await(40, java.util.concurrent.TimeUnit.SECONDS)) ok(usdTab(starts, rate = marker))
+                    else { gate.expired.set(true); MockResponse().setResponseCode(503) }
+                }
+                val revoke = "user-a||$c1|CAPABILITY|CAPABILITY_REVOKE"
+                val raws = setOf(revoke, "user-a||$c1|CAPABILITY|UNKNOWN")
+                val trace = L2Trace(raws)
+                val registered = java.util.concurrent.atomic.AtomicReference<L2Registration?>(null)
+                val baseline = tabs().size
+                rig.traceKeeps(trace, beforeView = { _, _ ->
+                    if (registered.get() == null) {
+                        // The pass waits at its first keep call, before that call's entry view, until the request is registered.
+                        awaitTrue("$label: a usd 1d request with a kb.usd capture is registered while the pass waits", deadline) {
+                            rig.l2View().registered.any { r -> r.key.contains("tab=usd") && r.captures.any { it.seriesKey.seriesId == "kb.usd" } }
+                        }
+                        registered.set(rig.l2View().registered.single { r -> r.captures.any { it.seriesKey.seriesId == "kb.usd" } })
+                    }
+                })
+                answer.set(PREMIUM_HIDDEN)
+                rig.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+                val pass = try {
+                    rig.awaitRowPass(label, revoke, deadline)
+                } finally {
+                    rig.beforeKeep = null
+                    rig.afterKeep = null
+                }
+                val mine = rig.assertRowPass(label, pass, raws)
+                assertEquals("$label: the pass settled the CAPABILITY axis only", setOf(PurgeScope.CAPABILITY), mine.map { it.axis }.toSet())
+                val r = checkNotNull(registered.get()) { "$label: the registered request" }
+                println("CUT-L2 $label pass $pass: ${rig.passResults} R=${r.brief()} tabs since=${tabs().size - baseline}")
+                assertTrue("$label: R's captures are GENERAL kb.usd under E1 with no KRX stamp",
+                    r.captures.isNotEmpty() && r.captures.all { it.seriesKey.scope.userAccessEpoch == e1 && it.krxGraphStamp == null })
+                // R's captures, field by field, across every CAPABILITY call of the row's pass: the revoke's and the UNKNOWN row's.
+                val calls = trace.enter.keys.filter { it.startsWith("$pass:") }.map { it.substringAfter(':') }.toSet()
+                assertEquals("$label: the trace saw every keep call of the pass", mine.map { "${it.destination}/${it.axis}#${it.index}" }.toSet(), calls)
+                assertTrue("$label: the pass reached the recorder, the KRX disk and the runtime for the revoke",
+                    calls.containsAll(listOf("GRAPH_RECORDER/CAPABILITY#0", "GRAPH_V2_KRX/CAPABILITY#0", "RUNTIME/CAPABILITY#0")))
+                assertTrue("$label: the pass reached the UNKNOWN row too", mine.any { it.raw != revoke })
+                for (call in calls) {
+                    assertEquals("$label: R entered $call as registered", r, trace.entered(pass, call).registered.single { it.requestId == r.requestId })
+                    assertEquals("$label: R left $call as registered", r, trace.left(pass, call).registered.single { it.requestId == r.requestId })
+                }
+                awaitTrue("$label: R's request is held at the server", deadline) {
+                    tabs().any { it.param("tab") == "usd" && it.param("period") == "1d" && it.bodyEnd == null } &&
+                        synchronized(admission) { admitted } >= 1
+                }
+                val held = tabs().withIndex().filter { (_, t) -> t.param("tab") == "usd" && t.param("period") == "1d" && t.bodyEnd == null }
+                assertEquals("$label premise: one usd 1d request is held", 1, held.size)
+                val index = held.single().index
+                assertNull("$label: R's answer has not ended before the gate opens", tabs()[index].bodyEnd)
+                rig.awaitWritesDrained(label, deadline)
+                val pendingBefore = rig.kbPendingBefore(e1, cutoff)
+                val ratesBefore = rig.entryKbRates("usd/1d")
+                val generalBefore = rig.l2View().files["general/${diskHex("user-a")}/${diskHex(e1)}/${diskHex("usd")}/1d.json"]
+                assertTrue("$label premise: closed kb.usd demand is pending before the answer", pendingBefore.isNotEmpty())
+                assertTrue("$label premise: the marker is not applied before the answer", pendingBefore.none { ratesBefore[it] == marker })
+                // Binding the held answer to R: R is still registered, the held exchange is the only one open, the server holds
+                // exactly one request at the gate when the row closes admission, and that request's send origin is R itself.
+                assertEquals("$label premise: R is still registered as captured before the answer", r,
+                    rig.l2View().registered.single { it.requestId == r.requestId })
+                assertTrue("$label premise: every other tab exchange has ended", tabs().withIndex().all { (i, t) -> i == index || t.bodyEnd != null })
+                val (atGate, joins) = synchronized(admission) { admissionClosed = true; admitted to gatedJoins.toList() }
+                assertEquals("$label premise: the server holds exactly one request at the gate", 1, atGate)
+                val join = checkNotNull(joins.single()) { "$label: the gated request has no join header" }
+                val receipt = synchronized(rig.observed().servers) { rig.observed().servers.single { it.header == join } }
+                assertEquals("$label: the gated request was received as a tab", "tab", receipt.kind)
+                val attempt = checkNotNull(receipt.attempt) { "$label: the gated request joins no send" }
+                val origin = checkNotNull(attempt.origin) { "$label: the gated send has no origin: ${attempt.originFault}" }
+                assertEquals("$label: the gated request was sent for R's registration", r.requestId, origin.requestId)
+                assertEquals("$label: for usd 1d", "usd/1d", origin.key)
+                gate.open()
+                awaitTrue("$label: R's answer ended", deadline) { tabs()[index].bodyEnd != null && attempt.outcome != null }
+                assertEquals("$label: with the 200 answer", 200, tabs()[index].status)
+                assertEquals("$label: the marked send itself got the 200 answer", "response 200", attempt.outcome)
+                assertFalse("$label: the gate did not expire", gate.expired.get())
+                awaitTrue("$label: the usd demand is met", deadline) { rig.usdDemand() == com.jay.fxi.data.graph.GraphTabRecoveryDemand.None }
+                rig.awaitWritesDrained(label, deadline)
+                val ratesAfter = rig.entryKbRates("usd/1d")
+                assertTrue("$label: the answer's marked points applied at every pending start",
+                    pendingBefore.all { ratesAfter[it] == marker })
+                assertTrue("$label: those starts left the recorder's demand", rig.kbPendingBefore(e1, cutoff).intersect(pendingBefore).isEmpty())
+                val view = rig.l2View()
+                assertTrue("$label: R's registration ended with its answer", view.registered.none { it.requestId == r.requestId })
+                val generalAfter = view.files["general/${diskHex("user-a")}/${diskHex(e1)}/${diskHex("usd")}/1d.json"]
+                assertNotNull("$label premise: the E1 GENERAL 1d file before the answer", generalBefore)
+                assertNotNull("$label: the E1 GENERAL 1d file after the answer", generalAfter)
+                assertNotEquals("$label: the E1 GENERAL 1d file was rewritten", generalBefore, generalAfter)
+                assertTrue("$label: no KRX file under C1 or the new capability: ${view.files.keys}", view.files.keys.none { it.startsWith("krx/") })
+                println("CUT-L2 $label after answer: ${view.brief()} late tab requests=${lateTabs.get()}")
+            } finally {
+                gate.open()
+                rig.beforeKeep = null
+                rig.afterKeep = null
+            }
+        }
+        assertEquals(emptyList<Throwable>(), rig.reports)
+    }
+
     /**
      * RT01-A10 (cut_c01_b1a_contract.r1/codex_contract.r1.md F1 (b)·F2): a WS refusal the issuer cannot decide (its identity read
      * fails) parks the issuer, which owes a FORCE_PREMIUM re-check whose answer is held. Two tabs are in flight across it, their
@@ -2732,7 +3820,6 @@ class PremiumGraphCutoverAcceptanceTest {
         val deadline = start + 50_000
         entitlements += ok(premiumKrxVisible)
         val hold3m = java.util.concurrent.CountDownLatch(1)
-        val holdDelete = java.util.concurrent.CountDownLatch(1)
         onCatalog = { ok(fixture("catalog-krx-visible.json")) }
         val rigRef = java.util.concurrent.atomic.AtomicReference<Rig?>(null)
         val catalogSeen = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -2755,7 +3842,7 @@ class PremiumGraphCutoverAcceptanceTest {
         }
         val rig = Rig()
         rigRef.set(rig)
-        val deletion = java.util.concurrent.atomic.AtomicReference<Job?>(null)
+        val priorGate = com.jay.fxi.admission.DeletionGate.process
         val resolving = java.util.concurrent.atomic.AtomicReference<Job?>(null)
         val sealFailure = java.io.IOException("access record write failed")
         try {
@@ -2840,17 +3927,31 @@ class PremiumGraphCutoverAcceptanceTest {
                             assertEquals("$label: premise: the grant is kept", PremiumAccessState.PremiumConfirmed, rig.coordinator.state.value.state)
                         }
                         AccessCase.DELETION_REQUESTING, AccessCase.DELETION_DELETED -> {
-                            onDelete = {
-                                if (case == AccessCase.DELETION_REQUESTING) holdDelete.await(30, java.util.concurrent.TimeUnit.SECONDS)
-                                MockResponse().setResponseCode(204)
-                            }
+                            // `/ordered` activation: deletion runs only through the coordinator. Its saved record is what the process gate
+                            // reflects, and the gate (not the in-memory admission) closes every graph use. The row reflects the
+                            // record the writer publishes in each phase.
                             val owner = checkNotNull(rig.provider.currentIdentityFence())
-                            deletion.set(CoroutineScope(rig.ioJob + Dispatchers.IO).launch {
-                                runCatching { com.jay.fxi.ui.settings.AccountDeletionServerStage(rig.api, rig.deletions).execute(owner) { it } }
-                            })
-                            val phase = if (case == AccessCase.DELETION_REQUESTING) com.jay.fxi.data.entitlements.DeletionAdmissionPhase.REQUESTING_SERVER
-                            else com.jay.fxi.data.entitlements.DeletionAdmissionPhase.SERVER_DELETED
-                            awaitTrue("$label: the deletion admission is $phase", deadline) { rig.deletions.records.any { it.phase == phase } }
+                            val requesting = case == AccessCase.DELETION_REQUESTING
+                            val record = com.jay.fxi.data.entitlements.DeletionRecord(
+                                ownerUid = owner.uid, ownerGeneration = owner.authGeneration,
+                                operationId = "01234567-89ab-4def-8123-456789abcdef",
+                                phase = if (requesting) com.jay.fxi.data.entitlements.DeletionPhase.REQUESTING_SERVER
+                                else com.jay.fxi.data.entitlements.DeletionPhase.SERVER_DELETED,
+                                revision = if (requesting) 2 else 3,
+                                createdUtcMillis = 0, updatedUtcMillis = 0, lastAuthUid = owner.uid,
+                                observation = com.jay.fxi.data.entitlements.AuthObservation.OWNER, externalIdentityChange = false,
+                                lastExternalChangeRevision = null, serverAttempt = 1, attemptGeneration = owner.authGeneration,
+                                sdkAttempt = 0, sdkPending = false, retirement = null, journalReference = null
+                            )
+                            val gate = com.jay.fxi.admission.DeletionGate.install()
+                            // A new gate is Reading, which admits nothing either: open it first, so the record is what closes it.
+                            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Empty)
+                            checkNotNull(gate.capture()) { "$label: premise: the process gate starts open" }
+                            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Active(record))
+                            assertEquals("$label: premise: the record moved the process gate to Active",
+                                com.jay.fxi.admission.DeletionGate.Destination.Active, gate.state.value.destination)
+                            assertEquals("$label: premise: the process gate reflects the deletion and admits nothing",
+                                null, gate.capture())
                         }
                         AccessCase.USER_P4, AccessCase.CAPABILITY_P4 -> {
                             val failure = java.io.IOException("access record unreadable")
@@ -3018,17 +4119,14 @@ class PremiumGraphCutoverAcceptanceTest {
                 }
                 // Release what the state held before the row's close joins the IO work.
                 entitlementsGate?.countDown(); entitlementsGate = null
-                holdDelete.countDown()
-                deletion.get()?.join()
                 resolving.get()?.join()
             }
         } finally {
             hold3m.countDown()
-            holdDelete.countDown()
             entitlementsGate?.countDown(); entitlementsGate = null
             rig.storeRotationFault.disarm()
-            deletion.get()?.join()
             resolving.get()?.join()
+            com.jay.fxi.admission.DeletionGate::class.java.getDeclaredField("process").apply { isAccessible = true }.set(null, priorGate)
         }
         assertTrue("within the row deadline", nowMillis() - start <= 50_000)
         ColdStartBudget.assertWithin(judgeRow(label))
@@ -5931,8 +7029,14 @@ class PremiumGraphCutoverAcceptanceTest {
 
     /** Approves, starts the owner and opens the batch 3 route; returns it with its usd holder once targeted and shown. */
     private suspend fun Rig.coldStartRoute(deadline: Long): Pair<RouteStandIn, GraphV2ScreenStateHolder> {
-        approve()
-        startOwner()
+        // S10-9 L2: with a restart coordinator the owner starts first, as in coldStart.
+        if (settles) {
+            startOwner()
+            approve()
+        } else {
+            approve()
+            startOwner()
+        }
         val route = openRoute(deadline)
         awaitTrue("the route targets the usd holder", deadline) {
             onMain { route.target?.first?.let { it === mount?.holders?.value?.get("usd") } == true }
@@ -8556,14 +9660,14 @@ class PremiumGraphCutoverAcceptanceTest {
     }
 
     /** A usd 1d tab (from the fixture [from]) whose kb.usd holds a point at each of [starts], stamped from the test's clock. */
-    private fun usdTab(starts: List<Long>, from: String = "usd-1d-krx-hidden.json"): String {
+    private fun usdTab(starts: List<Long>, from: String = "usd-1d-krx-hidden.json", rate: Double = 1390.0): String {
         val base = wire.parseToJsonElement(fixture(from)).jsonObject
         val now = System.currentTimeMillis() / 1000
         val current = now - now % 600
         val points = kotlinx.serialization.json.JsonArray(starts.map { s ->
             kotlinx.serialization.json.buildJsonObject {
-                put("high", kotlinx.serialization.json.JsonPrimitive(1390.0)); put("low", kotlinx.serialization.json.JsonPrimitive(1390.0))
-                put("rate", kotlinx.serialization.json.JsonPrimitive(1390.0)); put("source", kotlinx.serialization.json.JsonPrimitive("kb"))
+                put("high", kotlinx.serialization.json.JsonPrimitive(rate)); put("low", kotlinx.serialization.json.JsonPrimitive(rate))
+                put("rate", kotlinx.serialization.json.JsonPrimitive(rate)); put("source", kotlinx.serialization.json.JsonPrimitive("kb"))
                 put("ts", kotlinx.serialization.json.JsonPrimitive(isoAt(s)))
             }
         })

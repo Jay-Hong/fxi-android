@@ -1,5 +1,6 @@
 package com.jay.fxi.data.graph
 
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.entitlements.PurgeNamespace
 import com.jay.fxi.data.entitlements.PurgeResult
 import com.jay.fxi.data.entitlements.PurgeScope
@@ -363,6 +364,8 @@ internal class FileGraphV2DiskStore(
         catalog: GraphCatalog?,
         admission: GraphV2IoAdmission
     ): GraphV2DiskRead<GraphV2GeneralEnvelope> {
+        // S10-9 L2: the seed journey counts display reads where they begin. Production leaves the observer unset.
+        DeletionGate.process?.observe?.invoke("l2-read-graph ${key.uid} ${key.userAccessEpoch} ${key.tab} ${key.period}")
         keyError(key)?.let { return GraphV2DiskRead.Rejected(it) }
         return read(GraphV2DiskComponent.GENERAL, { generalFile(key) }, admission) { codec.decodeGeneral(it, key, catalog) }
     }

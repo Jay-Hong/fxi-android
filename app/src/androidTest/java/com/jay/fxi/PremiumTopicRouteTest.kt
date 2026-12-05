@@ -136,6 +136,8 @@ class PremiumTopicRouteTest {
     private var identity by mutableStateOf<AuthIdentityFence?>(a1)
     private var active by mutableStateOf(true)
     private var signOuts = 0
+    private var user by mutableStateOf(UserInfo("A", null, null, null, AuthProvider.entries.first()))
+    private val deletionStarts = mutableListOf<AuthIdentityFence>()
     @After fun tearDown() = scope.cancel()
 
     private var tester: androidx.compose.ui.test.junit4.StateRestorationTester? = null
@@ -144,12 +146,15 @@ class PremiumTopicRouteTest {
     private fun route(vm: NewsViewModel) {
         PremiumTopicRoute(
             consumer = consumer, identity = identity, isActive = active, newsViewModel = vm,
-            userInfo = UserInfo("A", null, null, null, AuthProvider.entries.first()), onSignOut = { signOuts += 1 },
-            settingsContent = { u, signOut, dismiss ->
+            userInfo = user, onSignOut = { signOuts += 1 },
+            settingsContent = { u, signOut, dismiss, deletion ->
                 Column {
                     Text("설정 fixture ${u?.uid}")
                     Button(onClick = signOut) { Text("fixture 로그아웃") }
                     Button(onClick = dismiss) { Text("fixture 닫기") }
+                    Button(onClick = {
+                        com.jay.fxi.ui.settings.confirmDeletion(deletion) { owner -> deletionStarts += owner; true }
+                    }) { Text("fixture 삭제") }
                 }
             },
             bankAlertSectionSourceFactory = bankAlerts, sourceAlertSectionSourceFactory = sourceAlerts,
@@ -277,6 +282,20 @@ class PremiumTopicRouteTest {
         assertEquals("C3c2-06 sign-out", 1, signOuts)
         rule.onNodeWithText("fixture 닫기").performClick(); rule.waitForIdle()
         rule.onNodeWithText("설정 fixture A").assertDoesNotExist()
+    }
+
+    // `/ordered` activation: the paid settings pass the deletion for the owner they were opened for. Once the account under them changes,
+    // the second confirmation closes them and starts nothing.
+    @Test fun ordered_settingsPassTheirOwnerToDeletion_andAnotherAccountClosesThemWithoutAStart() {
+        show()
+        rule.onNodeWithTag(PremiumTopicTags.SETTINGS).performClick(); rule.waitForIdle()
+        rule.onNodeWithText("fixture 삭제").performClick(); rule.waitForIdle()
+        assertEquals("the opened owner", listOf(a1), deletionStarts)
+        user = UserInfo("B", null, null, null, AuthProvider.entries.first()); rule.waitForIdle()
+        rule.onNodeWithText("설정 fixture null").assertExists()
+        rule.onNodeWithText("fixture 삭제").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("설정 fixture null").assertDoesNotExist()
+        assertEquals("nothing started for another account", listOf(a1), deletionStarts)
     }
 
     @Test fun c3c2_07d_aNewOwnerClosesOpenSettings_andTheyDoNotComeBackAfterARestoreOrForTheEarlierOwner() {

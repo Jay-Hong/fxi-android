@@ -157,7 +157,7 @@ class MutationOneShotInterceptorTest {
         server.enqueue(MockResponse().setResponseCode(401).setBody("unauthorized"))
         server.enqueue(MockResponse().setResponseCode(200))
         val request = Request.Builder()
-            .url(server.url("/api/user/me"))
+            .url(server.url("/api/user/me/ordered"))
             .delete()
             .build()
 

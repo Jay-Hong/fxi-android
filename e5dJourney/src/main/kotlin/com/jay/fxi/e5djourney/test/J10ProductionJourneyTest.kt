@@ -114,12 +114,16 @@ class J10ProductionJourneyTest {
         val wallStart = System.currentTimeMillis()
         preview.restartOn(other = "유로", tab = "달러")
         run.run { nonce ->
-            // Startup and warm-up of 달러/1d, collected and settled before anything else.
+            // Startup and warm-up of 달러/1d, collected and settled before anything else. The startup ends once the access
+            // coordinator publishes FreeConfirmed. A start that sets a fresh-approval floor, after a purge pass or with none,
+            // drops an answer whose query started before that floor; the answer asked for again after it falls in the startup
+            // ([logStartupAnswers]).
             parts += Part("startup", 0, STARTUP)
             val boot = run.awaitRecord(nonce, "startup·warm-up", timeoutMillis = 60_000) { lines ->
                 val http = texts(lines, "http")
                 PERIODS.all { p -> http.any { it.endsWith("-> free-snapshot usd $p") } } && http.any { "-> entitlements free" in it }
             }
+            awaitOwned(nonce) { it.optString("state") == "FreeConfirmed" }
             run.settle(nonce)
             val startup = run.client.dump(nonce)
             Log.i(TAG, "phase startup early check (0, ${startup.upper}]")
@@ -188,6 +192,7 @@ class J10ProductionJourneyTest {
             // The final account; the graph's intervals are read from the same fixed lines. From the local signal to the fixed upper
             // the journey only reads the screen, the access coordinator and the record: no screen, selection or refresh action.
             val account = account(nonce, wallStart, premium.mark)
+            logStartupAnswers(account.record.lines, parts[1].from)
             val premiumLines = account.parts.last().second
             // A second USD 1d request at least three seconds after the first is consistent with capability confirmation. That
             // interval alone does not establish its cause. Under the graph-only exception to the plan's unclassified-cause failure
@@ -309,7 +314,8 @@ class J10ProductionJourneyTest {
         run.waitText(SCREEN_TITLE, timeoutMillis = 30_000)
         run.awaitRecord(nonce, "sign-in 처리", timeoutMillis = 30_000) { lines ->
             val later = after(lines, back)
-            texts(later, "auth").contains("signed-in") && texts(later, "auth").any { it.startsWith("fence u1 gen=") } &&
+            // The identity records the account it signed in (S10-6).
+            texts(later, "auth").contains("signed-in u1") && texts(later, "auth").any { it.startsWith("fence u1 gen=") } &&
                 texts(later, "http").any { "-> entitlements free" in it }
         }
         // While signed out the owner and generation may be absent (null): read without throwing until the new session settles.
@@ -327,6 +333,21 @@ class J10ProductionJourneyTest {
     }
 
     // Steps ----------------------------------------------------------------------------------------------------------------
+
+    /**
+     * P3i-6b: USER access waits for an approval whose query started after the fresh-approval floor; a start whose first free
+     * answer came before that floor is asked again after it, so the startup table allows one or two free answers. The floor
+     * is set after a purge pass or with none (an empty journal goes straight to it), and an answer to a query started before
+     * it can still arrive after the pass's `settlement pass Completed` line. The free answers' positions in the startup (the
+     * record up to [end]) and the last such line are therefore logged, not asserted: telling a requery from a late earlier
+     * answer would take the floor and each answer's query order.
+     */
+    private fun logStartupAnswers(lines: List<String>, end: Int) {
+        val startup = E5dJourneyTraffic.parse(lines).filter { it.sequence <= end }
+        val completed = startup.lastOrNull { it.stream == "d1" && it.text == "settlement pass Completed" }?.sequence
+        val free = startup.filter { ENTITLEMENTS_FREE.matches(it) }.map { it.sequence }
+        Log.i(TAG, "startup free answers $free completed=$completed")
+    }
 
     /** A reading of the production access coordinator (J2b2 D5), stable or retried until it is; the reading used is logged. */
     private fun access(nonce: String, label: String = "reading"): JSONObject {
@@ -394,12 +415,16 @@ class J10ProductionJourneyTest {
         const val PREMIUM_MARKER = "premium_settings"
         val PERIODS = listOf("1d", "1w", "3m", "1y")
         val TOPICS = listOf("fx:usd-krw", "fx:jpy-krw", "fx:eur-krw", "usdt:krw", "dxy:spot")
-        val ENTITLEMENTS_FREE = Rule("entitlements free", "http GET /api/entitlements q=(fresh_premium=true)? -> entitlements free rev=0", 1, 1)
+        /**
+         * The startup's free answers: one, or two when the first query started before the fresh-approval floor and P3i-6b asked
+         * again after it ([logStartupAnswers]).
+         */
+        val ENTITLEMENTS_FREE = Rule("entitlements free", "http GET /api/entitlements q=(fresh_premium=true)? -> entitlements free rev=0", 1, 2)
 
         fun snapshot(tab: String, period: String) =
             Rule("free-snapshot $tab $period", "http GET /api/v2/free/snapshot q=period=$period&tab=$tab -> free-snapshot $tab $period", 1, 1)
 
-        /** The startup's table: the first entitlements answer and the warm-up of 달러's four periods. */
+        /** The startup's table: its entitlements answers ([ENTITLEMENTS_FREE]) and the warm-up of 달러's four periods. */
         val STARTUP: List<Rule> = listOf(ENTITLEMENTS_FREE) + PERIODS.map { snapshot("usd", it) }
 
         /** The premium phase's table (G10, D2–D4): the answer switch, the probe's one active answer, and the premium entry. */

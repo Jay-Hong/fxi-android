@@ -34,7 +34,7 @@ import org.junit.rules.TemporaryFolder
 class AccountDeletionCoordinatorTest {
     @get:Rule val temp = TemporaryFolder()
     private val owner = AuthIdentityFence("A", 1)
-    private val url = "https://fixture.invalid/api/user/me"
+    private val url = "https://fixture.invalid/api/user/me/ordered"
 
     private val plan = DeletionRetirement(DeletionEpochs("u1", "c1"), DeletionEpochs("u2", "c2"))
     private val row = com.jay.fxi.data.entitlements.purge.PurgeJournalCodec.encode(plan.obligation("A"))
@@ -235,6 +235,24 @@ class AccountDeletionCoordinatorTest {
         assertEquals(DeletionGate.Destination.Empty, again.gate.state.value.destination)
     }
 
+    @Test fun aLate204AdvancesOnlyTheSentOwnersRecordAfterAnAccountSwitch() = runBlocking {
+        val h = Harness()
+        h.open()
+        h.beforeReply = {
+            val q = checkNotNull(h.record())
+            assertEquals(DeletionPhase.REQUESTING_SERVER, q.phase)
+            h.fence = AuthIdentityFence("B", 2)
+            checkNotNull(h.store.observe(q, restored = true, uid = "B"))
+        }
+        coroutineScope { assertTrue(h.coordinator(this).start(owner)) }
+        val s = checkNotNull(h.record())
+        assertEquals(owner.uid, s.ownerUid)
+        assertEquals(DeletionPhase.SERVER_DELETED, s.phase)
+        assertEquals(1L, s.serverAttempt)
+        assertEquals(owner.authGeneration, s.attemptGeneration)
+        assertEquals(listOf("delete"), h.events)
+    }
+
     @Test fun a204IsAttributedAcrossARevisionStepOfTheSameAttempt() = runBlocking {
         val h = Harness()
         h.open()
@@ -350,8 +368,11 @@ class AccountDeletionCoordinatorTest {
         h.replyGate = reply
         coroutineScope {
             val c = h.coordinator(this)
-            c.start(owner)
+            assertFalse(c.start(AuthIdentityFence(owner.uid, owner.authGeneration + 1)))
+            assertNull(h.record())
+            assertTrue(c.start(owner))
             while (h.sent.isEmpty()) kotlinx.coroutines.yield()
+            assertTrue("the same second confirmation joins the start", c.start(owner))
             c.retryServer()
             repeat(20) { kotlinx.coroutines.yield() }
             assertEquals("no second attempt while the first is unanswered", 1L, checkNotNull(h.record()).serverAttempt)

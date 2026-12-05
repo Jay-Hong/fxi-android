@@ -1,13 +1,16 @@
 package com.jay.fxi.ui.alert
 
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.auth.AuthIdentityFence
-import com.jay.fxi.data.auth.AuthSnapshot
+import com.jay.fxi.data.entitlements.AuthObservation
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
+import com.jay.fxi.data.entitlements.DeletionPhase
+import com.jay.fxi.data.entitlements.DeletionRecord
+import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.SnapshotTopicUseAuthority
 import com.jay.fxi.data.entitlements.TopicAccessFacts
 import com.jay.fxi.data.entitlements.TopicAccessSnapshot
 import com.jay.fxi.data.graph.GraphProtectedAdmission
-import com.jay.fxi.data.remote.AuthenticatedHttpResponse
 import com.jay.fxi.data.remote.TopicDisplayOwner
 import com.jay.fxi.data.remote.TopicGrantToken
 import com.jay.fxi.data.remote.TopicSessionFence
@@ -17,31 +20,31 @@ import com.jay.fxi.data.repository.DeletionAdmissionRevisions
 import com.jay.fxi.data.repository.IssuerBankHistoryAccess
 import com.jay.fxi.domain.model.AlertCondition
 import com.jay.fxi.domain.model.FreeTab
-import com.jay.fxi.ui.settings.AccountDeletionServerStage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Instant
-import okhttp3.Headers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
 
 /**
  * Claude-owned S7 step (c) contract for the bank history controller (`R4c/S7/s7c_api_proposal.claude.r2.md` §2.2–2.3, §4
  * S7C_L02·D01·D02·N02): the session's access follows the route's published owner and tab at once, deletion publications and
  * issuer revisions recheck the shown sheet, and nothing reads on its own. The access is the production adapter over the
- * production use authority and the shared deletion store; the read is a fake that records each call and finishes on command.
+ * production use authority and the process deletion gate (`/ordered` activation: deletion runs only through the coordinator, whose gate
+ * closes protected use); the read is a fake that records each call and finishes on command.
  * The implementation thread reads but does not edit this file.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -53,6 +56,20 @@ class BankHistoryControllerTest {
     private val token = TopicGrantToken(11)
     private val generic = BankHistoryBody.Failed(BANK_HISTORY_GENERIC_FAILURE, temporary = false)
     private val start = Instant.parse("2026-07-16T01:00:00Z")
+
+    /** The process gate's setter is private; tests install and clear it as the runtime-owner tests do. */
+    private fun processGate(gate: DeletionGate?) =
+        DeletionGate::class.java.getDeclaredField("process").apply { isAccessible = true }.set(null, gate)
+
+    @After fun noProcessGate() { processGate(null) }
+
+    /** The record the deletion writer publishes for [owner] while its server request stands. */
+    private fun requesting(owner: AuthIdentityFence) = DeletionRecord(
+        ownerUid = owner.uid, ownerGeneration = owner.authGeneration, operationId = "01234567-89ab-4def-8123-456789abcdef",
+        phase = DeletionPhase.REQUESTING_SERVER, revision = 1, createdUtcMillis = 0, updatedUtcMillis = 0, lastAuthUid = owner.uid,
+        observation = AuthObservation.OWNER, externalIdentityChange = false, lastExternalChangeRevision = null, serverAttempt = 0,
+        attemptGeneration = 0, sdkAttempt = 0, sdkPending = false, retirement = null, journalReference = null
+    )
 
     private class Call(val currency: String, val guard: () -> Boolean) {
         val answer = CompletableDeferred<AuthBoundResult<List<AlertHistoryItem>>>()
@@ -68,7 +85,7 @@ class BankHistoryControllerTest {
         AlertHistoryItem(id, id, "hana", currency, AlertCondition.ABOVE, 1400.5, 1401.2, Instant.fromEpochSeconds(start.epochSeconds - id * 60L))
     private fun success(items: List<AlertHistoryItem>) = AuthBoundResult({}, Result.success(items))
 
-    /** Every input standing: identity, fence, displayed owner, issuer snapshot, release; the shared deletion store empty. */
+    /** Every input standing: identity, fence, displayed owner, issuer snapshot, release; the process deletion gate open. */
     private inner class World(val test: TestScope) {
         var identity: AuthIdentityFence? = alice
         var fence: TopicSessionFence? = TopicSessionFence(alice, "epoch-1", token)
@@ -76,7 +93,8 @@ class BankHistoryControllerTest {
             facts = TopicAccessFacts.NONE.copy(token = token, tokenStanding = true, userBlocks = emptySet()))
         val shown = MutableStateFlow<Pair<TopicDisplayOwner?, FreeTab?>>(ownerA to FreeTab.USD)
         val deletions = DeletionAdmissionStore()
-        val deletionRevisions = DeletionAdmissionRevisions()
+        val gate = DeletionGate().also { it.restored(DeletionSnapshot.Empty); processGate(it) }
+        val deletionRevisions = DeletionAdmissionRevisions(gate)
         val accessRevisions = MutableStateFlow(0L)
         val reads = Reads()
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
@@ -206,9 +224,9 @@ class BankHistoryControllerTest {
     }
 
     /**
-     * S7C_D01: the real deletion stage, held at its snapshot capture while the history shows a list and a refresh is in flight.
-     * Its begin refuses the refresh's guard at once and its publication rechecks the sheet: the list goes, the late answer does
-     * not come back.
+     * S7C_D01: the process deletion gate takes its hold while the history shows a list and a refresh is in flight. The hold
+     * refuses the refresh's guard at once and its publication rechecks the sheet: the list goes, the late answer does not come
+     * back.
      */
     @Test fun S7C_D01_aDeletionBeginWithdrawsTheShownListAndTheRequestInFlight() = runTest {
         val w = World(this)
@@ -221,41 +239,34 @@ class BankHistoryControllerTest {
         w.settle()
         val refresh = w.reads.calls.last()
         assertTrue("premise: a refresh in flight under a standing guard", w.reads.calls.size == 2 && refresh.guard())
-        val captured = CompletableDeferred<Unit>()
-        var guardAtRequest: Boolean? = null
-        val stage = AccountDeletionServerStage(
-            captureSnapshot = { captured.await(); AuthSnapshot(it.uid, it.authGeneration, "credential") },
-            // Right after the begin and its publication, in the same frame: before any recheck has run.
-            deleteUser = { guardAtRequest = refresh.guard(); CompletableDeferred<AuthenticatedHttpResponse<Unit>>().await() },
-            requireCurrent = {},
-            deletions = w.deletions,
-            onPublished = w.deletionRevisions::published
-        )
-        val deletion = w.scope.launch { stage.execute(alice) { Unit } }
+        // The hold is the gate's publication itself: before any recheck has run, the refresh's guard is already down.
+        checkNotNull(w.gate.hold(alice))
+        assertFalse("the refresh's guard fell with the hold itself", refresh.guard())
         w.settle()
-        assertTrue("premise: held before begin", refresh.guard())
-        captured.complete(Unit)
-        w.settle()
-        assertTrue("premise: begun", w.deletions.blocks(alice.uid))
-        assertEquals("the refresh's guard fell with the begin itself", false, guardAtRequest)
         assertFalse("and stays down", refresh.guard())
         assertEquals("the recheck withdrew the list", generic, c.holder.state.value?.body)
         refresh.answer.complete(success(listOf(item(2, "usd-krw"))))
         w.settle()
         assertEquals("the late answer does not come back", generic, c.holder.currentState()?.body)
-        deletion.cancel()
         c.close()
         w.scope.cancel()
     }
 
-    /** S7C_D02: a deletion begun before the first open, for this UID in any generation, refuses it; another UID's does not. */
-    @Test fun S7C_D02_aDeletionBefore_orOfAnotherUid() = runTest {
-        for ((label, blocked, refused) in listOf(
-                Triple("this UID", alice, true), Triple("this UID, a new generation", alice.copy(authGeneration = 2), true),
-                Triple("another UID", bob, false))) {
+    /**
+     * S7C_D02: a deletion the gate reflects before the first open refuses it — a hold, or a saved record of this UID in any
+     * generation or of another UID (the gate locks the whole process, not one UID). The open gate does not. A later gate
+     * publication reads nothing on its own.
+     */
+    @Test fun S7C_D02_aDeletionBefore_andTheOpenGate() = runTest {
+        for ((label, enter) in listOf<Pair<String, (DeletionGate) -> Unit>>(
+                "a hold" to { g -> checkNotNull(g.hold(alice)) },
+                "this UID's record" to { g -> g.restored(DeletionSnapshot.Active(requesting(alice))) },
+                "this UID, a new generation" to { g -> g.restored(DeletionSnapshot.Active(requesting(alice.copy(authGeneration = 2)))) },
+                "another UID's record" to { g -> g.restored(DeletionSnapshot.Active(requesting(bob))) },
+                "the open gate" to { _ -> })) {
+            val refused = label != "the open gate"
             val w = World(this)
-            w.deletions.begin(blocked, "op-$label")
-            w.deletionRevisions.published()
+            enter(w.gate)
             val c = w.controller()
             c.open()
             w.settle()
@@ -266,7 +277,7 @@ class BankHistoryControllerTest {
                 assertEquals("$label: read once", 1, w.reads.calls.size)
                 assertTrue("$label: under a standing guard", w.reads.calls.single().guard())
             }
-            w.deletionRevisions.published()
+            w.gate.restored(DeletionSnapshot.Active(requesting(alice)))
             w.settle()
             assertEquals("$label: a publication reads nothing on its own", if (refused) 0 else 1, w.reads.calls.size)
             c.close()
@@ -274,36 +285,33 @@ class BankHistoryControllerTest {
         }
     }
 
-    /**
-     * S7C_D03: the stage tells its publications right after each one, with the store already showing it: after the begin, and
-     * after the server deletion on a plain 204 and on a 204 the session change refused. Other statuses tell the begin only.
-     */
-    @Test fun S7C_D03_theStageTellsEachPublicationRightAfterIt() = runTest {
-        for ((label, answer) in listOf<Pair<String, suspend () -> AuthenticatedHttpResponse<Unit>>>(
-                "204" to { AuthenticatedHttpResponse(204, Headers.headersOf(), Unit, null, byteArrayOf()) },
-                "session-changed 204" to { throw com.jay.fxi.data.auth.AuthIdentityChangedException(statusCode = 204) },
-                "500" to { AuthenticatedHttpResponse(500, Headers.headersOf(), Unit, null, byteArrayOf()) })) {
-            val store = DeletionAdmissionStore()
-            val seen = mutableListOf<List<com.jay.fxi.data.entitlements.DeletionAdmissionPhase>>()
-            val stage = AccountDeletionServerStage(
-                captureSnapshot = { AuthSnapshot(it.uid, it.authGeneration, "credential") },
-                deleteUser = { answer() },
-                requireCurrent = {},
-                deletions = store,
-                onPublished = { seen += store.records.map { it.phase } }
-            )
-            runCatching { stage.execute(alice) { Unit } }
-            val requesting = com.jay.fxi.data.entitlements.DeletionAdmissionPhase.REQUESTING_SERVER
-            val deleted = com.jay.fxi.data.entitlements.DeletionAdmissionPhase.SERVER_DELETED
-            assertEquals(label, if (label == "500") listOf(listOf(requesting)) else listOf(listOf(requesting), listOf(deleted)), seen)
-        }
+    /** S7C_D03: the revisions move on every gate publication — the first read, a hold, its cancellation and a saved record. */
+    @Test fun S7C_D03_theRevisionsMoveOnEachGatePublication() = runTest {
+        val gate = DeletionGate()
+        val revisions = DeletionAdmissionRevisions(gate).revisions
+        val seen = mutableListOf(revisions.first())
+        gate.restored(DeletionSnapshot.Empty)
+        seen += revisions.first()
+        val hold = checkNotNull(gate.hold(alice))
+        seen += revisions.first()
+        assertTrue("premise: the cancellation opened the gate", gate.cancelUnsentHold(hold, alice) { DeletionSnapshot.Empty })
+        seen += revisions.first()
+        gate.restored(DeletionSnapshot.Active(requesting(alice)))
+        seen += revisions.first()
+        assertEquals(listOf(0L, 1L, 2L, 3L, 4L), seen)
     }
 
     /** S7C_N02: issuer and deletion revisions and a long time read nothing, whether the sheet is closed, loading or shown. */
     @Test fun S7C_N02_revisionsAndTimeReadNothing() = runTest {
         val w = World(this)
         val c = w.controller()
-        fun nudge() { w.accessRevisions.value += 1; w.deletionRevisions.published(); testScheduler.advanceTimeBy(24 * 3_600_000L); w.settle() }
+        // A full gate round trip (hold, then its cancellation back to open) publishes twice and ends where it began.
+        suspend fun nudge() {
+            w.accessRevisions.value += 1
+            w.gate.cancelUnsentHold(checkNotNull(w.gate.hold(alice)), alice) { DeletionSnapshot.Empty }
+            testScheduler.advanceTimeBy(24 * 3_600_000L)
+            w.settle()
+        }
         nudge()
         assertEquals("closed", 0, w.reads.calls.size)
         c.open()

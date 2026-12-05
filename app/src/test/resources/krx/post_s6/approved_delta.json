@@ -1352,6 +1352,96 @@
         }
       },
       "added": {}
+    },
+    {
+      "id": "Ordered-Activation",
+      "source_parent": "6d483c6922579cfd1e3cd94f6c8cc389f955a495",
+      "approval_record_sha256": "04261c6338f1f83760318c7676c30b7f45ba6ababd57141e781de736871fb268",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/entitlements/AccountDeletionCoordinator.kt": {
+          "from": "9f5c80a065e9946b747b30c8c78c8b491e860246231f644719ce1e448cec982d",
+          "to": "4ddb3535963cdd2fdc2b2b069aaa231388220facaff5baec763c11b00cfac63e"
+        },
+        "src/main/java/com/jay/fxi/data/remote/AuthenticatedApiService.kt": {
+          "from": "bd2d30eb91775148716e22eb7f280f4bfe8419e10058e1607eba0c1cd0e642c5",
+          "to": "500e8d93f1163c301878df1f7db17b1ce03b1ccabde8e2f6a73edb3770a0133e"
+        },
+        "src/main/java/com/jay/fxi/data/remote/AuthenticatedHttpResponse.kt": {
+          "from": "dd4758ba986f9df35339ef3813d86ae4cfdbc672dd29928caf259209d132f0b7",
+          "to": "f1cb7ef7b16803a3495230ea2123dbfba3f35e2390016e7ea3984897df7db8b5"
+        },
+        "src/main/java/com/jay/fxi/data/repository/DeletionAdmissionRevisions.kt": {
+          "from": "b1f04816a7476c073eefc692dd76d5fefe27165bdb46b7f291b49f4f27c91434",
+          "to": "ac5544b2588f6e5d40632344679e8afd2d9aa43098b4939d6cc5819052d41de5"
+        },
+        "src/main/java/com/jay/fxi/di/EntitlementsModule.kt": {
+          "from": "b55a39608f33c923b1112653a22bc8908685df8a92b7bc466917a8bae2d25db9",
+          "to": "bef9b1b6773fb4d02849268906c417bd86c12d0140ce097f1254c115bc7709be"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/BankHistoryEntry.kt": {
+          "from": "6d4034c847d240ea5bf4874f343925794737b77c1f523a2b16113ace76496377",
+          "to": "9a363edc8aa22765e676b5a8ba5535f8c48d26535e26fc2b54c0566bb0af8f6c"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertHistorySession.kt": {
+          "from": "847bd61ea117ebf825a4ab212140cf0548494a13c92e3566143e42f6e3cf911b",
+          "to": "123526bee7a4cfa8c993bb5bf6e2b1a7f2b20728f456d94b757b71752981f186"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceHistoryEntry.kt": {
+          "from": "cd7ed1124eee385dd923381c3b239e33876fe0061ffb96be408af60415ae0e89",
+          "to": "f1622a226e9d88bae255ad6ea1f168b0199cd37e34a5d4a4b7089fc26bf0f32b"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicRoute.kt": {
+          "from": "264fde2d4f414b1bb074a6cda87df2705e572dd578e29c8034448d2f192250ce",
+          "to": "5b40e6094ce9f7f2980cefd11eee9f544380fb0fa3db3fc38d0d7be69437a7d0"
+        },
+        "src/main/java/com/jay/fxi/ui/settings/SettingsScreen.kt": {
+          "from": "9c19961a2bf7ccbd1408eb9e1a7fb5d1742560735ad5b7a5cdc94fe28cc4764c",
+          "to": "3c6bf44b0fb1b4b57449389a21e282229d4a92f5dcb978f71eaa9c6edbc67627"
+        },
+        "src/main/java/com/jay/fxi/ui/settings/SettingsViewModel.kt": {
+          "from": "57fce7ebb45f9c256bb57d85317ce0324217747ad25ccedb4cbd1130c311ce84",
+          "to": "c2d29cba5297d37ea33625e2ab6d7a684021c28f86656fa552e13866a7dba030"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/di/AccountDeletionModule.kt": "c91a5c16a161abb0c646f2300cc5d7a47288124fded63e23047979ced1dcbb32"
+      }
+    },
+    {
+      "id": "S10-9-P12",
+      "source_parent": "2bc34a0eeb077b09d90d467aa7f98d677d269848",
+      "approval_record_sha256": "9797d647f223e98a717438632db37984c8cdf830b7530fdfc7f298029ae2ceff",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/entitlements/control/ControlRestartRunner.kt": {
+          "from": "ed9ae7fd5acaf4ce050e0d61b34cc565cf7c9a3736266d516a0dc559e3218653",
+          "to": "042a0e71ea9635b0681635840cc7961a6fdfbdc148bcbe91ada6e482e8a91cff"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/purge/PurgeSettlementRunner.kt": {
+          "from": "2d1766c0aa272d7dfee4ca5dd7c75ecc5ff550318c6c257d653e2db308fc3ce0",
+          "to": "9734de8ce6be2105516bbc51e7d674757dfdfe075ca8bffe920b6c1dc3282ca0"
+        }
+      },
+      "added": {}
+    },
+    {
+      "id": "S10-9-L2",
+      "source_parent": "b8cf0091feded51ce3311dd076d518cb818083d0",
+      "approval_record_sha256": "79c809e285b6bdd5cc6e52d3ececc5937572fb708ceaaa7a760b1b2a65bb7e1d",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/graph/GraphV2DiskStore.kt": {
+          "from": "5455e33f275ad2a6202730167d9a1f0283b5431cab8b7c641292725c265300a0",
+          "to": "d5f7c3724d56da88e563fef240bf3302775877de7da86a3222677e82727f0427"
+        },
+        "src/main/java/com/jay/fxi/data/local/TopicLastKnownStore.kt": {
+          "from": "dbba24fff35877443d85f32d22e37d3ff0ebcc95fdcd15046e56362ed48e2dd6",
+          "to": "a31eda1072d7344420e629d94d8ccd0aeaa095430ddd2f2679a03944b5bd848d"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2ScreenStateHolder.kt": {
+          "from": "9ea384bbd12059e5550ef1be1957e417b4ed41c2055db47e9d1540db47237dc2",
+          "to": "a5fea5421878da75a9ff34212a0ad74d40c8eb4436d023b6875bae565723eec9"
+        }
+      },
+      "added": {}
     }
   ]
 }

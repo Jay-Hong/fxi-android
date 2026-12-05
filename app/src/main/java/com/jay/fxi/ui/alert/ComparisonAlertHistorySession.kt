@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,7 +53,7 @@ internal data class ComparisonHistoryWiring(
     val access: AlertSettingsAccess,
     val read: ComparisonHistoryRead,
     val accessRevisions: StateFlow<Long>,
-    val deletionRevisions: StateFlow<Long>
+    val deletionRevisions: Flow<Long>
 )
 
 internal fun interface ComparisonAlertHistoryWiringFactory {

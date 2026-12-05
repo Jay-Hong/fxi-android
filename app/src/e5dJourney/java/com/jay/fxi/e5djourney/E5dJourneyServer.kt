@@ -73,11 +73,22 @@ import okio.ByteString
  * active set being everything this connection keeps, then each accepted topic's snapshot; a text `ping` with a JSON pong. Every
  * upgrade, open, frame in or out (with what `send` returned), close and failure is recorded against its connection number;
  * no frame is dumped and no id token value is ever recorded.
+ *
+ * S10-9 L2 (`l2_seed_design.astra.r1.from_log.md` §2): three hooks the seed journey sets through [E5dJourneySeed] and every
+ * other journey leaves at their defaults. A topic REST snapshot or graph tab answer waits in [holdLive] before it is chosen;
+ * a valid subscribe's acknowledgement and the snapshots after it are sent through [deferLive], in arrival order; an
+ * entitlements request [cutEntitlements] names is answered by closing its connection, recorded as `-> cut`.
  */
 internal class E5dJourneyServer(
     private val load: (String) -> ByteArray,
     /** P3i-6b D1: waits while the upgrade journey holds the request; the ticket it was held under, or null. */
-    private val holdEntitlements: (String) -> Long? = { null }
+    private val holdEntitlements: (String) -> Long? = { null },
+    /** S10-9 L2: waits while the seed journey holds a topic snapshot or graph tab answer. */
+    private val holdLive: (String) -> Unit = {},
+    /** S10-9 L2: sends a WebSocket acknowledgement and its snapshots, after any hold. */
+    private val deferLive: (String, () -> Unit) -> Unit = { _, send -> send() },
+    /** S10-9 L2: true when an entitlements request is answered by closing its connection. */
+    private val cutEntitlements: () -> Boolean = { false }
 ) : AutoCloseable {
     private val server = MockWebServer()
     private val json = Json { encodeDefaults = false }
@@ -303,6 +314,11 @@ internal class E5dJourneyServer(
                 else MockResponse().setResponseCode(response).setBody("{}")
             }
             if (method == "GET" && path == ENTITLEMENTS) {
+                // S10-9 L2: a cut request ends with its connection, before any hold or answer.
+                if (cutEntitlements()) {
+                    E5dJourneyRecord.add("http", "$method $path q=$queryText -> cut")
+                    return MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                }
                 // P3i-6b D1: a held request is answered with the state in force when it is released.
                 val ticket = holdEntitlements("$method $path q=$queryText")
                 // Chosen and recorded under one lock: the line names exactly the state served, in its order with the switches.
@@ -362,6 +378,8 @@ internal class E5dJourneyServer(
                 }
                 return reply
             }
+            // S10-9 L2: the seed journey's held answers are chosen only once it releases them.
+            if (path == TOPIC_SNAPSHOT || path == GRAPH_TAB) holdLive("$method $path q=$queryText")
             val (kind, response) = route(method, path, query, request)
             E5dJourneyRecord.add("http", "$method $path q=$queryText -> $kind")
             return response
@@ -436,7 +454,7 @@ internal class E5dJourneyServer(
                 if (query.keys != setOf("tab", "period") || tab !in FREE_TABS || period !in PERIODS) return unexpected()
                 "free-snapshot $tab $period" to ok(freeSnapshot(tab!!, period!!))
             }
-            "/api/v2/topics/snapshot" -> {
+            TOPIC_SNAPSHOT -> {
                 val topic = single("topic")
                 val file = topic?.let { TOPIC_FILES[it] }
                 if (query.keys != setOf("topic") || file == null) return unexpected()
@@ -448,7 +466,7 @@ internal class E5dJourneyServer(
                 "source history body=${Json.parseToJsonElement(bytes.decodeToString())}" to ok(bytes)
             }
             "/api/v2/graph/catalog" -> if (query.isNotEmpty()) unexpected() else "graph-catalog" to ok(load(BuildConfig.E5DJ_GRAPH_CATALOG_ASSET))
-            "/api/v2/graph/tab" -> when (query) {
+            GRAPH_TAB -> when (query) {
                 mapOf("tab" to listOf("usd"), "period" to listOf("1d")) -> "graph-tab usd 1d" to ok(load(BuildConfig.E5DJ_GRAPH_USD_1D_ASSET))
                 mapOf("tab" to listOf("tether"), "period" to listOf("1d")) ->
                     if (request.bodySize == 0L) "graph-tab tether 1d" to ok(tetherGraph()) else unexpected()
@@ -641,8 +659,11 @@ internal class E5dJourneyServer(
                 "removed_topics" to JsonArray(emptyList()),
                 "active_subscriptions" to JsonArray(now.map { JsonObject(mapOf("topic" to JsonPrimitive(it))) })
             ))
-            send(webSocket, Json.encodeToString(JsonObject.serializer(), ack), "ack request=$requestId accepted=$accepted active=$now")
-            for (topic in accepted) send(webSocket, load(TOPIC_FILES.getValue(topic)).decodeToString(), "snapshot $topic")
+            val ackText = Json.encodeToString(JsonObject.serializer(), ack)
+            deferLive("ws conn=$id ack request=$requestId") {
+                send(webSocket, ackText, "ack request=$requestId accepted=$accepted active=$now")
+                for (topic in accepted) send(webSocket, load(TOPIC_FILES.getValue(topic)).decodeToString(), "snapshot $topic")
+            }
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) = note("recv UNEXPECTED binary (${bytes.size} bytes)")
@@ -726,6 +747,8 @@ internal class E5dJourneyServer(
 
     private companion object {
         const val ENTITLEMENTS = "/api/entitlements"
+        const val TOPIC_SNAPSHOT = "/api/v2/topics/snapshot"
+        const val GRAPH_TAB = "/api/v2/graph/tab"
         const val ALERT_SETTINGS = "/api/notification-settings"
         const val SOURCE_ASSET = "usdt-krw"
         const val COMPARISON_SETTINGS = "/api/comparison-alerts"
@@ -746,7 +769,7 @@ internal class E5dJourneyServer(
         val SOURCE_EXCHANGES = setOf("upbit", "bithumb", "coinone", "korbit", "gopax")
         val JSON_NUMBER = Regex("""-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?""")
         const val REGISTER_DEVICE = "/api/register-device"
-        const val USER_ME = "/api/user/me"
+        const val USER_ME = "/api/user/me/ordered"
         const val ALERT_LIST = "bank-settings-list.json"
         const val ALERT_ROW = "bank-setting-response.json"
 

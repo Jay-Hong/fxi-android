@@ -261,7 +261,7 @@ class BankHistoryEntryRouteTest {
         val content: @androidx.compose.runtime.Composable () -> Unit = {
             PremiumTopicRoute(consumer = consumer, identity = a1, isActive = active, newsViewModel = vm,
                 userInfo = UserInfo("A", null, null, null, AuthProvider.entries.first()), onSignOut = {},
-                settingsContent = { _, _, _ -> settingsShown += 1 }, graphHost = host, bankHistoryWiring = wiring,
+                settingsContent = { _, _, _, _ -> settingsShown += 1 }, graphHost = host, bankHistoryWiring = wiring,
                 bankAlertSectionSourceFactory = bankAlerts, sourceAlertSectionSourceFactory = sourceAlerts,
                 sourceHistoryWiring = sourceHistory,
                 comparisonAlertSectionSourceFactory = comparisonTestFactory(consumer))

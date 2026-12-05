@@ -1,0 +1,924 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/data/entitlements/AccountDeletionCoordinator.kt": [
+   [
+    83,
+    85,
+    [
+     " * `s10_6_design.record.r1.md`). The prepared release build binds no coordinator; only the journey build starts one."
+    ]
+   ],
+   [
+    55,
+    57,
+    [
+     " * The access owner's ACCOUNT_DELETION retirement (contract §4). Absent from the prepared release build: P3-i wires the",
+     " * real owner. When present, the reservation is confirmed before the Firebase phase."
+    ]
+   ],
+   [
+    28,
+    32,
+    [
+     "/** The source of [DeletionOrdering]. The prepared release build has none, so its new path never sends a DELETE. */"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/AuthenticatedApiService.kt": [
+   [
+    479,
+    480,
+    [
+     "        val response = transport.executeDeletion(snapshot, send) { service.deleteUser(it) }"
+    ]
+   ],
+   [
+    474,
+    475,
+    [
+     "    /** S10-6: that attempt's one DELETE /api/user/me. Only the status code is kept; bodies are closed here. */"
+    ]
+   ],
+   [
+    470,
+    470,
+    [
+     "    suspend fun deleteUser(owner: AuthSnapshot): AuthenticatedHttpResponse<Unit> =",
+     "        transport.executeMutation(owner) { service.deleteUser(it) }",
+     "            .preserve(AuthenticatedEndpoint.DELETE_USER)",
+     "            .asUnit()",
+     ""
+    ]
+   ],
+   [
+    190,
+    192,
+    [
+     "    @DELETE(\"api/user/me\")",
+     "    suspend fun deleteUser("
+    ]
+   ],
+   [
+    36,
+    42,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/AuthenticatedHttpResponse.kt": [
+   [
+    28,
+    28,
+    [
+     "    DELETE_USER,"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/repository/DeletionAdmissionRevisions.kt": [
+   [
+    20,
+    21,
+    [
+     "    fun published() { revision.update { it + 1 } }"
+    ]
+   ],
+   [
+    17,
+    19,
+    [
+     "internal class DeletionAdmissionRevisions @Inject constructor() {",
+     "    private val revision = MutableStateFlow(0L)",
+     "    val revisions: StateFlow<Long> = revision.asStateFlow()"
+    ]
+   ],
+   [
+    12,
+    15,
+    [
+     " * S7-c: moves after each publication to the shared deletion admission store, on the publishing thread with no suspension in",
+     " * between. A trigger to recheck, never a decision: whoever rechecks reads the store's fresh blocks. Memory only."
+    ]
+   ],
+   [
+    8,
+    10,
+    [
+     "import kotlinx.coroutines.flow.MutableStateFlow",
+     "import kotlinx.coroutines.flow.StateFlow",
+     "import kotlinx.coroutines.flow.asStateFlow",
+     "import kotlinx.coroutines.flow.update"
+    ]
+   ],
+   [
+    2,
+    6,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/di/EntitlementsModule.kt": [
+   [
+    167,
+    167,
+    [
+     "/**",
+     " * S10-6: the account-deletion coordinator is optional and absent in every build but the journey build, whose module supplies it",
+     " * on the fixture server and SDK. The prepared release build therefore starts no new deletion, writes no record and sends",
+     " * no DELETE on the new path; its Settings keep the existing path until the activation unit (contract r2 §6, §7).",
+     " */",
+     "@Module",
+     "@InstallIn(SingletonComponent::class)",
+     "internal abstract class AccountDeletionBindingModule {",
+     "    @dagger.BindsOptionalOf",
+     "    abstract fun accountDeletionCoordinator(): com.jay.fxi.data.entitlements.AccountDeletionCoordinator",
+     "}",
+     ""
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/BankHistoryEntry.kt": [
+   [
+    68,
+    69,
+    [
+     "    val deletionRevisions: StateFlow<Long>"
+    ]
+   ],
+   [
+    46,
+    47,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertHistorySession.kt": [
+   [
+    55,
+    56,
+    [
+     "    val deletionRevisions: StateFlow<Long>"
+    ]
+   ],
+   [
+    23,
+    24,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceHistoryEntry.kt": [
+   [
+    65,
+    66,
+    [
+     "    val deletionRevisions: StateFlow<Long>"
+    ]
+   ],
+   [
+    43,
+    44,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicRoute.kt": [
+   [
+    300,
+    306,
+    [
+     "                            { settingsOpen = false }"
+    ]
+   ],
+   [
+    78,
+    82,
+    [
+     "    settingsContent: @Composable (userInfo: UserInfo?, onSignOut: () -> Unit, onDismiss: () -> Unit) -> Unit = { u, s, d ->",
+     "        SettingsScreen(userInfo = u, onSignOut = s, onDismiss = d)"
+    ]
+   ],
+   [
+    50,
+    51,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/settings/SettingsScreen.kt": [
+   [
+    471,
+    471,
+    [
+     "            }",
+     "        }",
+     "",
+     "        // 삭제 중 오버레이",
+     "        if (isDeleting) {",
+     "            Box(",
+     "                modifier = Modifier",
+     "                    .matchParentSize()",
+     "                    .background(Background.copy(alpha = 0.85f))",
+     "                    .clickable(enabled = false) {},",
+     "                contentAlignment = Alignment.Center",
+     "            ) {",
+     "                Column(",
+     "                    horizontalAlignment = Alignment.CenterHorizontally,",
+     "                    verticalArrangement = Arrangement.spacedBy(12.dp)",
+     "                ) {",
+     "                    CircularProgressIndicator(color = Primary, strokeWidth = 3.dp)",
+     "                    Text(",
+     "                        text = when (deletionStep) {",
+     "                            DeletionStep.REAUTH -> \"재인증 중...\"",
+     "                            DeletionStep.SERVER_DELETE -> \"서버 데이터 삭제 중...\"",
+     "                            DeletionStep.REVENUECAT_LOGOUT -> \"구독 정리 중...\"",
+     "                            DeletionStep.FIREBASE_DELETE -> \"계정 삭제 중...\"",
+     "                            DeletionStep.LOCAL_CLEANUP -> \"로컬 데이터 정리 중...\"",
+     "                            null -> \"처리 중...\"",
+     "                        },",
+     "                        color = SecondaryText,",
+     "                        fontSize = 14.sp",
+     "                    )",
+     "                }"
+    ]
+   ],
+   [
+    468,
+    468,
+    [
+     "                    if (showRetry) {",
+     "                        TextButton(",
+     "                            onClick = onRetryFirebaseDelete,",
+     "                            modifier = Modifier.align(Alignment.CenterHorizontally)",
+     "                        ) {",
+     "                            Text(\"다시 시도\", color = Primary)",
+     "                        }",
+     "                    }"
+    ]
+   ],
+   [
+    452,
+    453,
+    [
+     "                                onClick = { if (!isDeleting) onDeleteAccount() }"
+    ]
+   ],
+   [
+    442,
+    443,
+    [
+     "                            onClick = { if (!isDeleting) onSignOut() }"
+    ]
+   ],
+   [
+    409,
+    409,
+    [
+     "    showRetry: Boolean,",
+     "    onRetryFirebaseDelete: () -> Unit,"
+    ]
+   ],
+   [
+    408,
+    408,
+    [
+     "    isDeleting: Boolean,",
+     "    deletionStep: DeletionStep?,"
+    ]
+   ],
+   [
+    288,
+    289,
+    [
+     "                    confirmDeletion(",
+     "                        deletion, activity, settingsViewModel::deleteAccount, settingsViewModel::startCoordinatedDeletion",
+     "                    )"
+    ]
+   ],
+   [
+    224,
+    225,
+    [
+     "                        onDismiss = { if (!isDeleting) onDismiss() }"
+    ]
+   ],
+   [
+    214,
+    214,
+    [
+     "                        showRetry = legacyRetryShown(deletion, serverDeletedButFirebaseFailed),",
+     "                        onRetryFirebaseDelete = { activity?.let { settingsViewModel.retryFirebaseDelete(it) } },"
+    ]
+   ],
+   [
+    213,
+    213,
+    [
+     "                        isDeleting = isDeleting,",
+     "                        deletionStep = deletionStep,"
+    ]
+   ],
+   [
+    209,
+    210,
+    [
+     "                            { if (!isDeleting) showLogoutConfirm = true }"
+    ]
+   ],
+   [
+    198,
+    199,
+    [
+     "                        onDismiss = { if (!isDeleting) onDismiss() },"
+    ]
+   ],
+   [
+    172,
+    173,
+    [
+     "        onDismissRequest = { if (!isDeleting) onDismiss() },"
+    ]
+   ],
+   [
+    166,
+    166,
+    [
+     "    val serverDeletedButFirebaseFailed by settingsViewModel.serverDeletedButFirebaseFailed.collectAsStateWithLifecycle()",
+     "",
+     "    val context = LocalContext.current",
+     "    val activity = context as? Activity"
+    ]
+   ],
+   [
+    165,
+    165,
+    [
+     "    val isDeleting by settingsViewModel.isDeleting.collectAsStateWithLifecycle()",
+     "    val deletionStep by settingsViewModel.deletionStep.collectAsStateWithLifecycle()"
+    ]
+   ],
+   [
+    161,
+    162,
+    [
+     "    deletion: SettingsDeletion = SettingsDeletion.Legacy,"
+    ]
+   ],
+   [
+    150,
+    152,
+    [
+     " * `showRatingOption = false, showNotificationRow = false` and a [SettingsDeletion.Coordinated]; the premium caller keeps the",
+     " * defaults."
+    ]
+   ],
+   [
+    141,
+    141,
+    [
+     "        SettingsDeletion.Legacy -> if (activity != null) deleteLegacy(activity)"
+    ]
+   ],
+   [
+    138,
+    138,
+    [
+     "    activity: Activity?,",
+     "    deleteLegacy: (Activity) -> Unit,"
+    ]
+   ],
+   [
+    133,
+    135,
+    [
+     " * S10-7: the second confirmation. The free settings never reach [SettingsViewModel.deleteAccount]; their owner is checked",
+     " * at this moment and passed on, so the attempt is for the account the settings were opened for."
+    ]
+   ],
+   [
+    132,
+    132,
+    [
+     "/** S10-7: whether the in-process path's Firebase retry may show. Never for the free settings. */",
+     "internal fun legacyRetryShown(deletion: SettingsDeletion, serverDeletedButFirebaseFailed: Boolean): Boolean =",
+     "    deletion == SettingsDeletion.Legacy && serverDeletedButFirebaseFailed",
+     ""
+    ]
+   ],
+   [
+    129,
+    129,
+    [
+     "    SettingsDeletion.Legacy -> true"
+    ]
+   ],
+   [
+    127,
+    128,
+    [
+     "/** S10-7: whether the profile shows the deletion row (and the divider above it). */"
+    ]
+   ],
+   [
+    116,
+    116,
+    [
+     "    /** The premium settings, unchanged: [SettingsViewModel.deleteAccount] and its Firebase retry. */",
+     "    data object Legacy : SettingsDeletion",
+     "",
+     "    /**",
+     "     * The free settings. Shown only where the coordinator is bound, with no in-process path and no Firebase retry. The second",
+     "     * confirmation reaches [SettingsViewModel.startCoordinatedDeletion] for [owner] only while [stillValid] holds; otherwise",
+     "     * [onInvalid] runs instead and nothing is started.",
+     "     */"
+    ]
+   ],
+   [
+    109,
+    115,
+    [
+     "/** S10-7: how one settings instance reaches account deletion. Fixed for that instance's lifetime. */"
+    ]
+   ],
+   [
+    2,
+    2,
+    [
+     "import android.app.Activity"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/settings/SettingsViewModel.kt": [
+   [
+    48,
+    48,
+    [
+     "",
+     "    /**",
+     "     * 계정 삭제 5단계 플로우 (CLAUDE.md 순서)",
+     "     * Activity는 재인증에 필요 → ViewModel에 보관하지 않고 파라미터로 전달",
+     "     */",
+     "    fun deleteAccount(activity: Activity) {",
+     "        val coordinator = deletionCoordinator.orElse(null)",
+     "        if (coordinator != null) {",
+     "            // The second confirmation binds owner, operation and hold before any suspension; the lock screen takes over.",
+     "            // The fence read starts no effect, so a repeated tap reaches the coordinator's join of the same attempt.",
+     "            if (!com.jay.fxi.admission.ReleaseAdmission.isOpen) return",
+     "            val owner = authTokenProvider.currentIdentityFence() ?: run {",
+     "                _errorMessage.value = \"로그인 상태가 아닙니다\"",
+     "                return",
+     "            }",
+     "            if (!coordinator.start(owner)) _errorMessage.value = \"계정 삭제를 시작할 수 없습니다. 잠시 후 다시 시도해주세요\"",
+     "            return",
+     "        }",
+     "        val deletionIntent = captureDeletionIntentOrNull() ?: return",
+     "        val user = auth.currentUser ?: run {",
+     "            _errorMessage.value = \"로그인 상태가 아닙니다\"",
+     "            return",
+     "        }",
+     "        if (deletionIntent.uid != user.uid || !isCurrent(deletionIntent)) {",
+     "            _errorMessage.value = \"로그인 계정이 변경되었습니다. 다시 시도해주세요\"",
+     "            return",
+     "        }",
+     "        val pendingOwner = pendingFirebaseDeletionOwner",
+     "        if (pendingOwner != null && pendingOwner != deletionIntent) {",
+     "            _errorMessage.value = \"이전 계정의 삭제 재시도가 남아 있습니다\"",
+     "            return",
+     "        }",
+     "",
+     "        val pushWriter = pushNotificationManager.capturePushWriter()",
+     "        viewModelScope.launch {",
+     "            apiService.requireCurrent(deletionIntent)",
+     "            _isDeleting.value = true",
+     "            _errorMessage.value = null",
+     "            if (pendingOwner == null) _serverDeletedButFirebaseFailed.value = false",
+     "",
+     "            try {",
+     "                // 1. 재인증",
+     "                _deletionStep.value = DeletionStep.REAUTH",
+     "                val providerId = user.providerData.firstOrNull { it.providerId != \"firebase\" }?.providerId",
+     "                apiService.requireCurrent(deletionIntent)",
+     "                try {",
+     "                    when (providerId) {",
+     "                        \"google.com\" -> reauthenticateWithGoogle(activity, user)",
+     "                        \"apple.com\" -> reauthenticateWithApple(activity, user)",
+     "                    }",
+     "                    apiService.requireCurrent(deletionIntent)",
+     "                } catch (cancelled: CancellationException) {",
+     "                    throw cancelled",
+     "                } catch (e: Exception) {",
+     "                    apiService.requireCurrent(deletionIntent)",
+     "                    Log.w(TAG, \"Reauthentication skipped or failed: ${e.message}\")",
+     "                    // 최근 로그인이면 재인증 불필요할 수 있음 — 계속 진행",
+     "                }",
+     "",
+     "                // 2. 서버 삭제 (실패 시 즉시 중단)",
+     "                _deletionStep.value = DeletionStep.SERVER_DELETE",
+     "                val serverDeleted = accountDeletionServerStage.execute(deletionIntent) { response ->",
+     "                    if (!response.isSuccessful) {",
+     "                        val code = response.code()",
+     "                        _errorMessage.value = when (code) {",
+     "                            401 -> \"인증이 만료되었습니다. 다시 시도해주세요\"",
+     "                            503 -> \"서버가 일시적으로 불안정합니다. 잠시 후 다시 시도해주세요\"",
+     "                            else -> \"서버 오류가 발생했습니다 ($code)\"",
+     "                        }",
+     "                        false",
+     "                    } else {",
+     "                        pendingFirebaseDeletionOwner = deletionIntent",
+     "                        _serverDeletedButFirebaseFailed.value = true",
+     "                        true",
+     "                    }",
+     "                }",
+     "                if (!serverDeleted) return@launch",
+     "",
+     "                // 3. RevenueCat 로그아웃 (best-effort)",
+     "                _deletionStep.value = DeletionStep.REVENUECAT_LOGOUT",
+     "                apiService.requireCurrent(deletionIntent)",
+     "                if (BuildConfig.REVENUECAT_API_KEY.isNotBlank()) {",
+     "                    // Not awaited, as before. Bound now to the gate permit and this deletion's owner: it logs RevenueCat out",
+     "                    // only while RC's actual user is that owner (S10-6 design record §RC 3).",
+     "                    val caller = com.jay.fxi.subscription.RevenueCatCaller.capture(deletionIntent) { isCurrent(deletionIntent) }",
+     "                    if (caller != null) viewModelScope.launch {",
+     "                        try {",
+     "                            if (!revenueCat.logOutIfOwner(deletionIntent.uid, caller)) Log.w(TAG, \"RevenueCat logout failed\")",
+     "                        } catch (cancelled: CancellationException) {",
+     "                            throw cancelled",
+     "                        } catch (e: Exception) {",
+     "                            Log.w(TAG, \"RevenueCat logout failed\", e)",
+     "                        }",
+     "                    }",
+     "                }",
+     "",
+     "                // 4. Firebase 계정 삭제",
+     "                _deletionStep.value = DeletionStep.FIREBASE_DELETE",
+     "                apiService.requireCurrent(deletionIntent)",
+     "                try {",
+     "                    user.delete().await()",
+     "                    requireOwnerUnlessSignedOut(deletionIntent)",
+     "                } catch (e: FirebaseAuthRecentLoginRequiredException) {",
+     "                    // 재인증 후 재시도",
+     "                    try {",
+     "                        apiService.requireCurrent(deletionIntent)",
+     "                        when (providerId) {",
+     "                            \"google.com\" -> reauthenticateWithGoogle(activity, user)",
+     "                            \"apple.com\" -> reauthenticateWithApple(activity, user)",
+     "                        }",
+     "                        apiService.requireCurrent(deletionIntent)",
+     "                        user.delete().await()",
+     "                        requireOwnerUnlessSignedOut(deletionIntent)",
+     "                    } catch (cancelled: CancellationException) {",
+     "                        throw cancelled",
+     "                    } catch (retryError: Exception) {",
+     "                        requireOwnerUnlessSignedOut(deletionIntent)",
+     "                        _serverDeletedButFirebaseFailed.value = true",
+     "                        _errorMessage.value = \"서버 데이터는 삭제되었으나 계정 삭제가 완료되지 않았습니다. 재인증 후 다시 시도해주세요.\"",
+     "                        return@launch",
+     "                    }",
+     "                } catch (cancelled: CancellationException) {",
+     "                    throw cancelled",
+     "                } catch (e: Exception) {",
+     "                    requireOwnerUnlessSignedOut(deletionIntent)",
+     "                    _serverDeletedButFirebaseFailed.value = true",
+     "                    _errorMessage.value = \"서버 데이터는 삭제되었으나 계정 삭제가 완료되지 않았습니다. 재인증 후 다시 시도해주세요.\"",
+     "                    return@launch",
+     "                }",
+     "",
+     "                // 5. 로컬 정리",
+     "                // 서버 디바이스 등록은 step 2(deleteUser)에서 이미 삭제됐다. 여기서 인증 DELETE를",
+     "                // 다시 보내면 늦은 A 정리가 B 등록을 지울 수 있으므로 로컬 상태만 먼저 비운다.",
+     "                _deletionStep.value = DeletionStep.LOCAL_CLEANUP",
+     "                requireOwnerUnlessSignedOut(deletionIntent)",
+     "                pendingFirebaseDeletionOwner = null",
+     "                _serverDeletedButFirebaseFailed.value = false",
+     "                pushNotificationManager.clearLocalRegistrationState(pushWriter, deletionIntent)",
+     "                cacheService.clearAllCache()",
+     "",
+     "            } catch (cancelled: CancellationException) {",
+     "                throw cancelled",
+     "            } catch (e: Exception) {",
+     "                if (!isCurrentOrSignedOut(deletionIntent)) return@launch",
+     "                Log.e(TAG, \"Account deletion failed\", e)",
+     "                _errorMessage.value = \"계정 삭제 중 오류가 발생했습니다\"",
+     "            } finally {",
+     "                _isDeleting.value = false",
+     "                _deletionStep.value = null",
+     "            }",
+     "        }",
+     "    }",
+     "",
+     "    /**",
+     "     * Firebase 삭제 재시도 (서버 삭제 성공 후 Firebase 실패 케이스)",
+     "     */",
+     "    fun retryFirebaseDelete(activity: Activity) {",
+     "        val deletionIntent = pendingFirebaseDeletionOwner ?: run {",
+     "            _errorMessage.value = \"재시도할 계정 삭제가 없습니다\"",
+     "            return",
+     "        }",
+     "        val user = auth.currentUser ?: run {",
+     "            _errorMessage.value = \"삭제를 시작한 계정으로 다시 로그인해주세요\"",
+     "            return",
+     "        }",
+     "        if (deletionIntent.uid != user.uid || !isCurrent(deletionIntent)) {",
+     "            _errorMessage.value = \"삭제를 시작한 동일 로그인 세션에서만 재시도할 수 있습니다\"",
+     "            return",
+     "        }",
+     "        val providerId = user.providerData.firstOrNull { it.providerId != \"firebase\" }?.providerId",
+     "",
+     "        val pushWriter = pushNotificationManager.capturePushWriter()",
+     "        viewModelScope.launch {",
+     "            apiService.requireCurrent(deletionIntent)",
+     "            _isDeleting.value = true",
+     "            _errorMessage.value = null",
+     "            try {",
+     "                apiService.requireCurrent(deletionIntent)",
+     "                when (providerId) {",
+     "                    \"google.com\" -> reauthenticateWithGoogle(activity, user)",
+     "                    \"apple.com\" -> reauthenticateWithApple(activity, user)",
+     "                }",
+     "                apiService.requireCurrent(deletionIntent)",
+     "                user.delete().await()",
+     "                requireOwnerUnlessSignedOut(deletionIntent)",
+     "                pendingFirebaseDeletionOwner = null",
+     "                _serverDeletedButFirebaseFailed.value = false",
+     "",
+     "                requireOwnerUnlessSignedOut(deletionIntent)",
+     "                pushNotificationManager.clearLocalRegistrationState(pushWriter, deletionIntent)",
+     "                cacheService.clearAllCache()",
+     "            } catch (cancelled: CancellationException) {",
+     "                throw cancelled",
+     "            } catch (e: Exception) {",
+     "                if (!isCurrentOrSignedOut(deletionIntent)) return@launch",
+     "                _errorMessage.value = \"계정 삭제가 완료되지 않았습니다. 다시 시도해주세요.\"",
+     "            } finally {",
+     "                _isDeleting.value = false",
+     "            }",
+     "        }",
+     "    }",
+     "",
+     "    private fun captureDeletionIntentOrNull(): AuthIdentityFence? = try {",
+     "        apiService.captureIdentityFence()",
+     "    } catch (_: IOException) {",
+     "        _errorMessage.value = \"로그인 상태가 아닙니다\"",
+     "        null",
+     "    }",
+     "",
+     "    private fun isCurrent(owner: AuthIdentityFence): Boolean = try {",
+     "        apiService.requireCurrent(owner)",
+     "        true",
+     "    } catch (_: CancellationException) {",
+     "        false",
+     "    }",
+     "",
+     "    private fun isCurrentOrSignedOut(owner: AuthIdentityFence): Boolean =",
+     "        auth.currentUser == null || isCurrent(owner)",
+     "",
+     "    private fun requireOwnerUnlessSignedOut(owner: AuthIdentityFence) {",
+     "        if (auth.currentUser != null) apiService.requireCurrent(owner)",
+     "    }",
+     "",
+     "    private suspend fun reauthenticateWithGoogle(",
+     "        activity: Activity,",
+     "        user: FirebaseUser",
+     "    ) {",
+     "        val serverClientId = activity.getString(R.string.default_web_client_id)",
+     "        if (serverClientId.isBlank()) {",
+     "            throw IllegalStateException(\"Google 로그인 설정이 필요합니다\")",
+     "        }",
+     "",
+     "        val googleIdOption = GetGoogleIdOption.Builder()",
+     "            .setFilterByAuthorizedAccounts(true)",
+     "            .setServerClientId(serverClientId)",
+     "            .setAutoSelectEnabled(true)",
+     "            .build()",
+     "",
+     "        val request = GetCredentialRequest.Builder()",
+     "            .addCredentialOption(googleIdOption)",
+     "            .build()",
+     "",
+     "        val credentialManager = CredentialManager.create(activity)",
+     "        val result = credentialManager.getCredential(activity, request)",
+     "        val credential = result.credential",
+     "",
+     "        if (credential is androidx.credentials.CustomCredential &&",
+     "            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL",
+     "        ) {",
+     "            val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)",
+     "            val firebaseCredential = GoogleAuthProvider.getCredential(",
+     "                googleIdTokenCredential.idToken,",
+     "                null",
+     "            )",
+     "            user.reauthenticate(firebaseCredential).await()",
+     "        }",
+     "    }",
+     "",
+     "    private suspend fun reauthenticateWithApple(",
+     "        activity: Activity,",
+     "        user: FirebaseUser",
+     "    ) {",
+     "        val provider = OAuthProvider.newBuilder(\"apple.com\")",
+     "        provider.scopes = listOf(\"email\", \"name\")",
+     "        provider.addCustomParameter(\"locale\", Locale.getDefault().language)",
+     "",
+     "        user.startActivityForReauthenticateWithProvider(activity, provider.build()).await()",
+     "    }",
+     "",
+     "    companion object {",
+     "        private const val TAG = \"Settings\"",
+     "    }"
+    ]
+   ],
+   [
+    41,
+    42,
+    [
+     "        if (!com.jay.fxi.admission.ReleaseAdmission.isOpen) return false"
+    ]
+   ],
+   [
+    36,
+    38,
+    [
+     "     * S10-7: the free settings' second confirmation, for the owner those settings were opened for. The only deletion entry the",
+     "     * free settings have: it never reaches the in-process path of [deleteAccount], with or without a coordinator. Returns",
+     "     * whether the coordinator took (or joined) the attempt; false means no effect."
+    ]
+   ],
+   [
+    32,
+    33,
+    [
+     "    /**",
+     "     * S10-7: whether the free settings may show account deletion at all. Only a build with the coordinator bound has a",
+     "     * deletion path free settings may reach; without it the row, its divider and the retry are not there.",
+     "     */"
+    ]
+   ],
+   [
+    27,
+    27,
+    [
+     "",
+     "    // 서버 삭제 성공 후 Firebase 삭제 실패 시 재시도용",
+     "    private val _serverDeletedButFirebaseFailed = MutableStateFlow(false)",
+     "    val serverDeletedButFirebaseFailed: StateFlow<Boolean> = _serverDeletedButFirebaseFailed.asStateFlow()",
+     "    private var pendingFirebaseDeletionOwner: AuthIdentityFence? = null"
+    ]
+   ],
+   [
+    25,
+    25,
+    [
+     "    private val accountDeletionServerStage = AccountDeletionServerStage(apiService, deletions, revisions::published)",
+     "",
+     "    private val _isDeleting = MutableStateFlow(false)",
+     "    val isDeleting: StateFlow<Boolean> = _isDeleting.asStateFlow()",
+     "",
+     "    private val _deletionStep = MutableStateFlow<DeletionStep?>(null)",
+     "    val deletionStep: StateFlow<DeletionStep?> = _deletionStep.asStateFlow()",
+     ""
+    ]
+   ],
+   [
+    21,
+    24,
+    [
+     "    private val auth: FirebaseAuth,",
+     "    private val apiService: AuthenticatedApiClient,",
+     "    private val cacheService: CacheService,",
+     "    private val pushNotificationManager: PushNotificationManager,",
+     "    /** S10-6: present only in the journey build. When present it is the only deletion path; there is no fallback to the one below. */",
+     "    private val deletionCoordinator: java.util.Optional<com.jay.fxi.data.entitlements.AccountDeletionCoordinator>,",
+     "    private val revenueCat: com.jay.fxi.subscription.RevenueCatIdentity,",
+     "    private val authTokenProvider: com.jay.fxi.data.auth.AuthTokenProvider,",
+     "    revisions: DeletionAdmissionRevisions,",
+     "    deletions: DeletionAdmissionStore"
+    ]
+   ],
+   [
+    19,
+    19,
+    [
+     "internal class AccountDeletionServerStage(",
+     "    private val captureSnapshot: suspend (AuthIdentityFence) -> AuthSnapshot,",
+     "    private val deleteUser: suspend (AuthSnapshot) -> AuthenticatedHttpResponse<Unit>,",
+     "    private val requireCurrent: (AuthIdentityFence) -> Unit,",
+     "    private val deletions: DeletionAdmissionStore,",
+     "    private val newOperationId: () -> String = { UUID.randomUUID().toString() },",
+     "    /** Non-suspending, non-throwing notification immediately after each admission publication. */",
+     "    private val onPublished: () -> Unit = {}",
+     ") {",
+     "    constructor(api: AuthenticatedApiClient, deletions: DeletionAdmissionStore, onPublished: () -> Unit = {}) : this(",
+     "        captureSnapshot = { owner -> api.captureSnapshot(owner) },",
+     "        deleteUser = api::deleteUser,",
+     "        requireCurrent = api::requireCurrent,",
+     "        deletions = deletions,",
+     "        onPublished = onPublished",
+     "    )",
+     "",
+     "    suspend fun <T> execute(",
+     "        owner: AuthIdentityFence,",
+     "        apply: (AuthenticatedHttpResponse<Unit>) -> T",
+     "    ): T {",
+     "        val snapshot = captureSnapshot(owner)",
+     "        val operation = newOperationId()",
+     "        deletions.begin(owner, operation)",
+     "        onPublished()",
+     "        val response = try {",
+     "            deleteUser(snapshot)",
+     "        } catch (changed: AuthIdentityChangedException) {",
+     "            if (changed.statusCode == 204) {",
+     "                deletions.serverDeleted(operation)",
+     "                onPublished()",
+     "            }",
+     "            throw changed",
+     "        }",
+     "        if (response.statusCode == 204) {",
+     "            deletions.serverDeleted(operation)",
+     "            onPublished()",
+     "        }",
+     "        requireCurrent(owner)",
+     "        return apply(response)",
+     "    }",
+     "}",
+     ""
+    ]
+   ],
+   [
+    15,
+    18,
+    [
+     " * Keeps account-delete response application in the same owner-bound call stack.",
+     " *",
+     " * S4 CUT-CC3: also publishes the deletion admission. Once the owner's snapshot is captured, the owner's UID is blocked",
+     " * before the request leaves; that operation's 204 advances it to SERVER_DELETED, including a 204 the transport refused",
+     " * because the session moved meanwhile. Every other outcome — another status, IO failure, timeout, cancellation — keeps the",
+     " * request standing. Nothing here releases it: no unsent request is proven at this point. The owner check and the",
+     " * application follow the publication, so a late answer records the server's deletion yet changes nothing on screen."
+    ]
+   ],
+   [
+    13,
+    13,
+    [
+     "import kotlinx.coroutines.launch",
+     "",
+     "enum class DeletionStep {",
+     "    REAUTH, SERVER_DELETE, REVENUECAT_LOGOUT, FIREBASE_DELETE, LOCAL_CLEANUP",
+     "}"
+    ]
+   ],
+   [
+    10,
+    10,
+    [
+     "import kotlinx.coroutines.CancellationException"
+    ]
+   ],
+   [
+    8,
+    9,
+    [
+     "import java.io.IOException",
+     "import java.util.Locale",
+     "import java.util.UUID"
+    ]
+   ],
+   [
+    5,
+    7,
+    [
+     "import com.jay.fxi.data.auth.AuthSnapshot",
+     "import com.jay.fxi.data.entitlements.DeletionAdmissionStore",
+     "import com.jay.fxi.data.local.CacheService",
+     "import com.jay.fxi.data.remote.AuthenticatedApiClient",
+     "import com.jay.fxi.data.remote.AuthenticatedHttpResponse",
+     "import com.jay.fxi.data.repository.DeletionAdmissionRevisions",
+     "import com.jay.fxi.service.PushNotificationManager",
+     "import com.jay.fxi.util.await"
+    ]
+   ],
+   [
+    3,
+    4,
+    [
+     "import androidx.lifecycle.viewModelScope",
+     "import com.google.android.libraries.identity.googleid.GetGoogleIdOption",
+     "import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential",
+     "import com.google.firebase.auth.FirebaseAuth",
+     "import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException",
+     "import com.google.firebase.auth.FirebaseUser",
+     "import com.google.firebase.auth.GoogleAuthProvider",
+     "import com.google.firebase.auth.OAuthProvider",
+     "import com.jay.fxi.BuildConfig",
+     "import com.jay.fxi.R",
+     "import com.jay.fxi.data.auth.AuthIdentityChangedException"
+    ]
+   ],
+   [
+    2,
+    2,
+    [
+     "import android.app.Activity",
+     "import android.util.Log",
+     "import androidx.credentials.CredentialManager",
+     "import androidx.credentials.GetCredentialRequest"
+    ]
+   ]
+  ]
+ },
+ "parent": "6d483c6922579cfd1e3cd94f6c8cc389f955a495",
+ "schema": 1
+}

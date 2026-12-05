@@ -3,13 +3,13 @@ package com.jay.fxi.e5djourney
 import android.content.Context
 import android.os.Bundle
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.jay.fxi.data.local.freeGraphWriters
+import com.jay.fxi.data.local.freeTabWriters
 import com.jay.fxi.data.local.userIntentWriters
 import okio.buffer
 import okio.sink
 import okio.source
 import com.jay.fxi.FXiApplication
-import com.jay.fxi.data.auth.AuthTokenProvider
-import com.jay.fxi.data.auth.AuthTransitionCoordinator
 import com.jay.fxi.data.auth.DeletionAuthPort
 import com.jay.fxi.data.auth.DeletionUiHost
 import com.jay.fxi.data.auth.RecoveryProvider
@@ -17,24 +17,19 @@ import com.jay.fxi.data.auth.RecoverySignIn
 import com.jay.fxi.data.auth.RestoredUser
 import com.jay.fxi.data.auth.SdkOutcome
 import com.jay.fxi.data.entitlements.AccountDeletionCoordinator
-import com.jay.fxi.data.entitlements.AuthenticatedDeletionServer
-import com.jay.fxi.data.entitlements.DeletionFinalizer
 import com.jay.fxi.data.entitlements.DeletionOrdering
 import com.jay.fxi.data.entitlements.DeletionRecord
-import com.jay.fxi.data.entitlements.DeletionRecordStore
 import com.jay.fxi.data.entitlements.DeletionRetirementPort
 import com.jay.fxi.data.entitlements.DeletionServerApi
 import com.jay.fxi.data.entitlements.DeletionServerOrdering
 import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.Obligation
 import com.jay.fxi.data.entitlements.ObligationState
-import com.jay.fxi.data.entitlements.OwnedAuthTransitions
 import com.jay.fxi.data.entitlements.TerminalObligations
 import com.jay.fxi.data.entitlements.purge.PurgeControlSnapshotRead
 import com.jay.fxi.data.entitlements.referencedRow
 import com.jay.fxi.data.entitlements.retirementObservation
-import com.jay.fxi.data.remote.AuthenticatedApiClient
-import com.jay.fxi.di.ServerEndpoints
+import com.jay.fxi.di.DeletionPortOverrides
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -51,9 +46,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * S10-6 ②-B (design record `s10_6_b2b_design.record.r1.md` §1–§3): the journey's account-deletion coordinator, on the app's
- * own writer, process gate, auth fence, owned auth transitions and authenticated transport. Only the server and the Firebase
- * SDK are fixtures, answered by the test APK's ledger, which survives the replacement of this PID.
+ * S10-6 ②-B (design record `s10_6_b2b_design.record.r1.md` §1–§3): the journey's fixture ports for the application's own
+ * account-deletion coordinator (`di/AccountDeletionModule.kt`), which keeps the app's writer, process gate, auth fence, owned
+ * auth transitions, authenticated transport and ordered route. Only the Firebase SDK and the ordering evidence are fixtures;
+ * the server is the real transport, logged, answered by the test APK's ledger, which survives the replacement of this PID.
  *
  * P3i-6c (design r2 §4): the record store, the retirement port and the terminal obligations are the application graph's own —
  * the one settlement owner the app binds. The journey only observes them, and can name one obligation as unfinished.
@@ -63,27 +59,15 @@ import org.json.JSONObject
 internal object E5dJourneyDeletionModule {
     @Provides
     @Singleton
-    fun provideAccountDeletionCoordinator(
+    fun provideDeletionPortOverrides(
         @ApplicationContext context: Context,
-        tokens: AuthTokenProvider,
-        api: AuthenticatedApiClient,
-        transitions: AuthTransitionCoordinator,
-        endpoints: ServerEndpoints,
-        identity: E5dJourneyIdentity,
-        store: DeletionRecordStore,
-        obligations: TerminalObligations,
-        retirement: DeletionRetirementPort
-    ): AccountDeletionCoordinator {
-        val app = context.applicationContext as FXiApplication
-        val gate = app.deletionGate
-        val owned = object : OwnedAuthTransitions {
-            override suspend fun <T> run(block: suspend () -> T): T = transitions.withOwnedTransition(block)
-        }
-        val auth = S106DeletionAuth(context, identity)
-        val finalizer = DeletionFinalizer(store, gate, S106ObservedObligations(context, obligations), owned, auth)
-        return AccountDeletionCoordinator(store, gate, tokens::currentIdentityFence, S106LoggedServer(AuthenticatedDeletionServer(api)), auth,
-            owned, S106Control.ordering(context), S106ObservedRetirement(retirement), finalizer,
-            endpoints.restBaseUrl.trimEnd('/') + "/api/user/me", CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        identity: E5dJourneyIdentity
+    ): DeletionPortOverrides = object : DeletionPortOverrides {
+        override val auth: DeletionAuthPort = S106DeletionAuth(context, identity)
+        override val ordering: DeletionServerOrdering = S106Control.ordering(context)
+        override fun server(real: DeletionServerApi): DeletionServerApi = S106LoggedServer(real)
+        override fun retirement(real: DeletionRetirementPort): DeletionRetirementPort = S106ObservedRetirement(real)
+        override fun obligations(real: TerminalObligations): TerminalObligations = S106ObservedObligations(context, real)
     }
 }
 
@@ -342,6 +326,10 @@ internal object S106Control {
 
     fun point(context: Context, key: String) {
         points.getOrPut(key) { AtomicInteger() }.incrementAndGet()
+        // The deletion's progress in this PID's record, in order with its http lines (the 404 journey reads it).
+        when (key) {
+            "s106-204", "s106-s-saved", "s106-sdk-remote-committed" -> E5dJourneyRecord.add("s106", key)
+        }
         val stored = prefs(context)
         if (stored.getString("armed", null) != key) return
         // The admission projection, not the writer: the observer never re-enters the store.
@@ -447,6 +435,22 @@ internal object S106Control {
             "auth-signout" -> kotlinx.coroutines.runBlocking {
                 S106DeletionAuth(context, entry.identity()).signOut(checkNotNull(extras.getString("uid")))
             }
+            // S10-9 P-7 (design r3): one account's own values in the four stores the account deletion purges per owner, each
+            // written by the app's own store through its writer lifetime under the current fence. `seriesOnly` writes the free
+            // series alone, and only when the access file's owner is the same account. Each write's file is read before and after.
+            "p7-write" -> return p7Write(context, extras, entry)
+            // S10-9 P-7: the four files as stored, without the rest of `inspect` (the upgrade reads them before its fresh answer).
+            "p7-files" -> return mapOf("pid" to android.os.Process.myPid(), "p7Files" to p7Files(context))
+            // S10-9 P-13 (design r3 scene 4): the previous build's apply() of the legacy token through the instance the app's push
+            // storage shares, and this process's death on the same thread right after it returns. The journey's identifier, this
+            // PID and the record's nonce are committed to the journey's own store first, so the death is told apart from others.
+            "p13-apply-die" -> {
+                check(stored.edit().putString("p13-died",
+                    "${checkNotNull(extras.getString("id"))}|${android.os.Process.myPid()}|${E5dJourneyRecord.nonce}").commit())
+                pushPrefs(context).edit().putString(com.jay.fxi.service.PUSH_PREFS_TOKEN, "p13-after-apply").apply()
+                android.os.Process.killProcess(android.os.Process.myPid())
+                error("S106 P-13: the process outlived its own kill")
+            }
             "inspect" -> Unit
             else -> error("Unknown S106 command $action")
         }
@@ -495,6 +499,74 @@ internal object S106Control {
                     ?.hidden?.sorted()?.joinToString(",")
             } }
         )
+    }
+
+    /** S10-9 P-7: the stores the account deletion purges per owner (`StoredPreferenceDeletionContractTest`'s four targets). */
+    private val P7_FILES = listOf("fxi_backupable_user_intent", "fxi_user_intent", "fxi_free_tab", "fxi_free_graph")
+
+    /**
+     * One store's file as stored: its SHA-256 and each name with its value, a string as itself and any other type tagged with
+     * its class. The bytes are read once. A file that does not parse fails the command; it is never read as an empty store.
+     */
+    private fun p7File(context: Context, name: String): Map<String, Any?> {
+        val file = context.applicationContext.preferencesDataStoreFile(name)
+        if (!file.exists()) return mapOf("present" to false)
+        val bytes = file.readBytes()
+        val stored = kotlinx.coroutines.runBlocking {
+            androidx.datastore.preferences.core.PreferencesSerializer.readFrom(okio.Buffer().write(bytes))
+        }
+        val values = stored.asMap().entries.associate { (key, value) ->
+            key.name to (value as? String ?: "${value.javaClass.simpleName}:$value")
+        }
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        return mapOf("present" to true, "sha256" to digest, "values" to values)
+    }
+
+    private fun p7Files(context: Context): Map<String, Any?> = P7_FILES.associateWith { p7File(context, it) }
+
+    /**
+     * S10-9 P-7: writes [extras]' `value` for its `uid`, which must be the current fence's account: a graph selection, a last
+     * source, a rate-row axis, a bank choice and a free tab (`tab`), then the free series. Every value goes through the store the
+     * app writes with and that store's writer lifetime; a write the lifetime refuses fails the command.
+     */
+    private fun p7Write(context: Context, extras: Bundle, entry: E5dJourneyEntryPoint): Map<String, Any?> {
+        val uid = checkNotNull(extras.getString("uid"))
+        val value = checkNotNull(extras.getString("value"))
+        val owner = checkNotNull(entry.tokens().currentIdentityFence()) { "S106 P-7: no fence" }
+        check(owner.uid == uid) { "S106 P-7: the fence is ${owner.uid}, not $uid" }
+        val stores = EntryAccessS106.preferences(context)
+        val steps = mutableListOf<Map<String, Any?>>()
+        fun step(target: String, file: String, write: suspend () -> Boolean) {
+            val before = p7File(context, file)
+            check(kotlinx.coroutines.runBlocking { write() }) { "S106 P-7: $uid's $target was not written" }
+            steps += mapOf("target" to target, "file" to file, "before" to before, "after" to p7File(context, file))
+        }
+        val usd = com.jay.fxi.domain.model.FreeTab.USD
+        if (extras.getBoolean("seriesOnly", false)) {
+            val accessOwner = kotlinx.coroutines.runBlocking { EntryAccessS106.accessEpochStore(context).load().ownerUid }
+            check(accessOwner == uid) { "S106 P-7: the access file's owner is $accessOwner, not $uid" }
+        } else {
+            step("graph", "fxi_backupable_user_intent") {
+                stores.graphSelections().writeGraphSelection(owner,
+                    com.jay.fxi.data.local.GraphSelectionKey(uid, com.jay.fxi.data.local.GraphSelectionAudience.FREE, usd.storageValue),
+                    com.jay.fxi.domain.model.GraphSeriesSelection(setOf(value), setOf(value))
+                ) == com.jay.fxi.data.local.GraphSelectionWriteResult.Committed
+            }
+            step("source", "fxi_user_intent") { userIntentWriters.write(owner) { stores.lastSource().remember(uid, value) } != null }
+            step("rate-row", "fxi_user_intent") {
+                userIntentWriters.write(owner) {
+                    stores.rateRowPreferenceStore().remember(uid, com.jay.fxi.domain.model.RateRowList.FX_BANKS,
+                        com.jay.fxi.domain.model.RateRowPreference(hidden = setOf(value)))
+                } != null
+            }
+            step("bank", "fxi_user_intent") { userIntentWriters.write(owner) { entry.lastSelectedBankStore().remember(uid, value) } != null }
+            val tab = com.jay.fxi.domain.model.FreeTab.valueOf(checkNotNull(extras.getString("tab")))
+            step("free-tab", "fxi_free_tab") { freeTabWriters.write(owner) { stores.freeTabs().remember(uid, tab) } != null }
+        }
+        step("free-series", "fxi_free_graph") {
+            freeGraphWriters.write(owner) { stores.freeSeries().remember(uid, usd, setOf(value)) } != null
+        }
+        return mapOf("pid" to android.os.Process.myPid(), "uid" to uid, "steps" to steps)
     }
 
     private fun identityNow(context: Context): String? =
@@ -596,7 +668,15 @@ private object EntryAccessS106 {
         fun accountDeletionCoordinator(): java.util.Optional<AccountDeletionCoordinator>
         fun accessEpochStore(): com.jay.fxi.data.entitlements.AccessEpochStore
         fun rateRowPreferenceStore(): com.jay.fxi.data.local.RateRowPreferenceStore
+        // S10-9 P-7: the other stores the account deletion purges per owner, as the app's graph holds them.
+        fun graphSelections(): com.jay.fxi.data.local.BackupableUserIntentStore
+        fun lastSource(): com.jay.fxi.data.local.DataStoreLastSelectedSourceStore
+        fun freeTabs(): com.jay.fxi.data.local.DataStoreFreeTabStore
+        fun freeSeries(): com.jay.fxi.data.local.DataStoreFreeVisibleSeriesStore
     }
+
+    fun preferences(context: Context): Access =
+        dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext, Access::class.java)
 
     fun rateRows(context: Context): com.jay.fxi.data.local.RateRowPreferenceStore =
         dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext, Access::class.java)
