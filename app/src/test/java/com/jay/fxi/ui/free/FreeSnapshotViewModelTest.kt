@@ -11,6 +11,8 @@ import com.jay.fxi.data.free.FreeSnapshotScheduler
 import com.jay.fxi.data.local.FreeTabStore
 import com.jay.fxi.data.local.FreeVisibleSeriesStore
 import com.jay.fxi.data.local.RateRowPreferenceStore
+import com.jay.fxi.data.remote.dto.GraphV2CatalogPeriod
+import com.jay.fxi.data.remote.dto.GraphV2CatalogTab
 import com.jay.fxi.domain.model.ExchangeRate
 import com.jay.fxi.domain.model.FreeGraph
 import com.jay.fxi.domain.model.FreeGraphPoint
@@ -736,12 +738,25 @@ class FreeSnapshotViewModelTest {
             assertTrue(vm.uiState.value.seriesToggles.isEmpty())
         }
     }
-    // --- S5-3 T25 (tether): the free snapshot keeps its as_of and server data ---------------------------------------
+    // --- S5-3 T25 (tether) and S4-4a T25 (banks, investing, DXY): the free snapshot keeps its as_of and server data ----
 
     @get:Rule val folder = TemporaryFolder()
 
     private val tetherPeriods = listOf(GraphPeriod.ONE_DAY, GraphPeriod.ONE_WEEK, GraphPeriod.THREE_MONTHS, GraphPeriod.ONE_YEAR)
-    private val tetherIds = listOf("upbit.usdt-krw", "hana.usd")
+
+    /** A free tab's synthetic period snapshots: each series' id, base value and axis group, in server order. */
+    private class PeriodTab(val free: FreeTab, val series: List<Triple<String, Double, String>>) {
+        val tab: String get() = checkNotNull(free.serverTab)
+        val ids: List<String> get() = series.map { it.first }
+    }
+    private val tetherTab = PeriodTab(FreeTab.TETHER, listOf(Triple("upbit.usdt-krw", 1380.0, "krw"), Triple("hana.usd", 1350.0, "krw")))
+    private val tetherIds = tetherTab.ids
+    /** S4-4a: the free FX tabs - investing and a bank per currency, and the dollar index on its own axis in USD. */
+    private val fxTabs = listOf(
+        PeriodTab(FreeTab.USD, listOf(Triple("investing.usd", 1350.0, "krw"), Triple("kb.usd", 1360.0, "krw"), Triple("dxy", 100.0, "index"))),
+        PeriodTab(FreeTab.JPY, listOf(Triple("investing.jpy", 900.0, "krw"), Triple("hana.jpy", 910.0, "krw"))),
+        PeriodTab(FreeTab.EUR, listOf(Triple("investing.eur", 1500.0, "krw"), Triple("hana.eur", 1510.0, "krw")))
+    )
 
     /**
      * Each period's as_of lies in the current publish slot (11:30 KST, `FreeSnapshotSchedulePolicy.basisOf`), a minute apart,
@@ -750,7 +765,13 @@ class FreeSnapshotViewModelTest {
     private fun tetherAsOf(period: GraphPeriod) = basis + tetherPeriods.indexOf(period).minutes
 
     /** A tether snapshot of [period] whose as_of and values differ by period: upbit and hana.usd, two readings each. */
-    private fun tetherSnapshot(period: GraphPeriod): FreeSnapshot {
+    private fun tetherSnapshot(period: GraphPeriod): FreeSnapshot = periodSnapshot(tetherTab, period)
+
+    /**
+     * A snapshot of [spec]'s tab for [period] whose as_of and values differ by period, two readings per series. A KRW reading
+     * carries a high and low; an index reading carries none, as the server sends it (its extrema exclude high and low).
+     */
+    private fun periodSnapshot(spec: PeriodTab, period: GraphPeriod): FreeSnapshot {
         val i = tetherPeriods.indexOf(period)
         val asOf = tetherAsOf(period)
         val step = when (period) {
@@ -758,16 +779,18 @@ class FreeSnapshotViewModelTest {
             GraphPeriod.ONE_WEEK -> 1.hours
             else -> 24.hours
         }
-        fun series(id: String, base: Double) = FreeGraphSeries(id, listOf(
+        fun series(id: String, base: Double, axis: String) = FreeGraphSeries(id, listOf(
             FreeGraphPoint(asOf - step, base + i, null, null),
-            FreeGraphPoint(asOf, base + i + 1, base + i + 1.5, base + i + 0.5)
-        ), axisGroup = "krw")
+            if (axis == "index") FreeGraphPoint(asOf, base + i + 1, null, null)
+            else FreeGraphPoint(asOf, base + i + 1, base + i + 1.5, base + i + 0.5)
+        ), axisGroup = axis)
         return FreeSnapshot(
-            tab = "tether", period = period, asOf = asOf, generatedAt = asOf + 1.minutes, refreshNotBefore = basis + 48.hours,
-            rate = FreeRate.Grouped("usdt-krw", emptyList(), emptyList(), null),
+            tab = spec.tab, period = period, asOf = asOf, generatedAt = asOf + 1.minutes, refreshNotBefore = basis + 48.hours,
+            rate = if (spec.free == FreeTab.TETHER) FreeRate.Grouped("usdt-krw", emptyList(), emptyList(), null)
+            else FreeRate.Flat("${spec.tab}-krw", emptyList()),
             graph = FreeGraph(
                 bucketSize = null,
-                series = listOf(series("upbit.usdt-krw", 1380.0), series("hana.usd", 1350.0)),
+                series = spec.series.map { (id, base, axis) -> series(id, base, axis) },
                 domainStartAt = asOf - step * 2,
                 domainEndAt = asOf,
                 liveDomainMode = if (period == GraphPeriod.ONE_DAY) "rolling" else "fixed_start"
@@ -778,6 +801,9 @@ class FreeSnapshotViewModelTest {
     private fun tetherReads() = FreeSnapshotReadState("u1", tetherPeriods.associate {
         FreeSnapshotKey("tether", it) to FreeSnapshotEntry(tetherSnapshot(it), FreeSnapshotFreshness.FRESH)
     })
+    private fun fxReads() = FreeSnapshotReadState("u1", fxTabs.flatMap { spec ->
+        tetherPeriods.map { FreeSnapshotKey(spec.tab, it) to FreeSnapshotEntry(periodSnapshot(spec, it), FreeSnapshotFreshness.FRESH) }
+    }.toMap())
 
     /** The KST label the screen shows for [at] (the existing format, e.g. "2026.09.06 11:30 KST"). */
     private fun label(at: Instant): String {
@@ -786,14 +812,18 @@ class FreeSnapshotViewModelTest {
     }
 
     /** The selected tether period shows its own snapshot: its key, as_of label, last reading and nothing else. */
-    private fun assertShowsTetherSnapshot(label: String, state: FreeSnapshotUiState, period: GraphPeriod, foreign: Set<Double>) {
-        val snapshot = tetherSnapshot(period)
-        assertEquals("$label: the key", FreeSnapshotKey("tether", period), state.dataKey)
+    private fun assertShowsTetherSnapshot(label: String, state: FreeSnapshotUiState, period: GraphPeriod, foreign: Set<Double>) =
+        assertShowsSnapshot(label, state, tetherTab, period, foreign)
+
+    /** The selected period of [spec]'s tab shows its own snapshot: its key, as_of label, last reading and nothing else. */
+    private fun assertShowsSnapshot(label: String, state: FreeSnapshotUiState, spec: PeriodTab, period: GraphPeriod, foreign: Set<Double>) {
+        val snapshot = periodSnapshot(spec, period)
+        assertEquals("$label: the key", FreeSnapshotKey(spec.tab, period), state.dataKey)
         assertEquals("$label: the as_of label", label(snapshot.asOf), state.asOfLabel)
         val graph = checkNotNull(state.graph)
         assertEquals("$label: graph period", period, graph.period)
-        assertEquals("$label: series order", tetherIds, graph.order)
-        assertEquals("$label: no extra series", tetherIds.toSet(), graph.bySeries.keys)
+        assertEquals("$label: series order", spec.ids, graph.order)
+        assertEquals("$label: no extra series", spec.ids.toSet(), graph.bySeries.keys)
         val domain = checkNotNull(graph.domain)
         assertEquals("$label: domain start", snapshot.graph.domainStartAt, domain.start)
         assertEquals("$label: domain end", snapshot.graph.domainEndAt, domain.end)
@@ -805,7 +835,7 @@ class FreeSnapshotViewModelTest {
         val bounds = checkNotNull(graph.dataBounds)
         assertEquals("$label: data start", stamps.minOrNull(), bounds.start)
         assertEquals("$label: data end", stamps.maxOrNull(), bounds.end)
-        for (id in tetherIds) {
+        for (id in spec.ids) {
             val raw = snapshot.graph.series.single { it.seriesId == id }.points
             val points = state.pointsOf(id)
             val prepared = graph.bySeries.getValue(id)
@@ -877,7 +907,89 @@ class FreeSnapshotViewModelTest {
      * graph request path is structural and is not measured here.)
      */
     @Test
-    fun u2_tetherSnapshotAsksNothingMoreAcrossTimeReturnsAndPeriods() = runTest {
+    fun u2_tetherSnapshotAsksNothingMoreAcrossTimeReturnsAndPeriods() = asksNothingMoreAcrossTimeReturnsAndPeriods(tetherTab)
+
+    /** U4 (S4-4a, T25 banks, investing and DXY): U2 over the free USD tab, the dollar index included. */
+    @Test
+    fun u4_usdSnapshotAsksNothingMoreAcrossTimeReturnsAndPeriods() = asksNothingMoreAcrossTimeReturnsAndPeriods(fxTabs[0])
+
+    /** U4 (S4-4a, T25 banks and investing): U2 over the free JPY tab. */
+    @Test
+    fun u4_jpySnapshotAsksNothingMoreAcrossTimeReturnsAndPeriods() = asksNothingMoreAcrossTimeReturnsAndPeriods(fxTabs[1])
+
+    /** U4 (S4-4a, T25 banks and investing): U2 over the free EUR tab. */
+    @Test
+    fun u4_eurSnapshotAsksNothingMoreAcrossTimeReturnsAndPeriods() = asksNothingMoreAcrossTimeReturnsAndPeriods(fxTabs[2])
+
+    /**
+     * U3 (S4-4a, T25 banks, investing and DXY): U1 over the free USD, JPY and EUR tabs. A real recorder adopts investing and KB by
+     * `fx:usd-krw`, the dollar index by `dxy:spot` and hana by `fx:jpy-krw` and `fx:eur-krw` (the positive control). Through each
+     * tab's 1d -> 1w -> 3m -> 1y -> 1d and a round trip across the three tabs, each shows its own server data and as_of with no
+     * observation, new bucket or tail. Like U1 it records isolation under synthetic inputs, not causal detection of a leak.
+     */
+    @Test
+    fun u3_fxSnapshotsKeepTheirServerDataAcrossObservationsPeriodsAndReturns() =
+        withViewModel(FakeTabStore("u1" to FreeTab.USD)) { vm, reads ->
+            reads.value = fxReads()
+            vm.bind("u1")
+            testScheduler.runCurrent()
+            val foreign = setOf(1999.0, 1888.0, 177.7, 1777.0, 1666.0)
+            assertShowsSnapshot("usd 1d first", vm.uiState.value, fxTabs[0], GraphPeriod.ONE_DAY, foreign)
+            val usdFirst = checkNotNull(vm.uiState.value.graph)
+
+            val producer = TetherGraphFixture(this, folder)
+            try {
+                producer.catalogDto = producer.catalogDto.copy(tabs = producer.catalogDto.tabs + listOf("jpy", "eur").map { ccy ->
+                    val ids = listOf("investing.$ccy", "hana.$ccy")
+                    GraphV2CatalogTab(ccy, ccy, emptyMap(), mapOf("1d" to GraphV2CatalogPeriod(ids, ids)))
+                })
+                producer.start()
+                producer.activate("usd")
+                val at = TetherGraphData.B + 30.seconds
+                producer.fx("investing", 1999.0, at)
+                producer.fx("kb", 1888.0, at)
+                producer.dxy(177.7, at)
+                producer.fx("hana", 1777.0, at, ccy = "jpy")
+                producer.fx("hana", 1666.0, at, ccy = "eur")
+                // The premise is each supplied observation itself in the recorder, not only its series' presence.
+                val supplied = mapOf(
+                    "investing.usd" to 1999.0, "kb.usd" to 1888.0, "dxy" to 177.7,
+                    "hana.jpy" to 1777.0, "hana.eur" to 1666.0
+                )
+                val adopted = producer.recorder.state.value.series.entries
+                    .groupBy({ it.key.seriesId }, { it.value.data.app.observations })
+                for ((id, rate) in supplied) {
+                    assertTrue("premise: $id adopted $rate at $at: ${adopted[id]}",
+                        adopted[id].orEmpty().flatten().any { it.observedAt == at && it.rate == rate })
+                }
+                testScheduler.runCurrent()
+
+                val firstDays = mutableMapOf<FreeTab, Any>()
+                for (spec in fxTabs) {
+                    vm.selectTab(spec.free); testScheduler.runCurrent()
+                    assertShowsSnapshot("${spec.tab} 1d", vm.uiState.value, spec, GraphPeriod.ONE_DAY, foreign)
+                    val firstDay = checkNotNull(vm.uiState.value.graph)
+                    firstDays[spec.free] = firstDay
+                    for (period in tetherPeriods.drop(1) + GraphPeriod.ONE_DAY) {
+                        vm.selectPeriod(period)
+                        testScheduler.runCurrent()
+                        assertShowsSnapshot("${spec.tab} $period", vm.uiState.value, spec, period, foreign)
+                    }
+                    assertEquals("${spec.tab}: the last 1d equals the first", firstDay, vm.uiState.value.graph)
+                }
+                assertEquals("usd: the 1d before the observations", usdFirst, firstDays[FreeTab.USD])
+                for (spec in fxTabs.reversed()) {
+                    vm.selectTab(spec.free); testScheduler.runCurrent()
+                    assertShowsSnapshot("${spec.tab} after the round trip", vm.uiState.value, spec, GraphPeriod.ONE_DAY, foreign)
+                    assertEquals("${spec.tab}: the same 1d after the round trip", firstDays[spec.free], vm.uiState.value.graph)
+                }
+            } finally {
+                producer.close()
+            }
+        }
+
+    /** U2's procedure over [spec]'s free tab (S5-3 tether; S4-4a USD, JPY, EUR). */
+    private fun asksNothingMoreAcrossTimeReturnsAndPeriods(spec: PeriodTab) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val calls = mutableListOf<FreeSnapshotKey>()
@@ -887,7 +999,7 @@ class FreeSnapshotViewModelTest {
             fetcher = object : FreeSnapshotFetching {
                 override suspend fun fetch(tab: String, period: GraphPeriod): FreeSnapshot {
                     calls += FreeSnapshotKey(tab, period)
-                    return if (tab == "tether") tetherSnapshot(period) else snapshot(FreeSnapshotKey(tab, period))
+                    return if (tab == spec.tab) periodSnapshot(spec, period) else snapshot(FreeSnapshotKey(tab, period))
                 }
             },
             uidStream = AuthUidStream { it("u1") },
@@ -899,34 +1011,34 @@ class FreeSnapshotViewModelTest {
             },
             installId = { "test-install" }
         )
-        val vm = FreeSnapshotViewModel(scheduler, FakeTabStore("u1" to FreeTab.TETHER), FakeSeriesStore(), FakeRowStore())
+        val vm = FreeSnapshotViewModel(scheduler, FakeTabStore("u1" to spec.free), FakeSeriesStore(), FakeRowStore())
         val coordinator = vm.activityCoordinator
         fun step(ms: Long = 1_000) { testScheduler.advanceTimeBy(ms); testScheduler.runCurrent() }
         try {
             scheduler.start()
             vm.bind("u1")
-            coordinator.update("u1", "tether", GraphPeriod.ONE_DAY, true, true)
+            coordinator.update("u1", spec.tab, GraphPeriod.ONE_DAY, true, true)
             testScheduler.runCurrent()
             step(60_000)
             assertEquals("premise: the four periods warmed up once each",
-                tetherPeriods.associate { FreeSnapshotKey("tether", it) to 1 },
+                tetherPeriods.associate { FreeSnapshotKey(spec.tab, it) to 1 },
                 calls.groupingBy { it }.eachCount())
             val baseline = calls.size
             val foreign = emptySet<Double>()
-            assertShowsTetherSnapshot("warm", vm.uiState.value, GraphPeriod.ONE_DAY, foreign)
+            assertShowsSnapshot("warm", vm.uiState.value, spec, GraphPeriod.ONE_DAY, foreign)
 
             step(25.minutes.inWholeMilliseconds)
             assertEquals("10-minute boundaries ask nothing", baseline, calls.size)
-            assertShowsTetherSnapshot("after 25 min", vm.uiState.value, GraphPeriod.ONE_DAY, foreign)
+            assertShowsSnapshot("after 25 min", vm.uiState.value, spec, GraphPeriod.ONE_DAY, foreign)
 
             fun assertAfterClockMove(label: String) {
                 val expectedNow = basis + 5.minutes + testScheduler.currentTime.milliseconds + wallOffset
-                scheduler.onActivated("tether", GraphPeriod.ONE_DAY)
+                scheduler.onActivated(spec.tab, GraphPeriod.ONE_DAY)
                 testScheduler.runCurrent()
                 assertEquals("$label: the scheduler observed the moved clock",
                     expectedNow, lastClockReading)
                 assertEquals("$label: no additional request", baseline, calls.size)
-                assertShowsTetherSnapshot(label, vm.uiState.value, GraphPeriod.ONE_DAY, foreign)
+                assertShowsSnapshot(label, vm.uiState.value, spec, GraphPeriod.ONE_DAY, foreign)
             }
 
             wallOffset += 5.minutes; step()
@@ -934,17 +1046,17 @@ class FreeSnapshotViewModelTest {
             wallOffset -= 8.minutes; step()
             assertAfterClockMove("after the clock moves backward")
 
-            coordinator.update("u1", "tether", GraphPeriod.ONE_DAY, true, false); step()
-            coordinator.update("u1", "tether", GraphPeriod.ONE_DAY, true, true); step()
-            coordinator.update("u1", "tether", GraphPeriod.ONE_DAY, false, true); step(70_000)
-            coordinator.update("u1", "tether", GraphPeriod.ONE_DAY, true, true); step()
+            coordinator.update("u1", spec.tab, GraphPeriod.ONE_DAY, true, false); step()
+            coordinator.update("u1", spec.tab, GraphPeriod.ONE_DAY, true, true); step()
+            coordinator.update("u1", spec.tab, GraphPeriod.ONE_DAY, false, true); step(70_000)
+            coordinator.update("u1", spec.tab, GraphPeriod.ONE_DAY, true, true); step()
             assertEquals("deactivation, background and return ask nothing", baseline, calls.size)
-            assertShowsTetherSnapshot("after the return", vm.uiState.value, GraphPeriod.ONE_DAY, foreign)
+            assertShowsSnapshot("after the return", vm.uiState.value, spec, GraphPeriod.ONE_DAY, foreign)
 
             for (period in tetherPeriods.drop(1) + GraphPeriod.ONE_DAY) {
                 vm.selectPeriod(period)
-                coordinator.update("u1", "tether", period, true, true); step()
-                assertShowsTetherSnapshot("$period", vm.uiState.value, period, foreign)
+                coordinator.update("u1", spec.tab, period, true, true); step()
+                assertShowsSnapshot("$period", vm.uiState.value, spec, period, foreign)
             }
             assertEquals("period switches ask nothing", baseline, calls.size)
             assertEquals(FreeSnapshotAvailability.FRESH, vm.uiState.value.availability)

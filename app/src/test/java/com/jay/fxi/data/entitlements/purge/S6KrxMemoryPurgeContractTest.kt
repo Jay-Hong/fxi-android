@@ -76,9 +76,18 @@ class S6KrxMemoryPurgeContractTest {
                     it != com.jay.fxi.domain.model.TopicQuoteKey("krx", "usd-krw-futures") })
                 val liveGeneral = s.liveRates.copy(quotes = s.liveRates.quotes.filterKeys {
                     it != com.jay.fxi.domain.model.TopicQuoteKey("krx", "usd-krw-futures") })
+                s.yes("premise: the KRX ACK put its canonical state in this session's scope",
+                    s.r.store.snapshot.stateFor(KRX).confirmed && field(s.session, "krxCanonicalScope") != null)
                 s.f.loss(if (column == "uid-change") "uid" else "premium")
                 s.yes("USER boundary really published", s.r.snapshot.lastUserEnd != null)
                 s.noKrx()
+                // P-15: the canonical side of the same end. The session holds no KRX canonical scope, and the
+                // canonical topic facts no longer confirm KRX or report its delivery as healthy, wanted or not.
+                s.eq("USER end leaves no KRX canonical scope", null, field(s.session, "krxCanonicalScope"))
+                val canonical = s.r.store.snapshot.stateFor(KRX)
+                s.yes("canonical topic facts no longer confirm KRX", !canonical.confirmed)
+                s.yes("canonical topic facts report no healthy KRX delivery",
+                    canonical.deliveryState != TopicDeliveryState.HEALTHY)
                 if (column == "user-end") {
                     // HEAD TGD forwards an end with the SAME delivered fence. TSC preserves
                     // GENERAL backing rates on withdrawal; only a moved grant resets all rates.

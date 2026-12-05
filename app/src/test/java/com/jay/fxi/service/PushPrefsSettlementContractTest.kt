@@ -609,8 +609,9 @@ class PushPrefsSettlementContractTest {
         "fcm_token" to mapOf(storage to 1),
         "should_register" to mapOf(storage to 1, manifest to 1),
         // Declared and removed: the legacy token has no production writer. S10-9 P-13: the deletion journey writes it once with
-        // apply(), as the previous build did, and dies right after.
-        "PUSH_PREFS_TOKEN" to mapOf(manager to 1, storage to 2, journey + "E5dJourneyDeletion.kt" to 1),
+        // apply(), as the previous build did, and dies right after. S10-9 L3 scene 14: it also commits it once, before a deletion
+        // whose PID dies right after the purge's own clear of that key is committed.
+        "PUSH_PREFS_TOKEN" to mapOf(manager to 1, storage to 2, journey + "E5dJourneyDeletion.kt" to 2),
         // Declared, read once, written by the setter and by the clearing.
         "PUSH_PREFS_INTENT" to mapOf(manager to 3, storage to 2),
         // Who may raise the flag or clear the file: a new caller changes what the purge has to be ordered against.

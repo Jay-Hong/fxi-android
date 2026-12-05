@@ -2,6 +2,7 @@ package com.jay.fxi.data.entitlements
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.entitlements.purge.*
 import com.jay.fxi.data.entitlements.purge.PurgeSettlementEngine.LineWork
@@ -144,9 +145,9 @@ internal class DeletionSettlementOwner(
             }
             // T1 is idempotent on exact before. Only the first transition writes the epochs.
             val owed = PurgeJournalCodec.encode(plan.obligation(record.ownerUid))
-            owner.transactRecord { prefs ->
+            val rotated = owner.transactRecord { prefs ->
                 val before = PurgeControlSnapshotReader().read(prefs).retirementObservation()
-                if (before?.canReserve(record.ownerUid, plan) != true) RecordTransactionDecision.Observe(Unit)
+                if (before?.canReserve(record.ownerUid, plan) != true) RecordTransactionDecision.Observe(false)
                 else {
                     val candidate = prefs.toMutablePreferences()
                     candidate[DataStoreAccessEpochStore.USER_EPOCH] = plan.after.user
@@ -156,9 +157,11 @@ internal class DeletionSettlementOwner(
                     }
                     val key = DataStoreAccessEpochStore.PURGE_JOURNAL
                     candidate[key] = prefs[key]?.let { "$it\n$owed" } ?: owed
-                    RecordTransactionDecision.Confirm(candidate.toPreferences(), Unit)
+                    RecordTransactionDecision.Confirm(candidate.toPreferences(), true)
                 }
-            }
+            }.value
+            // S10-9 L3 scene 3: this transaction wrote the rotation, and its attribution is not confirmed yet.
+            if (rotated) DeletionGate.process?.observe?.invoke("s106-rotation-saved")
             var confirmed: DeletionRecord? = null
             owner.underExclusion { read ->
                 val after = read?.retirementObservation() ?: return@underExclusion deferred
@@ -368,13 +371,21 @@ internal class DeletionSettlementOwner(
                     else ObligationState.PENDING
                 val cacheIds = PurgeManifest.TARGETS.filter { it.classification == PurgeClassification.CUTOVER_OWNED }
                     .map { it.id } + "file:news_cache"
-                val obligations = listOf(
-                    Obligation("user-purge", axisState(PurgeScope.USER)),
-                    Obligation("capability-purge", axisState(PurgeScope.CAPABILITY)),
-                    Obligation("push", if ("prefs:push_prefs" in pass.evidence) checkedState { registration(record) } else ObligationState.PENDING),
-                    Obligation("cache", if (pass.evidence.containsAll(cacheIds)) checkedState { cacheRemainder(record) } else ObligationState.PENDING),
-                    Obligation("rc", checkedState { retireOwner(record.ownerUid) })
-                )
+                // S10-9 L3 scenes 5–8: each death point sits outside checkedState and names the same pass's prior answer.
+                val userPurge = Obligation("user-purge", axisState(PurgeScope.USER))
+                val capabilityPurge = Obligation("capability-purge", axisState(PurgeScope.CAPABILITY))
+                val push = Obligation("push", if ("prefs:push_prefs" in pass.evidence) {
+                    DeletionGate.process?.observe?.invoke("s106-terminal-push")
+                    checkedState { registration(record) }
+                } else ObligationState.PENDING)
+                val cache = Obligation("cache", if (pass.evidence.containsAll(cacheIds)) {
+                    DeletionGate.process?.observe?.invoke("s106-terminal-cache push=${push.state}")
+                    checkedState { cacheRemainder(record) }
+                } else ObligationState.PENDING)
+                DeletionGate.process?.observe?.invoke("s106-terminal-rc cache=${cache.state}")
+                val rc = Obligation("rc", checkedState { retireOwner(record.ownerUid) })
+                DeletionGate.process?.observe?.invoke("s106-terminal-rc-returned rc=${rc.state}")
+                val obligations = listOf(userPurge, capabilityPurge, push, cache, rc)
                 val unchanged = owner.underExclusion { read ->
                     if (PurgeSettlementEngine.confirm(plan, read?.control?.original) == Confirmation.SAVED)
                         PurgeResult.Completed else deferred

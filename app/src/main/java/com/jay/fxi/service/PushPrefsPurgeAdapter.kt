@@ -67,6 +67,8 @@ internal class PushPrefsPurgeAdapter(
                 if (!store.edit().clear().commit()) {
                     return@withContext TargetOutcome.Failed("push prefs clear was not written")
                 }
+                // S10-9 L3 scene 14: the clear is written, and nothing has read it back yet.
+                com.jay.fxi.admission.DeletionGate.process?.observe?.invoke("s106-push-prefs-cleared ${request.cause} had=$had")
                 val left = store.all.keys
                 if (left.isNotEmpty()) {
                     return@withContext TargetOutcome.Failed("push prefs not verified empty: ${left.sorted()}")

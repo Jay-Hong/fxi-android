@@ -128,14 +128,7 @@ class P3i6bUpgradeJourneyTest {
     private fun awaitReady() = until("the process is ready") { runCatching { run.client.ack("access", nonce) }.isSuccess }
 
     /** A script run by the shell as the app's own user, in its data directory; its stdout and stderr, each read to its end. */
-    private fun asApp(script: String): Pair<String, String> {
-        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { "premise: the seed reads stderr (API 31+)" }
-        val (out, input, err) = run.instrumentation.uiAutomation.executeShellCommandRwe("run-as ${E5dJourneyControlClient.PACKAGE} sh")
-        ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write(script.toByteArray()) }
-        val stdout = ParcelFileDescriptor.AutoCloseInputStream(out).use { it.readBytes().decodeToString() }
-        val stderr = ParcelFileDescriptor.AutoCloseInputStream(err).use { it.readBytes().decodeToString() }
-        return stdout to stderr
-    }
+    private fun asApp(script: String): Pair<String, String> = run.asApp(script)
 
     private fun noProcess() = run.device.executeShellCommand("pidof ${E5dJourneyControlClient.PACKAGE}").isBlank()
 
@@ -744,34 +737,9 @@ class P3i6bUpgradeJourneyTest {
 
     // --- S10-9 P-13: the previous build's apply() and a death right after it -------------------------------------------------
 
-    /**
-     * Each path as the app's own user sees it, without following a link: `present <base64>` for a regular file, `other`
-     * for a link or anything else, `absent` only when looking the path itself up answers "No such file or directory"
-     * (ENOENT), and `unread` when it answers anything else, such as a parent that cannot be searched. Only `absent` and
-     * `present` are copies; [pushCopies] fails on the rest.
-     */
-    private fun readAsApp(paths: List<String>): List<String> {
-        val (out, errors) = asApp(paths.joinToString("\n", postfix = "\necho read\n") { path ->
-            "if [ -L $path ]; then echo other; elif [ -f $path ]; then printf 'present '; base64 -w 0 $path; echo; " +
-                "elif [ -e $path ]; then echo other; " +
-                "else case \"$(ls -d $path 2>&1)\" in *'No such file or directory') echo absent;; *) echo unread;; esac; fi"
-        })
-        assertEquals("reading $paths wrote nothing to stderr", "", errors)
-        val lines = out.split("\n")
-        assertEquals("$paths were read to the end: $out", listOf("read", ""), lines.drop(paths.size))
-        return lines.take(paths.size)
-    }
+    private fun readAsApp(paths: List<String>): List<String> = run.readAsApp(paths)
 
-    /** The push preferences' main file and recovery copy: each absent (null) or its bytes; anything else fails. */
-    private fun pushCopies(): Pair<ByteArray?, ByteArray?> {
-        fun copy(line: String): ByteArray? = when {
-            line == "absent" -> null
-            line.startsWith("present ") -> Base64.decode(line.removePrefix("present "), Base64.NO_WRAP)
-            else -> error("a push copy that is neither absent nor a regular file: $line")
-        }
-        val (main, bak) = readAsApp(listOf(PUSH_MAIN, "$PUSH_MAIN.bak"))
-        return copy(main) to copy(bak)
-    }
+    private fun pushCopies(): Pair<ByteArray?, ByteArray?> = run.pushCopies()
 
     /**
      * Premises for the two readers h judges by, before any app process: [prefsMap] takes only a whole map, and [readAsApp]
@@ -936,7 +904,7 @@ class P3i6bUpgradeJourneyTest {
         val PREFS_ENTRY = Regex("""<(string|boolean|int|long|float|set) name=""")
 
         /** S10-9 P-13: the push preferences file, its token's name and the value the dying PID applies (`E5dJourneyDeletion`). */
-        const val PUSH_MAIN = "shared_prefs/push_prefs.xml"
+        const val PUSH_MAIN = PUSH_PREFS_MAIN
         const val PUSH_TOKEN = "fcm_token"
         const val P13_VALUE = "p13-after-apply"
 
@@ -950,50 +918,6 @@ class P3i6bUpgradeJourneyTest {
         val NOT_A_MAP = listOf("<map>broken</map>", "<map unexpected=\"1\" />", "<map><!-- p13 --></map>",
             "<map><boolean name=\"a\" value=\"yes\" /></map>", "<map xmlns=\"urn:p13\" />", "<map xmlns=\"\" />",
             "<p:map xmlns:p=\"urn:p13\" />", "<?p13 probe?><map />")
-
-        /**
-         * A shared-preferences map as name → "type:value", or null for bytes that are not one whole map: strict UTF-8, no
-         * comment, CDATA, declaration or processing instruction but a leading XML declaration, a root `<map>` with no
-         * attributes (namespace processing off, so a namespace declaration counts as one, as in the app's reader), and inside
-         * it only whitespace and `<string name>` / `<boolean name value>` entries. Read with Android's pull parser, apart from
-         * the app's reader.
-         */
-        fun prefsMap(bytes: ByteArray): Map<String, String>? = try {
-            val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-            check("<!" !in text && text.indexOf("<?", 1) < 0 && (!text.startsWith("<?") || text.startsWith("<?xml ")))
-            val parser = Xml.newPullParser().apply {
-                setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
-                setInput(StringReader(text))
-            }
-            fun next(): Int {
-                var event = parser.next()
-                while (event == XmlPullParser.TEXT && parser.isWhitespace) event = parser.next()
-                return event
-            }
-            check(next() == XmlPullParser.START_TAG && parser.name == "map" && parser.attributeCount == 0)
-            val values = LinkedHashMap<String, String>()
-            while (next() == XmlPullParser.START_TAG) {
-                val key = checkNotNull(parser.getAttributeValue(null, "name"))
-                val value = when (parser.name) {
-                    "string" -> {
-                        check(parser.attributeCount == 1)
-                        "string:${parser.nextText()}"
-                    }
-                    "boolean" -> {
-                        check(parser.attributeCount == 2)
-                        val flag = checkNotNull(parser.getAttributeValue(null, "value"))
-                        check((flag == "true" || flag == "false") && parser.next() == XmlPullParser.END_TAG)
-                        "boolean:$flag"
-                    }
-                    else -> error("<${parser.name}>")
-                }
-                check(values.put(key, value) == null)
-            }
-            check(parser.eventType == XmlPullParser.END_TAG && parser.name == "map" && next() == XmlPullParser.END_DOCUMENT)
-            values
-        } catch (_: Exception) {
-            null
-        }
 
         /** Well inside the app's 15 s read timeout: a request held this long still has its client waiting. */
         const val ALIVE_MILLIS = 12_000L
@@ -1031,4 +955,90 @@ class P3i6bUpgradeJourneyTest {
         /** What nothing but a premium owner sends: [USE], the premium graph catalog and a socket subscription. */
         val NO_USE = USE + listOf(Regex("""http GET /api/v2/graph/catalog .*"""), Regex("""ws .*recv subscribe .*"""))
     }
+}
+
+/** S10-9 P-13: the push preferences file, as the app's own user reads it (shared with S10-9 L3 scene 14). */
+internal const val PUSH_PREFS_MAIN = "shared_prefs/push_prefs.xml"
+
+/** A script run as the app's own user, before or between its processes: (stdout, stderr). */
+internal fun E5dJourneyRun.asApp(script: String): Pair<String, String> {
+    check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { "premise: the seed reads stderr (API 31+)" }
+    val (out, input, err) = instrumentation.uiAutomation.executeShellCommandRwe("run-as ${E5dJourneyControlClient.PACKAGE} sh")
+    ParcelFileDescriptor.AutoCloseOutputStream(input).use { it.write(script.toByteArray()) }
+    val stdout = ParcelFileDescriptor.AutoCloseInputStream(out).use { it.readBytes().decodeToString() }
+    val stderr = ParcelFileDescriptor.AutoCloseInputStream(err).use { it.readBytes().decodeToString() }
+    return stdout to stderr
+}
+
+/**
+ * Each path as the app's own user sees it, without following a link: `present <base64>` for a regular file, `other`
+ * for a link or anything else, `absent` only when looking the path itself up answers "No such file or directory"
+ * (ENOENT), and `unread` when it answers anything else, such as a parent that cannot be searched. Only `absent` and
+ * `present` are copies; [pushCopies] fails on the rest.
+ */
+internal fun E5dJourneyRun.readAsApp(paths: List<String>): List<String> {
+    val (out, errors) = asApp(paths.joinToString("\n", postfix = "\necho read\n") { path ->
+        "if [ -L $path ]; then echo other; elif [ -f $path ]; then printf 'present '; base64 -w 0 $path; echo; " +
+            "elif [ -e $path ]; then echo other; " +
+            "else case \"$(ls -d $path 2>&1)\" in *'No such file or directory') echo absent;; *) echo unread;; esac; fi"
+    })
+    assertEquals("reading $paths wrote nothing to stderr", "", errors)
+    val lines = out.split("\n")
+    assertEquals("$paths were read to the end: $out", listOf("read", ""), lines.drop(paths.size))
+    return lines.take(paths.size)
+}
+
+/** The push preferences' main file and recovery copy: each absent (null) or its bytes; anything else fails. */
+internal fun E5dJourneyRun.pushCopies(): Pair<ByteArray?, ByteArray?> {
+    fun copy(line: String): ByteArray? = when {
+        line == "absent" -> null
+        line.startsWith("present ") -> Base64.decode(line.removePrefix("present "), Base64.NO_WRAP)
+        else -> error("a push copy that is neither absent nor a regular file: $line")
+    }
+    val (main, bak) = readAsApp(listOf(PUSH_PREFS_MAIN, "$PUSH_PREFS_MAIN.bak"))
+    return copy(main) to copy(bak)
+}
+
+/**
+ * A shared-preferences map as name → "type:value", or null for bytes that are not one whole map: strict UTF-8, no
+ * comment, CDATA, declaration or processing instruction but a leading XML declaration, a root `<map>` with no
+ * attributes (namespace processing off, so a namespace declaration counts as one, as in the app's reader), and inside
+ * it only whitespace and `<string name>` / `<boolean name value>` entries. Read with Android's pull parser, apart from
+ * the app's reader.
+ */
+internal fun prefsMap(bytes: ByteArray): Map<String, String>? = try {
+    val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+    check("<!" !in text && text.indexOf("<?", 1) < 0 && (!text.startsWith("<?") || text.startsWith("<?xml ")))
+    val parser = Xml.newPullParser().apply {
+        setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        setInput(StringReader(text))
+    }
+    fun next(): Int {
+        var event = parser.next()
+        while (event == XmlPullParser.TEXT && parser.isWhitespace) event = parser.next()
+        return event
+    }
+    check(next() == XmlPullParser.START_TAG && parser.name == "map" && parser.attributeCount == 0)
+    val values = LinkedHashMap<String, String>()
+    while (next() == XmlPullParser.START_TAG) {
+        val key = checkNotNull(parser.getAttributeValue(null, "name"))
+        val value = when (parser.name) {
+            "string" -> {
+                check(parser.attributeCount == 1)
+                "string:${parser.nextText()}"
+            }
+            "boolean" -> {
+                check(parser.attributeCount == 2)
+                val flag = checkNotNull(parser.getAttributeValue(null, "value"))
+                check((flag == "true" || flag == "false") && parser.next() == XmlPullParser.END_TAG)
+                "boolean:$flag"
+            }
+            else -> error("<${parser.name}>")
+        }
+        check(values.put(key, value) == null)
+    }
+    check(parser.eventType == XmlPullParser.END_TAG && parser.name == "map" && next() == XmlPullParser.END_DOCUMENT)
+    values
+} catch (_: Exception) {
+    null
 }

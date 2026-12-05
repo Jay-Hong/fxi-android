@@ -1,6 +1,8 @@
 package com.jay.fxi.data.entitlements
 
 import com.jay.fxi.data.auth.AccessOrderSequence
+import com.jay.fxi.data.auth.AuthCredentialRecoveryStream
+import com.jay.fxi.data.auth.AuthFenceStream
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.entitlements.control.*
 import com.jay.fxi.data.entitlements.purge.*
@@ -32,6 +34,10 @@ import org.junit.rules.TemporaryFolder
 internal class AccessRestartClosureRouteTest {
     @get:Rule val folder = TemporaryFolder()
     private val uid = "A"
+    /** Processes started in this test, in order. */
+    private var processes = 0
+    /** When set before a [Process] starts, its epochs are named apart from every other process's (see P-10). */
+    private var distinctEpochs = false
 
     private class Call(val freshPremium: Boolean, val identity: EntitlementsIdentity) {
         val reply = CompletableDeferred<EntitlementsOutcome>()
@@ -48,6 +54,13 @@ internal class AccessRestartClosureRouteTest {
     /** One process on [file]: its storage scope, its restart coordinator and its access coordinator. */
     private inner class Process(file: File, local: Local, previous: Previous) {
         val r = ControlStoreTestStorage(file)
+        private val number = ++processes
+        /** The access record over [r]'s file. With [distinctEpochs] its epoch names carry this process's number. */
+        val owner: DataStoreAccessEpochStore = if (!distinctEpochs) r.owner else {
+            var next = 0
+            DataStoreAccessEpochStore(r.data, EpochIdGenerator { "p$number-epoch-${next++}" })
+        }
+        val control: ControlRecordStore = if (owner === r.owner) r.control else ControlRecordStore(owner)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         /** Who is signed in. The source and the coordinator's live check both read it. */
         val live = AtomicReference<AuthIdentityFence?>(null)
@@ -58,8 +71,10 @@ internal class AccessRestartClosureRouteTest {
         /** What each of the two ports was asked and answered, in order. */
         val locals = CopyOnWriteArrayList<HoldRecoveryClosure.SameProcess?>()
         val previouses = CopyOnWriteArrayList<HoldRecoveryClosure.AfterRestart?>()
-        val trackingId: String get() = r.control.trackingLifetimeId.value
+        val trackingId: String get() = control.trackingLifetimeId.value
         var uses = 0
+        /** When set, the restart coordinator's purge waits for it, so a test can read the journal before it is purged. */
+        @Volatile var purgeGate: Deferred<Unit>? = null
 
         private val source = object : EntitlementsSource {
             override suspend fun currentIdentity() = live.get()?.let { EntitlementsIdentity(it.uid, it.authGeneration) }
@@ -70,8 +85,9 @@ internal class AccessRestartClosureRouteTest {
                 return EntitlementsResult.Answered(identity, call.reply.await())
             }
         }
-        private val runtime = AccessRestartCoordinator(r.owner, AccessPurgePort {
-            val result = PurgeSettlementRunner(r.owner).runOnce { _, _ -> PurgeResult.Completed }
+        private val runtime = AccessRestartCoordinator(owner, AccessPurgePort {
+            purgeGate?.await()
+            val result = PurgeSettlementRunner(owner).runOnce { _, _ -> PurgeResult.Completed }
             passes += result.toString().take(200)
             if ((result as? PurgeSettlementRunner.Result.Attempt)?.confirmation == PurgeSettlementEngine.Confirmation.SAVED) {
                 PurgeResult.Completed
@@ -79,7 +95,7 @@ internal class AccessRestartClosureRouteTest {
         }, { false }, BootReadingSource { BootReading("boot", 1000L) },
             { s, e, g -> local.answer(s, e, g).also { locals += it } }) { s, e -> previous.answer(s, e).also { previouses += it } }
         private val placeholder = UnimplementedScopePurger()
-        val access = PremiumAccessCoordinator(source, r.owner, placeholder, placeholder, scope,
+        val access = PremiumAccessCoordinator(source, owner, placeholder, placeholder, scope,
             { System.nanoTime() / 1_000_000 }, jitter = ProbeJitter.None, persistenceRetryDelayMillis = 50L,
             liveFence = { live.get() }, orders = AccessOrderSequence(), restart = runtime).also {
             it.onFreshApprovalRequiredForTest = { floor -> floors += floor }
@@ -88,12 +104,16 @@ internal class AccessRestartClosureRouteTest {
 
         suspend fun use() { if (access.topicGrant() != null) uses++ }
 
+        /** The production funnel for identity events, with no auth source attached: each test hands it the fences. */
+        fun binder(): AuthAccessBinder = AuthAccessBinder(access, scope, AuthFenceStream { }, AuthCredentialRecoveryStream { },
+            recoverAutomatically = false).also { it.start() }
+
         suspend fun evidence(): String {
             val raw = r.raw()
             return "uses=$uses grant=${access.topicGrant() != null} floors=$floors starts=$starts " +
                 "locals=${locals.map { it != null }} previouses=${previouses.map { it?.previousTrackingLifetimeId }} " +
                 "tracking=$trackingId intents=${raw[ControlStoreTestStorage.RECOVERY]} holds=${raw[ControlStoreTestStorage.HOLD]} " +
-                "seals=${raw[ControlStoreTestStorage.SEAL]} journal=${r.owner.load().pendingPurges} " +
+                "seals=${raw[ControlStoreTestStorage.SEAL]} journal=${owner.load().pendingPurges} " +
                 "passes=${passes.size}:${passes.takeLast(2)}"
         }
 
@@ -116,7 +136,7 @@ internal class AccessRestartClosureRouteTest {
         /** A first sign-in on a record nobody has used: one premium-forced request, answered, approves both axes. */
         suspend fun approveFirst() {
             r.seed()
-            r.owner.bindOwner(uid)
+            owner.bindOwner(uid)
             signIn(AuthIdentityFence(uid, 1))
             val first = next("the first approval")
             assertTrue("premise: the first approval is asked premium-forced. ${evidence()}", first.freshPremium)
@@ -260,6 +280,177 @@ internal class AccessRestartClosureRouteTest {
             p.staysClosed("B6_D1 control", 0, p.starts.size, 0)
             assertTrue("B6_D1 control: every answer was withheld. ${p.evidence()}", p.previouses.all { it == null })
             assertTrue("B6_D1 control: this process was not asked to answer for it. ${p.evidence()}", p.locals.isEmpty())
+        } finally { p.end() }
+    }
+
+    // P-10 and P-11 (`p3i6_design` :48 and §4④ :76): the restart's first observation goes through the production binder, whose
+    // first observation asks `permitsInitialIdentity` before it binds anyone. Each test reads the entry it ends in.
+    //
+    // The test storage names epochs `epoch-0`, `epoch-1`, ... from zero in every process, so a rotation in the second process
+    // would produce the very strings the first one did, and the restart compares epochs by value. P-10 therefore names each
+    // process's epochs apart ([distinctEpochs]), as real UUIDs are.
+
+    /** Each journal row's owner and the user namespace it retires. */
+    private suspend fun Process.journal() = owner.load().pendingPurges.map { it.ownerUid to it.userAccessEpoch }
+
+    /**
+     * The teardown keeps the ended owner: A's user namespace is journaled, and every row names A and only A's epochs. The
+     * ended process's own recovery rows for the same namespaces may join it, one per axis, while the purge waits.
+     */
+    private suspend fun Process.keepsTheEndedOwner(label: String, ended: AccessEpochRecord) {
+        val rows = owner.load().pendingPurges
+        assertTrue("$label the teardown journals A's user namespace. ${evidence()}",
+            rows.any { it.ownerUid == uid && it.userAccessEpoch == ended.userAccessEpoch })
+        assertTrue("$label every row is A's and names only A's epochs. ${evidence()}", rows.all {
+            it.ownerUid == uid && it.userAccessEpoch in setOf(ended.userAccessEpoch, null) &&
+                it.krxCapabilityEpoch in setOf(ended.krxCapabilityEpoch, null)
+        })
+    }
+
+    /**
+     * After the restart's settlement requires a fresh approval, [fence]'s own premium-forced request approves both axes.
+     *
+     * The binder asks the server as soon as its observation applies, which can be before the settlement's save. Such a
+     * request is answered here with success, as in `B6_D2`: it was started before the save and hands out nothing.
+     */
+    private suspend fun Process.approvedByOwnRequest(label: String, fence: AuthIdentityFence) {
+        until("$label a fresh approval is required after the settlement") { floors.isNotEmpty() }
+        val floor = floors.last()
+        repeat(starts.count { it.order < floor }) {
+            next("$label a request started before the save").reply.complete(EntitlementsOutcome.StableActive(true))
+        }
+        until("$label a request is started after the save") { starts.any { it.order > floor } }
+        use()
+        assertEquals("B6_FRESH blocked until the new start is answered. ${evidence()}", 0, uses)
+        assertNull("$label an answer to a start before the save hands out no grant. ${evidence()}", access.topicGrant())
+        val own = next("$label the coordinator's own request after the save")
+        assertTrue("$label the new start is premium-forced. ${evidence()}", own.freshPremium)
+        assertEquals("$label the new start is ${fence.uid}'s. ${evidence()}",
+            EntitlementsIdentity(fence.uid, fence.authGeneration), own.identity)
+        assertTrue("$label the new start is after the save. ${evidence()}", starts.last().order > floor)
+        own.reply.complete(EntitlementsOutcome.StableActive(true))
+        until("$label the new session is approved") { access.topicGrant() != null }
+        use()
+        assertEquals("B6_FRESH post-settlement success. ${evidence()}", 1, uses)
+        assertTrue("$label both axes are approved. ${evidence()}",
+            access.accessSnapshot.facts.userAllowed && access.accessSnapshot.facts.capabilityAllowed)
+        assertEquals("$label the access is ${fence.uid}'s. ${evidence()}", fence.uid, access.state.value.uid)
+    }
+
+    @Test fun P10_NO_UID_aSignedOutRestartRetiresTheEndedOwnerOnceAndIsLoginOnly() = scenario { file ->
+        distinctEpochs = true
+        endedProcess(file)
+        val p = Process(file, { _, _, _ -> null }, Previous(::closureOfEndedIssuer))
+        val gate = CompletableDeferred<Unit>()
+        p.purgeGate = gate
+        try {
+            val before = p.owner.load()
+            assertEquals("premise: the ended process left A as the owner. ${p.evidence()}", uid, before.ownerUid)
+            assertTrue("premise: nothing is journaled yet. ${p.evidence()}", before.pendingPurges.isEmpty())
+            p.binder().onFenceObserved(null)
+            p.until("P10 NO_UID the ended owner is retired") { p.owner.load().ownerUid == null }
+            val retired = p.owner.load()
+            assertNotEquals("P10 NO_UID A's user namespace is rotated away. ${p.evidence()}",
+                before.userAccessEpoch, retired.userAccessEpoch)
+            p.keepsTheEndedOwner("P10 NO_UID", before)
+            gate.complete(Unit)
+            p.until("P10 NO_UID the settlement purges the retired row") { p.journal().isEmpty() }
+            assertEquals("P10 NO_UID the settlement does not rotate again. ${p.evidence()}",
+                retired.userAccessEpoch, p.owner.load().userAccessEpoch)
+            assertNull("P10 NO_UID nobody is bound. ${p.evidence()}", p.owner.load().ownerUid)
+
+            // D23 Login only: nothing asked, nothing granted, both axes closed, KRX hidden.
+            delay(1_500)
+            p.use()
+            assertTrue("P10 NO_UID no request was started. ${p.evidence()}", p.starts.isEmpty())
+            assertNull("P10 NO_UID no request waits. ${p.evidence()}", p.calls.tryReceive().getOrNull())
+            assertNull("P10 NO_UID no grant is handed out. ${p.evidence()}", p.access.topicGrant())
+            assertEquals("P10 NO_UID nothing was used. ${p.evidence()}", 0, p.uses)
+            assertNull("P10 NO_UID the access is nobody's. ${p.evidence()}", p.access.state.value.uid)
+            assertEquals("P10 NO_UID no grant state. ${p.evidence()}", PremiumAccessState.NoGrant, p.access.state.value.state)
+            assertEquals("P10 NO_UID KRX is hidden. ${p.evidence()}", KrxCapabilityState.HIDDEN, p.access.krx.value)
+            assertFalse("P10 NO_UID the user axis is closed. ${p.evidence()}", p.access.accessSnapshot.facts.userAllowed)
+            assertFalse("P10 NO_UID the capability axis is closed. ${p.evidence()}", p.access.accessSnapshot.facts.capabilityAllowed)
+        } finally { gate.complete(Unit); p.end() }
+    }
+
+    @Test fun P10_UID_CHANGED_aRestartUnderAnotherUidTearsDownTheEndedOwnerOnceAndIsApprovedByItsOwnRequest() = scenario { file ->
+        distinctEpochs = true
+        val ended = endedProcess(file)
+        val p = Process(file, { _, _, _ -> null }, Previous(::closureOfEndedIssuer))
+        val gate = CompletableDeferred<Unit>()
+        p.purgeGate = gate
+        try {
+            val before = p.owner.load()
+            assertEquals("premise: the ended process left A as the owner. ${p.evidence()}", uid, before.ownerUid)
+            val b = AuthIdentityFence("B", 1)
+            p.live.set(b)
+            p.binder().onFenceObserved(b)
+            p.until("P10 UID_CHANGED B is bound") { p.owner.load().ownerUid == "B" }
+            val bound = p.owner.load()
+            assertNotEquals("P10 UID_CHANGED A's user namespace is rotated away. ${p.evidence()}",
+                before.userAccessEpoch, bound.userAccessEpoch)
+            p.keepsTheEndedOwner("P10 UID_CHANGED", before)
+            p.use()
+            assertNull("P10 UID_CHANGED no grant before the settlement. ${p.evidence()}", p.access.topicGrant())
+            gate.complete(Unit)
+            p.approvedByOwnRequest("P10 UID_CHANGED", b)
+            assertEquals("P10 UID_CHANGED the ended process's row was closed by its issuer. ${p.evidence()}",
+                listOf(ended), p.previouses.mapNotNull { it?.previousTrackingLifetimeId }.distinct())
+            assertTrue("P10 UID_CHANGED A's row is purged. ${p.evidence()}", p.journal().isEmpty())
+            assertEquals("P10 UID_CHANGED neither the settlement nor the approval rotates again. ${p.evidence()}",
+                bound.userAccessEpoch, p.owner.load().userAccessEpoch)
+            assertEquals("P10 UID_CHANGED B stays bound. ${p.evidence()}", "B", p.owner.load().ownerUid)
+        } finally { gate.complete(Unit); p.end() }
+    }
+
+    /**
+     * P-11's opaque journal: one row this build reads and one it cannot. A row of five fields with a cause this build does not
+     * know is the one the codec keeps as uninterpretable; a short row would read as an owed, widened one instead.
+     */
+    private val readableJournal = "old|u|c|USER,CAPABILITY"
+    private val opaqueJournal = "$readableJournal\nold|u2|c2|USER,CAPABILITY|FUTURE_CAUSE"
+
+    @Test fun P11_aRestartOverAnUninterpretableJournalStaysClosedAndLeavesItsBytes() = scenario { file ->
+        endedProcess(file)
+        ControlStoreTestStorage(file).let { s ->
+            try {
+                s.data.updateData { it.toMutablePreferences().apply { this[DataStoreAccessEpochStore.PURGE_JOURNAL] = opaqueJournal } }
+            } finally { s.close() }
+        }
+        val p = Process(file, { _, _, _ -> null }, Previous(::closureOfEndedIssuer))
+        try {
+            assertEquals("premise: the restart blocks on this journal as uninterpretable and on nothing else. ${p.evidence()}",
+                RestartStep.Blocked(setOf(PurgeControlSnapshotRead.ClosedReason.JOURNAL_UNINTERPRETABLE)),
+                ControlRestartModel.decide(RestartRead.Confirmed(PurgeControlSnapshotReader().read(p.r.raw())), RestartIdentity.SAME_UID))
+            assertFalse("premise: the restart refuses a first sign-in over this journal. ${p.evidence()}",
+                p.access.permitsInitialIdentity(uid))
+            val stored = p.r.raw().asMap()
+            val a = AuthIdentityFence(uid, 1)
+            p.live.set(a)
+            p.binder().onFenceObserved(a)
+            p.staysClosed("P11 Blocked", 0, 0, 0)
+            assertEquals("P11 nothing is written while the restart is refused. ${p.evidence()}", stored, p.r.raw().asMap())
+            assertNull("P11 the access is nobody's. ${p.evidence()}", p.access.state.value.uid)
+            assertFalse("P11 the user axis is closed. ${p.evidence()}", p.access.accessSnapshot.facts.userAllowed)
+            assertArrayEquals("P11 the journal bytes are left as they were. ${p.evidence()}",
+                opaqueJournal.toByteArray(), checkNotNull(p.r.raw()[DataStoreAccessEpochStore.PURGE_JOURNAL]).toByteArray())
+        } finally { p.end() }
+    }
+
+    @Test fun P11_control_theSameRestartWithoutTheOpaqueRowIsApprovedThroughTheBinder() = scenario { file ->
+        endedProcess(file)
+        ControlStoreTestStorage(file).let { s ->
+            try {
+                s.data.updateData { it.toMutablePreferences().apply { this[DataStoreAccessEpochStore.PURGE_JOURNAL] = readableJournal } }
+            } finally { s.close() }
+        }
+        val p = Process(file, { _, _, _ -> null }, Previous(::closureOfEndedIssuer))
+        try {
+            val a = AuthIdentityFence(uid, 1)
+            p.live.set(a)
+            p.binder().onFenceObserved(a)
+            p.approvedByOwnRequest("P11 control", a)
         } finally { p.end() }
     }
 }

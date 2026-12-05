@@ -428,8 +428,9 @@ internal class TetherGraphFixture(
         recorder.observe(TopicGraphInput.Observations(1L, topic, TopicGraphPath.WS, attribution, 1L, listOf(candidate)))
         run()
     }
-    /** A USD row of [source] by `fx:usd-krw`. */
-    fun fx(source: String, rate: Double, at: Instant) = observe("fx:usd-krw", TopicGraphCandidate.Quote(source, "usd-krw", rate, at, null))
+    /** A [ccy] row of [source] by `fx:<ccy>-krw` (USD unless given). */
+    fun fx(source: String, rate: Double, at: Instant, ccy: String = "usd") =
+        observe("fx:$ccy-krw", TopicGraphCandidate.Quote(source, "$ccy-krw", rate, at, null))
     /** The same row carried by the tether topic. */
     fun tetherRow(source: String, rate: Double, at: Instant) = observe("usdt:krw", TopicGraphCandidate.Quote(source, "usd-krw", rate, at, null))
     fun exchange(source: String, rate: Double, at: Instant, changed: Instant? = at) =

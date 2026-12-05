@@ -134,6 +134,27 @@ class TopicLastKnownStoreTest {
     }
 
     @Test
+    fun K04c_aKrxEntryReadBackFromTheDisk_isDropped_andTheRestSurvive() = runBlocking {
+        // R4-9 (plan 1337): KRX is never restored, even from a file that holds it — as the tether kind's entry, or beside the
+        // dollar kind's quotes.
+        roundTrip(A, sample)
+        val stored = disk().mapKeys { it.key.name }.mapValues { it.value.toString() }
+        val upbit = "\"source\":\"upbit\",\"asset\":\"usdt-krw\""
+        val tether = stored.entries.single { it.value.contains(upbit) }.key
+        val dollar = stored.entries.single { it.value.contains("1399.0") }.key
+        val krx = "{\"source\":\"krx\",\"asset\":\"usd-krw-futures\",\"rate\":1405.0,\"at\":\"$T0\"}"
+        checkNotNull(dataStore).edit {
+            it[stringPreferencesKey(tether)] = stored.getValue(tether).replace(upbit, "\"source\":\"krx\",\"asset\":\"usd-krw-futures\"")
+            it[stringPreferencesKey(dollar)] = stored.getValue(dollar).replaceFirst("[", "[$krx,")
+        }
+        assertEquals("fixture: two KRX entries on disk", 2, disk().values.count { it.toString().contains("\"source\":\"krx\"") })
+        val restored = open().restore(A)
+        assertTrue("a KRX quote came back", restored.quotes.keys.none { it.source == "krx" || it.asset == "usd-krw-futures" })
+        assertEquals("an untouched quote was lost", sample.quotes.filterKeys { it.asset != "usdt-krw" }, restored.quotes)
+        assertEquals(sample.dollarIndex, restored.dollarIndex)
+    }
+
+    @Test
     fun K05_aDamagedEntry_isDroppedOnRead_andTheRestSurvive() = runBlocking {
         roundTrip(A, sample)
         val keys = disk().keys.map { it.name }
@@ -222,5 +243,25 @@ class TopicLastKnownStoreTest {
         assertEquals("written before its clock reached the window's end", emptyMap<Preferences.Key<*>, Any>(), disk())
         now = THROTTLE
         withTimeout(5_000) { while (disk().isEmpty()) delay(20) }
+    }
+
+    @Test
+    fun K11_theStoreHiltBuilds_writesWithTheFiveSecondWindow() {
+        // R4-8a (plan 1337): [THROTTLE] is shortened only so the window can be watched; the store the app's graph builds uses the
+        // 5 s window. The whole declaration and the whole Hilt constructor are pinned, not a token inside them.
+        val source = File("src/main/java/com/jay/fxi/data/local/TopicLastKnownStore.kt").readText()
+        assertEquals("the window's declaration", 1, source.lines().count { it == "private const val WRITE_THROTTLE_MILLIS = 5_000L" })
+        val opening = "    @Inject constructor(@ApplicationContext context: Context) : this(\n"
+        assertEquals("one Hilt constructor", 1, source.split(opening).size - 1)
+        val arguments = source.substringAfter(opening).substringBefore("\n    )\n").lines().map { it.trim() }
+        assertEquals(
+            "the Hilt constructor hands the window to the store",
+            listOf(
+                "context.topicLastKnownDataStore,", "TopicLastKnownClock { SystemClock.elapsedRealtime() },", "WRITE_THROTTLE_MILLIS,",
+                "CoroutineScope(SupervisorJob() + Dispatchers.IO)"
+            ),
+            arguments
+        )
+        assertEquals("the window has no other use", 2, Regex("""\bWRITE_THROTTLE_MILLIS\b""").findAll(source).count())
     }
 }

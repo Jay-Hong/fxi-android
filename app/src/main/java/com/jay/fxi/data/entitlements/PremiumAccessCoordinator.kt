@@ -116,6 +116,13 @@ class PremiumAccessCoordinator internal constructor(
 
     /** Told under the lock, before any check, the start order and intent of each answer [apply] takes, and whether it is active. */
     @Volatile internal var onAnswerForTest: ((order: Long, intent: RefreshIntent, active: Boolean) -> Unit)? = null
+
+    /**
+     * Awaited with each answered query's start order, the fence it started under, its identity and classified outcome, after
+     * its HTTP permit is returned and before [apply] takes the lock. Null outside a journey build's deletion run (S10-9 L3 §2).
+     */
+    @Volatile internal var beforeAnswerAppliedForTest:
+        (suspend (order: Long, fence: AccessFence, identity: EntitlementsIdentity, outcome: EntitlementsOutcome) -> Unit)? = null
     private val rememberedCauses = mutableMapOf<LossTarget, PurgeCause>()
     internal val restoresControl get() = restart != null
     internal suspend fun awaitRestartRetry() {
@@ -1727,8 +1734,10 @@ class PremiumAccessCoordinator internal constructor(
         }
 
         when (result) {
-            is EntitlementsResult.Answered ->
+            is EntitlementsResult.Answered -> {
+                beforeAnswerAppliedForTest?.invoke(started.order, started.fence, result.identity, result.outcome)
                 apply(intent, result.outcome, result.identity, started, requireProbeCurrent)
+            }
             // No credential was obtained, so there is no identity to match. The outcome is always
             // indeterminate, which can neither grant nor tear down, so applying it is safe.
             is EntitlementsResult.Unauthenticated ->

@@ -32,6 +32,9 @@ class S106DeletionRecoveryJourneyTest {
     private lateinit var nonce: String
     private var armed: JSONObject? = null
 
+    /** S10-9 L3 §5: a record sequence before the dying PID's confirming tap (`markLock`); its lock begins after it. */
+    private var lockMark = 0
+
     private fun s105(action: String, args: Intent.() -> Unit = {}): JSONObject =
         run.client.ack("s105", nonce) { putExtra("action", action); args() }
 
@@ -163,9 +166,12 @@ class S106DeletionRecoveryJourneyTest {
 
     /**
      * The death at [point], tied to the PID that was armed (or, when [diesInNextPid], to a later one), to the ledger's stored
-     * report, and to a new PID and nonce once the same installation is started again.
+     * report, and to a new PID and nonce once the same installation is started again. [beforeLaunch] runs with no app process;
+     * [beforeActivity] runs in the new PID before its activity is launched, so before `RootScreen` starts the deletion's resume.
      */
-    private fun relaunchAfterDeath(point: String, diesInNextPid: Boolean = false): JSONObject {
+    private fun relaunchAfterDeath(
+        point: String, diesInNextPid: Boolean = false, beforeActivity: () -> Unit = {}, beforeLaunch: () -> Unit = {}
+    ): JSONObject {
         val death = checkNotNull(server.deaths.poll(120, TimeUnit.SECONDS)) {
             "no death reported at $point — last: ${runCatching { inspect().toString() }.getOrDefault("?")}; " +
                 "deletes=${server.deleteRequests()} sdk=${server.sdkAttempts()}; screen: ${run.describeScreen()}"
@@ -183,10 +189,14 @@ class S106DeletionRecoveryJourneyTest {
         // Both parsed from the one POST body the ledger stored before its ACK.
         assertEquals("the ledger stored the report it acknowledged", death.toString(), server.deathReports().single().toString())
         until("the dead PID is gone") {
-            run.device.executeShellCommand("pidof ${E5dJourneyControlClient.PACKAGE}").trim() != death.getInt("pid").toString()
+            // `pidof` may answer more than one PID; the dead one must be among none of them.
+            run.device.executeShellCommand("pidof ${E5dJourneyControlClient.PACKAGE}").trim().split(Regex("\\s+"))
+                .none { it.toIntOrNull() == death.getInt("pid") }
         }
+        beforeLaunch()
         // The new process first (a launch sent while the dead task is still being removed can be dropped), then its screen.
         adopt()
+        beforeActivity()
         run.launch()
         assertNotEquals("a new nonce", death.getString("nonce"), nonce)
         assertNotEquals("a new PID", death.getInt("pid"), inspect().getInt("pid"))
@@ -513,8 +523,11 @@ class S106DeletionRecoveryJourneyTest {
         val token = registerA()
         server.nextDelete = mode
         if (point != null) arm(point)
-        startFromSettings(withPremium = false)
+        startFromSettings(withPremium = false, beforeConfirmation = ::markLock)
         val death = if (point != null) relaunchAfterDeath(point) else null
+        // S10-9 L3 scenes 9–10 (design §5): nothing general from the lock's start to the death.
+        if (death != null)
+            assertEquals("the dying PID sent nothing general while locked", emptyList<String>(), generalTrafficAfterLock(death))
         if (mode == S10DeletionFixture.DeleteMode.HOLD_THEN_503) server.deleteRelease.release()
         if (death == null) {
             lockShown()
@@ -525,6 +538,8 @@ class S106DeletionRecoveryJourneyTest {
         assertEquals(setOf("A", "B"), server.accountRows())
         assertEquals("A's device kept", token, server.deviceOf("A"))
         val q = if (death != null) restoredUncertainQ(death, deletesBefore = 1) else inspect()
+        // Design §5: and nothing general from the new PID's start to the user's retry.
+        if (death != null) assertEquals("nothing general sent while locked", emptyList<String>(), generalTrafficSinceStart())
         run.tapText("삭제 다시 시도")
         untilPhase("FIREBASE_DELETED")
         assertEquals("the retry is the first deletion", listOf(1 to 0), server.accountDeletes().map { it.second to it.third })
@@ -648,10 +663,13 @@ class S106DeletionRecoveryJourneyTest {
 
     @Test fun aDeathAfterA204RestoresQAndTheRetryReachesServerDeletedThroughAZeroRowDelete() {
         arm("s106-204")
-        startFromSettings()
+        startFromSettings(beforeConfirmation = ::markLock)
         val death = relaunchAfterDeath("s106-204")
+        // S10-9 L3 scene 11 (design §5): nothing general from the lock's start to the death, nor in the new PID before the retry.
+        assertEquals("the dying PID sent nothing general while locked", emptyList<String>(), generalTrafficAfterLock(death))
         assertEquals("the commit removed A", setOf("B"), server.accountRows())
         restoredUncertainQ(death, deletesBefore = 1)
+        assertEquals("nothing general sent while locked", emptyList<String>(), generalTrafficSinceStart())
         retryIsAZeroRowDeleteToServerDeleted(death)
         assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
     }
@@ -674,9 +692,14 @@ class S106DeletionRecoveryJourneyTest {
     // --- ⑥ retirement ------------------------------------------------------------------------------------------------
 
     @Test fun aDeathBeforeTheReservationResumesTheSameOperationAndReservesOnce() {
+        // S10-9 L3 scene 1 (design §2): A's answer held before apply is released here, at S, in the PID that dies.
+        val held = heldLoss()
         arm("s106-s-saved")
-        startFromSettings()
+        startFromAdmittedSettings()
         val death = relaunchAfterDeath("s106-s-saved")
+        assertLossDelivered(held, death)
+        assertEquals("the dying PID sent nothing general while locked", emptyList<String>(), generalTrafficAfterLock(death))
+        assertEquals("no reservation returned before the death", 0, points(death).optInt("s106-reserve-returned"))
         assertEquals("no reservation at the death", JSONObject.NULL, death.opt("retirement") ?: JSONObject.NULL)
         // P3i-6c (Sol 6c r1 ⑥): the access file the reservation will read is A's at the death.
         assertEquals("u1", access(death).getString("owner"))
@@ -695,22 +718,31 @@ class S106DeletionRecoveryJourneyTest {
         assertEquals("the reservation starts from A's epochs at the death", live(death), epochs(record).take(2))
         assertEquals("the access file rotated to the reserved epochs", epochs(record).drop(2), live(restored))
         assertEquals("still A's access file", "u1", access(restored).getString("owner"))
+        assertEquals("one reservation returned in the new PID", 1, points(restored).optInt("s106-reserve-returned"))
+        assertPrecursorNotAdopted(held, restored)
         untilShown("계정 삭제 마무리")
         SystemClock.sleep(2_000)
         assertTrue("no SDK call before the finishing CTA", server.sdkAttempts().isEmpty())
+        assertEquals("nothing general sent while locked", emptyList<String>(), generalTrafficSinceStart())
         run.tapText("계정 삭제 마무리")
         untilPhase("FIREBASE_DELETED")
         val after = inspect()
         assertEquals("still one reservation", 1, points(after).optInt("s106-s-saved"))
+        assertEquals("still one returned", 1, points(after).optInt("s106-reserve-returned"))
         assertEquals(epochs(record), epochs(checkNotNull(obj(after, "record")).getJSONObject("retirement")))
         assertEquals(epochs(record), epochs(checkNotNull(obj(after, "resumeInput")).getJSONObject("retirement")))
         assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
     }
 
     @Test fun aDeathAfterTheReservationResumesTheExistingOneWithoutReservingAgain() {
+        // S10-9 L3 scene 2 (design §2): A's answer held before apply is released here, after the reservation, in the dying PID.
+        val held = heldLoss()
         arm("s106-reserved")
-        startFromSettings()
+        startFromAdmittedSettings()
         val death = relaunchAfterDeath("s106-reserved")
+        assertLossDelivered(held, death)
+        assertEquals("the dying PID sent nothing general while locked", emptyList<String>(), generalTrafficAfterLock(death))
+        assertEquals("the dying PID's one reservation returned", 1, points(death).optInt("s106-reserve-returned"))
         val reserved = epochs(death.getJSONObject("retirement"))
         // P3i-6c (Sol 6c r1 ⑥): the reservation was made from A's epochs in the access file, not yet rotated at the death.
         assertEquals("u1", access(death).getString("owner"))
@@ -728,13 +760,17 @@ class S106DeletionRecoveryJourneyTest {
         assertEquals("the resume was handed the same four",
             reserved, epochs(checkNotNull(obj(restored, "resumeInput")).getJSONObject("retirement")))
         assertEquals("the access file rotated to the reserved epochs", reserved.drop(2), live(restored))
+        assertEquals("no reservation returned in the new PID", 0, points(restored).optInt("s106-reserve-returned"))
+        assertPrecursorNotAdopted(held, restored)
         untilShown("계정 삭제 마무리")
         SystemClock.sleep(2_000)
         assertTrue("no SDK call before the finishing CTA", server.sdkAttempts().isEmpty())
+        assertEquals("nothing general sent while locked", emptyList<String>(), generalTrafficSinceStart())
         run.tapText("계정 삭제 마무리")
         untilPhase("FIREBASE_DELETED")
         val after = inspect()
         assertEquals("the existing reservation, not a new one", 0, points(after).optInt("s106-s-saved"))
+        assertEquals("none returned either", 0, points(after).optInt("s106-reserve-returned"))
         assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
     }
 
@@ -788,8 +824,10 @@ class S106DeletionRecoveryJourneyTest {
     @Test fun aDeathAfterAnSdkFailureIsSavedKeepsFAndResumesWithTheSameOwner() {
         s106("answer") { putExtra("sdk", "NETWORK") }
         arm("s106-sdk-failure-saved")
-        startFromSettings()
+        startFromSettings(beforeConfirmation = ::markLock)
         val death = relaunchAfterDeath("s106-sdk-failure-saved")
+        // S10-9 L3 scene 12 (design §5): nothing general from the lock's start to the death.
+        assertEquals("the dying PID sent nothing general while locked", emptyList<String>(), generalTrafficAfterLock(death))
         lockShown()
         until("restored F") { inspect().optString("phase") == "FIREBASE_DELETE_IN_FLIGHT" }
         assertEquals(death.getString("op"), inspect().getString("op"))
@@ -798,6 +836,8 @@ class S106DeletionRecoveryJourneyTest {
         assertEquals("no DELETE resent", 1, server.deleteRequests())
         assertEquals(listOf("u1:NETWORK"), server.sdkAttempts())
         s106("answer") { putExtra("sdk", "DELETED") }
+        // Read last, right before the CTA the user is allowed to press.
+        assertEquals("nothing general sent while locked", emptyList<String>(), generalTrafficSinceStart())
         run.tapText("계정 삭제 마무리")
         untilPhase("FIREBASE_DELETED")
         assertEquals(listOf("u1:NETWORK", "u1:DELETED"), server.sdkAttempts())
@@ -1211,6 +1251,552 @@ class S106DeletionRecoveryJourneyTest {
         assertEquals("no free service started", 0, counts.optInt("free-start"))
     }
 
+    // --- S10-9 L3: the rotation, its attribution, the terminal obligations (`l3_design.astra.r1.from_log.md`) ---------------
+
+    /** The push registration ledger's entries (`uid:state`, id order), from inspect's text or a death report's array. */
+    private fun ledgerEntries(answer: JSONObject): List<String> {
+        val value = answer.get("pushLedgerEntries")
+        val array = value as? org.json.JSONArray ?: value.toString().let {
+            check(it.startsWith("[")) { "the push ledger did not read: $it" }
+            org.json.JSONArray(it)
+        }
+        return List(array.length()) { array.getString(it) }
+    }
+
+    private fun sha256(text: String) = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+
+    /** Nonempty journal rows whose SHA-256 differs from the deletion's reference ([attributed]), in stored order. */
+    private fun otherRows(journal: JSONObject, attributed: String) =
+        journal.getString("raw").split('\n').filter { it.isNotEmpty() && sha256(it) != attributed }
+
+    /**
+     * Scene 4: [rows] start with [kept] byte for byte and in order. Each later row must be in [allowed]: a single-axis UNKNOWN
+     * row for an epoch a seed row retired for A on that axis. Its owner, epochs and scopes must be absent as a tuple from all
+     * earlier rows, matching the exact-obligation check in `RetiredNamespaceSettlementTransition.buildCandidate`.
+     */
+    private fun assertKeptRows(label: String, kept: List<String>, allowed: Set<String>, rows: List<String>) {
+        assertEquals("$label: the kept rows' bytes and order in $rows", kept, rows.take(kept.size))
+        val obligations = kept.map { it.split('|').take(4).joinToString("|") }.toMutableSet()
+        for (row in rows.drop(kept.size)) {
+            assertTrue("$label: one new settlement row for A's previously retired axis: $row",
+                row in allowed && obligations.add(row.substringBeforeLast('|')))
+        }
+    }
+
+    /**
+     * Each stored journal row's SHA-256, in order: a record's reference is its row's. A journal key removed with its last row
+     * has none; any other absence (an unreadable value, no access file) fails.
+     */
+    private fun rowHashes(journal: JSONObject): List<String> {
+        if (!journal.getBoolean("present")) {
+            assertEquals("the journal key is absent: $journal", "Absent", journal.getString("kind"))
+            return emptyList()
+        }
+        val hashes = journal.getJSONArray("rowHashes")
+        return List(hashes.length()) { hashes.getString(it) }
+    }
+
+    /** A record's reference, or null. */
+    private fun reference(record: JSONObject): String? = record.opt("reference")?.takeUnless { it == JSONObject.NULL }?.toString()
+
+    /**
+     * Design §5: what a locked PID may not send — any API call but the deletion's own DELETE, or a WebSocket opened, subscribed
+     * or sent on. A socket's closing lines and keep-alive are allowed.
+     */
+    private fun generalTraffic(lines: List<E5dJourneyTraffic.Line>): List<String> = lines.mapNotNull { line ->
+        val (_, protocol, text) = line.text.split(' ', limit = 3)
+        val forbidden = when (protocol) {
+            "http" -> text !in DELETION_WIRE
+            "ws" -> LOCKED_WS_FORBIDDEN.matches(text)
+            else -> error("unknown wire protocol: ${line.text}")
+        }
+        if (forbidden) "$protocol $text" else null
+    }
+
+    /**
+     * The `s106-wire` lines after sequence [from]. Each carries the gate destination sampled when the line was recorded.
+     */
+    private fun wireLines(lines: List<String>, from: Int) =
+        E5dJourneyTraffic.parse(lines).filter { it.stream == "s106-wire" && it.sequence > from }
+
+    /** Design §5: this PID's record from its start; called before the user's own action in a locked PID. */
+    private fun generalTrafficSinceStart() = generalTraffic(wireLines(run.client.dump(nonce).lines, 0))
+
+    /**
+     * Design §5: checks the dead PID's wire lines after [lockMark]. The first non-Empty `s106-gate` line after the mark is
+     * required. A wire line counts if its sampled destination is non-Empty or its sequence follows that gate line.
+     */
+    private fun generalTrafficAfterLock(death: JSONObject): List<String> {
+        check(lockMark > 0) { "the lock's start was not marked" }
+        assertFalse("the dying PID's record overflowed", death.getBoolean("trafficOverflowed"))
+        val traffic = death.getJSONArray("traffic").let { a -> List(a.length()) { a.getString(it) } }
+        val locked = checkNotNull(E5dJourneyTraffic.parse(traffic)
+            .firstOrNull { it.stream == "s106-gate" && it.sequence > lockMark && !it.text.startsWith("Empty ") }) {
+            "the dying PID's gate did not leave Empty after the mark $lockMark: $traffic"
+        }
+        return generalTraffic(wireLines(traffic, lockMark).filter {
+            it.sequence > locked.sequence || !it.text.startsWith("Empty ")
+        })
+    }
+
+    /** Design §5: a record mark before the confirming tap; the dying PID's lock is read from the gate's first move after it. */
+    private fun markLock() {
+        lockMark = preview.phase(nonce, "s106-lock")
+    }
+
+    /** Design §2 (scenes 1–2): A's held answer and the other cause's row that retired the namespace it started in. */
+    private class HeldLoss(val order: Long, val precursorRow: String)
+
+    /**
+     * Design §2: A is admitted to premium, an entitlement query of A's is started on its own worker and held once its answer is
+     * classified StableInactive, then another cause's rotation is written through the real store with settlement held.
+     */
+    private fun heldLoss(): HeldLoss {
+        premium()
+        run.client.ack("answer", nonce) { putExtra("arg", "free") }
+        s106("loss-hold")
+        var held = JSONObject()
+        until("A's answer is held before apply") { obj(inspect().also { held = it }, "loss")?.optBoolean("held") == true }
+        val loss = checkNotNull(obj(held, "loss"))
+        assertEquals("the held answer is classified StableInactive: $loss", "StableInactive", loss.optString("outcome"))
+        assertEquals("A's own answer", "u1", loss.getString("uid"))
+        assertTrue("A's auth generation was recorded: $loss", loss.getLong("authGeneration") >= 0)
+        assertTrue("held before any apply: $loss", loss.getJSONArray("applied").length() == 0)
+        // The fence the query started under (design §2.2): A's namespace.
+        val start = checkNotNull(obj(loss, "epochsAtHold"))
+        assertEquals("the held query started in A's namespace: $start", "u1", start.getString("owner"))
+        val before = journal().optString("raw").split('\n').filter { it.isNotEmpty() }
+        s106("seed-revoke")
+        val after = journal().optString("raw").split('\n').filter { it.isNotEmpty() }
+        val added = after.filter { it !in before }
+        assertEquals("premise: the rotation wrote one row: $added", 1, added.size)
+        // The seeded row (`uid|beforeUser|beforeCapability|scopes|cause`) retired exactly the user epoch the query started in.
+        val seededFields = added.single().split('|')
+        assertEquals("premise: the rotation is A's: ${added.single()}", "u1", seededFields[0])
+        assertEquals("premise: the rotation retired the held query's start epoch: ${added.single()}",
+            start.getString("user"), seededFields[1])
+        assertNotEquals("premise: the rotation moved the access file past the held query's start",
+            start.getString("user"), access(inspect()).getString("user"))
+        return HeldLoss(loss.getLong("order"), added.single())
+    }
+
+    /** Design §2: the held answer was released by this death and reached apply in the same PID before the ACK. */
+    private fun assertLossDelivered(held: HeldLoss, death: JSONObject) {
+        val loss = checkNotNull(obj(death, "loss")) { "no held answer in the death report" }
+        assertEquals("the held query: $loss", held.order, loss.getLong("order"))
+        assertTrue("released by the armed death: $loss", loss.getBoolean("released"))
+        val applied = loss.getJSONArray("applied").let { a -> List(a.length()) { a.getLong(it) } }
+        assertTrue("the same order reached apply: $loss", held.order in applied)
+        assertTrue("the worker's query returned before the ACK: $loss", loss.getBoolean("workerReturned"))
+        // Design §2: the stale answer changed neither the access file nor the journal (its namespace had retired).
+        val before = checkNotNull(obj(loss, "beforeRelease")) { "no state before the release: $loss" }
+        val after = checkNotNull(obj(loss, "afterRelease")) { "no state after the release: $loss" }
+        assertEquals("the access file across the release", access(before).toString(), access(after).toString())
+        assertEquals("the journal across the release", journal(before).toString(), journal(after).toString())
+    }
+
+    /** Design §2: the other cause's row is not the deletion's reference (hashed as the app hashes a referenced row). */
+    private fun assertPrecursorNotAdopted(held: HeldLoss, answer: JSONObject) {
+        val record = checkNotNull(obj(answer, "record"))
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(held.precursorRow.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val attributed = checkNotNull(reference(record)) { "the deletion attributed no row" }
+        assertNotEquals("the other cause's row is not the deletion's reference", hash, attributed)
+        assertTrue("the reference names a row of the journal", attributed in rowHashes(journal(answer)))
+    }
+
+    /** Design §2: the deletion starts from whichever settings the app admits A to after the other cause's rotation. */
+    private fun startFromAdmittedSettings() {
+        val premiumNow = run.client.ack("access", nonce).getJSONObject("ownedAfter").getString("state") == "PremiumConfirmed"
+        if (premiumNow) startFromSettings(withPremium = false, beforeConfirmation = ::markLock)
+        else startFromFreeSettings(beforeConfirmation = ::markLock)
+    }
+
+    /** The first record this PID (by its nonce) handed to [kind]'s port, as the ledger stored it before the port acted. */
+    private fun firstSeen(kind: String): JSONObject = firstSeenReport(kind).getJSONObject("record")
+
+    /** The whole of that first report: the record with the journal and push ledger as they stood when it was handed. */
+    private fun firstSeenReport(kind: String): JSONObject =
+        checkNotNull(server.seen(kind).firstOrNull { it.getString("nonce") == nonce }) { "this PID handed no record to $kind" }
+
+    /**
+     * Scene 3 (design §1, §4): the death right after this PID's transaction wrote the reservation's rotation, before its row is
+     * attributed. The next PID takes up the same reservation without writing it again and attributes the row the dead PID
+     * appended, once.
+     */
+    @Test fun aDeathAfterTheRotationIsWrittenAttributesTheSameRowWithoutRotatingAgain() {
+        arm("s106-rotation-saved")
+        startFromSettings()
+        val death = relaunchAfterDeath("s106-rotation-saved")
+        val reserved = epochs(death.getJSONObject("retirement"))
+        assertNull("not attributed at the death", reference(death))
+        assertEquals("u1", access(death).getString("owner"))
+        assertEquals("the access file holds the reserved epochs at the death", reserved.drop(2), live(death))
+        val deathRows = rowHashes(journal(death))
+        lockShown()
+        until("restored S, attributed") {
+            inspect().let { it.optString("phase") == "SERVER_DELETED" && it.optBoolean("journalReference") }
+        }
+        val restored = inspect()
+        assertEquals(death.getString("op"), restored.getString("op"))
+        val first = firstSeen("resume")
+        assertEquals("the first resume took up the same operation", death.getString("op"), first.getString("op"))
+        assertNull("unattributed when it was handed", reference(first))
+        assertEquals("with the same reservation", reserved, epochs(first.getJSONObject("retirement")))
+        assertEquals("no rotation written in this PID", 0, points(restored).optInt("s106-rotation-saved"))
+        assertEquals("no reservation in this PID", 0, points(restored).optInt("s106-s-saved"))
+        val record = checkNotNull(obj(restored, "record"))
+        assertEquals(reserved, epochs(record.getJSONObject("retirement")))
+        assertEquals("still the reserved epochs", reserved.drop(2), live(restored))
+        val attributed = checkNotNull(reference(record))
+        assertEquals("the row the dead PID appended last", listOf(attributed), deathRows.takeLast(1))
+        assertEquals("once in the journal at the death", 1, deathRows.count { it == attributed })
+        // The row as the deletion's contract writes it: A, the reservation's `before` epochs, both scopes, the deletion's cause.
+        val expectedRow = listOf("u1", reserved[0], reserved[1], "CAPABILITY,USER", "ACCOUNT_DELETION").joinToString("|")
+        assertEquals("the attributed row is the deletion's own", sha256(expectedRow), attributed)
+        assertEquals("that row once at the death", 1, journal(death).getString("raw").split('\n').count { it == expectedRow })
+        val rows = rowHashes(journal(restored))
+        assertEquals("the same rows in the same order: no row added, removed or moved", deathRows, rows)
+        untilShown("계정 삭제 마무리")
+        SystemClock.sleep(2_000)
+        assertTrue("no SDK call before the finishing CTA", server.sdkAttempts().isEmpty())
+        run.tapText("계정 삭제 마무리")
+        untilPhase("FIREBASE_DELETED")
+        assertEquals("the same reference", attributed, reference(checkNotNull(obj(inspect(), "record"))))
+        assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
+        assertEquals(1, server.accountDeletes().size)
+    }
+
+    /**
+     * Scene 4 (design §1, §4): the death right after the row's first attribution, with another cause's rows beside it and A's
+     * and B's own preferences. The next PID is handed the attributed record from its first resume; the other rows keep their
+     * bytes and order on both sides of the attribution, and the deletion removes A's preferences and keeps B's.
+     */
+    @Test fun aDeathAtTheFirstAttributionKeepsTheReferenceAndTheOtherRows() {
+        val owners = P7PreferenceOwners()
+        owners.writeInOrder({ action, args -> s106(action, args) }) { label, predicate -> until(label, predicate = predicate) }
+        s106("seed-journal")
+        val seeded = journal()
+        assertTrue("premise: the real store journalled the seeded rows", seeded.optBoolean("present") && seeded.getInt("rows") >= 2)
+        val seededRows = seeded.getString("raw")
+        arm("s106-journal-confirmed")
+        var confirmed: Map<String, Map<String, String>> = emptyMap()
+        // The seeded rows are owed and held, so this owner reaches the deletion from the free settings (as the journal row does).
+        startFromFreeSettings {
+            run.waitText("정말 삭제하시겠습니까?")
+            confirmed = P7PreferenceOwners.files(s106("p7-files").getJSONObject("p7Files"))
+        }
+        owners.assertAsWritten("at the confirmation", confirmed)
+        owners.assertBothPresent("at the confirmation", confirmed, P7PreferenceOwners.A, P7PreferenceOwners.B,
+            sideBySide = setOf(P7PreferenceOwners.GRAPH, P7PreferenceOwners.OTHER, P7PreferenceOwners.FREE_TAB),
+            otherFile = P7PreferenceOwners.OTHER, ownerTargets = setOf("source"), otherTargets = setOf("source", "rate-row", "bank"))
+        val death = relaunchAfterDeath("s106-journal-confirmed")
+        val attributed = checkNotNull(reference(death)) { "not attributed at the death: $death" }
+        val reserved = epochs(death.getJSONObject("retirement"))
+        val atDeath = journal(death)
+        assertEquals("the reference is its row's, once", 1, rowHashes(atDeath).count { it == attributed })
+        val seededList = seededRows.split('\n').filter { it.isNotEmpty() }
+        val allowed = seededList.flatMap { row ->
+            val f = row.split('|')
+            if (f[0] != P7PreferenceOwners.A) emptyList()
+            else {
+                val scopes = f[3].split(',')
+                listOfNotNull(
+                    f[1].takeIf { it.isNotEmpty() && "USER" in scopes }?.let { "${f[0]}|$it||USER|UNKNOWN" },
+                    f[2].takeIf { it.isNotEmpty() && "CAPABILITY" in scopes }?.let { "${f[0]}||$it|CAPABILITY|UNKNOWN" }
+                )
+            }
+        }.toSet()
+        val others = otherRows(atDeath, attributed)
+        assertKeptRows("at the death", seededList, allowed, others)
+        lockShown()
+        until("restored S, attributed") {
+            inspect().let { it.optString("phase") == "SERVER_DELETED" && it.optBoolean("journalReference") }
+        }
+        val first = firstSeen("resume")
+        assertEquals(death.getString("op"), first.getString("op"))
+        assertEquals("the first resume was handed the same reference", attributed, reference(first))
+        assertEquals("and the same reservation", reserved, epochs(first.getJSONObject("retirement")))
+        val atResume = journal(firstSeenReport("resume"))
+        assertEquals("the same row once at the first resume", 1, rowHashes(atResume).count { it == attributed })
+        val othersAtResume = otherRows(atResume, attributed)
+        assertKeptRows("at the first resume", others, allowed, othersAtResume)
+        assertEquals("no first attribution in this PID", 0, points().optInt("s106-journal-confirmed"))
+        assertEquals("no rotation in this PID", 0, points().optInt("s106-rotation-saved"))
+        untilShown("계정 삭제 마무리")
+        SystemClock.sleep(2_000)
+        assertTrue("no SDK call before the finishing CTA", server.sdkAttempts().isEmpty())
+        run.tapText("계정 삭제 마무리")
+        untilPhase("FIREBASE_DELETED")
+        until("the deferral") { points().optInt("s106-terminal-deferred") > 0 }
+        val deferred = inspect()
+        assertEquals("the same reference at the deferral", attributed, reference(checkNotNull(obj(deferred, "record"))))
+        assertKeptRows("after", othersAtResume, allowed, otherRows(journal(deferred), attributed))
+        val after = P7PreferenceOwners.files(s106("p7-files").getJSONObject("p7Files"))
+        val owned = confirmed.mapValues { (file, values) -> owners.owned(P7PreferenceOwners.A, file, values) }
+        Log.i("S106L3", "scene 4 at the confirmation: $confirmed; A's names then: $owned; at the deferral: $after")
+        assertEquals("each store holds what it held at the confirmation less A's names then",
+            confirmed.mapValues { (file, values) -> values - owned.getValue(file) }, after)
+    }
+
+    /** Scenes 5–8: what the held D's last PID left for the measured one. */
+    private class TerminalBoundary(
+        val op: String, val revision: Long, val reference: String, val ledger: List<String>, val posts: Int, val deviceDeletes: Int
+    )
+
+    /**
+     * Scenes 5–8 (design §4): the measured pass's inputs, prepared and then checked together before it starts — B's own
+     * preference and push ledger entry, A's registration, RC's user A, and a D the app's own push purge holds (an unregistered
+     * push key keeps the original row, so no terminal effect happens while this is prepared); then, in that held PID whose pass
+     * has ended, an unowned cache key, the push key removed and nothing reported unfinished.
+     */
+    private fun heldTerminalBoundary(): TerminalBoundary {
+        server.rcUser = "u1"
+        s106("rc-fixture")
+        s106("session") { putExtra("uid", "u2") }
+        until("a normal B session") { inspect().optString("fenceUid") == "u2" }
+        assertTrue("B's write was admitted", writePref("u2", "hana"))
+        s106("push-ledger-seed") { putExtra("uid", "u2"); putExtra("token", "s106-b-token") }
+        s106("session") { putExtra("uid", "u1") }
+        until("back to A") { inspect().optString("fenceUid") == "u1" }
+        // A's registration is admitted only for a premium A, as in every other scene that registers A.
+        premium()
+        registerA()
+        s106("push-prefs-probe")
+        startFromSettings()
+        lockShown()
+        untilPhase("FIREBASE_DELETED")
+        val held = deferredWithConfirmation("the held D's deferral")
+        assertEquals("premise: the held pass confirmed nothing", 0,
+            checkNotNull(obj(held, "obligations")).getJSONObject("owner").length())
+        assertEquals("premise: the record's original row stays", true, held.opt("originalRow"))
+        s106("plant-cache-probe")
+        s106("push-prefs-unprobe")
+        finishing()
+        val boundary = inspect()
+        val ledger = ledgerEntries(boundary)
+        assertTrue("premise: A's entry: $ledger", ledger.any { it.startsWith("u1:") })
+        assertTrue("premise: B's own entry: $ledger", ledger.any { it.startsWith("u2:") })
+        assertTrue("premise: the unowned cache key is on disk", boundary.getBoolean("cacheProbe"))
+        assertEquals("premise: no push key", listOf(false, false), pushPrefsDisk(boundary))
+        assertEquals("premise: RC's user is A", "u1", server.rcUser)
+        assertTrue("premise: nothing was asked of RC", server.rcCalls().isEmpty())
+        assertEquals("premise: the same D", held.getString("op"), boundary.getString("op"))
+        val record = checkNotNull(obj(boundary, "record"))
+        return TerminalBoundary(boundary.getString("op"), boundary.getLong("revision"), checkNotNull(reference(record)), ledger,
+            server.phases(POST).size, server.phases(DEVICE_DELETE).size)
+    }
+
+    /**
+     * Arms [point] for the next PID, which takes up the held D, runs its pass and dies at [point]. That PID is found and armed
+     * again before its activity starts the pass (`RootScreen`'s resume), so the death must be that very PID's.
+     */
+    private fun terminalDeath(point: String, beforeLaunch: () -> Unit = {}): JSONObject {
+        arm(point)
+        preview.endProcess()
+        adopt()
+        arm(point)
+        run.launch()
+        return relaunchAfterDeath(point, beforeLaunch = beforeLaunch)
+    }
+
+    /** The death took place on the held D, after its pass removed the original row. */
+    private fun assertDeathOnTheHeldD(death: JSONObject, boundary: TerminalBoundary) {
+        assertEquals("FIREBASE_DELETED", death.getString("phase"))
+        assertEquals("the held D", boundary.op, death.getString("op"))
+        assertEquals(boundary.revision, death.getLong("revision"))
+        assertEquals(boundary.reference, reference(death))
+        assertFalse("the pass removed the original row", rowHashes(journal(death)).contains(boundary.reference))
+    }
+
+    /**
+     * The next PID finishes the same D (design §4): its first confirmation took that D up, all five settle (RC as [rc]), one
+     * sign-out and one clear; RC was logged out of A once in all; A's push entries are settled and B's kept; the terminal sent
+     * no registration and no device DELETE; B's own preference is intact.
+     */
+    private fun recoveredTerminal(boundary: TerminalBoundary, rc: String) {
+        until("the final clear", 60_000) { confirmedEmpty() }
+        val done = inspect()
+        val first = firstSeen("confirm")
+        assertEquals("this PID's first confirmation took up the same D", listOf<Any?>(boundary.op, boundary.revision, boundary.reference),
+            listOf<Any?>(first.getString("op"), first.getLong("revision"), reference(first)))
+        assertFiveSettled(done)
+        assertEquals("rc in this PID", rc, checkNotNull(obj(done, "obligations")).getJSONObject("owner").optString("rc"))
+        assertEquals("one final sign-out", 1, points(done).optInt("s106-final-sign-out-entered"))
+        assertEquals("its target A, already absent locally", listOf(Triple("u1", "", "")), server.signouts())
+        assertEquals("one final clear", 1, points(done).optInt("s106-finalize-entered"))
+        assertEquals("RC was logged out of A once in all",
+            listOf(Triple("logout", "u1", S10DeletionFixture.RC_ANONYMOUS)), server.rcCalls())
+        assertEquals("A's entries settled, B's kept", boundary.ledger.filterNot { it.startsWith("u1:") }, ledgerEntries(done))
+        assertFalse("the unowned cache key is gone", done.getBoolean("cacheProbe"))
+        assertEquals(1, server.accountDeletes().size)
+        assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
+        run.waitText(LOGIN_MARKER, 30_000)
+        assertEquals("no registration sent since the boundary", boundary.posts, server.phases(POST).size)
+        assertEquals("no device DELETE since the boundary", boundary.deviceDeletes, server.phases(DEVICE_DELETE).size)
+        s106("session") { putExtra("uid", "u2") }
+        until("B signed in after the deletion") { inspect().optString("fenceUid") == "u2" }
+        assertEquals("B's preference", "u2" to "hana", inspect().let { it.optString("prefsUid") to it.optString("prefsHidden") })
+    }
+
+    /** Scene 5: dead before the push obligation; A's entry and the cache key are still there and RC was not asked. */
+    @Test fun aDeathBeforeThePushObligationLeavesTheNextPidToSettleAllFive() {
+        val boundary = heldTerminalBoundary()
+        val death = terminalDeath("s106-terminal-push")
+        assertDeathOnTheHeldD(death, boundary)
+        assertEquals("A's entry is still there", boundary.ledger, ledgerEntries(death))
+        assertTrue("the cache key is still there", death.getBoolean("cacheProbe"))
+        assertTrue("nothing asked of RC", server.rcCalls().isEmpty())
+        recoveredTerminal(boundary, rc = "DONE")
+        // Design §4: the next PID found the row removed and its resume put the same bytes back before the pass ran again.
+        assertEquals("the row is gone at the next PID's resume", 0,
+            rowHashes(journal(firstSeenReport("resume"))).count { it == boundary.reference })
+        assertEquals("the resume restored it once", 1,
+            rowHashes(journal(firstSeenReport("resume-returned"))).count { it == boundary.reference })
+    }
+
+    /**
+     * Scene 6: dead before the cache obligation, after the push one answered DONE; A's entries are gone, B's kept, and the push
+     * preferences read apart from the app, before the next PID starts, are empty.
+     */
+    @Test fun aDeathBeforeTheCacheObligationKeepsTheSettledPushForTheNextPid() {
+        val boundary = heldTerminalBoundary()
+        var copies: Pair<ByteArray?, ByteArray?> = null to null
+        val death = terminalDeath("s106-terminal-cache push=DONE") { copies = run.pushCopies() }
+        assertDeathOnTheHeldD(death, boundary)
+        assertEquals("A's entries settled, B's kept", boundary.ledger.filterNot { it.startsWith("u1:") }, ledgerEntries(death))
+        val (main, bak) = copies
+        assertNull("no recovery copy", bak)
+        assertTrue("the push preferences are empty: ${main?.decodeToString()}", main == null || prefsMap(main) == emptyMap<String, String>())
+        assertTrue("the cache key is still there", death.getBoolean("cacheProbe"))
+        assertTrue("nothing asked of RC", server.rcCalls().isEmpty())
+        recoveredTerminal(boundary, rc = "DONE")
+        assertEquals("the next PID's first D: A's entries gone, B's the same entry", boundary.ledger.filterNot { it.startsWith("u1:") },
+            ledgerEntries(firstSeenReport("confirm")))
+    }
+
+    /** Scene 7: dead before the RC obligation, after the cache one answered DONE; RC's user is still A and was never asked. */
+    @Test fun aDeathBeforeTheRcObligationLeavesTheNextPidToRetireAOnce() {
+        val boundary = heldTerminalBoundary()
+        val death = terminalDeath("s106-terminal-rc cache=DONE")
+        assertDeathOnTheHeldD(death, boundary)
+        assertEquals(boundary.ledger.filterNot { it.startsWith("u1:") }, ledgerEntries(death))
+        assertFalse("the cache key was removed", death.getBoolean("cacheProbe"))
+        assertTrue("no RC logout before the death", server.rcCalls().isEmpty())
+        assertEquals("RC's user is still A", "u1", server.rcUser)
+        recoveredTerminal(boundary, rc = "DONE")
+    }
+
+    /**
+     * Scene 8: dead right after RC's retirement returned DONE, before the plan is checked again: one logout, A to anonymous, and
+     * no final sign-out or clear yet. The next PID finds RC's A absent and logs out no more.
+     */
+    @Test fun aDeathAfterRcReturnedKeepsItsOneLogoutAndTheNextPidFindsAAbsent() {
+        val boundary = heldTerminalBoundary()
+        val death = terminalDeath("s106-terminal-rc-returned rc=DONE")
+        assertDeathOnTheHeldD(death, boundary)
+        assertEquals("one logout, A to anonymous", listOf(Triple("logout", "u1", S10DeletionFixture.RC_ANONYMOUS)), server.rcCalls())
+        assertEquals(S10DeletionFixture.RC_ANONYMOUS, server.rcUser)
+        assertEquals(boundary.ledger.filterNot { it.startsWith("u1:") }, ledgerEntries(death))
+        assertFalse("the cache key was removed", death.getBoolean("cacheProbe"))
+        assertEquals("no final sign-out before the death", 0, points(death).optInt("s106-final-sign-out-entered"))
+        assertEquals("no final clear before the death", 0, points(death).optInt("s106-finalize-entered"))
+        recoveredTerminal(boundary, rc = "ABSENT")
+    }
+
+    /**
+     * Scene 13 (design §5): with nothing reported unfinished, the death right after D is saved. The next PID resumes the same D
+     * by itself to its final clear: no second server or SDK deletion, all five settled, one sign-out and one clear.
+     */
+    @Test fun aDeathRightAfterAFinishingDeletedRecordIsSavedClearsItOnceInTheNextPid() {
+        finishing()
+        arm("s106-d-saved")
+        startFromSettings()
+        val death = relaunchAfterDeath("s106-d-saved")
+        assertEquals("D at the death", "FIREBASE_DELETED", death.getString("phase"))
+        until("the final clear", 60_000) { confirmedEmpty() }
+        val done = inspect()
+        val first = firstSeen("confirm")
+        assertEquals("this PID's first confirmation took up the same D", listOf<Any?>(death.getString("op"), death.getLong("revision")),
+            listOf<Any?>(first.getString("op"), first.getLong("revision")))
+        assertFiveSettled(done)
+        assertEquals("one final sign-out", 1, points(done).optInt("s106-final-sign-out-entered"))
+        assertEquals("its target A, already absent locally", listOf(Triple("u1", "", "")), server.signouts())
+        assertEquals("one final clear", 1, points(done).optInt("s106-finalize-entered"))
+        assertEquals("no deferral", 0, points(done).optInt("s106-terminal-deferred"))
+        assertEquals("no second account deletion", 1, server.deleteRequests())
+        assertEquals(1, server.accountDeletes().size)
+        assertEquals("no second SDK call", listOf("u1:DELETED"), server.sdkAttempts())
+        assertNull("signed out", done.opt("identity")?.takeUnless { it == JSONObject.NULL })
+        run.waitText(LOGIN_MARKER, 30_000)
+        assertTrue("still Empty when read again", confirmedEmpty())
+    }
+
+    /**
+     * Scene 14 (design §1, §5): the death right after the push preferences' clear is committed, before anything read it back.
+     * Before the next PID starts, the two files are read apart from the app and the clear is what is stored; the next PID's
+     * purge finds nothing to remove, and it settles the same D with nothing revived.
+     */
+    @Test fun aDeathRightAfterThePushPreferencesClearIsCommittedRevivesNothing() {
+        finishing()
+        s106("push-prefs-seed")
+        val (seededMain, seededBak) = run.pushCopies()
+        assertEquals("premise: the legacy token is stored", "string:s106-legacy",
+            prefsMap(checkNotNull(seededMain) { "premise: the push preferences file" })?.get(PUSH_TOKEN_KEY))
+        assertNull("premise: no recovery copy", seededBak)
+        val point = "s106-push-prefs-cleared ACCOUNT_DELETION had=true"
+        arm(point)
+        startFromSettings()
+        var copies: Pair<ByteArray?, ByteArray?> = null to null
+        var accessCopy = ""
+        var firstPidCopies: Pair<ByteArray?, ByteArray?> = null to null
+        val death = relaunchAfterDeath(point, beforeActivity = {
+            // The next PID's provider is up and its activity not yet launched: no resume has read or settled anything.
+            firstPidCopies = run.pushCopies()
+        }) {
+            // Read apart from the app: no process of it at all, not merely not the dead one.
+            assertEquals("no app process before the copies", "",
+                run.device.executeShellCommand("pidof ${E5dJourneyControlClient.PACKAGE}").trim())
+            copies = run.pushCopies()
+            accessCopy = run.readAsApp(listOf("files/datastore/fxi_access_epoch.preferences_pb")).single()
+        }
+        assertEquals("FIREBASE_DELETED", death.getString("phase"))
+        val attributed = checkNotNull(reference(death)) { "not attributed at the death: $death" }
+        assertEquals("the original row is still there", 1, rowHashes(journal(death)).count { it == attributed })
+        // The access file on disk before the next PID is the one whose journal the death reported, byte for byte.
+        assertTrue("the access file is a regular file before the next PID: $accessCopy", accessCopy.startsWith("present "))
+        val accessBytes = android.util.Base64.decode(accessCopy.removePrefix("present "), android.util.Base64.NO_WRAP)
+        assertEquals("the access file before the next PID is the death's", death.getString("accessFileSha256"),
+            java.security.MessageDigest.getInstance("SHA-256").digest(accessBytes).joinToString("") { "%02x".format(it) })
+        val (main, bak) = copies
+        assertNull("no recovery copy at the death", bak)
+        assertTrue("the clear is what is stored: ${main?.decodeToString()}", main == null || prefsMap(main) == emptyMap<String, String>())
+        val (firstMain, firstBak) = firstPidCopies
+        assertNull("no recovery copy when the next PID started", firstBak)
+        assertTrue("the clear is what the next PID found first: ${firstMain?.decodeToString()}",
+            firstMain == null || prefsMap(firstMain) == emptyMap<String, String>())
+        until("the final clear", 60_000) { confirmedEmpty() }
+        val done = inspect()
+        val first = firstSeen("confirm")
+        assertEquals("this PID's first confirmation took up the same D",
+            listOf<Any?>(death.getString("op"), death.getLong("revision"), attributed),
+            listOf<Any?>(first.getString("op"), first.getLong("revision"), reference(first)))
+        assertEquals("this PID's purge found the clear", 0, points(done).optInt(point))
+        journal(done).let { left ->
+            if (left.optBoolean("present")) assertEquals("the deletion's row is settled away", 0, rowHashes(left).count { it == attributed })
+            else assertTrue("no journal, not an unreadable one or no access file: $left", left.getString("kind") == "Absent")
+        }
+        assertTrue("and ran: ${points(done)}", points(done).optInt("s106-push-prefs-cleared ACCOUNT_DELETION had=false") > 0)
+        assertFiveSettled(done)
+        assertEquals("one final clear", 1, points(done).optInt("s106-finalize-entered"))
+        assertEquals(1, server.accountDeletes().size)
+        assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
+        val (mainAfter, bakAfter) = run.pushCopies()
+        assertNull("no recovery copy after", bakAfter)
+        assertTrue("nothing revived: ${mainAfter?.decodeToString()}", mainAfter == null || prefsMap(mainAfter) == emptyMap<String, String>())
+    }
+
     // --- acceptance rows -----------------------------------------------------------------------------------------------
 
     @Test fun anUnauthorizedDeleteThenACancelledReauthKeepsQForTheAbsentOwnerUntilTheyReturn() {
@@ -1330,6 +1916,16 @@ class S106DeletionRecoveryJourneyTest {
         const val FIXTURE_TOKEN = "s105-fixture-device-token"
         const val POST = "POST /api/register-device"
         const val DELETE = "DELETE /api/user/me/ordered"
+        const val DEVICE_DELETE = "DELETE /api/register-device"
+
+        /** S10-9 L3 §5: the account deletion's own requests, the one kind of API call a locked PID makes. */
+        val DELETION_WIRE = setOf("DELETE /api/user/me", DELETE)
+
+        /** S10-9 L3 §5: a WebSocket opened, subscribed or sent on (its closing lines and keep-alive are allowed). */
+        val LOCKED_WS_FORBIDDEN = Regex("""conn=\d+ (open|recv subscribe .*|send (?!pong -> ).*|recv UNEXPECTED .*)""")
+
+        /** The push preferences' legacy token key (the app's `PUSH_PREFS_TOKEN`). */
+        const val PUSH_TOKEN_KEY = "fcm_token"
 
         /** The free header's settings button and a row only the settings' main screen shows (as in S107). */
         const val FREE_SETTINGS = "free-settings"

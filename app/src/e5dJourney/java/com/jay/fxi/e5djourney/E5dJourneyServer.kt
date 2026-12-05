@@ -290,6 +290,8 @@ internal class E5dJourneyServer(
             val url = request.requestUrl
             val method = request.method.orEmpty()
             val path = url?.encodedPath.orEmpty()
+            // S10-9 L3 §5: record each HTTP dispatch before request handling, in a separate stream from `http`.
+            recordDeletionWire("http", "$method $path")
             val query = url?.let { u -> u.queryParameterNames.associateWith { u.queryParameterValues(it) } }.orEmpty()
             val queryText = query.entries.sortedBy { it.key }.joinToString("&") { (k, v) -> "$k=${v.joinToString(",")}" }
             if (method == "DELETE" && path == REGISTER_DEVICE && S105Control.port != 0) {
@@ -613,11 +615,27 @@ internal class E5dJourneyServer(
         ))
     ))).encodeToByteArray()
 
+    /**
+     * S10-9 L3 §5: writes `<gate destination> <protocol> <text>` to `s106-wire`. It samples the destination under the record's
+     * lock without taking the gate monitor.
+     */
+    private fun recordDeletionWire(protocol: String, text: String) {
+        if (S105Control.port == 0) return
+        E5dJourneyRecord.addWith("s106-wire") {
+            val gate = checkNotNull(com.jay.fxi.admission.DeletionGate.process)
+            Unit to "${gate.state.value.destination} $protocol $text"
+        }
+    }
+
     /** One WebSocket connection, by its number: what it keeps subscribed, and every event of its life in the record. */
     private inner class Socket(private val id: Int) : WebSocketListener() {
         private val active = LinkedHashSet<String>()
 
-        private fun note(text: String) = E5dJourneyRecord.add("ws", "conn=$id $text")
+        private fun note(text: String) {
+            val line = "conn=$id $text"
+            recordDeletionWire("ws", line)
+            E5dJourneyRecord.add("ws", line)
+        }
 
         private fun send(socket: WebSocket, text: String, what: String) {
             val sent = runCatching { socket.send(text) }

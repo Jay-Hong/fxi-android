@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "f97ee4caaea5d5514c2730acd3cc7eb4a79b86818b1e0638ae55e36d0a77da93"
+    const val APPROVED_SHA256 = "d5e1404739909c030d6544fcb8cfebbf3a8cbf3a68720f1aa66660831e08e447"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,8 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-9 L3 predecessors at [L3_PARENT] (the S10-9 L2 land), comment-free text with no KRX reference:
+     * - 91665a4f… service/PushPrefsPurgeAdapter.kt, no KRX references.
      * `/ordered` activation predecessors at [ORDERED_PARENT] (the P3i-6c land), comment-free text with no KRX reference:
      * - bd2d30eb… data/remote/AuthenticatedApiService.kt, KRX only in comments.
      * - dd4758ba… data/remote/AuthenticatedHttpResponse.kt, no KRX references.
@@ -161,6 +163,7 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "91665a4fb0cc69f82216559788454143ba48af494c13faf6444d5fc855efbaa1", // S10-9-L3: PushPrefsPurgeAdapter.kt
         "bd2d30eb91775148716e22eb7f280f4bfe8419e10058e1607eba0c1cd0e642c5", // Ordered-Activation: AuthenticatedApiService.kt
         "dd4758ba986f9df35339ef3813d86ae4cfdbc672dd29928caf259209d132f0b7", // Ordered-Activation: AuthenticatedHttpResponse.kt
         "b1f04816a7476c073eefc692dd76d5fefe27165bdb46b7f291b49f4f27c91434", // Ordered-Activation: DeletionAdmissionRevisions.kt
@@ -345,6 +348,9 @@ internal object PostS6ApprovedDelta {
      * - S10-9 L2 (`R4c/S10/s10_9/decision_l2_s6_scope.r2.md`, Claude·Codex under the user's standing delegation): the seed
      *   journey's display reads and chart publications — observation calls where the topic last-known restore and the GENERAL
      *   graph read begin, and where a premium graph holder publishes the state it returns to the screen.
+     * - S10-9 L3 (`R4c/S10/s10_9/decision_l3_s6_scope.r7.md`, Claude·Codex under the user's standing delegation): the deletion
+     *   recovery journey's death points and held entitlement loss — observation calls where the rotation is saved and around
+     *   the terminal obligations, and an awaited hook before an answered entitlement query is applied.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -413,6 +419,12 @@ internal object PostS6ApprovedDelta {
     // the forbidden scope; no path is added.
     internal const val L2_PARENT = "b8cf0091feded51ce3311dd076d518cb818083d0"
     internal const val L2_DECISION = "79c809e285b6bdd5cc6e52d3ececc5937572fb708ceaaa7a760b1b2a65bb7e1d"
+    // S10-9 L3 S6 scope decision (R4c/S10/s10_9/decision_l3_s6_scope.r7.md). The deletion recovery journey's death points and held entitlement loss:
+    // 2 changes to forbidden S6 surfaces, each adding test hooks production leaves unset, one exact core exception each
+    // with its comment-free KRX lines pinned (the lines themselves change in 0 of them). Its other 1 change lies outside
+    // the forbidden scope and starts from reviewed KRX-free bytes; no path is added.
+    internal const val L3_PARENT = "7ff1e0fdea3d6ed0bd9f682e96a1027ba1fe4684"
+    internal const val L3_DECISION = "24337aaf3ecc14cac624b813ce805c4ba2e3bd51f1d67591ccef49694b47a04c"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -496,6 +508,14 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-9-L3", L3_PARENT, L3_DECISION, BASE + "data/entitlements/DeletionSettlementOwner.kt",
+            "ce3b7fa6d254457288e19d155633d61a3aa6a9428f21f44dd14f4f1041d03838",
+            "87ab87da26984a0f1e2a32d2dc2178fdcec1e1ea91691d0b0acaad1594c49d33",
+            "3772be9ab977e8660ac08b120e0638770dfa71d033dd4a53c8a030f2c89c689c"),
+        CoreException("S10-9-L3", L3_PARENT, L3_DECISION, BASE + "data/entitlements/PremiumAccessCoordinator.kt",
+            "0adbb20e77991b7ac2320ec4d70c71ce6e3187c35a50c813d3b2e44d56225cc5",
+            "823a7403a7c67f372c86bbe1c58ec9123fec8814d233e1b2e63648893168e74a",
+            "0a4a00eb92147d5229c916e0220191a6b6c3bbfd8e260f0b20a0e484cadf8052"),
         CoreException("S10-9-L2", L2_PARENT, L2_DECISION, BASE + "data/graph/GraphV2DiskStore.kt",
             "5455e33f275ad2a6202730167d9a1f0283b5431cab8b7c641292725c265300a0",
             "d5f7c3724d56da88e563fef240bf3302775877de7da86a3222677e82727f0427",

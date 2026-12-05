@@ -69,6 +69,12 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
     /** The SDK callback is delivered only when released while held. */
     @Volatile var holdCallback = false
     val callbackRelease = java.util.concurrent.Semaphore(0)
+    /**
+     * S10-9 L3 (`l3_design.astra.r1` §3): RevenueCat's remote side for this run — its current user, or null for RC not
+     * configured (a build without a key, as every other run has it). Each logout is recorded with the user it left.
+     */
+    @Volatile var rcUser: String? = null
+    private val rcLock = Any()
     private val directory = File(context.filesDir, "s10-deletion/${UUID.randomUUID()}")
     private val db: SQLiteDatabase
     private val nextAttempt = AtomicInteger()
@@ -137,6 +143,9 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
             "phase TEXT, server_attempt INTEGER, sdk_attempt INTEGER, nanos INTEGER, report TEXT)")
         db.execSQL("CREATE TABLE restorations(seq INTEGER PRIMARY KEY, nonce TEXT, uid TEXT, deleted INTEGER, nanos INTEGER)")
         db.execSQL("CREATE TABLE signouts(seq INTEGER PRIMARY KEY, nonce TEXT, target TEXT, before_uid TEXT, after_uid TEXT, nanos INTEGER)")
+        // S10-9 L3: RevenueCat's calls with the user before and after each, and each record a port was handed, as reported.
+        db.execSQL("CREATE TABLE rc(seq INTEGER PRIMARY KEY, call TEXT, before_uid TEXT, after_uid TEXT, nonce TEXT, nanos INTEGER)")
+        db.execSQL("CREATE TABLE seen(seq INTEGER PRIMARY KEY, kind TEXT, nonce TEXT, nanos INTEGER, report TEXT)")
         workers.execute {
             while (!listener.isClosed) {
                 val socket = try { listener.accept() } catch (closed: java.net.SocketException) {
@@ -346,6 +355,14 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
     fun remoteDeleted(uid: String): Boolean = android.database.DatabaseUtils.longForQuery(db,
         "SELECT count(*) FROM firebase_deleted WHERE uid=?", arrayOf(uid)) == 1L
 
+    /** S10-9 L3: RevenueCat's calls in order, each as (call, user before, user after); a logout's after is RC's anonymous user. */
+    fun rcCalls(): List<Triple<String, String, String>> = db.rawQuery("SELECT call, before_uid, after_uid FROM rc ORDER BY seq", null)
+        .use { c -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getString(2))) } }
+
+    /** S10-9 L3: each record a port was handed ([kind] `resume` or `confirm`), with the caller's nonce, in order. */
+    fun seen(kind: String): List<org.json.JSONObject> = db.rawQuery("SELECT nonce, report FROM seen WHERE kind=? ORDER BY seq", arrayOf(kind))
+        .use { c -> buildList { while (c.moveToNext()) add(org.json.JSONObject(c.getString(1)).put("nonce", c.getString(0))) } }
+
     /** The S10-6 calls of the app's fixtures: SDK attempts, callbacks, the remote state and the death reports. */
     private fun s106(request: String, body: String, caller: String, socket: Socket) {
         fun reply(code: String, json: String = "{}") {
@@ -396,6 +413,8 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
             }
             request == "POST /api/s106/death" -> {
                 val json = org.json.JSONObject(body)
+                // S10-9 L3: a report is the sending process's own; one naming another process's nonce is refused, unstored.
+                if (json.getString("nonce") != caller) return reply("409 Conflict")
                 // The whole report is stored before the ACK; the queue only hands it to the waiting test.
                 db.execSQL("INSERT INTO deaths(run, pid, nonce, point, op, phase, server_attempt, sdk_attempt, nanos, report) " +
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", arrayOf(json.optString("run"), json.getInt("pid"), json.getString("nonce"),
@@ -404,8 +423,38 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
                 deaths.put(json)
                 reply("200 OK")
             }
+            request == "GET /api/s106/rc" -> synchronized(rcLock) {
+                val user = rcUser
+                reply("200 OK", if (user == null) org.json.JSONObject().put("configured", false).toString()
+                else org.json.JSONObject().put("configured", true).put("uid", user).put("anonymous", user == RC_ANONYMOUS).toString())
+            }
+            // RC's logout: recorded with the user it left, which becomes RC's anonymous user. Not configured has no user to leave.
+            request == "POST /api/s106/rc/logout" -> synchronized(rcLock) {
+                val before = rcUser ?: return@synchronized reply("409 Conflict")
+                db.execSQL("INSERT INTO rc(call, before_uid, after_uid, nonce, nanos) VALUES ('logout', ?, ?, ?, ?)",
+                    arrayOf(before, RC_ANONYMOUS, caller, now))
+                rcUser = RC_ANONYMOUS
+                reply("200 OK", org.json.JSONObject().put("ok", true).toString())
+            }
+            // Any other RC call: this build has no key, so none is expected; each is recorded to be counted.
+            request == "POST /api/s106/rc/unexpected" -> synchronized(rcLock) {
+                val call = org.json.JSONObject(body).getString("call")
+                db.execSQL("INSERT INTO rc(call, before_uid, after_uid, nonce, nanos) VALUES (?, ?, ?, ?, ?)",
+                    arrayOf(call, rcUser.orEmpty(), rcUser.orEmpty(), caller, now))
+                reply("200 OK")
+            }
+            request == "POST /api/s106/seen" -> {
+                db.execSQL("INSERT INTO seen(kind, nonce, nanos, report) VALUES (?, ?, ?, ?)",
+                    arrayOf(org.json.JSONObject(body).getString("kind"), caller, now, body))
+                reply("200 OK")
+            }
             else -> reply("404 Not Found")
         }
+    }
+
+    companion object {
+        /** RC's user after a logout, in RevenueCat's own anonymous form. */
+        const val RC_ANONYMOUS = "\$RCAnonymousID:s106"
     }
 
     override fun close() {

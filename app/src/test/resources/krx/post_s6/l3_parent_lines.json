@@ -1,0 +1,80 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/data/entitlements/DeletionSettlementOwner.kt": [
+   [
+    373,
+    388,
+    [
+     "                val obligations = listOf(",
+     "                    Obligation(\"user-purge\", axisState(PurgeScope.USER)),",
+     "                    Obligation(\"capability-purge\", axisState(PurgeScope.CAPABILITY)),",
+     "                    Obligation(\"push\", if (\"prefs:push_prefs\" in pass.evidence) checkedState { registration(record) } else ObligationState.PENDING),",
+     "                    Obligation(\"cache\", if (pass.evidence.containsAll(cacheIds)) checkedState { cacheRemainder(record) } else ObligationState.PENDING),",
+     "                    Obligation(\"rc\", checkedState { retireOwner(record.ownerUid) })",
+     "                )"
+    ]
+   ],
+   [
+    161,
+    164,
+    [
+     "            }"
+    ]
+   ],
+   [
+    159,
+    160,
+    [
+     "                    RecordTransactionDecision.Confirm(candidate.toPreferences(), Unit)"
+    ]
+   ],
+   [
+    149,
+    150,
+    [
+     "                if (before?.canReserve(record.ownerUid, plan) != true) RecordTransactionDecision.Observe(Unit)"
+    ]
+   ],
+   [
+    147,
+    148,
+    [
+     "            owner.transactRecord { prefs ->"
+    ]
+   ],
+   [
+    4,
+    5,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/PremiumAccessCoordinator.kt": [
+   [
+    1739,
+    1740,
+    []
+   ],
+   [
+    1736,
+    1738,
+    [
+     "            is EntitlementsResult.Answered ->"
+    ]
+   ],
+   [
+    118,
+    125,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/PushPrefsPurgeAdapter.kt": [
+   [
+    69,
+    71,
+    []
+   ]
+  ]
+ },
+ "parent": "7ff1e0fdea3d6ed0bd9f682e96a1027ba1fe4684",
+ "schema": 1
+}
