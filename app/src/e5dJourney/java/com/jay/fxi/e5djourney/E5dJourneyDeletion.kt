@@ -423,7 +423,9 @@ internal object S106Control {
         probe.afterRelease = lossState(context)
     }
 
+    // S10-9 L4 (Astra design r1 A): the four preference files too, so the scene sees the release left the seeded names.
     private fun lossState(context: Context) = JSONObject().put("accessEpochs", accessEpochs(context)).put("purgeJournal", journal(context))
+        .put("p7Files", JSONObject(p7Files(context)))
 
     private const val LOSS_RETURN_MILLIS = 20_000L
 
@@ -764,6 +766,9 @@ internal object S106Control {
      * S10-9 P-7: writes [extras]' `value` for its `uid`, which must be the current fence's account: a graph selection, a last
      * source, a rate-row axis, a bank choice and a free tab (`tab`), then the free series. Every value goes through the store the
      * app writes with and that store's writer lifetime; a write the lifetime refuses fails the command.
+     *
+     * S10-9 L4 (Astra design r1 A): `skipBank` leaves the bank choice out; `bankAndSeries` writes the bank choice and the free
+     * series alone, and only when the access file's owner is the same account (as `seriesOnly`). The order of the steps is kept.
      */
     private fun p7Write(context: Context, extras: Bundle, entry: E5dJourneyEntryPoint): Map<String, Any?> {
         val uid = checkNotNull(extras.getString("uid"))
@@ -778,10 +783,15 @@ internal object S106Control {
             steps += mapOf("target" to target, "file" to file, "before" to before, "after" to p7File(context, file))
         }
         val usd = com.jay.fxi.domain.model.FreeTab.USD
-        if (extras.getBoolean("seriesOnly", false)) {
+        val seriesOnly = extras.getBoolean("seriesOnly", false)
+        val bankAndSeries = extras.getBoolean("bankAndSeries", false)
+        val skipBank = extras.getBoolean("skipBank", false)
+        check(listOf(seriesOnly, bankAndSeries, skipBank).count { it } <= 1) { "S106 P-7: one write order at a time" }
+        if (seriesOnly || bankAndSeries) {
             val accessOwner = kotlinx.coroutines.runBlocking { EntryAccessS106.accessEpochStore(context).load().ownerUid }
             check(accessOwner == uid) { "S106 P-7: the access file's owner is $accessOwner, not $uid" }
-        } else {
+        }
+        if (!seriesOnly && !bankAndSeries) {
             step("graph", "fxi_backupable_user_intent") {
                 stores.graphSelections().writeGraphSelection(owner,
                     com.jay.fxi.data.local.GraphSelectionKey(uid, com.jay.fxi.data.local.GraphSelectionAudience.FREE, usd.storageValue),
@@ -795,7 +805,11 @@ internal object S106Control {
                         com.jay.fxi.domain.model.RateRowPreference(hidden = setOf(value)))
                 } != null
             }
+        }
+        if (!seriesOnly && !skipBank) {
             step("bank", "fxi_user_intent") { userIntentWriters.write(owner) { entry.lastSelectedBankStore().remember(uid, value) } != null }
+        }
+        if (!seriesOnly && !bankAndSeries) {
             val tab = com.jay.fxi.domain.model.FreeTab.valueOf(checkNotNull(extras.getString("tab")))
             step("free-tab", "fxi_free_tab") { freeTabWriters.write(owner) { stores.freeTabs().remember(uid, tab) } != null }
         }
@@ -908,6 +922,24 @@ internal object S106Control {
     }
 
     fun journal(context: Context): JSONObject = journal(accessFile(context))
+
+    /**
+     * S10-9 L4 (Astra design r1 B): the access file's stored recovery intents, as the production reader classifies its control
+     * record: `control` names the classification, and `intents` lists each intent (an uninterpretable one by that word alone).
+     * No lock is taken, so a death point may read it.
+     */
+    fun recoveryIntents(context: Context): Map<String, Any?> {
+        val control = accessFile(context)?.control ?: return mapOf("control" to "absent", "intents" to emptyList<Any>())
+        val supported = control as? com.jay.fxi.data.entitlements.control.ControlRecordRead.Supported
+            ?: return mapOf("control" to control.javaClass.simpleName, "intents" to emptyList<Any>())
+        val intents = supported.arrays[com.jay.fxi.data.entitlements.control.ControlKind.RECOVERY_INTENT]?.entries.orEmpty().map { entry ->
+            val intent = (entry as? com.jay.fxi.data.entitlements.control.ControlEntryRead.Interpreted)?.value
+                as? com.jay.fxi.data.entitlements.control.RecoveryIntentV1 ?: return@map "uninterpretable"
+            mapOf("id" to intent.id, "sessionId" to intent.sessionId, "ownerUid" to intent.ownerUid, "axis" to intent.axis.name,
+                "targetEpoch" to intent.targetEpoch)
+        }
+        return mapOf("control" to "Supported", "schemaVersion" to supported.schemaVersion, "intents" to intents)
+    }
 
     /**
      * The access-epoch store's purge journal exactly as stored: its raw value, read through the production snapshot reader

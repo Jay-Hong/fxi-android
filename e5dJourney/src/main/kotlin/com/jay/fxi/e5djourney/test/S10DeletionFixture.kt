@@ -167,7 +167,9 @@ internal class S10DeletionFixture(context: Context) : AutoCloseable {
             headers[line.substringBefore(':').lowercase()] = line.substringAfter(':').trim()
         }
         val size = headers["content-length"]?.toInt() ?: 0
-        require(size in 0..8192)
+        // S10-9 L4 (dev r1): a death report now carries the four preference files twice (before the held answer's release and
+        // after its return), past the 8 KiB this ledger first allowed.
+        require(size in 0..65536)
         val payload = CharArray(size)
         var offset = 0
         while (offset < size) {

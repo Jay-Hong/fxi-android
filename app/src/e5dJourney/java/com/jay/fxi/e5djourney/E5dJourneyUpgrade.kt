@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.jay.fxi.data.entitlements.AccessDecisionGeneration
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
+import com.jay.fxi.data.entitlements.RefreshIntent
 import dagger.hilt.android.EntryPointAccessors
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -12,6 +14,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okio.buffer
 import okio.source
@@ -143,6 +149,13 @@ internal object E5dJourneyUpgrade {
             .put("seen", org.json.JSONArray(seenRows()))
             .put("server", org.json.JSONArray(server))
             .put("overflowed", page.overflowed)
+            // S10-9 L4 (Astra design r1 B): which PID and record, its `d1` lines in order, the floors set, and the access file's
+            // epochs and recovery intents, all read from what is already stored (this may run under the coordinator's lock).
+            .put("nonce", E5dJourneyRecord.nonce)
+            .put("d1", org.json.JSONArray(page.lines.filter { it.split('\t', limit = 4).getOrNull(2) == "d1" }))
+            .put("floors", org.json.JSONArray(floors.toList()))
+            .put("accessEpochs", S106Control.accessEpochs(context))
+            .put("recoveryIntents", org.json.JSONObject(S106Control.recoveryIntents(context)))
         check(stored.edit().remove(ARMED).putString(DIED, died.toString())
             .putBoolean(S106Control.HOLD_SETTLEMENT, true).putBoolean(HOLD_ENTITLEMENTS, true).commit())
         android.os.Process.killProcess(android.os.Process.myPid())
@@ -170,6 +183,34 @@ internal object E5dJourneyUpgrade {
                 onAnswerForTest = { order, intent, active ->
                     E5dJourneyRecord.add("d1", "answer order=$order intent=$intent active=$active")
                 }
+                // S10-9 L4 (Astra design r1 B; Sol r1 (d): P-12 ④ PID 1 only): each query the coordinator starts from here
+                // on, recorded only (under its lock).
+                if (extras.getBoolean("observeQueryStart", false)) {
+                    onQueryStartedForTest = { order, _, origin, intent, _ ->
+                        E5dJourneyRecord.add("d1", "query started order=$order origin=$origin intent=$intent")
+                    }
+                }
+            }
+            // S10-9 L4 (Astra design r1 B), P-12 ④ only: this PID's protected premium request before the floor. One this PID
+            // already sent and was answered is used; otherwise the binding's current decision generation is pinned and one
+            // FORCE_PREMIUM refresh is asked for, once, on its own worker (a query already running for the owner answers for it).
+            // It is never asked again: whether the request reached the server is read from the record (`preFloor`).
+            "prepare-pre-floor-query" -> {
+                check(prepared == null) { "d1: the pre-floor query was already prepared in this PID" }
+                val coordinator = coordinator(context)
+                val served = preFloorRequest() != null
+                val facts = coordinator.accessSnapshot.facts
+                val inFlight = runBlocking { coordinator.recheckDiagnostics() }.inFlightOrders
+                E5dJourneyRecord.add("d1", "prepare served=$served inFlight=$inFlight generation=${facts.decisionGeneration} " +
+                    "binding=${facts.binding?.ownerUid}")
+                prepared = if (served) "served" else "asked"
+                if (!served) {
+                    val generation = AccessDecisionGeneration(facts.decisionGeneration)
+                    prepareScope.launch {
+                        coordinator.refresh(RefreshIntent.FORCE_PREMIUM, requireDecisionGeneration = generation)
+                        E5dJourneyRecord.add("d1", "prepare refresh returned")
+                    }
+                }
             }
             "release" -> {
                 val ticket = extras.getLong("ticket", -1)
@@ -178,11 +219,28 @@ internal object E5dJourneyUpgrade {
                 target.release.countDown()
                 return mapOf("released" to true, "ticket" to ticket, "ageMillis" to ageMillis)
             }
-            "release-settlement" -> check(S106Control.prefs(context).edit().remove(S106Control.HOLD_SETTLEMENT).commit())
+            "release-settlement" -> {
+                val release = {
+                    check(S106Control.prefs(context).edit().remove(S106Control.HOLD_SETTLEMENT).commit())
+                }
+                // S10-9 L4 (Astra design r1 B): P-12 ④ releases only once this PID's protected request is on the record. Sol r1
+                // (e): the release and its line share the record's lock, so no pass the release lets run records first.
+                if (extras.getBoolean("requirePreFloorQuery", false)) {
+                    val premise = preFloorPremise(context)
+                    check(premise["met"] == true) { "d1: no settlement release before this PID's protected request: $premise" }
+                    E5dJourneyRecord.addWith("d1") {
+                        release()
+                        Unit to "settlement released"
+                    }
+                } else {
+                    release()
+                }
+            }
             "clear" -> {
                 check(S106Control.prefs(context).edit().remove(HOLD_ENTITLEMENTS).remove(S106Control.HOLD_SETTLEMENT).commit())
                 coordinator(context).onFreshApprovalRequiredForTest = null
                 coordinator(context).onAnswerForTest = null
+                coordinator(context).onQueryStartedForTest = null
                 held.values.forEach { it.release.countDown() }
             }
             else -> throw IllegalArgumentException("d1: unknown action $action")
@@ -204,8 +262,51 @@ internal object E5dJourneyUpgrade {
             "seen" to seenRows(),
             "accessFile" to context.applicationContext
                 .preferencesDataStoreFile(com.jay.fxi.data.entitlements.ACCESS_EPOCH_STORE_NAME).exists(),
-            "cache" to cache(context)
+            "cache" to cache(context),
+            // S10-9 L4: once P-12 ④ prepared its request in this PID, how and whether its premise now holds.
+            "prepared" to prepared,
+            "preFloor" to prepared?.let { preFloorPremise(context) }
         )
+    }
+
+    /** S10-9 L4 (Astra design r1 B): how this PID's pre-floor request was prepared ("served" or "asked"), null before. */
+    @Volatile private var prepared: String? = null
+
+    private val prepareScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** The fresh premium request answered free, as the fixture server records it. */
+    private const val PRE_FLOOR_REQUEST = "GET /api/entitlements q=$FRESH_PREMIUM -> entitlements free"
+
+    /** This PID's first such request in its record: the line's sequence and text. */
+    private fun preFloorRequest(): Pair<Int, String>? = E5dJourneyRecord.page(0, E5dJourneyRecord.LIMIT, null)?.lines.orEmpty()
+        .map { it.split('\t', limit = 5) }
+        .firstOrNull { it.getOrNull(2) == "http" && it.getOrNull(4).orEmpty().startsWith(PRE_FLOOR_REQUEST) }
+        ?.let { it[0].toInt() to it[4] }
+
+    /**
+     * S10-9 L4 (Astra design r1 B): P-12 ④'s premise in this PID. Its protected request reached the server and was answered,
+     * and the access file holds exactly two recovery intents, one per axis, of one session, both the access file's owner's and
+     * each naming that axis's current epoch.
+     */
+    private fun preFloorPremise(context: Context): Map<String, Any?> {
+        val request = preFloorRequest()
+        val epochs = S106Control.accessEpochs(context)
+        val owner = epochs.opt("owner")?.takeUnless { it == org.json.JSONObject.NULL }?.toString()
+        val read = S106Control.recoveryIntents(context)
+        val intents = read["intents"] as List<*>
+        val typed = intents.filterIsInstance<Map<*, *>>()
+        val user = typed.filter { it["axis"] == "USER" }
+        val capability = typed.filter { it["axis"] == "CAPABILITY" }
+        val met = request != null && epochs.optBoolean("readable") && owner != null && typed.size == 2 && intents.size == 2 &&
+            user.size == 1 && capability.size == 1 &&
+            user.single()["ownerUid"] == owner && capability.single()["ownerUid"] == owner &&
+            user.single()["targetEpoch"] == epochs.optString("user") &&
+            capability.single()["targetEpoch"] == epochs.optString("capability") &&
+            user.single()["sessionId"] == capability.single()["sessionId"]
+        return mapOf("met" to met, "requestSequence" to request?.first, "request" to request?.second,
+            "epochs" to mapOf("readable" to epochs.optBoolean("readable"), "owner" to owner,
+                "user" to epochs.optString("user"), "capability" to epochs.optString("capability")),
+            "control" to read["control"], "intents" to intents)
     }
 
     /** The legacy `fxi_cache` file as it is on disk: its bytes' digest and the names of the keys it holds. */

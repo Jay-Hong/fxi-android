@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import android.util.Xml
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
@@ -648,9 +649,25 @@ class P3i6bUpgradeJourneyTest {
         adopt()
         until("④ PID 1: a settlement pass is held") { passHeld() }
         assertNoUse("④ PID 1 with the obligation")
-        d1("arm")
-        d1("release-settlement")
+        d1("arm") { putExtra("observeQueryStart", true) }
+        // S10-9 L4 (Astra design r1 B): the premise, this PID's protected request before the floor, holds before the release.
+        // A development run may pause first, so the held pass is seen well before the request is prepared.
+        val pause = InstrumentationRegistry.getArguments().getString(PREPARE_PAUSE)?.toLong() ?: 0L
+        if (pause > 0) SystemClock.sleep(pause)
+        val prepared = d1("prepare-pre-floor-query").getString("prepared")
+        val premise = untilPreFloorPremise()
+        Log.i(TAG, "④ PID 1 premise ($prepared, pause $pause ms): $premise; d1: ${d1Lines()}")
+        // The release itself refuses unless the same premise holds in this PID.
+        // Sol r1 (e): the death may come before the release's answer; the death report must then be the prepared PID's.
+        val dyingNonce = nonce
+        try {
+            d1("release-settlement") { putExtra("requirePreFloorQuery", true) }
+        } catch (failure: IllegalStateException) {
+            if (failure.cause !is DeadObjectException) throw failure
+        }
         val died = relaunchAfterDeath(FRESH_FLOOR)
+        assertEquals("④ the death report belongs to the prepared PID", dyingNonce, died.getString("nonce"))
+        assertPremiseBeforeTheDeath(premise, died)
         val left = died.getJSONObject("journal")
         assertFalse("the removal was saved before the death: $left", left.getBoolean("present"))
         assertTrue("④ PID 1 read the row it removed: $died",
@@ -659,11 +676,72 @@ class P3i6bUpgradeJourneyTest {
         assertTrue("premise: the dying PID sent an entitlements request: ${deathServer(died).map { it.text }}",
             deathServer(died).any { it.stream == "http" && "/api/entitlements" in it.text })
         until("④ PID 2: a settlement pass is held") { passHeld() }
+        // S10-9 L4 (Astra design r1 B): each intent of the dying PID is retired here as its owner's row owing that axis alone.
+        val retired = intentRows(premise)
+        until("④ PID 2: the dying PID's intents are retired as rows") {
+            rowsOf(journal().optString("raw")).map(::obligation).let { rows -> retired.all { it in rows } }
+        }
         val restored = inspect()
+        val rows = rowsOf(journal(restored).optString("raw")).map(::obligation)
+        for (row in retired) assertEquals("④ PID 2: $row once: ${journal(restored)}", 1, rows.count { it == row })
         assertEquals("④ PID 2: the removed row stays removed: ${journal(restored)}", 0, bothAxesRows(restored))
         assertEquals("④ PID 2 made no recovery edit: ${reached(restored)}", 0, reached(restored).optInt(RECOVERY_EDIT))
         assertEquals("④ PID 2 retires no epoch twice: ${journal(restored)}", emptyList<String>(), epochsRetiredTwice(restored))
         settleAndOpen("④ PID 2", died)
+    }
+
+    /** This PID's `d1` lines in its record, as "sequence text". */
+    private fun d1Lines(): List<String> = lines().filter { it.stream == "d1" }.map { "${it.sequence} ${it.text}" }
+
+    /**
+     * S10-9 L4 (Astra design r1 B): waits until this PID's protected request is on its record and both of its recovery intents
+     * are stored (the fixture's `preFloor`). A timeout shows this PID's `d1` lines, its access diagnostics and the premise.
+     */
+    private fun untilPreFloorPremise(): JSONObject {
+        val deadline = SystemClock.elapsedRealtime() + PRE_FLOOR_MILLIS
+        while (true) {
+            val premise = inspect().getJSONObject("preFloor")
+            if (premise.getBoolean("met")) return premise
+            check(SystemClock.elapsedRealtime() < deadline) {
+                "④ PID 1: no protected request before the floor — premise: $premise; d1: ${runCatching { d1Lines() }.getOrDefault(emptyList())}; " +
+                    "access: ${runCatching { access().toString() }.getOrDefault("?")}; screen: ${run.describeScreen()}"
+            }
+            SystemClock.sleep(100)
+        }
+    }
+
+    /** The dying PID's two intents as the rows a later lifetime retires them by: owner, user epoch, KRX epoch, one scope. */
+    private fun intentRows(premise: JSONObject): List<String> {
+        val intents = premise.getJSONArray("intents").let { a -> List(a.length()) { a.getJSONObject(it) } }
+        return intents.map { intent ->
+            val epoch = intent.getString("targetEpoch")
+            when (val axis = intent.getString("axis")) {
+                "USER" -> "${intent.getString("ownerUid")}|$epoch||USER"
+                "CAPABILITY" -> "${intent.getString("ownerUid")}||$epoch|CAPABILITY"
+                else -> error("unknown axis $axis")
+            }
+        }
+    }
+
+    /**
+     * S10-9 L4 (Astra design r1 B): the dying PID's record orders its protected request before the settlement's release and that
+     * before the floor it died at; the same two intents were stored at its death, and its record is the one the premise read.
+     */
+    private fun assertPremiseBeforeTheDeath(premise: JSONObject, died: JSONObject) {
+        val d1 = strings(died.getJSONArray("d1")).map { it.split('\t', limit = 5) }.map { it[0].toInt() to it[4] }
+        val request = premise.getInt("requestSequence")
+        assertTrue("④ the premise's request is the dying PID's: $died",
+            strings(died.getJSONArray("server")).any { it.split('\t', limit = 5).let { f -> f[0].toInt() == request && f[4] == premise.getString("request") } })
+        val released = d1.single { it.second == "settlement released" }.first
+        val floor = d1.first { it.second.startsWith(FLOOR) }
+        val point = d1.single { it.second == "point $FRESH_FLOOR" }.first
+        assertTrue("④ request $request < release $released < floor ${floor.first} < death $point: $d1",
+            request < released && released < floor.first && floor.first < point)
+        assertEquals("④ the dying PID's floors: $died", listOf(floor.second.removePrefix(FLOOR)), strings(died.getJSONArray("floors")))
+        assertEquals("④ the intents at the death are the premise's", premise.getJSONArray("intents").toString(),
+            died.getJSONObject("recoveryIntents").getJSONArray("intents").toString())
+        Log.i(TAG, "④ the dying PID ${died.getInt("pid")} (${died.getString("nonce")}): request $request, release $released, " +
+            "floor ${floor.first}, death $point; intents ${died.getJSONObject("recoveryIntents")}; epochs ${died.getJSONObject("accessEpochs")}")
     }
 
     // --- S10-9 P-7a: each account's own preferences through the upgrade's recovery --------------------------------------------
@@ -890,6 +968,12 @@ class P3i6bUpgradeJourneyTest {
         const val RECOVERY_SAVED = "p12-recovery-saved"
         const val TARGETS_RUN = "p12-targets-run"
         const val FRESH_FLOOR = "p12-fresh-floor"
+
+        /** S10-9 L4: the instrumentation argument that pauses P-12 ④ before it prepares its request (development runs only). */
+        const val PREPARE_PAUSE = "p12PreparePauseMillis"
+
+        /** S10-9 L4: how long P-12 ④ waits for its protected request and both intents before it fails. */
+        const val PRE_FLOOR_MILLIS = 30_000L
 
         /** The dead PID in the death's record, as the control store keeps it (XML-escaped JSON). */
         val DIED_PID = Regex("""name="d1-died">[^<]*?&quot;pid&quot;:(\d+)""")

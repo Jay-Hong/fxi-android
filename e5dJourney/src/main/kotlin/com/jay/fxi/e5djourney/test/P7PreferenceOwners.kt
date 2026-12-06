@@ -72,12 +72,17 @@ internal class P7PreferenceOwners {
      * to A, whose free series alone is written again once the fence and the access file's owner are both A. Each switch waits for
      * both, B's too: the access file's owner can land after the fence, so a wait for A alone could pass on the owner A left before B
      * and B's landing could follow it (P-13 journey r3, g). [send] is the scene's `s106` command; [until] its wait.
+     *
+     * S10-9 L4 (Astra design r1 A), [bankLast]: neither of the first two writes chooses a bank, and A's last write chooses A's bank
+     * with the free series, so A is the bank choice's last owner when the premium settings read A's choice (a read for another
+     * owner clears it).
      */
-    fun writeInOrder(send: (String, Intent.() -> Unit) -> JSONObject, until: (String, () -> Boolean) -> Unit) {
+    fun writeInOrder(send: (String, Intent.() -> Unit) -> JSONObject, bankLast: Boolean = false, until: (String, () -> Boolean) -> Unit) {
         fun write(uid: String, value: String, tab: String?) = record(uid, send("p7-write") {
             putExtra("uid", uid)
             putExtra("value", value)
-            if (tab == null) putExtra("seriesOnly", true) else putExtra("tab", tab)
+            if (tab == null) putExtra(if (bankLast) "bankAndSeries" else "seriesOnly", true) else putExtra("tab", tab)
+            if (tab != null && bankLast) putExtra("skipBank", true)
         })
         fun session(uid: String) {
             send("session") { putExtra("uid", uid) }

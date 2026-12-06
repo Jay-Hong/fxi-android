@@ -122,8 +122,11 @@ class S106DeletionRecoveryJourneyTest {
     private fun premium() {
         run.client.ack("answer", nonce) { putExtra("arg", "active") }
         run.client.ack("local-premium", nonce)
-        until("premium grant") {
-            run.client.ack("access", nonce).getJSONObject("ownedAfter").getString("state") == "PremiumConfirmed"
+        // S10-9 L4 (Astra design r1 q1): A's own grant (every S106 deletion is A's, the configured identity).
+        until("A's premium grant") {
+            run.client.ack("access", nonce).getJSONObject("ownedAfter").let {
+                it.optString("uid") == "u1" && it.getString("state") == "PremiumConfirmed"
+            }
         }
     }
 
@@ -692,12 +695,14 @@ class S106DeletionRecoveryJourneyTest {
     // --- ⑥ retirement ------------------------------------------------------------------------------------------------
 
     @Test fun aDeathBeforeTheReservationResumesTheSameOperationAndReservesOnce() {
+        // S10-9 L4 (Astra design r1 A): A's and B's own preferences, seeded before the held answer.
+        val seeded = seedPreferences()
         // S10-9 L3 scene 1 (design §2): A's answer held before apply is released here, at S, in the PID that dies.
         val held = heldLoss()
         arm("s106-s-saved")
-        startFromAdmittedSettings()
+        startFromAdmittedSettings(seeded)
         val death = relaunchAfterDeath("s106-s-saved")
-        assertLossDelivered(held, death)
+        assertLossDelivered(held, death, seeded)
         assertEquals("the dying PID sent nothing general while locked", emptyList<String>(), generalTrafficAfterLock(death))
         assertEquals("no reservation returned before the death", 0, points(death).optInt("s106-reserve-returned"))
         assertEquals("no reservation at the death", JSONObject.NULL, death.opt("retirement") ?: JSONObject.NULL)
@@ -724,23 +729,27 @@ class S106DeletionRecoveryJourneyTest {
         SystemClock.sleep(2_000)
         assertTrue("no SDK call before the finishing CTA", server.sdkAttempts().isEmpty())
         assertEquals("nothing general sent while locked", emptyList<String>(), generalTrafficSinceStart())
+        assertSeededBeforeTheFinish(seeded)
         run.tapText("계정 삭제 마무리")
-        untilPhase("FIREBASE_DELETED")
-        val after = inspect()
+        val after = untilFinalClear()
         assertEquals("still one reservation", 1, points(after).optInt("s106-s-saved"))
         assertEquals("still one returned", 1, points(after).optInt("s106-reserve-returned"))
-        assertEquals(epochs(record), epochs(checkNotNull(obj(after, "record")).getJSONObject("retirement")))
+        // L4 q2: the record is gone once cleared; the D the terminal confirmation was first handed carries its four epochs.
+        assertEquals(epochs(record), epochs(firstSeen("confirm").getJSONObject("retirement")))
         assertEquals(epochs(record), epochs(checkNotNull(obj(after, "resumeInput")).getJSONObject("retirement")))
         assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
+        assertOnlyTheOwnersPreferencesRemoved(seeded, "scene 1")
     }
 
     @Test fun aDeathAfterTheReservationResumesTheExistingOneWithoutReservingAgain() {
+        // S10-9 L4 (Astra design r1 A): A's and B's own preferences, seeded before the held answer.
+        val seeded = seedPreferences()
         // S10-9 L3 scene 2 (design §2): A's answer held before apply is released here, after the reservation, in the dying PID.
         val held = heldLoss()
         arm("s106-reserved")
-        startFromAdmittedSettings()
+        startFromAdmittedSettings(seeded)
         val death = relaunchAfterDeath("s106-reserved")
-        assertLossDelivered(held, death)
+        assertLossDelivered(held, death, seeded)
         assertEquals("the dying PID sent nothing general while locked", emptyList<String>(), generalTrafficAfterLock(death))
         assertEquals("the dying PID's one reservation returned", 1, points(death).optInt("s106-reserve-returned"))
         val reserved = epochs(death.getJSONObject("retirement"))
@@ -766,12 +775,15 @@ class S106DeletionRecoveryJourneyTest {
         SystemClock.sleep(2_000)
         assertTrue("no SDK call before the finishing CTA", server.sdkAttempts().isEmpty())
         assertEquals("nothing general sent while locked", emptyList<String>(), generalTrafficSinceStart())
+        assertSeededBeforeTheFinish(seeded)
         run.tapText("계정 삭제 마무리")
-        untilPhase("FIREBASE_DELETED")
-        val after = inspect()
+        val after = untilFinalClear()
         assertEquals("the existing reservation, not a new one", 0, points(after).optInt("s106-s-saved"))
         assertEquals("none returned either", 0, points(after).optInt("s106-reserve-returned"))
+        assertEquals("the D the terminal confirmation was first handed keeps the reservation",
+            reserved, epochs(firstSeen("confirm").getJSONObject("retirement")))
         assertEquals(listOf("u1:DELETED"), server.sdkAttempts())
+        assertOnlyTheOwnersPreferencesRemoved(seeded, "scene 2")
     }
 
     @Test fun aServerDeletedRecordRestoredWithoutAUserStaysServerDeletedUntilTheOwnerReturns() {
@@ -1374,6 +1386,7 @@ class S106DeletionRecoveryJourneyTest {
         // The seeded row (`uid|beforeUser|beforeCapability|scopes|cause`) retired exactly the user epoch the query started in.
         val seededFields = added.single().split('|')
         assertEquals("premise: the rotation is A's: ${added.single()}", "u1", seededFields[0])
+        assertEquals("premise: the rotation is the other cause's: ${added.single()}", "PREMIUM_REVOKE", seededFields[4])
         assertEquals("premise: the rotation retired the held query's start epoch: ${added.single()}",
             start.getString("user"), seededFields[1])
         assertNotEquals("premise: the rotation moved the access file past the held query's start",
@@ -1382,7 +1395,7 @@ class S106DeletionRecoveryJourneyTest {
     }
 
     /** Design §2: the held answer was released by this death and reached apply in the same PID before the ACK. */
-    private fun assertLossDelivered(held: HeldLoss, death: JSONObject) {
+    private fun assertLossDelivered(held: HeldLoss, death: JSONObject, seeded: Seeded) {
         val loss = checkNotNull(obj(death, "loss")) { "no held answer in the death report" }
         assertEquals("the held query: $loss", held.order, loss.getLong("order"))
         assertTrue("released by the armed death: $loss", loss.getBoolean("released"))
@@ -1394,6 +1407,59 @@ class S106DeletionRecoveryJourneyTest {
         val after = checkNotNull(obj(loss, "afterRelease")) { "no state after the release: $loss" }
         assertEquals("the access file across the release", access(before).toString(), access(after).toString())
         assertEquals("the journal across the release", journal(before).toString(), journal(after).toString())
+        // S10-9 L4 (Astra design r1 A, (i)): each preference store as seeded, just before the release and after the return.
+        assertEquals("each store as seeded just before the release", seeded.files, P7PreferenceOwners.files(checkNotNull(obj(before, "p7Files"))))
+        assertEquals("each store as seeded after the worker returned", seeded.files, P7PreferenceOwners.files(checkNotNull(obj(after, "p7Files"))))
+    }
+
+    /** S10-9 L4 (Astra design r1 A): the preferences A and B wrote, who last wrote each name, and the four files then. */
+    private class Seeded(val owners: P7PreferenceOwners, val files: Map<String, Map<String, String>>)
+
+    private fun p7Files() = P7PreferenceOwners.files(s106("p7-files").getJSONObject("p7Files"))
+
+    /**
+     * S10-9 L4 (Astra design r1 A): A's, B's, then A's own values through the app's stores, A the bank choice's last owner (the
+     * premium settings' bank section reads A's choice, and a read for another owner clears it). A owns names in all four stores
+     * and B in three; in the user's other choices A's are its source and bank, B's its source and rate rows.
+     */
+    private fun seedPreferences(): Seeded {
+        val owners = P7PreferenceOwners()
+        owners.writeInOrder({ action, args -> s106(action, args) }, bankLast = true) { label, predicate -> until(label, predicate = predicate) }
+        val files = p7Files()
+        owners.assertAsWritten("as seeded", files)
+        owners.assertBothPresent("as seeded", files, P7PreferenceOwners.A, P7PreferenceOwners.B,
+            sideBySide = setOf(P7PreferenceOwners.GRAPH, P7PreferenceOwners.OTHER, P7PreferenceOwners.FREE_TAB),
+            otherFile = P7PreferenceOwners.OTHER, ownerTargets = setOf("source", "bank"), otherTargets = setOf("source", "rate-row"))
+        return Seeded(owners, files)
+    }
+
+    /**
+     * S10-9 L4 (Astra design r1 A, (ii) and q2): in the restored PID, before the finishing CTA, each store is still as seeded;
+     * then this run finishes its deletion (set here, not earlier, so the D is not cleared before the scene has read it).
+     */
+    private fun assertSeededBeforeTheFinish(seeded: Seeded) {
+        assertEquals("each store as seeded just before the finishing CTA", seeded.files, p7Files())
+        finishing()
+    }
+
+    /** S10-9 L4 (Astra design r1 q2): one D saved in this PID, then the one final clear with all five settled. */
+    private fun untilFinalClear(): JSONObject {
+        var answer = JSONObject()
+        until("the final clear") { confirmedEmpty(inspect().also { answer = it }) }
+        assertEquals("one D saved in this PID", 1, points(answer).optInt("s106-d-saved"))
+        assertEquals("one final clear", 1, points(answer).optInt("s106-finalize-entered"))
+        assertFiveSettled(answer)
+        assertEquals(1, server.accountDeletes().size)
+        assertEquals(listOf("A"), server.deleteUids())
+        return answer
+    }
+
+    /** S10-9 L4 (Astra design r1 A, (iii)): after the final clear each store holds what was seeded less A's names. */
+    private fun assertOnlyTheOwnersPreferencesRemoved(seeded: Seeded, label: String) {
+        val after = p7Files()
+        val owned = seeded.files.mapValues { (file, values) -> seeded.owners.owned(P7PreferenceOwners.A, file, values) }
+        Log.i("S106L4", "$label pid=${inspect().getInt("pid")} nonce=$nonce seeded: ${seeded.files}; A's names: $owned; after the final clear: $after")
+        assertEquals("each store holds what was seeded less A's names", seeded.files.mapValues { (file, values) -> values - owned.getValue(file) }, after)
     }
 
     /** Design §2: the other cause's row is not the deletion's reference (hashed as the app hashes a referenced row). */
@@ -1406,11 +1472,20 @@ class S106DeletionRecoveryJourneyTest {
         assertTrue("the reference names a row of the journal", attributed in rowHashes(journal(answer)))
     }
 
-    /** Design §2: the deletion starts from whichever settings the app admits A to after the other cause's rotation. */
-    private fun startFromAdmittedSettings() {
+    /**
+     * Design §2: the deletion starts from whichever settings the app admits A to after the other cause's rotation. S10-9 L4
+     * (Astra design r1 A, (0)): at the confirmation each store is still as seeded; a difference here is a failure to prepare the
+     * input, never taken up by reading the expectation again.
+     */
+    private fun startFromAdmittedSettings(seeded: Seeded) {
+        val confirmation = {
+            run.waitText("정말 삭제하시겠습니까?")
+            assertEquals("input: each store as seeded at the confirmation", seeded.files, p7Files())
+            markLock()
+        }
         val premiumNow = run.client.ack("access", nonce).getJSONObject("ownedAfter").getString("state") == "PremiumConfirmed"
-        if (premiumNow) startFromSettings(withPremium = false, beforeConfirmation = ::markLock)
-        else startFromFreeSettings(beforeConfirmation = ::markLock)
+        if (premiumNow) startFromSettings(withPremium = false, beforeConfirmation = confirmation)
+        else startFromFreeSettings(beforeConfirmation = confirmation)
     }
 
     /** The first record this PID (by its nonce) handed to [kind]'s port, as the ledger stored it before the port acted. */
