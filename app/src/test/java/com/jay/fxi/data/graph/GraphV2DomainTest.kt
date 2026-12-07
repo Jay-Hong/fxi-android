@@ -331,4 +331,25 @@ class GraphV2DomainTest {
         assertEquals("A75609", t.graph.series.single { it.seriesId == "krx.usd-krw-futures" }.points.single().contractCode)
         assertEquals(setOf("A"), t.inProgress.keys)
     }
+
+    /**
+     * S4-4a `low > high` row (iOS §5.1): the same inverted range, low 1392 over high 1390 around rate/close 1391, on a closed
+     * point and on an in-progress seed. The point's series is dropped and its siblings stay; the seed under an otherwise
+     * valid series drops only itself and the series stays; a flat seed (low = close = high) is kept.
+     */
+    @Test fun invertedPointAndSeedRangesAreRejectedIndependently() {
+        val t = accepted(admit(tabDto(listOf(
+            series("A"),
+            series("invertedPoint", data = listOf(point(0, 1391.0, high = 1390.0, low = 1392.0))),
+            series("invertedSeed"),
+            series("flatSeed")
+        ), period = "1d", metadata = metadata(mode = "rolling", bucket = "10min"), inProgress = mapOf(
+            "A" to seed(),
+            "invertedSeed" to seed(close = 1391.0, high = 1390.0, low = 1392.0),
+            "flatSeed" to seed(close = 1391.0, high = 1391.0, low = 1391.0)
+        )), period = GraphPeriod.ONE_DAY))
+        assertEquals(listOf("A", "invertedSeed", "flatSeed"), ids(t))
+        assertEquals(setOf("A", "flatSeed"), t.inProgress.keys)
+        assertEquals(1391.0, t.inProgress.getValue("flatSeed").close, 0.0)
+    }
 }

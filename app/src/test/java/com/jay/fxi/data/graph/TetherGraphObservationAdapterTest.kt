@@ -259,7 +259,10 @@ class TetherGraphObservationAdapterTest {
         assertTrue(tetherGraphSeriesIds("usdt:krw", current.copy(tabs = emptyMap())).isEmpty())
     }
 
-    /** N06: implausible prices and non-quotes drop alone; the rest keeps the batch order. An empty batch is empty. */
+    /**
+     * N06: implausible prices (NaN, +∞, zero, negative, too large, and −∞ between two kept quotes) and non-quotes drop alone;
+     * the rest keeps the batch order. An empty batch is empty.
+     */
     @Test fun N06_implausiblePricesDropAloneAndOrderIsKept() {
         val t = kst("20:01:00")
         val input = batch(
@@ -271,6 +274,7 @@ class TetherGraphObservationAdapterTest {
             usd("kb", 1e9, t),
             TopicGraphCandidate.DollarIndex(104.5, t, "investing"),
             usd("hana", 1341.0, t),
+            ex("korbit", Double.NEGATIVE_INFINITY, t),
             ex("upbit", 1343.0, t)
         )
         val mapped = map(input)

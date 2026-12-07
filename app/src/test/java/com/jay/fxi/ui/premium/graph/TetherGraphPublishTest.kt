@@ -530,6 +530,154 @@ class TetherGraphPublishTest {
         }
     }
 
+    // --- T21, the dollar-index column ---------------------------------------------------------------------------------------
+
+    /** dxy's long server points, ending at 105.5. */
+    private fun dxyLongPoints(period: GraphPeriod) =
+        longPoints("dxy", period).let { pts -> pts.dropLast(1) + pts.last().copy(rate = 105.5, high = 106.0, low = 105.0) }
+
+    /** The tether long response with dxy's last server value 105.5. */
+    private fun longEndingAt105_5(period: GraphPeriod) = ok(GraphV2TabResponse(
+        tab = "tether", period = period.code,
+        series = LONG_TETHER.map { sid -> series(sid, if (sid == "dxy") dxyLongPoints(period) else longPoints(sid, period)) },
+        metadata = GraphV2Metadata(B - 1.minutes, if (period == GraphPeriod.ONE_WEEK) "1h" else "1d", GraphV2Range("2026-07-05", "2026-10-05"))
+    ))
+
+    private fun TetherGraphFixture.selectOnlySeries(sid: String) {
+        val h = holders.getValue("tether")
+        val visible = checkNotNull(state("tether").selection).visibleSeriesIds
+        for (other in visible - sid) { h.toggleSeries(token("tether"), other); run() }
+        if (sid !in checkNotNull(state("tether").selection).visibleSeriesIds) { h.toggleSeries(token("tether"), sid); run() }
+        assertEquals("premise: only $sid", setOf(sid), state("tether").selection!!.visibleSeriesIds)
+    }
+
+    private fun plotEndOf(chart: GraphV2ChartModel, sid: String) =
+        checkNotNull(GraphV2ScreenPresenter.project(chart)).lines.single { it.seriesId == sid }.points.last()
+
+    /**
+     * T21 for the dollar index (iOS `:269`, in index units) on the tether tab's 1w, 3m and 1y, where the catalog carries dxy:
+     * (i) a source-less three-hour-old tip 106.7 (or 104.3) held by the separate live feed, (ii) the same value as a validated
+     * record three hours old that the recorder adopted. After a return and a failed request (a 503 the coordinator holds) the
+     * prepared series keeps the server points ending at 105.5 with no app end point and the plot follows the server trailing
+     * rule; a valid spot 105.1 then ends the line and the plot at now; back on 1d the record stays in B at its own time, closes
+     * B's bucket and ends the line there; back on the long period the server points are unchanged. Every long publication from
+     * the return on is the server points, or, from the spot on, those and the valid spot edge. In (i) no publication carries the
+     * separate feed's value. Every publication of the index stays on the index axis and its drawn line (the presenter's
+     * projection of the rendered selection) has no band; no publication from the return on has a band, and an earlier one has
+     * a band only as the server-only chart a hidden surface keeps (the live projection drops it on the index axis,
+     * GraphV2LiveProjection.kt:73-96, and the plot never draws an index band, GraphProjection.kt:188-200).
+     */
+    @Test fun T21_dxyKeepsItsServerHistoryAcrossFailureAndPeriodSwitch() = publishTest {
+        val sid = "dxy"
+        for (period in listOf(GraphPeriod.ONE_WEEK, GraphPeriod.THREE_MONTHS, GraphPeriod.ONE_YEAR)) for (old in listOf(106.7, 104.3)) for (case in listOf("i", "ii")) {
+            val label = "dxy $period $old ($case)"
+            val start = B - 3.hours + 2.minutes
+            val f = fixture(this, start)
+            f.start()
+            f.collectPublications()
+            f.activate("tether")
+            f.answer(oneDay, dayWith())
+            f.selectOnlySeries(sid)
+            f.show("tether")
+            f.events.onForeground(true)
+            val longKey = GraphKey("tether", period)
+            f.holders.getValue("tether").selectPeriod(f.token("tether"), period); f.run()
+            f.answer(longKey, longEndingAt105_5(period))
+            val serverPoints = TetherGraphData.linesOf(dxyLongPoints(period))
+            val shown = checkNotNull(f.state("tether").chart).prepared.bySeries.getValue(sid)
+            assertEquals("$label premise: the server points shown", serverPoints, shown.linePoints)
+            assertTrue("$label premise: no index band", shown.bandPoints.isEmpty())
+            val key = GraphObservationSeriesKey(GraphDataScope("u1", "e1"), sid)
+            val oldId = GraphObservationId("investing", sid, start, old)
+            if (case == "i") {
+                f.live.value = mapOf(key to observeRecoverable(GraphRecoverableState.empty(key, GraphObservationOrder(emptyList())),
+                    listOf(GraphObservation(key, oldId)), start).state)
+                f.run()
+                assertEquals("$label premise: the separate feed holds the old tip", oldId,
+                    f.live.value.getValue(key).data.app.tip)
+            } else {
+                f.dxy(old, start)
+                assertEquals("$label premise: the recorder adopted the old tip", oldId,
+                    f.recorder.state.value.series.getValue(key).data.app.tip)
+            }
+            f.hide("tether"); f.events.onForeground(false)
+            f.advance(3.hours.inWholeMilliseconds)
+            val mark = f.published.getValue("tether").size
+            f.events.onForeground(true); f.show("tether")
+            f.coordinator.onRefreshRequested(force = true); f.run()
+            val failing = f.sent.filter { it.key == longKey && !it.answer.isCompleted }
+            assertTrue("$label premise: a long request to fail", failing.isNotEmpty())
+            failing.forEach { it.answer.complete(TetherGraphData.status(503)) }
+            f.run(); f.advance(400)
+            val before = checkNotNull(f.state("tether").chart)
+            val beforeSeries = before.prepared.bySeries.getValue(sid)
+            assertEquals("$label premise: the coordinator consumed the HTTP 503", 503,
+                (f.coordinator.state.value.failures[longKey] as? com.jay.fxi.data.remote.AuthenticatedApiException)?.failure?.statusCode)
+            assertEquals("$label: the server points, no app end point", serverPoints, beforeSeries.linePoints)
+            assertEquals("$label: the server trailing rule", serverPlotEnd(period, serverPoints.last(), checkNotNull(before.rightEdgeNow)), plotEndOf(before, sid))
+
+            val beforeSpot = f.tetherPublications(mark).size
+            val spotAt = B + 2.minutes
+            f.dxy(105.1, spotAt)
+            f.advance(400)
+            val after = checkNotNull(f.state("tether").chart)
+            val now = checkNotNull(after.rightEdgeNow)
+            val afterSeries = after.prepared.bySeries.getValue(sid)
+            assertEquals("$label: the right edge", LinePoint(now, 105.1), afterSeries.linePoints.last())
+            assertEquals("$label: the server points kept", serverPoints, afterSeries.linePoints.dropLast(1))
+            assertEquals("$label: the plot ends at now", LinePoint(now, 105.1), plotEndOf(after, sid))
+
+            f.holders.getValue("tether").selectPeriod(f.token("tether"), GraphPeriod.ONE_DAY); f.run()
+            f.sent.filter { it.key == oneDay && !it.answer.isCompleted }.forEach { it.answer.complete(dayWith()) }
+            f.run(); f.advance(400)
+            val held = f.recorder.state.value.series.getValue(key).data.app.observations
+            assertEquals("$label: back on 1d the record stays in B at its own time",
+                listOf(GraphObservationId("investing", sid, spotAt, 105.1)), held.filter { it.observedAt >= B })
+            val dayChart = checkNotNull(f.state("tether").chart)
+            val daySeries = dayChart.prepared.bySeries.getValue(sid)
+            assertEquals("$label: the 1d bucket at B keeps the spot close", LinePoint(B, 105.1),
+                daySeries.linePoints.singleOrNull { it.ts == B })
+            assertEquals("$label: back on 1d the line ends in B at 105.1", LinePoint(checkNotNull(dayChart.rightEdgeNow), 105.1), daySeries.linePoints.last())
+            assertTrue("$label: back on 1d no index band", daySeries.bandPoints.isEmpty())
+
+            f.holders.getValue("tether").selectPeriod(f.token("tether"), period); f.run()
+            f.sent.filter { it.key == longKey && !it.answer.isCompleted }.forEach { it.answer.complete(longEndingAt105_5(period)) }
+            f.run(); f.advance(400)
+            val backChart = checkNotNull(f.state("tether").chart)
+            val back = backChart.prepared.bySeries.getValue(sid)
+            assertEquals("$label: back on $period the server points", serverPoints, back.linePoints.dropLast(1))
+            val backEnd = LinePoint(checkNotNull(backChart.rightEdgeNow), 105.1)
+            assertEquals("$label: back on $period the right edge", backEnd, back.linePoints.last())
+            assertEquals("$label: back on $period the plot end", backEnd, plotEndOf(backChart, sid))
+
+            val publications = f.tetherPublications(mark)
+            val longPublications = publications.withIndex().filter { it.value.prepared.period == period }
+            assertTrue("$label premise: long publications from the return on", longPublications.size >= 2)
+            for ((position, chart) in longPublications) {
+                val s = chart.prepared.bySeries.getValue(sid)
+                assertFalse("$label: the old value in no long publication", old in s.values())
+                val liveEnd = chart.rightEdgeNow?.takeIf { position >= beforeSpot }?.let { LinePoint(it, 105.1) }
+                assertTrue("$label: every long publication has only the server points and any valid spot edge",
+                    s.linePoints == serverPoints || (liveEnd != null && s.linePoints == serverPoints + liveEnd))
+            }
+            for (chart in f.tetherPublications(0)) {
+                if (sid in chart.renderedIds) {
+                    val line = checkNotNull(GraphV2ScreenPresenter.project(chart)).lines.single { it.seriesId == sid }
+                    assertTrue("$label: the rendered index has no band", line.isIndex && line.band.isEmpty())
+                }
+                val series = chart.prepared.bySeries[sid] ?: continue
+                assertEquals("$label: dxy stays on the index axis", "index", series.axisGroup)
+                if (case == "i") assertFalse("$label: the separate feed never supplies a published value", old in series.values())
+                assertTrue("$label: no index band in a live chart model",
+                    series.bandPoints.isEmpty() || chart.rightEdgeNow == null)
+            }
+            for (chart in publications) {
+                assertTrue("$label: no index band from the return on", chart.prepared.bySeries[sid]?.bandPoints.orEmpty().isEmpty())
+            }
+            f.close()
+        }
+    }
+
     /**
      * T21 freshness boundary for each exchange on 1d (the tip in the previous bucket, nothing in the current one): with 11:51
      * 1341.9 and 11:59 1341.3 in the 11:50 bucket, a tip 599.999 s old ends the line at now, one exactly 600 s old or older does

@@ -40,17 +40,20 @@ import org.junit.Test
  *
  * Oracles: ANDROID_V2_PLAN.md S4-4a (bank, investing per currency and DXY adapters pass the iOS 89e866d synthetic inputs as
  * written - T02, T04-T12, T14-T21, T23 general part, T25 free regression, T26 banks - and the low-symmetric rows); iOS 89e866d
- * GRAPH_LIVE_BAND_IMPLEMENTATION_PLAN.md :251-278 (T01-T26) and :280-289 (low-symmetric rows), B = 20:00-20:10 KST, no server
+ * GRAPH_LIVE_BAND_IMPLEMENTATION_PLAN.md :249-274 (T01-T26) and :280-286 (low-symmetric rows), B = 20:00-20:10 KST, no server
  * seed unless stated. DXY carries no range or shading contract (DxyGraphObservationAdapterTest E2 design; plan :1360-1364), so
  * the range rows run over the 27 FX series only and the time and recovery rows over those and every dollar-index supplier.
  *
  * Here, through the shared recorder or the seeded reducer exactly as the tether rows in TetherGraphObservationAdapterTest:
  * T02, T04 (time), T06/T06-L, T07/T07-L, T08/T08-L, T10/T10-L, T26 (FX range), T11 capture part and T15, T14, T12 recorder
  * part, T23 general part (FX and DXY). Rows already applied per source and currency elsewhere: T17, T18
- * (FxGraphObservationAdapterTest M05, M06), T19 (M07), T20 (DxyGraphObservationAdapterTest X04). The holder, coordinator and
- * publication parts (T05, T09, T11 failure, cancellation, cache and cooldown, T16, T21) are series-agnostic and covered in
- * GraphV2LivePublishTest, GraphV2LiveProjectionTest and GraphV2RequestCoordinator*Test; T25 for the free USD, JPY and EUR tabs
- * is FreeSnapshotViewModelTest u3 and u4. Recovery-state rows do not depend on the price, so the dollar index takes the same
+ * (FxGraphObservationAdapterTest M05, M06), T19 (M07), T20 (DxyGraphObservationAdapterTest X04).
+ * For T11 after capture, GraphV2RecoveryRequestContractTest R2/R3 cover joining, failure, cancellation and a current-bucket
+ * cache hit. GraphRecoveryBudgetContractTest P02 checks the demand after retry exhaustion. TetherGraphRecoveryTest M, C2,
+ * L, I, W and H check a closed-bucket cache hit, reconnect cooldown, Retry-After, joining, withdrawal and handoff on the
+ * shared request path. T05, T09, T16 and T21 projection and publication cases are in GraphV2LiveProjectionTest,
+ * GraphV2LivePublishTest and TetherGraphPublishTest. T25 for the free USD, JPY and EUR tabs is in FreeSnapshotViewModelTest
+ * u3 and u4. Recovery-state rows do not depend on the price, so the dollar index takes the same
  * synthetic prices there.
  */
 class FxDxyGraphTCasesTest {

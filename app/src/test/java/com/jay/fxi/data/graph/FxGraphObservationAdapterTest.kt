@@ -65,10 +65,10 @@ import org.junit.Test
  * M01-M04, M08, M11-M13 and M15 close its survivors (exact ids and topics, case, order and precision kept, no in-batch
  * removal, exactly 512 kept, read-only and copied collections, unchanged earlier values, no filtering or expiry in holding).
  * Not applicable here: low > high (a Quote carries one rate), diagnostic log on/off (E1 logs nothing). Parse failure is outside
- * E1's API and S3 has no FX invalid-timestamp decoder test (TopicFrameDecoderTest covers tether only), so it stays with F2's
- * integration run. The tether topic's FX rows and T19's exchange-carried case are S5's.
+ * E1's API. TopicFrameDecoderTest covers invalid wire timestamps for FX, DXY and tether. The tether topic's FX rows and
+ * T19's exchange-carried case are S5's.
  *
- * The implementation thread reads but does not edit this file.
+ * The E1 production implementation thread reads this contract. S4-4a extends M15 here with the source and currency cases.
  */
 class FxGraphObservationAdapterTest {
 
@@ -637,7 +637,8 @@ class FxGraphObservationAdapterTest {
 
     /**
      * M15 (E1 -> D3): a quote held past the data window is rejected at replay with no bucket, tip, demand or recorded loss. At
-     * device 20:07, 20:10:00 enters C while 20:20:00 is rejected with TIME_ANOMALY on B, its time uncorrected.
+     * device 20:07, 20:10:00 enters C while 20:20:00 is rejected with TIME_ANOMALY on B, its time uncorrected. The same four
+     * times are then run for every source of every currency (S4-4a data columns).
      */
     @Test fun M15_replayedTimesAreJudgedByD3() {
         val old = batch("fx:usd-krw", quote("kb", "usd-krw", 1342.0, kst("20:01:00")))
@@ -665,5 +666,42 @@ class FxGraphObservationAdapterTest {
         assertEquals(listOf(ADDED, REJECTED), r.outcomes)
         assertEquals(setOf(c), r.state.data.app.buckets.keys)
         assertEquals(mapOf(b to setOf(TIME_ANOMALY)), r.state.pending.mapValues { it.value.reasons })
+
+        // S4-4a data columns (iOS §5.1): every source of every currency through the actual offer -> map -> observeRecoverable,
+        // at device 20:07 (B current). The retention lower bound is B - 25 h, 19:00 the day before: the bucket before it is
+        // dropped with no observation, tip or demand; the bound and the allowed next bucket C (the device behind) are adopted
+        // at their original times in their own series; beyond C only B gets TIME_ANOMALY.
+        val lower = at(5, "19:00:00")
+        val device = kst("20:07:00")
+        for (ccy in currencies) for (source in sources) {
+            val label = "$source.$ccy"
+            fun replay(rate: Double, t: Instant): GraphRecoverableReduction {
+                val held = offer(GraphPendingInputs.EMPTY, batch("fx:$ccy-krw", quote(source, "$ccy-krw", rate, t)))
+                val mapped = map(held.inputs.single() as TopicGraphInput.Observations)
+                assertEquals("$label: E1 keeps the time and the series", listOf(observation(source, ccy, rate, t)), mapped)
+                return observeRecoverable(state(label), mapped, device)
+            }
+            val before = replay(1342.0, at(5, "18:59:59"))
+            assertEquals("$label before the bound", listOf(REJECTED), before.outcomes)
+            assertTrue("$label before the bound: no observation", before.state.data.app.observations.isEmpty())
+            assertTrue("$label before the bound: no bucket", before.state.data.app.buckets.isEmpty())
+            assertNull("$label before the bound: no tip", before.state.data.app.tip)
+            assertTrue("$label before the bound: no demand", before.state.pending.isEmpty())
+            assertEquals("$label before the bound: no new generation", 0L, before.state.generation)
+            for (t in listOf(lower, c)) {
+                val adopted = replay(1343.0, t)
+                assertEquals("$label at $t", listOf(ADDED), adopted.outcomes)
+                assertEquals("$label at $t: the original time in its own series", listOf(id(source, ccy, 1343.0, t)),
+                    adopted.state.data.app.observations.toList())
+                assertEquals("$label at $t: its own bucket", setOf(t), adopted.state.data.app.buckets.keys)
+            }
+            val beyond = replay(1344.0, kst("20:20:00"))
+            assertEquals("$label beyond C", listOf(REJECTED), beyond.outcomes)
+            assertTrue("$label beyond C: no observation", beyond.state.data.app.observations.isEmpty())
+            assertTrue("$label beyond C: no bucket", beyond.state.data.app.buckets.isEmpty())
+            assertNull("$label beyond C: no tip", beyond.state.data.app.tip)
+            assertEquals("$label beyond C: TIME_ANOMALY on B only", mapOf(b to setOf(TIME_ANOMALY)),
+                beyond.state.pending.mapValues { it.value.reasons })
+        }
     }
 }

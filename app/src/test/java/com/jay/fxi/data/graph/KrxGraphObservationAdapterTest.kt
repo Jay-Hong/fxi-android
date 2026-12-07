@@ -275,6 +275,7 @@ class KrxGraphObservationAdapterTest {
                 krx(1342.0, t),
                 krx(Double.NaN, t, t + 9.seconds),
                 krx(Double.POSITIVE_INFINITY, t),
+                krx(Double.NEGATIVE_INFINITY, t),
                 krx(0.0, t),
                 krx(-1.0, t),
                 krx(1e9, t),

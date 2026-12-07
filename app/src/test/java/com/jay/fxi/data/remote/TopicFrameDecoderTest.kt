@@ -1,5 +1,7 @@
 package com.jay.fxi.data.remote
 
+import kotlinx.coroutines.flow.toList
+import kotlinx.datetime.Instant
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -135,6 +137,67 @@ class TopicFrameDecoderTest {
     fun `known topic with malformed payload fails closed`() {
         assertThrows(SerializationException::class.java) {
             decoder.decode("""{"type":"snapshot","version":1,"topic":"usdt:krw","data":{}}""")
+        }
+    }
+
+    /**
+     * S4-4a parse-failure row (iOS §5.1): a graph timestamp that is not an ISO instant with an offset fails the frame
+     * before any observation.
+     *
+     * Each column starts from a frame that decodes and replaces one timestamp — an FX bank, the FX reference, the dollar
+     * index or a tether exchange — with `x` or a time without an offset. The production decoder throws and the production
+     * transport files the frame as undecodable, so it delivers nothing to observe: no empty entry list and no receive-time
+     * substitute. The next valid frame of that topic is delivered with its original times.
+     */
+    @Test
+    fun `invalid graph timestamps fail before observation`() {
+        val bankAt = "2026-08-21T14:30:00+09:00"
+        val referenceAt = "2026-08-21T14:29:51+09:00"
+        fun fx(bank: String, reference: String) = """
+            {"type":"snapshot","version":1,"topic":"fx:usd-krw","data":{
+              "banks":[{"source":"kb","asset":"usd-krw","rate":1342.1,"timestamp":"$bank"}],
+              "reference":{"source":"investing","asset":"usd-krw","rate":1341.9,"timestamp":"$reference"}
+            }}
+        """.trimIndent()
+        fun dxy(time: String) =
+            """{"type":"snapshot","version":1,"topic":"dxy:spot","data":{"dxy":{"rate":104.52,"timestamp":"$time","source":"investing"}}}"""
+        fun tether(time: String) =
+            """{"type":"snapshot","version":1,"topic":"usdt:krw","data":{"usdt_krw":[{"source":"upbit","asset":"usdt-krw","rate":1380.0,"timestamp":"$time"}],"usd_krw_banks":[]}}"""
+        fun times(frame: DecodedTopicFrame): List<Instant> = when (frame) {
+            is DecodedTopicFrame.Fx -> frame.value.data.banks.map { it.timestamp } + listOfNotNull(frame.value.data.reference?.timestamp)
+            is DecodedTopicFrame.Dxy -> listOf(frame.value.data.dxy.timestamp)
+            is DecodedTopicFrame.Tether -> frame.value.data.usdtKrw.map { it.timestamp }
+            else -> throw AssertionError("unexpected frame $frame")
+        }
+        val validFx = fx(bankAt, referenceAt)
+        val fxTimes = listOf(Instant.parse(bankAt), Instant.parse(referenceAt))
+        val validDxy = dxy(bankAt)
+        val validTether = tether(bankAt)
+        val oneTime = listOf(Instant.parse(bankAt))
+        assertEquals("premise: the valid FX frame", fxTimes, times(decoder.decode(validFx)))
+        assertEquals("premise: the valid DXY frame", oneTime, times(decoder.decode(validDxy)))
+        assertEquals("premise: the valid tether frame", oneTime, times(decoder.decode(validTether)))
+        for (bad in listOf("x", "2026-08-21T14:30:00")) {
+            val columns = listOf(
+                Triple("fx bank", fx(bad, referenceAt), validFx to fxTimes),
+                Triple("fx reference", fx(bankAt, bad), validFx to fxTimes),
+                Triple("dxy", dxy(bad), validDxy to oneTime),
+                Triple("tether", tether(bad), validTether to oneTime)
+            )
+            for ((column, text, next) in columns) {
+                assertThrows("$column '$bad' fails", IllegalArgumentException::class.java) { decoder.decode(text) }
+                val wire = KrxWire { _, _ -> }
+                val transport = TopicTransport(wire, decoder::decode)
+                transport.open(okhttp3.Request.Builder().url(TopicSessionKrxHarness.URL).build())
+                wire.deliver(text)
+                wire.deliver(next.first)
+                transport.cancel()
+                val events = kotlinx.coroutines.runBlocking { transport.events.toList() }
+                assertEquals("$column '$bad': exactly two transport events", 2, events.size)
+                assertTrue("$column '$bad': the bad frame is not delivered", events[0] is TopicTransportEvent.Undecodable)
+                assertEquals("$column '$bad': the next delivered frame keeps its original times", next.second,
+                    times((events[1] as TopicTransportEvent.Received).frame))
+            }
         }
     }
 }
