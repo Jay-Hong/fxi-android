@@ -20,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.alerts.AlertLoadPhase
 import com.jay.fxi.data.alerts.BankAlertSettingsState
 import com.jay.fxi.data.alerts.ManualRefreshState
@@ -29,6 +30,7 @@ import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthSnapshot
 import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.auth.AuthTokenSource
+import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.TopicAccessSnapshot
 import com.jay.fxi.data.graph.GraphKey
 import com.jay.fxi.data.graph.GraphOwnerSource
@@ -104,6 +106,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.Instant
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -738,8 +741,13 @@ class BankHistoryEntryRouteTest {
     // ---- S7C_W01 (screen): the production read's answer, drawn by the real sheet -------------------------------------------
 
     /**
-     * The production read over the production repository and client, whose transport answers every request with [json] at the
-     * HTTP boundary: nothing leaves the device.
+     * The production bank history read over the production repository and API client. The test's OkHttp application
+     * interceptor returns HTTP 200 with [json] locally.
+     *
+     * In this D24-OFF debug process, application startup skips reading deletion state. The process gate stays in
+     * `Reading`, so this read cannot capture a permit from it (S10-5). The returned read owns a gate restored to
+     * [DeletionSnapshot.Empty] and captures a permit from it on each invocation. The owner, currency and use guard
+     * pass through unchanged.
      */
     private fun productionRead(json: String): BankHistoryRead {
         val source = object : AuthTokenSource {
@@ -759,7 +767,11 @@ class BankHistoryEntryRouteTest {
             .addConverterFactory(wireJson.asConverterFactory("application/json".toMediaType())).build()
         val repository = AlertRepository(AuthenticatedApiClient(retrofit.create(AuthenticatedApiService::class.java),
             AuthenticatedTransport(provider, admitted = { true }), wireJson))
-        return productionBankHistoryRead(repository)
+        val gate = DeletionGate().also { it.restored(DeletionSnapshot.Empty) }
+        val read = productionBankHistoryRead(repository)
+        return BankHistoryRead { owner, currency, useAdmitted ->
+            withContext(checkNotNull(gate.capture())) { read.read(owner, currency, useAdmitted) }
+        }
     }
 
     /**
