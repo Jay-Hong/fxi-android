@@ -54,6 +54,7 @@ class SubscriptionManagerRevenueCatTest {
         var user = "\$RCAnonymousID:x"
         val premium = mutableMapOf<String, Boolean>()
         val calls = CopyOnWriteArrayList<String>()
+        val loginResults = CopyOnWriteArrayList<Pair<String, Boolean>>()
         var held: MutableList<() -> Unit>? = null
 
         private fun later(callback: () -> Unit) {
@@ -73,7 +74,12 @@ class SubscriptionManagerRevenueCatTest {
         override fun isAnonymous() = user.startsWith("\$RCAnonymousID")
         override fun logIn(uid: String, done: (Boolean?) -> Unit) {
             calls += "logIn:$uid"
-            later { user = uid; done(premium[uid] ?: false) }
+            later {
+                user = uid
+                val result = premium[uid] ?: false
+                loginResults += uid to result
+                done(result)
+            }
         }
         override fun logOut(done: (Boolean) -> Unit) {
             calls += "logOut"
@@ -402,5 +408,147 @@ class SubscriptionManagerRevenueCatTest {
             assertNull("no request while held", m.transactionRequest())
         }
         assertEquals(0, starts)
+    }
+
+    /**
+     * RC acceptance scope r2, scene 2: two of A's transaction results (a success and an error) and A's login are in
+     * flight, a deletion holds A, Firebase moves to B, and A's old results are delivered before the manager has heard
+     * of B. While A is held, the old transaction results only end their own progress and B's notice starts no SDK work.
+     * Fresh B work after reopening exercises the same observation points. A Paywall success with an active entitlement
+     * requests a probe. The Root's automatic dismissal for subscription success requires a server-confirmed grant.
+     */
+    @Test fun anOldResultDeliveredAfterAHeldSwitchToBIsConsumedNowhereUntilTheGateReopens() = runBlocking {
+        val probes = mutableListOf<AuthIdentityFence?>()
+        val posts = mutableListOf<AuthIdentityFence>()
+        val registration = PushRegistrationCoordinator(
+            ledger = object : PushRegistrationLedger {
+                override suspend fun entries() = emptyList<PushLedgerEntry>()
+                override suspend fun recordMayExist(uid: String, token: String) =
+                    PushLedgerEntry(1L, uid, token, PushRegistrationState.MAY_EXIST)
+                override suspend fun markOwed(uid: String): List<PushLedgerEntry> = error("unexpected mark")
+                override suspend fun recordOwed(uid: String, token: String): PushLedgerEntry = error("unexpected debt")
+                override suspend fun complete(entry: PushLedgerEntry): Boolean = error("unexpected completion")
+            },
+            server = object : PushDeviceServer {
+                override suspend fun session(owner: AuthIdentityFence): PushServerSession = object : PushServerSession {
+                    override suspend fun register(token: String): Boolean {
+                        posts += owner
+                        return true
+                    }
+                    override suspend fun unregister(token: String): DeleteResult = error("unexpected unregister")
+                }
+            },
+            currentFence = { live },
+            eligible = { it == live },
+            deviceToken = { "synthetic-fcm-token" },
+            clearLegacyLocalState = {}
+        )
+        port.user = "A"
+        withManager(
+            rehydratePush = { live?.let { registration.register(it) } },
+            localPremiumSignal = { context, _ -> probes += context[DeletionGate.Permit]?.owner }
+        ) { m, settle ->
+            m.beginAuthSession("A")
+            val request = checkNotNull(m.transactionRequest())
+            val screenJob = SupervisorJob(currentCoroutineContext()[Job])
+            val scope = CoroutineScope(currentCoroutineContext() + screenJob)
+            val screen = PaywallTransactions(m, scope)
+            val errorScreen = PaywallTransactions(m, scope)
+            val premium = mutableListOf<Boolean>()
+            val shownErrors = mutableListOf<String>()
+            scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { m.isPremium.collect { premium += it } }
+            listOf(screen, errorScreen).forEach { transactions ->
+                scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) {
+                    transactions.state.collect { state ->
+                        if (state.showError) shownErrors += state.errorMessage.orEmpty()
+                    }
+                }
+            }
+            var sdkStarts = 0
+            suspend fun submitBoth(): Pair<(Boolean, String?) -> Unit, (Boolean, String?) -> Unit> {
+                val success = CompletableDeferred<(Boolean, String?) -> Unit>()
+                val failure = CompletableDeferred<(Boolean, String?) -> Unit>()
+                screen.submit {
+                    sdkStarts++
+                    success.complete(it)
+                }
+                errorScreen.submit {
+                    sdkStarts++
+                    failure.complete(it)
+                }
+                val callbacks = success.await() to failure.await()
+                assertTrue(screen.state.value.isPurchasing)
+                assertTrue(errorScreen.state.value.isPurchasing)
+                return callbacks
+            }
+            try {
+                val (oldSuccess, oldError) = submitBoth()
+                // A write of either user's premium would now be visible.
+                port.premium["A"] = true
+                port.premium["B"] = true
+                port.held = mutableListOf()
+                m.startRevenueCatSession("A")
+                startedOnly("logIn:A")
+                assertEquals(1, checkNotNull(port.held).size)
+                val hold = checkNotNull(gate.hold(a))
+                live = b
+                val baseline = port.calls.size
+
+                oldSuccess(true, null)
+                oldError(false, "old A error")
+                port.release()
+                settle()
+                assertEquals(listOf("A" to true), port.loginResults)
+                assertFalse("old success ended its progress", screen.state.value.isPurchasing)
+                assertFalse("old error ended its progress", errorScreen.state.value.isPurchasing)
+                assertEquals("no premium publication before B's notice", listOf(false), premium)
+                assertEquals("B has not started signing in", listOf("logIn:A"), port.calls)
+
+                m.startRevenueCatSession("B")
+                checkNotNull(port.listener).invoke()
+                assertNull(m.submitTransaction(request) { sdkStarts++ })
+                settle()
+                assertEquals(DeletionGate.Destination.Held, gate.state.value.destination)
+                assertEquals("no B login, no logout, no new SDK call for A while held",
+                    emptyList<String>(), port.calls.drop(baseline))
+                assertEquals("no new transaction SDK start for A", 2, sdkStarts)
+                assertEquals("no premium publication", listOf(false), premium)
+                assertTrue("no Paywall success signal requesting a probe", probes.isEmpty())
+                assertTrue("no push POST", posts.isEmpty())
+                assertTrue("no error shown", shownErrors.isEmpty())
+                assertFalse(errorScreen.state.value.showError)
+
+                // Positive controls, on the same points, once the hold is cancelled and the gate reopens.
+                val approval = checkNotNull(gate.approveCancel("op", hold))
+                gate.restored(DeletionSnapshot.Empty)
+                check(gate.releaseCancelled(approval))
+                m.startRevenueCatSession("B")
+                settle()
+                assertEquals(listOf("logIn:B"), port.calls.drop(baseline))
+                assertEquals("B's own login writes premium", listOf(false, true), premium)
+                assertEquals("B's admission sends one POST", listOf(b), posts)
+                checkNotNull(port.listener).invoke()
+                settle()
+                assertEquals("the signal re-queries the current session only", listOf("logIn:B", "premium:B"),
+                    port.calls.drop(baseline))
+                val (currentSuccess, currentError) = submitBoth()
+                assertEquals("valid transactions reach the SDK", 4, sdkStarts)
+                currentSuccess(true, null)
+                settle()
+                assertEquals("the current success requests a probe for B", listOf(b), probes)
+                currentError(false, "current error")
+                settle()
+                assertEquals(listOf("current error"), shownErrors)
+                assertTrue(errorScreen.state.value.showError)
+                live = null
+                m.onAuthSignedOut()
+                m.endRevenueCatSession()
+                settle()
+                assertEquals("a real sign-out still logs out", 1, port.calls.count { it == "logOut" })
+            } finally {
+                if (port.held != null) port.release()
+                screenJob.cancel()
+            }
+        }
     }
 }
