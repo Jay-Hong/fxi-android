@@ -1,0 +1,28 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/ui/rates/view/RateBarRow.kt": [
+   [
+    285,
+    287,
+    [
+     "        Text(date, color = SecondaryText, fontSize = metrics.timestampFontSize, fontWeight = FontWeight.Medium)",
+     "        Text(time, color = SecondaryText, fontSize = metrics.timestampFontSize)"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/subscription/PaywallScreen.kt": [
+   [
+    187,
+    188,
+    []
+   ],
+   [
+    15,
+    16,
+    []
+   ]
+  ]
+ },
+ "parent": "28567ec9c7ba09075ce84c2989adcb19c9f9ccb2",
+ "schema": 1
+}

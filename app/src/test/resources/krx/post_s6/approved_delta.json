@@ -1478,6 +1478,22 @@
         }
       },
       "added": {}
+    },
+    {
+      "id": "S10-20",
+      "source_parent": "28567ec9c7ba09075ce84c2989adcb19c9f9ccb2",
+      "approval_record_sha256": "9f1307b438a24aadc638b72229d998a642937548954270d08596310bbeb37823",
+      "changed": {
+        "src/main/java/com/jay/fxi/ui/rates/view/RateBarRow.kt": {
+          "from": "41e8a6c62fdc4094db70421aaffda18ff392c5dd12ce5f42833779b78ac13973",
+          "to": "ab04aaf9a2f2ba27fa5bffa9ed471c682b3243a1ceef0d2b6c1959d5bac69aa6"
+        },
+        "src/main/java/com/jay/fxi/ui/subscription/PaywallScreen.kt": {
+          "from": "e0ef94fb2496652b49a0dd533fdf8aa97f9b3520a87b2934b431677fef229591",
+          "to": "22a3e1e2226400e87b4b5e3d399f76ba2f7149c83477579f9b12c8d6b398a63d"
+        }
+      },
+      "added": {}
     }
   ]
 }

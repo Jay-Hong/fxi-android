@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "be3469f9ea616b224a4a04db12b8072fec91c688e5200672e619a3ac0e1c1d8f"
+    const val APPROVED_SHA256 = "d761e098c3121acdb43e9732c78764a61c46d0f1006a05a83bc635681bc2c75c"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,9 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-20 predecessors at [S1020_PARENT] (main after the PR #7 merge), with no KRX reference anywhere, comments included:
+     * - 41e8a6c6… ui/rates/view/RateBarRow.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - e0ef94fb… ui/subscription/PaywallScreen.kt (S10-6's change), no KRX references.
      * S10-16 predecessors at [S1016_PARENT] (main after the PR #6 merge), with no KRX reference anywhere, comments included:
      * - a1777c1b… ui/free/FreeBankAlertPreviewSheet.kt (S7-E5d's addition), no KRX references.
      * - 2d5b4941… ui/free/FreeSourceAlertPreviewSheet.kt (S8-7's addition), no KRX references.
@@ -166,6 +169,8 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "41e8a6c62fdc4094db70421aaffda18ff392c5dd12ce5f42833779b78ac13973", // S10-20: RateBarRow.kt
+        "e0ef94fb2496652b49a0dd533fdf8aa97f9b3520a87b2934b431677fef229591", // S10-20: PaywallScreen.kt
         "a1777c1ba25d6c0e48bbdfbfa2da58b3f543fa9081a720f233e0753745677b3b", // S10-16: FreeBankAlertPreviewSheet.kt
         "2d5b4941ab19f5b26ce88f38cc7de9032ce81f655afc373fbf4d885fe9f27920", // S10-16: FreeSourceAlertPreviewSheet.kt
         "91665a4fb0cc69f82216559788454143ba48af494c13faf6444d5fc855efbaa1", // S10-9-L3: PushPrefsPurgeAdapter.kt
@@ -435,6 +440,11 @@ internal object PostS6ApprovedDelta {
     // outside the forbidden scope and start from reviewed KRX-free bytes; no path is added.
     internal const val S1016_PARENT = "cc7fc8dbf58e594585075477e8a1cf7e0815af18"
     internal const val S1016_DECISION = "83eaeb00233638ad9b811c4320fab0ae4960c27caffa22719e4dc2f44e87509d"
+    // S10-20 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1020_s6_scope.r1.md). The rate row's two timestamp lines
+    // get a 14sp line height and the Paywall's outer Box takes the navigation bar inset: 0 changes to forbidden S6 surfaces. Its
+    // 2 changes lie outside the forbidden scope and start from reviewed KRX-free bytes; no path is added.
+    internal const val S1020_PARENT = "28567ec9c7ba09075ce84c2989adcb19c9f9ccb2"
+    internal const val S1020_DECISION = "9f1307b438a24aadc638b72229d998a642937548954270d08596310bbeb37823"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

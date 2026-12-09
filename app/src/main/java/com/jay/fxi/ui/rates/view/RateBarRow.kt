@@ -283,8 +283,8 @@ private fun Timestamp(row: RateRow, metrics: RateLayoutMetrics, modifier: Modifi
         "%02d-%02d".format(kst.monthNumber, kst.dayOfMonth) to "%02d:%02d".format(kst.hour, kst.minute)
     }
     Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
-        Text(date, color = SecondaryText, fontSize = metrics.timestampFontSize, fontWeight = FontWeight.Medium)
-        Text(time, color = SecondaryText, fontSize = metrics.timestampFontSize)
+        Text(date, color = SecondaryText, fontSize = metrics.timestampFontSize, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+        Text(time, color = SecondaryText, fontSize = metrics.timestampFontSize, lineHeight = 14.sp)
     }
 }
 
