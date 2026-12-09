@@ -98,13 +98,13 @@ internal fun FreeSourceAlertPreviewSheet(
         dragHandle = { PreviewSheetHandle() }
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(horizontal = 16.dp)) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart).testTag(FreeSourcePreviewTags.CLOSE)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onClose, modifier = Modifier.testTag(FreeSourcePreviewTags.CLOSE)) {
                     Text("닫기", color = SecondaryText)
                 }
                 Text(
                     text = "테더 알림 추가 (미리보기)",
-                    modifier = Modifier.align(Alignment.Center).testTag(FreeSourcePreviewTags.TITLE),
+                    modifier = Modifier.weight(1f).testTag(FreeSourcePreviewTags.TITLE),
                     color = PrimaryText,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold

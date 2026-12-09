@@ -5,9 +5,9 @@
 | 목록 | SHA-256 |
 | --- | --- |
 | closure_app_classes.txt | 944eeb54cc04f64b0a46e1c722fb02ebd3ce4598b9714b96d2dc3769299a2442 |
-| closure_uses.txt | 5b339cb0709a1c14c7c42aa717bb205bf4894942a3f707721eb7159fb285d91f |
+| closure_uses.txt | cd050757476dc572879e05ea4e63e60c6655f02b16ab094aa20ff1cb5e17bdf0 |
 | closure_callbacks.txt | 02fb15e0d4995fdb789be88740eaed71786901319d1cc1d92a934d34a5f953de |
-| closure_sources.txt | 0f3ce1576136665053f5f1449f41a18792b187e245cd5ed33d4566ecf3227977 |
+| closure_sources.txt | 8771222e88b7be6bad4fb3e42fbbf4440f12b1d36efdd44d259f1945152d7a07 |
 | closure_versions.txt | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
 
 이 목록은 참조 트리(`s7e5d-ref`)의 바이트에서 나왔다. land 트리의 독립 구현 바이트는 다르다. 그러므로 land 단계에서 그 바이트로 목록을 다시 만들고, 이 기록과 같은 항목으로 다시 검토해 봉인한다. PostS6 원장 재결속과 같은 단계다. 참조 봉인을 land 통과의 근거로 쓰지 않는다.
@@ -28,15 +28,15 @@
 - host의 test seam이 받는 읽기 전용 값 class 둘: `PreviewHostContext`(host·session의 불투명 식별자와 그 session이 적용한 binding)·`PreviewSignalOrigin`(signal이 발행된 session·binding·token). 개정 3.
 - D26이 0으로 두는 capability class는 0이다. 시험의 `FORBIDDEN_APP`이 이를 강제한다.
 
-## library 사용 (335개, 종류·owner·member·descriptor)
+## library 사용 (333개, 종류·owner·member·descriptor)
 
 모두 읽었다. 묶음별 판단은 다음과 같다.
 
-- Compose ui·runtime·foundation·material·material3·animation(175): layout·text·shape·graphics·painterResource·testTag·icon·ModalBottomSheet·SheetState·DropdownMenu·Button·Divider·Text·Icon, composer·effect(DisposableEffect·LaunchedEffect의 `createCompositionCoroutineScope`)·state·CompositionLocal 읽기다. saveable·`LocalContext`·`LocalUriHandler`·clipboard·focus·haptic·window·lifecycle 사용은 0이다.
+- Compose ui·runtime·foundation·material·material3·animation(173): layout·text·shape·graphics·painterResource·testTag·icon·ModalBottomSheet·SheetState·DropdownMenu·Button·Divider·Text·Icon, composer·effect(DisposableEffect·LaunchedEffect의 `createCompositionCoroutineScope`)·state·CompositionLocal 읽기다. saveable·`LocalContext`·`LocalUriHandler`·clipboard·focus·haptic·window·lifecycle 사용은 0이다.
 - JDK(53): `Object`·`String`·`StringBuilder`·박싱·`Math.abs/floor`·`Double` 판정·`Enum.valueOf/clone`(enum의 표준 생성 코드)·`LinkedHashMap` 복사·`CharSequence`·`Iterable/Iterator/Collection/List/Map/Set`·`NumberFormat`·`Locale.KOREA`·예외 생성자. 입출력·network·thread·reflection은 0이다.
 - Kotlin 표준(43): collections·ranges·text·Pair·Lazy·enum entries·intrinsics·coroutine intrinsics·`SuspendLambda`·함수 interface.
 - kotlinx.coroutines: `launch`·`ensureActive` 둘. kotlinx.datetime: `Instant`의 parse·toString·hashCode. kotlinx.serialization(37): domain model serializer의 생성 코드이며 encode·decode뿐이다.
-- 나머지: kotlinx.coroutines 2, kotlinx.datetime 4, kotlinx.serialization 37, app의 SAM 1, resource 20. 합 335.
+- 나머지: kotlinx.coroutines 2, kotlinx.datetime 4, kotlinx.serialization 37, app의 SAM 1, resource 20. 합 333.
 - invokedynamic: `LambdaMetafactory`(lambda, SAM은 `FunctionN#invoke`와 `FreeAlertPreviewOpener#open`)와 `StringConcatFactory` 둘만 있다. 다른 bootstrap과 `CONSTANT_Dynamic`은 0이다(있으면 해석기가 풀리지 않은 것으로 보고한다).
 - resource: `R$drawable`의 은행 아이콘 20개(BankIcon).
 
@@ -121,3 +121,13 @@
 - 근거: S8-5c 범위 합의 `R4c/S8/s8_5c_scope.agreed.record.r1.md`(8932b861e56a63c32bbbcdcfc018e6ce9859b2d30e802bef9934e4a1d06b7bbc). 은행 toggle 접수가 그보다 먼저 시작한 GET을 무효화하도록 `BankAlertSettingsOwner.requestRow`의 toggle 분기에 `revision++` 한 줄(과 주석 한 줄)을 넣었다. 최종 owner 소스 SHA-256 c1b861daa1e4458198210d69cb7b6dc42b677de509a6b7a759a1625bc705ede5.
 - 위 '입력과 대응'의 `BankAlertDraft`·`BankAlertEdit` 항목대로, closure에 든 것은 같은 소스의 두 값 class이고 owner class 자체는 여전히 없다. 바뀐 줄은 owner class의 private 함수 안에 있어 두 값 class의 바이트와 무관하다.
 - 재생성 결과(debug, `R4c/S8/s8_5c_impl/t1/closure_report/`)를 본 뒤 봉인했다. 다섯 목록 중 `closure_sources.txt`의 owner 줄만 바뀌었다. app class·library 사용(debug)·함수값 호출 지점·버전 목록은 봉인과 바이트가 같고, 풀리지 않은 것과 초기화 밖 static 쓰기는 0이다. 위 표의 `closure_sources.txt` 해시 하나를 갱신했다. release 계열 사용 목록(`closure_uses.release.txt`)은 unit 시험 세 변형에서 다시 확인한다.
+
+## 개정 6 (2026-12-09 KST)
+
+- 근거: S10-16 S6 범위 결정 `R4c/S10/s10_9/release_review/decision_s1016_s6_scope.r1.md`(83eaeb00233638ad9b811c4320fab0ae4960c27caffa22719e4dc2f44e87509d). 실기기 큰 글씨에서 시트 머리부의 닫기와 제목이 겹쳐, `FreeBankAlertPreviewSheet.kt`의 머리부를 `Box`에서 `Row`로 바꿨다. 닫기가 먼저 오고 제목은 `weight(1f)`를 받으며, 두 요소의 `Modifier.align(...)`은 지웠다. 최종 sheet 소스 SHA-256 274241827957ae292253c326f6c303c5e6d60f046f622afea4060b701f691fa1.
+- 재생성 결과(debug, `build/s7e5d_closure_report/`)를 본 뒤 봉인했다. app class 78·함수값 호출 지점 17·버전 목록은 봉인과 바이트가 같고, 풀리지 않은 것과 초기화 밖 static 쓰기는 0이다. `closure_sources.txt`는 sheet 줄만 바뀌었다. library 사용은 둘이 빠지고 더해진 것은 없다(335→333): `BoxScope.align`과 `Alignment$Companion.getCenterStart`. `Row`·`RowScope.weight`·`Alignment$Companion.getCenterVertically`는 이미 목록에 있었다(같은 closure의 다른 Compose 코드가 쓴다). 위 표의 `closure_uses.txt`·`closure_sources.txt` 해시와 library 사용 절의 개수를 갱신했다.
+- release 계열 사용 목록은 같은 두 줄을 뺀 것이고, 개정 4의 표를 이 표가 대신한다. ciMinified unit 시험에서 이 바이트와 같음을 확인한다.
+
+| 목록 | SHA-256 |
+| --- | --- |
+| closure_uses.release.txt | 6c7d8380dc1e595c9b2c44e404c0e388002c6795c8d3eb4e492ef5d3a9302202 |

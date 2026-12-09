@@ -1,7 +1,7 @@
 package com.jay.fxi.ui.free
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -64,16 +64,16 @@ internal fun FreeBankAlertPreviewSheet(
         dragHandle = { BankAlertSheetDragHandle() }
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(horizontal = 16.dp)) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = onClose,
-                    modifier = Modifier.align(Alignment.CenterStart).testTag(FreeAlertPreviewTags.CLOSE)
+                    modifier = Modifier.testTag(FreeAlertPreviewTags.CLOSE)
                 ) {
                     Text("닫기", color = SecondaryText)
                 }
                 Text(
                     text = "알림 추가 (미리보기)",
-                    modifier = Modifier.align(Alignment.Center).testTag(FreeAlertPreviewTags.TITLE),
+                    modifier = Modifier.weight(1f).testTag(FreeAlertPreviewTags.TITLE),
                     color = PrimaryText,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold

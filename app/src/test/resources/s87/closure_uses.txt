@@ -39,7 +39,6 @@ indy-sam com/jay/fxi/ui/free/FreeSourceAlertPreviewOpener#open.
 indy-sam kotlin/jvm/functions/Function0#invoke. 
 indy-sam kotlin/jvm/functions/Function1#invoke. 
 indy-sam kotlin/jvm/functions/Function2#invoke. 
-invokeinterface androidx/compose/foundation/layout/BoxScope.align (Landroidx/compose/ui/Modifier;Landroidx/compose/ui/Alignment;)Landroidx/compose/ui/Modifier;
 invokeinterface androidx/compose/runtime/Composer.apply (Ljava/lang/Object;Lkotlin/jvm/functions/Function2;)V
 invokeinterface androidx/compose/runtime/Composer.changed (J)Z
 invokeinterface androidx/compose/runtime/Composer.changed (Ljava/lang/Object;)Z
@@ -243,11 +242,9 @@ invokevirtual androidx/compose/material3/SheetState.isVisible ()Z
 invokevirtual androidx/compose/runtime/Composer$Companion.getEmpty ()Ljava/lang/Object;
 invokevirtual androidx/compose/ui/Alignment$Companion.getCenter ()Landroidx/compose/ui/Alignment;
 invokevirtual androidx/compose/ui/Alignment$Companion.getCenterHorizontally ()Landroidx/compose/ui/Alignment$Horizontal;
-invokevirtual androidx/compose/ui/Alignment$Companion.getCenterStart ()Landroidx/compose/ui/Alignment;
 invokevirtual androidx/compose/ui/Alignment$Companion.getCenterVertically ()Landroidx/compose/ui/Alignment$Vertical;
 invokevirtual androidx/compose/ui/Alignment$Companion.getStart ()Landroidx/compose/ui/Alignment$Horizontal;
 invokevirtual androidx/compose/ui/Alignment$Companion.getTop ()Landroidx/compose/ui/Alignment$Vertical;
-invokevirtual androidx/compose/ui/Alignment$Companion.getTopStart ()Landroidx/compose/ui/Alignment;
 invokevirtual androidx/compose/ui/graphics/Color$Companion.getTransparent-0d7_KjU ()J
 invokevirtual androidx/compose/ui/graphics/Color$Companion.getWhite-0d7_KjU ()J
 invokevirtual androidx/compose/ui/node/ComposeUiNode$Companion.getConstructor ()Lkotlin/jvm/functions/Function0;

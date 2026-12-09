@@ -18,10 +18,10 @@ The roots are the classes of these sources:
 |---|---|---|
 | closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 48ee508c66493ee9e933696f814d9a5a219188721e6dc5202756f9b09c3f8a58 |
 | closure_callbacks.txt | all four (identical) | e8e738a8ae060339992f550fff5231b3522e686444d98ed89f8be86660836af3 |
-| closure_sources.txt | all four (identical) | 7ba6f147b6c8359752196c62d8f2e6ff3e9694db34edee357d095feb15ad9d16 |
+| closure_sources.txt | all four (identical) | c2d6371ebd1cb4aea7890be7d3760179048b9df641b5e81a37c361a5d744bbca |
 | closure_versions.txt | all four (identical) | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
-| closure_uses.txt | debug | b0d47eda0fcadd34141ee6008b782c09c2cc18f3a258aefd439d1509ebaa491e |
-| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | 616c6574be9e0b1fde64d01706de135c322a907cbf3aa4c6268d216ef98b1d02 |
+| closure_uses.txt | debug | c6dc4746b3e770a1a873e0cc0f231c490b077bb0816bb6b353b52108d76a27b6 |
+| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | b8d36a2cc27481f816aa186769f0ec6a0164d7409e4ebe8088a6a9d4f50b6133 |
 
 The two uses lists differ in two members only. Both differences are library versions, not new capabilities:
 
@@ -83,3 +83,19 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
 These files depend on the hashes of the reached production sources, which are listed in `closure_sources.txt`. If any of those
 bytes change, the files must be regenerated from the test's report and reviewed again. A failing first run is not approved by
 copying it automatically.
+
+## Revision 1 (2026-12-09 KST)
+
+- Reason: the S10-16 S6 scope decision `R4c/S10/s10_9/release_review/decision_s1016_s6_scope.r1.md`
+  (83eaeb00233638ad9b811c4320fab0ae4960c27caffa22719e4dc2f44e87509d). On a phone at large font the sheet's close button and title
+  overlapped, so the header of `ui/free/FreeSourceAlertPreviewSheet.kt` became a `Row` instead of a `Box`: close first, the title
+  with `weight(1f)`, and no `Modifier.align(...)` on either. Final sheet source SHA-256
+  819580efbd4e220730cd988cc8c7031e3a2815b58f1eee25bdbc632072950420.
+- The debug report (`build/s87_closure_report/debug/`) was reviewed before sealing. App classes, callbacks and versions are byte for
+  byte the sealed ones. The report has no unresolved references or static writes outside a class's own initialiser.
+  In `closure_sources.txt` only the sheet's line changed.
+  Three library members left the uses list and none joined: `BoxScope.align`, `Alignment$Companion.getCenterStart` and
+  `Alignment$Companion.getTopStart` (the header `Box` was the only place in these classes that referenced it). `Row`,
+  `RowScope.weight` and `Alignment$Companion.getCenterVertically` were already in the list.
+- The release uses list is the sealed one without the same three lines. The ciMinified unit tests check that it matches. The table
+  above now names the new hashes for `closure_sources.txt`, `closure_uses.txt` and `closure_uses.release.txt`.

@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "d5e1404739909c030d6544fcb8cfebbf3a8cbf3a68720f1aa66660831e08e447"
+    const val APPROVED_SHA256 = "be3469f9ea616b224a4a04db12b8072fec91c688e5200672e619a3ac0e1c1d8f"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,9 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-16 predecessors at [S1016_PARENT] (main after the PR #6 merge), with no KRX reference anywhere, comments included:
+     * - a1777c1b… ui/free/FreeBankAlertPreviewSheet.kt (S7-E5d's addition), no KRX references.
+     * - 2d5b4941… ui/free/FreeSourceAlertPreviewSheet.kt (S8-7's addition), no KRX references.
      * S10-9 L3 predecessors at [L3_PARENT] (the S10-9 L2 land), comment-free text with no KRX reference:
      * - 91665a4f… service/PushPrefsPurgeAdapter.kt, no KRX references.
      * `/ordered` activation predecessors at [ORDERED_PARENT] (the P3i-6c land), comment-free text with no KRX reference:
@@ -163,6 +166,8 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "a1777c1ba25d6c0e48bbdfbfa2da58b3f543fa9081a720f233e0753745677b3b", // S10-16: FreeBankAlertPreviewSheet.kt
+        "2d5b4941ab19f5b26ce88f38cc7de9032ce81f655afc373fbf4d885fe9f27920", // S10-16: FreeSourceAlertPreviewSheet.kt
         "91665a4fb0cc69f82216559788454143ba48af494c13faf6444d5fc855efbaa1", // S10-9-L3: PushPrefsPurgeAdapter.kt
         "bd2d30eb91775148716e22eb7f280f4bfe8419e10058e1607eba0c1cd0e642c5", // Ordered-Activation: AuthenticatedApiService.kt
         "dd4758ba986f9df35339ef3813d86ae4cfdbc672dd29928caf259209d132f0b7", // Ordered-Activation: AuthenticatedHttpResponse.kt
@@ -425,6 +430,11 @@ internal object PostS6ApprovedDelta {
     // the forbidden scope and starts from reviewed KRX-free bytes; no path is added.
     internal const val L3_PARENT = "7ff1e0fdea3d6ed0bd9f682e96a1027ba1fe4684"
     internal const val L3_DECISION = "24337aaf3ecc14cac624b813ce805c4ba2e3bd51f1d67591ccef49694b47a04c"
+    // S10-16 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1016_s6_scope.r1.md). The free bank and tether preview
+    // sheets' headers become a Row, close first and the title weighted: 0 changes to forbidden S6 surfaces. Its 2 changes lie
+    // outside the forbidden scope and start from reviewed KRX-free bytes; no path is added.
+    internal const val S1016_PARENT = "cc7fc8dbf58e594585075477e8a1cf7e0815af18"
+    internal const val S1016_DECISION = "83eaeb00233638ad9b811c4320fab0ae4960c27caffa22719e4dc2f44e87509d"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

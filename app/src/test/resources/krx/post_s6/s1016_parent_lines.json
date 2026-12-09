@@ -1,0 +1,58 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/ui/free/FreeBankAlertPreviewSheet.kt": [
+   [
+    75,
+    76,
+    [
+     "                    modifier = Modifier.align(Alignment.Center).testTag(FreeAlertPreviewTags.TITLE),"
+    ]
+   ],
+   [
+    69,
+    70,
+    [
+     "                    modifier = Modifier.align(Alignment.CenterStart).testTag(FreeAlertPreviewTags.CLOSE)"
+    ]
+   ],
+   [
+    66,
+    67,
+    [
+     "            Box(modifier = Modifier.fillMaxWidth()) {"
+    ]
+   ],
+   [
+    3,
+    4,
+    []
+   ],
+   [
+    2,
+    2,
+    [
+     "import androidx.compose.foundation.layout.Box"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSourceAlertPreviewSheet.kt": [
+   [
+    106,
+    107,
+    [
+     "                    modifier = Modifier.align(Alignment.Center).testTag(FreeSourcePreviewTags.TITLE),"
+    ]
+   ],
+   [
+    100,
+    102,
+    [
+     "            Box(modifier = Modifier.fillMaxWidth()) {",
+     "                TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart).testTag(FreeSourcePreviewTags.CLOSE)) {"
+    ]
+   ]
+  ]
+ },
+ "parent": "cc7fc8dbf58e594585075477e8a1cf7e0815af18",
+ "schema": 1
+}
