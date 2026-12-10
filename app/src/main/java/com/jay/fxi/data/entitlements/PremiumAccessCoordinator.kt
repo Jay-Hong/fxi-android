@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -111,8 +112,17 @@ class PremiumAccessCoordinator internal constructor(
     private val mutex = Mutex()
     private val fresh = FreshAccessAdmission().apply { if (restart != null) close(PurgeScope.entries.toSet()) }
     private var settlementWorker: Job? = null
+
+    /**
+     * How many settlement workers have ended, however each ended. A recovery barrier whose cleanup is
+     * left to a running worker reports this value with its decision, and its run waits for it to rise.
+     */
+    private val settlementEnds = MutableStateFlow(0L)
     private var barrierBinding: Pair<SignOutTicket, AuthIdentityFence>? = null
     @Volatile internal var onFreshApprovalRequiredForTest: ((Long) -> Unit)? = null
+
+    /** Told the ticket each time a recovery run starts waiting after AWAIT_SETTLEMENT, before it reads anything. */
+    @Volatile internal var onSettlementWaitForTest: ((SignOutTicket) -> Unit)? = null
 
     /** Told under the lock, before any check, the start order and intent of each answer [apply] takes, and whether it is active. */
     @Volatile internal var onAnswerForTest: ((order: Long, intent: RefreshIntent, active: Boolean) -> Unit)? = null
@@ -872,7 +882,8 @@ class PremiumAccessCoordinator internal constructor(
         work: IdentityWork,
         completion: IdentityCompletion
     ): CleanupOutcome {
-        if (attempt != null) return if (cleanupLocked()) CleanupOutcome.DONE else CleanupOutcome.FAILED
+        // Waiting counts as not done here, as before: only a recovery barrier waits on the worker.
+        if (attempt != null) return if (cleanupLocked() == AttemptCleanup.DONE) CleanupOutcome.DONE else CleanupOutcome.FAILED
         return try {
             if (requestSettlementLocked()) CleanupOutcome.DONE else CleanupOutcome.FAILED
         } catch (failed: Exception) {
@@ -1156,20 +1167,36 @@ class PremiumAccessCoordinator internal constructor(
         return cleanupAndFinishLocked(work, completionFor(work))
     }
 
+    /** What an open attempt's cleanup came to. */
+    private enum class AttemptCleanup {
+        DONE,
+
+        /** Left to a settlement worker not yet completed, which raises [settlementEnds] when it completes. Not a failure. */
+        WAITING,
+        FAILED
+    }
+
     /**
      * Resumes purges after an edit that already landed.
      *
      * Requires an open attempt: [cleanupOrHoldLocked] owns the case where nobody does. A failure —
      * reported or thrown — is that attempt's cleanup failure, so it keeps the seal and never becomes
-     * the edit's failure. The caller's own cancellation still propagates.
+     * the edit's failure. The caller's own cancellation still propagates. Purges still owed with a
+     * worker not yet completed are [AttemptCleanup.WAITING]: that worker settles them on its own.
      */
-    private suspend fun cleanupLocked(): Boolean {
+    private suspend fun cleanupLocked(): AttemptCleanup {
         check(attempt != null) { "cleanupLocked requires an open sign-out attempt" }
         return try {
-            requestSettlementLocked()
+            when {
+                requestSettlementLocked() -> AttemptCleanup.DONE
+                // Not completed rather than active: a worker already failing still raises the count once it
+                // completes, so a run waiting on it is woken.
+                settlementWorker?.isCompleted == false -> AttemptCleanup.WAITING
+                else -> AttemptCleanup.FAILED
+            }
         } catch (failed: Exception) {
             currentCoroutineContext().ensureActive()
-            false
+            AttemptCleanup.FAILED
         }
     }
 
@@ -1329,7 +1356,7 @@ class PremiumAccessCoordinator internal constructor(
         _krx.value = KrxCapabilityState.HIDDEN
         registerLossReapprovalLocked(candidate.uid)
         if (!lossSeals.isEmpty) kickLossRecoveryLocked()
-        if (!cleanupLocked()) return barrierOutcome(BarrierStep.CLEANUP_FAILED)
+        barrierCleanupLocked()?.let { return it }
         // Read after the last suspension.
         if (!SignOutAttemptPolicy.barrierBound(candidate, EditResult.Landed(after), liveFence())) {
             return barrierOutcome(BarrierStep.RECAPTURE)
@@ -1340,11 +1367,42 @@ class PremiumAccessCoordinator internal constructor(
     }
 
     private suspend fun finishSignedOutLocked(): BarrierOutcome {
-        if (!cleanupLocked()) return barrierOutcome(BarrierStep.CLEANUP_FAILED)
+        barrierCleanupLocked()?.let { return it }
         if (liveFence() != null) return barrierOutcome(BarrierStep.RECAPTURE)
         setAttemptLocked(null)
         ensureDemandArmedLocked()
         return barrierOutcome(BarrierStep.RELEASED)
+    }
+
+    /**
+     * A barrier's cleanup: null when it is done, otherwise the step that keeps the seal. A cleanup left
+     * to the worker carries the count of ended workers, which is what its run waits past.
+     */
+    private suspend fun barrierCleanupLocked(): BarrierOutcome? {
+        // Read before the cleanup looks at the worker: a worker it finds not completed raises the count
+        // past this value however soon it completes, even before the run starts waiting.
+        val endsBefore = settlementEnds.value
+        return when (cleanupLocked()) {
+            AttemptCleanup.DONE -> null
+            AttemptCleanup.WAITING ->
+                BarrierOutcome(BarrierStep.AWAIT_SETTLEMENT, completedBinding, settlementEnds = endsBefore)
+            AttemptCleanup.FAILED -> barrierOutcome(BarrierStep.CLEANUP_FAILED)
+        }
+    }
+
+    /**
+     * Suspends until a settlement worker ends after [afterEnds] were counted, [ticket] stops being the
+     * open attempt, or that attempt is held. A hint only: the run's next barrier decides under the lock
+     * again.
+     *
+     * Held matters because an edit failing on the FIFO while the run waits leaves the attempt
+     * unresolved: the worker then re-reads rather than ends, and the run waiting here is the one that
+     * reads the edit back — the attempt's claim is already spent. A barrier replies only while events
+     * are admitted, so an attempt found held here was held after the reply.
+     */
+    internal suspend fun awaitSettlementEndOrGone(ticket: SignOutTicket, afterEnds: Long) {
+        onSettlementWaitForTest?.invoke(ticket)
+        merge(settlementEnds.filter { it > afterEnds }, attemptSignal.filter { it.ticket != ticket || it.held }).first()
     }
 
     private fun barrierOutcome(step: BarrierStep, releasedGeneration: AccessDecisionGeneration? = null) =
@@ -3756,7 +3814,11 @@ class PremiumAccessCoordinator internal constructor(
     }
 
     private fun startSettlementLocked() {
-        if (restart != null && settlementWorker?.isActive != true) settlementWorker = scope.launch { settleUntilReady() }
+        if (restart != null && settlementWorker?.isActive != true) {
+            // Counted however the worker ends, so a recovery run waiting on it is woken even if it fails.
+            settlementWorker = scope.launch { settleUntilReady() }
+                .also { worker -> worker.invokeOnCompletion { settlementEnds.update { it + 1 } } }
+        }
     }
 
     private suspend fun settleUntilReady() {

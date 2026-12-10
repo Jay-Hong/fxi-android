@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "d761e098c3121acdb43e9732c78764a61c46d0f1006a05a83bc635681bc2c75c"
+    const val APPROVED_SHA256 = "ea45900fcd139f83dc714bf90e4e7639caee105377ccbcb9538cd7b47770a8b9"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -361,6 +361,9 @@ internal object PostS6ApprovedDelta {
      * - S10-9 L3 (`R4c/S10/s10_9/decision_l3_s6_scope.r7.md`, Claude·Codex under the user's standing delegation): the deletion
      *   recovery journey's death points and held entitlement loss — observation calls where the rotation is saved and around
      *   the terminal obligations, and an awaited hook before an answered entitlement query is applied.
+     * - S10-21 (`R4c/S10/s10_9/release_review/decision_s1021_s6_scope.r1.md`, Claude·Codex under the user's standing
+     *   delegation): the sign-out recovery's cleanup — a barrier whose purges are left to a settlement worker not yet completed
+     *   waits for that worker with the count of ended workers, instead of ending the run as a failed cleanup.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -445,6 +448,12 @@ internal object PostS6ApprovedDelta {
     // 2 changes lie outside the forbidden scope and start from reviewed KRX-free bytes; no path is added.
     internal const val S1020_PARENT = "28567ec9c7ba09075ce84c2989adcb19c9f9ccb2"
     internal const val S1020_DECISION = "9f1307b438a24aadc638b72229d998a642937548954270d08596310bbeb37823"
+    // S10-21 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1021_s6_scope.r1.md). A sign-out recovery run waits
+    // for the settlement worker its cleanup is left to instead of ending as a failed cleanup: 3 changes to forbidden S6 surfaces,
+    // one exact core exception each with its comment-free KRX lines pinned (the lines themselves change in none of them). No
+    // other path changes and no path is added.
+    internal const val S1021_PARENT = "996f091d22c8bc63bb3ff2ea49f3bf7eb660ba61"
+    internal const val S1021_DECISION = "671592661fbce1ac82d7f5f8b616d819a9a4b4f527d2dd0fe5e7bc7eb1bf72f3"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -528,6 +537,18 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-21", S1021_PARENT, S1021_DECISION, BASE + "data/entitlements/AuthAccessBinder.kt",
+            "a05425c45e3f47bde66d204d700df8878c35dbb41fa8c0aed99d7da93958f72c",
+            "e4366c4ddc512defe89fe38de2433acf55792e7c1114101ba3ce2c784e230a9b",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-21", S1021_PARENT, S1021_DECISION, BASE + "data/entitlements/PremiumAccessCoordinator.kt",
+            "823a7403a7c67f372c86bbe1c58ec9123fec8814d233e1b2e63648893168e74a",
+            "086ba7c9dc1acf90274dc7eb4aec3092e66dab41e8fdffc67060d19d902335b7",
+            "0a4a00eb92147d5229c916e0220191a6b6c3bbfd8e260f0b20a0e484cadf8052"),
+        CoreException("S10-21", S1021_PARENT, S1021_DECISION, BASE + "data/entitlements/SignOutAttempt.kt",
+            "2e22497752c16108073f7571a21000044f66717e8c9a866ad9427b3eefce34e2",
+            "c94fdc28f22d545536a9b1c1180011ded91c74165d44cc2bd1805f3f338efb8a",
+            "0212024257659f57a0136e830bd25d92e8716df53e1e182920035b73a2dad9ac"),
         CoreException("S10-9-L3", L3_PARENT, L3_DECISION, BASE + "data/entitlements/DeletionSettlementOwner.kt",
             "ce3b7fa6d254457288e19d155633d61a3aa6a9428f21f44dd14f4f1041d03838",
             "87ab87da26984a0f1e2a32d2dc2178fdcec1e1ea91691d0b0acaad1594c49d33",

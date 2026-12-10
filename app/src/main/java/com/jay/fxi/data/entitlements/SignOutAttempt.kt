@@ -199,6 +199,12 @@ internal enum class BarrierStep {
     /** Nobody is live, but the end of the completed binding is not proven. An observation, not a diagnosis. */
     HOLD,
     CLEANUP_FAILED,
+
+    /**
+     * Cleanup is left to a settlement worker not yet completed. Not a failure: the run waits for that
+     * worker to end and judges a new barrier with the same ticket.
+     */
+    AWAIT_SETTLEMENT,
     RELEASED
 }
 
@@ -207,12 +213,16 @@ internal enum class BarrierStep {
  *
  * [completed] is the coordinator's completed binding when the step ended, whatever the step, so the
  * consumer can adopt it before its next item. [releasedGeneration] is set only when the seal was
- * released onto a bound candidate, for the query pinned to that binding.
+ * released onto a bound candidate, for the query pinned to that binding. [settlementEnds] is set only
+ * with [BarrierStep.AWAIT_SETTLEMENT]: how many settlement workers had ended, read under the same lock
+ * before the decision to wait looked at the worker, so a worker that ends before the run starts
+ * waiting is not missed.
  */
 internal data class BarrierOutcome(
     val step: BarrierStep,
     val completed: AuthIdentityFence?,
-    val releasedGeneration: AccessDecisionGeneration? = null
+    val releasedGeneration: AccessDecisionGeneration? = null,
+    val settlementEnds: Long? = null
 )
 
 /** What a namespace edit is known to have done. */

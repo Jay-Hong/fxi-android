@@ -82,6 +82,9 @@ class AuthAccessBinder(
     private companion object {
         /** Barriers one recovery run may re-enqueue after RECAPTURE or NOT_READY, together. */
         const val MAX_BARRIER_REENTRIES = 8
+
+        /** Waits one recovery run may make after AWAIT_SETTLEMENT, however each one ends. */
+        const val MAX_SETTLEMENT_WAITS = 8
     }
 
     private sealed interface Item {
@@ -232,7 +235,9 @@ class AuthAccessBinder(
      *
      * A run limits its own retries: it reads back at most one unresolved edit — its steps and its
      * barrier waits share that — and after [MAX_BARRIER_REENTRIES] RECAPTURE or NOT_READY results in
-     * all it returns RETRY_LATER without re-entering. Whether a call completes still depends on the
+     * all it returns RETRY_LATER without re-entering. A cleanup left to a settlement worker not yet
+     * completed is waited out, up to [MAX_SETTLEMENT_WAITS] waits, and the run goes on with the same
+     * ticket rather than ending as if the cleanup had failed. Whether a call completes still depends on the
      * store and the FIFO progressing, or on cancellation. Calling again is the caller's decision. Must
      * not be called from the identity consumer.
      * A barrier the run enqueued outlives it: returning or being cancelled does not withdraw it, the
@@ -242,6 +247,7 @@ class AuthAccessBinder(
         check(currentCoroutineContext()[Consumer] == null) { "a recovery run from the identity consumer" }
         val readBack = ReadBackBudget()
         var reentries = 0
+        var settlementWaits = 0
         while (true) {
             currentCoroutineContext().ensureActive()
             // A barrier first, every time: nothing is settled until the identity events queued ahead of
@@ -261,6 +267,14 @@ class AuthAccessBinder(
                 BarrierStep.DRIVER_OWNS -> return RecoveryOutcome.DRIVER_OWNS
                 BarrierStep.HOLD -> return RecoveryOutcome.HOLD
                 BarrierStep.CLEANUP_FAILED -> return RecoveryOutcome.CLEANUP_FAILED
+                BarrierStep.AWAIT_SETTLEMENT -> {
+                    // Not a failure: the worker the cleanup is left to reports its end, and this run then
+                    // judges a new barrier with a newly captured candidate. An edit failing meanwhile holds
+                    // the attempt and wakes the run too, and that barrier's wait reads it back. Bounded in
+                    // case workers keep ending without settling. Waited outside the FIFO and the lock.
+                    if (++settlementWaits > MAX_SETTLEMENT_WAITS) return RecoveryOutcome.RETRY_LATER
+                    coordinator.awaitSettlementEndOrGone(ticket, checkNotNull(outcome.settlementEnds))
+                }
                 BarrierStep.HELD -> error("the consumer judges a held barrier again before replying")
                 BarrierStep.RECAPTURE ->
                     if (++reentries >= MAX_BARRIER_REENTRIES) return RecoveryOutcome.RETRY_LATER

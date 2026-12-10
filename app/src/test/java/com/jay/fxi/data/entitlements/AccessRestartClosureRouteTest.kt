@@ -94,8 +94,28 @@ internal class AccessRestartClosureRouteTest {
             } else PurgeResult.Deferred("not saved")
         }, { false }, BootReadingSource { BootReading("boot", 1000L) },
             { s, e, g -> local.answer(s, e, g).also { locals += it } }) { s, e -> previous.answer(s, e).also { previouses += it } }
+        /**
+         * When set, the access coordinator's record reads fail, as a disk fault would, until one is made while the open
+         * attempt is held: that read succeeds, is counted, and ends the fault.
+         */
+        @Volatile var failReadsUntilHeld = false
+        @Volatile var readsWhileHeld = 0
+        private val accessStore: AccessEpochStore = object : AccessEpochStore by owner {
+            override suspend fun load(): AccessEpochRecord {
+                if (failReadsUntilHeld) {
+                    if (!access.attemptSignals.value.held) throw java.io.IOException("the record cannot be read")
+                    failReadsUntilHeld = false
+                    readsWhileHeld++
+                }
+                return owner.load()
+            }
+            override suspend fun beginRotation(rotateUser: Boolean, rotateKrx: Boolean, cause: PurgeCause): AccessEpochRecord =
+                owner.beginRotation(rotateUser, rotateKrx, cause)
+            override suspend fun journalRetired(obligation: LossObligation, cause: PurgeCause): AccessEpochRecord =
+                owner.journalRetired(obligation, cause)
+        }
         private val placeholder = UnimplementedScopePurger()
-        val access = PremiumAccessCoordinator(source, owner, placeholder, placeholder, scope,
+        val access = PremiumAccessCoordinator(source, accessStore, placeholder, placeholder, scope,
             { System.nanoTime() / 1_000_000 }, jitter = ProbeJitter.None, persistenceRetryDelayMillis = 50L,
             liveFence = { live.get() }, orders = AccessOrderSequence(), restart = runtime).also {
             it.onFreshApprovalRequiredForTest = { floor -> floors += floor }
@@ -105,8 +125,8 @@ internal class AccessRestartClosureRouteTest {
         suspend fun use() { if (access.topicGrant() != null) uses++ }
 
         /** The production funnel for identity events, with no auth source attached: each test hands it the fences. */
-        fun binder(): AuthAccessBinder = AuthAccessBinder(access, scope, AuthFenceStream { }, AuthCredentialRecoveryStream { },
-            recoverAutomatically = false).also { it.start() }
+        fun binder(recoverAutomatically: Boolean = false): AuthAccessBinder = AuthAccessBinder(access, scope, AuthFenceStream { },
+            AuthCredentialRecoveryStream { }, recoverAutomatically = recoverAutomatically).also { it.start() }
 
         suspend fun evidence(): String {
             val raw = r.raw()
@@ -453,4 +473,139 @@ internal class AccessRestartClosureRouteTest {
             p.approvedByOwnRequest("P11 control", a)
         } finally { p.end() }
     }
+
+    // S10-9 step 4 chapters 5 and 6: a sign-out whose purge has not landed when its automatic recovery run reaches the
+    // barrier. Through the production binder and the real record, in both orders of the purge and the next sign-in, the
+    // next account must be asked about on its own, sign out once, and the first account must be approved again. A third
+    // order fails the next account's first record read while the run waits: the run is the one that reads it back.
+
+    /** Answers [who]'s requests with [outcome] until [reached]. A request of anyone else fails the test. */
+    private suspend fun Process.serveUntil(
+        label: String, who: AuthIdentityFence, outcome: EntitlementsOutcome, reached: suspend () -> Boolean
+    ) {
+        val end = System.nanoTime() + 20_000_000_000L
+        while (!reached()) {
+            if (System.nanoTime() > end) throw AssertionError("$label: not reached in 20 s. ${evidence()}")
+            val call = calls.tryReceive().getOrNull()
+            if (call == null) { delay(2); continue }
+            assertEquals("$label: only ${who.uid}'s requests are sent. ${evidence()}",
+                EntitlementsIdentity(who.uid, who.authGeneration), call.identity)
+            call.reply.complete(outcome)
+        }
+    }
+
+    private fun signOutRecovery(purgeBeforeNextSignIn: Boolean, nextReadFailsOnce: Boolean = false) = scenario { file ->
+        check(!(purgeBeforeNextSignIn && nextReadFailsOnce)) { "the read fails while the purge waits" }
+        val p = Process(file, Local(::drainedInThisProcess)) { _, _ -> null }
+        val gate = CompletableDeferred<Unit>()
+        val waits = Channel<SignOutTicket>(Channel.UNLIMITED)
+        p.access.onSettlementWaitForTest = { waits.trySend(it) }
+        suspend fun nextWait(label: String) =
+            withTimeoutOrNull(20_000) { waits.receive() } ?: throw AssertionError("$label: no wait began in 20 s. ${p.evidence()}")
+        try {
+            p.r.seed()
+            p.owner.bindOwner(uid)
+            val binder = p.binder(recoverAutomatically = true)
+            val a = AuthIdentityFence(uid, 1)
+            p.live.set(a)
+            binder.onFenceObserved(a)
+            p.serveUntil("premise: A is approved", a, EntitlementsOutcome.StableActive(true)) { p.access.topicGrant() != null }
+            p.use()
+            assertEquals("premise: A's grant was used. ${p.evidence()}", 1, p.uses)
+
+            // A request A sends before its sign-out stays unanswered until B is free. Its late answer must give B nothing.
+            val earlier = async { p.access.refresh(RefreshIntent.FORCE_PREMIUM) }
+            val late = mutableListOf(p.next("A's request before the sign-out"))
+            while (true) late += p.calls.tryReceive().getOrNull() ?: break
+            assertTrue("premise: every unanswered request is A's. ${p.evidence()}",
+                late.all { it.identity == EntitlementsIdentity(uid, 1) })
+
+            // A signs out while the purge its rotation owes waits.
+            p.purgeGate = gate
+            val start = binder.beginSignOut(a)
+            assertTrue("premise: A's sign-out is armed. $start ${p.evidence()}", start is SignOutStart.Armed)
+            val ticket = (start as SignOutStart.Armed).ticket
+            p.live.set(null)
+            binder.onFenceObserved(null)
+            assertEquals("the run waits for the purge rather than ending as a failed cleanup. ${p.evidence()}",
+                ticket, nextWait("A's run"))
+            assertEquals("the run is still under way. ${p.evidence()}",
+                SignOutRecoveryStatus(ticket, running = true), p.access.recoveryStatus.value)
+            p.use()
+            assertNull("nothing is handed out while the purge waits. ${p.evidence()}", p.access.topicGrant())
+            assertEquals("nothing was used while the purge waits. ${p.evidence()}", 1, p.uses)
+            assertTrue("premise: A's purge is still journaled. ${p.evidence()}", p.journal().any { it.first == uid })
+
+            val b = AuthIdentityFence("B", 1)
+            if (purgeBeforeNextSignIn) {
+                gate.complete(Unit)
+                p.until("A's purge is saved before B signs in") { p.journal().isEmpty() }
+            }
+            p.failReadsUntilHeld = nextReadFailsOnce
+            p.live.set(b)
+            binder.onFenceObserved(b)
+            if (!purgeBeforeNextSignIn) {
+                p.until("B is bound while A's purge is still journaled") {
+                    p.owner.load().ownerUid == b.uid && p.journal().any { it.first == uid }
+                }
+                if (nextReadFailsOnce) {
+                    assertEquals("premise: B's read failed and was read back while the attempt was held. ${p.evidence()}",
+                        1, p.readsWhileHeld)
+                    assertEquals("the run read it back and waits for the purge again. ${p.evidence()}", ticket, nextWait("A's run, again"))
+                }
+                p.use()
+                assertNull("nothing is handed out to B while A's purge waits. ${p.evidence()}", p.access.topicGrant())
+                assertEquals("KRX stays hidden while A's purge waits. ${p.evidence()}", KrxCapabilityState.HIDDEN, p.access.krx.value)
+                assertEquals("nothing was used while A's purge waits. ${p.evidence()}", 1, p.uses)
+                gate.complete(Unit)
+            }
+
+            // B is asked about on its own and is free.
+            val own = p.next("B's own request")
+            assertEquals("the request is B's. ${p.evidence()}", EntitlementsIdentity("B", 1), own.identity)
+            assertTrue("B's own request is a fresh one. ${p.evidence()}", own.freshPremium)
+            own.reply.complete(EntitlementsOutcome.StableInactive(false))
+            p.serveUntil("B is free", b, EntitlementsOutcome.StableInactive(false)) {
+                p.access.state.value.let { it.uid == "B" && it.state == PremiumAccessState.FreeConfirmed }
+            }
+            p.use()
+            assertNull("B has no grant. ${p.evidence()}", p.access.topicGrant())
+            assertEquals("B used nothing. ${p.evidence()}", 1, p.uses)
+            late.forEach { it.reply.complete(EntitlementsOutcome.StableActive(true)) }
+            earlier.await()
+            delay(200)
+            p.use()
+            assertNull("A's late answer gives B nothing. ${p.evidence()}", p.access.topicGrant())
+            assertEquals("A's late answer is not adopted. ${p.evidence()}",
+                OwnedPremiumAccess("B", 1, PremiumAccessState.FreeConfirmed), p.access.state.value)
+            assertEquals("B still used nothing. ${p.evidence()}", 1, p.uses)
+
+            assertNull("A's attempt is closed in this process. ${p.evidence()}", p.access.recoveryStatus.value)
+
+            // B signs out once.
+            val bOut = binder.beginSignOut(b)
+            assertTrue("B's sign-out is armed, not refused. $bOut ${p.evidence()}", bOut is SignOutStart.Armed)
+            p.live.set(null)
+            binder.onFenceObserved(null)
+
+            // A signs in again and is approved by its own request.
+            val a2 = AuthIdentityFence(uid, 2)
+            p.live.set(a2)
+            binder.onFenceObserved(a2)
+            p.serveUntil("A is approved again", a2, EntitlementsOutcome.StableActive(true)) {
+                p.access.topicGrant() != null && p.access.state.value.uid == uid
+            }
+            p.use()
+            assertEquals("A's new grant was used. ${p.evidence()}", 2, p.uses)
+            assertTrue("A's both axes are approved. ${p.evidence()}",
+                p.access.accessSnapshot.facts.userAllowed && p.access.accessSnapshot.facts.capabilityAllowed)
+        } finally { gate.complete(Unit); p.end() }
+    }
+
+    @Test fun S10_9_signOut_purgeLandsBeforeTheNextSignIn() = signOutRecovery(purgeBeforeNextSignIn = true)
+
+    @Test fun S10_9_signOut_purgeLandsAfterTheNextSignIn() = signOutRecovery(purgeBeforeNextSignIn = false)
+
+    @Test fun S10_9_signOut_nextSignInsReadFailsWhileTheRunWaits() =
+        signOutRecovery(purgeBeforeNextSignIn = false, nextReadFailsOnce = true)
 }

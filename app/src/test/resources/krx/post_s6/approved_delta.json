@@ -1494,6 +1494,26 @@
         }
       },
       "added": {}
+    },
+    {
+      "id": "S10-21",
+      "source_parent": "996f091d22c8bc63bb3ff2ea49f3bf7eb660ba61",
+      "approval_record_sha256": "671592661fbce1ac82d7f5f8b616d819a9a4b4f527d2dd0fe5e7bc7eb1bf72f3",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/entitlements/AuthAccessBinder.kt": {
+          "from": "a05425c45e3f47bde66d204d700df8878c35dbb41fa8c0aed99d7da93958f72c",
+          "to": "e4366c4ddc512defe89fe38de2433acf55792e7c1114101ba3ce2c784e230a9b"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/PremiumAccessCoordinator.kt": {
+          "from": "823a7403a7c67f372c86bbe1c58ec9123fec8814d233e1b2e63648893168e74a",
+          "to": "086ba7c9dc1acf90274dc7eb4aec3092e66dab41e8fdffc67060d19d902335b7"
+        },
+        "src/main/java/com/jay/fxi/data/entitlements/SignOutAttempt.kt": {
+          "from": "2e22497752c16108073f7571a21000044f66717e8c9a866ad9427b3eefce34e2",
+          "to": "c94fdc28f22d545536a9b1c1180011ded91c74165d44cc2bd1805f3f338efb8a"
+        }
+      },
+      "added": {}
     }
   ]
 }

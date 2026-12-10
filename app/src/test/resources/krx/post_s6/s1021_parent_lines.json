@@ -1,0 +1,134 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/data/entitlements/AuthAccessBinder.kt": [
+   [
+    269,
+    277,
+    []
+   ],
+   [
+    249,
+    250,
+    []
+   ],
+   [
+    237,
+    240,
+    [
+     "     * all it returns RETRY_LATER without re-entering. Whether a call completes still depends on the"
+    ]
+   ],
+   [
+    84,
+    87,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/PremiumAccessCoordinator.kt": [
+   [
+    3816,
+    3821,
+    [
+     "        if (restart != null && settlementWorker?.isActive != true) settlementWorker = scope.launch { settleUntilReady() }"
+    ]
+   ],
+   [
+    1374,
+    1405,
+    []
+   ],
+   [
+    1369,
+    1370,
+    [
+     "        if (!cleanupLocked()) return barrierOutcome(BarrierStep.CLEANUP_FAILED)"
+    ]
+   ],
+   [
+    1358,
+    1359,
+    [
+     "        if (!cleanupLocked()) return barrierOutcome(BarrierStep.CLEANUP_FAILED)"
+    ]
+   ],
+   [
+    1198,
+    1199,
+    [
+     "            false"
+    ]
+   ],
+   [
+    1189,
+    1196,
+    [
+     "            requestSettlementLocked()"
+    ]
+   ],
+   [
+    1186,
+    1187,
+    [
+     "    private suspend fun cleanupLocked(): Boolean {"
+    ]
+   ],
+   [
+    1183,
+    1185,
+    [
+     "     * the edit's failure. The caller's own cancellation still propagates."
+    ]
+   ],
+   [
+    1169,
+    1178,
+    []
+   ],
+   [
+    884,
+    886,
+    [
+     "        if (attempt != null) return if (cleanupLocked()) CleanupOutcome.DONE else CleanupOutcome.FAILED"
+    ]
+   ],
+   [
+    122,
+    125,
+    []
+   ],
+   [
+    114,
+    120,
+    []
+   ],
+   [
+    30,
+    31,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/SignOutAttempt.kt": [
+   [
+    223,
+    225,
+    [
+     "    val releasedGeneration: AccessDecisionGeneration? = null"
+    ]
+   ],
+   [
+    215,
+    219,
+    [
+     " * released onto a bound candidate, for the query pinned to that binding."
+    ]
+   ],
+   [
+    201,
+    207,
+    []
+   ]
+  ]
+ },
+ "parent": "996f091d22c8bc63bb3ff2ea49f3bf7eb660ba61",
+ "schema": 1
+}
