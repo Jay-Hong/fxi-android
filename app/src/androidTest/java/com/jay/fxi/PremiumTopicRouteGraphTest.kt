@@ -3,6 +3,9 @@ package com.jay.fxi
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsSelected
@@ -463,6 +466,9 @@ class PremiumTopicRouteGraphTest {
     private fun y(tab: String) = "kb.$tab-krw"
 
     private fun exists(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    /** The drawn switch's state (U3: the chip shows it by its fill and border, with no check mark to look for). */
+    private fun toggleState(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
+        .singleOrNull()?.config?.getOrNull(SemanticsProperties.ToggleableState)
 
     /**
      * CC5-3-R10: the real route hands the selected holder's state, fresh reads and six actions to the screen's graph slot, on
@@ -501,12 +507,13 @@ class PremiumTopicRouteGraphTest {
 
         val yId = y("jpy")
         until("CC5-3-R10 premise: the second series is drawn unselected") {
-            exists(GraphV2UiTags.toggle(inline, yId)) && !exists(GraphV2UiTags.check(inline, yId)) &&
+            toggleState(GraphV2UiTags.toggle(inline, yId)) == ToggleableState.Off &&
                 onMain { jpy().currentState().toggles.single { it.seriesId == yId }.selected } == false
         }
         rule.onNodeWithTag(GraphV2UiTags.toggle(inline, yId), useUnmergedTree = true).performClick()
         until("CC5-3-R10 toggleSeries reached the holder and is drawn") {
-            onMain { jpy().currentState().toggles.single { it.seriesId == yId }.selected } && exists(GraphV2UiTags.check(inline, yId))
+            onMain { jpy().currentState().toggles.single { it.seriesId == yId }.selected } &&
+                toggleState(GraphV2UiTags.toggle(inline, yId)) == ToggleableState.On
         }
 
         val target = onMain { jpy().currentState().let { s -> s.periods.first { it != s.activePeriod } } }

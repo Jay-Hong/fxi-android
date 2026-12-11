@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -67,22 +68,47 @@ internal fun RateTableHeader(
         }
         timeText?.let { Text(it, timeModifier, color = SecondaryText, fontSize = 11.sp, maxLines = 1, softWrap = false) }
         onExpand?.let {
-            if (expanded) {
-                Box(expandModifier.size(40.dp).clickable(role = Role.Button, onClick = it), Alignment.Center) {
-                    Icon(Icons.Filled.Cancel, contentDescription = "닫기", tint = SecondaryText, modifier = Modifier.size(24.dp))
-                }
-            } else {
-                HeaderButton(Icons.Filled.OpenInFull, "전체화면", SecondaryText, InputBackground, it, expandModifier)
-            }
+            if (expanded) CloseCircleButton("닫기", it, expandModifier) else ExpandTileButton("전체화면", it, expandModifier)
         }
     }
 }
 
+/**
+ * The expand button iOS puts beside a table and a chart: `arrow.up.left.and.arrow.down.right` on a tile of the input colour.
+ * The material glyph points the other diagonal, so it is drawn mirrored.
+ */
 @Composable
-private fun HeaderButton(icon: ImageVector, label: String, tint: Color, tile: Color, onClick: () -> Unit, modifier: Modifier) {
-    Box(modifier.size(40.dp).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+internal fun ExpandTileButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    HeaderButton(Icons.Filled.OpenInFull, label, SecondaryText, InputBackground, onClick, modifier, enabled, mirrored = true)
+}
+
+/** Its counterpart in a fullscreen, iOS `xmark.circle.fill`: the filled circle alone, without a tile. */
+@Composable
+internal fun CloseCircleButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Box(modifier.size(40.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick), Alignment.Center) {
+        Icon(Icons.Filled.Cancel, contentDescription = label, tint = SecondaryText, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun HeaderButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    tile: Color,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    mirrored: Boolean = false
+) {
+    Box(modifier.size(40.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
         Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).background(tile), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(16.dp))
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(16.dp).then(if (mirrored) Modifier.scale(scaleX = -1f, scaleY = 1f) else Modifier)
+            )
         }
     }
 }

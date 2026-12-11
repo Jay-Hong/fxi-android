@@ -172,7 +172,7 @@ class GraphV2SectionTest {
     private fun toggleTagsUnder(container: String) = rule.onAllNodes(
         hasAnyAncestor(hasTestTag(tag(container))) and SemanticsMatcher("a toggle") {
             val t = it.config.getOrNull(SemanticsProperties.TestTag) ?: return@SemanticsMatcher false
-            t.startsWith(tag("toggle:")) && !t.endsWith(":check")
+            t.startsWith(tag("toggle:"))
         }, useUnmergedTree = true
     ).fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag].removePrefix(tag("toggle:")) }
 
@@ -362,7 +362,7 @@ class GraphV2SectionTest {
     }
 
     /**
-     * I07d: while the selection is being confirmed the toggles are Indeterminate, disabled and unchecked and a click reports
+     * I07d: while the selection is being confirmed the toggles are Indeterminate and disabled and a click reports
      * nothing; unreadable offers a retry that reports once with the drawn token; expand still reports, separately.
      */
     @Test fun I07d_aPendingSelectionIsUnknownAndOffersOnlyARetry() {
@@ -373,7 +373,6 @@ class GraphV2SectionTest {
             node(toggleTag(it)).assert(indeterminate)
             node(toggleTag(it)).assertIsNotEnabled()
             node(toggleTag(it)).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "설정 확인 중"))
-            node("${toggleTag(it)}:check").assertDoesNotExist()
         }
         node(tag("status_text")).assertTextEquals(RECHECKING)
         node(tag("status_spinner")).assertExists()

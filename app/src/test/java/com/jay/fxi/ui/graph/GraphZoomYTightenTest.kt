@@ -142,10 +142,12 @@ class GraphZoomYTightenTest {
             } else {
                 clip(selectedLine.map { it.ts to listOf(it.rate) })
             }
-            val selectedBand = GraphProjection.visibleBandSpan(line.band, plot.display)
-            val bandValues =
+            // Piece by piece, as `drawBand` fills them (P-23): a gap between two pieces is not painted.
+            val bandValues = line.bandSegments.flatMap { segment ->
+                val selectedBand = GraphProjection.visibleBandSpan(segment, plot.display)
                 if (selectedBand.size < 2) emptyList()
                 else clip(selectedBand.map { it.ts to listOf(it.low, it.high) })
+            }
             lineValues + bandValues
         }
     }
@@ -193,24 +195,23 @@ class GraphZoomYTightenTest {
     }
 
     /**
-     * A band drawn right across the window, from two observations far outside it.
+     * A band drawn right across the window, from two observations outside it.
      *
-     * The band's gaps are measured on the *server's* points, not on the band's own — so a dense line
-     * whose high/low arrive only twice produces a two-point band with no collapse shoulders between
-     * them, and `drawBand` shades the whole span. Both of its points are an hour and a half outside
-     * a window in the middle, which is why "expand the window by one bucket" cannot find them: the
-     * distance from the edge to the neighbour has no bound, and here it is nine buckets.
+     * Neither of the band's points is inside the window, yet the shading between them crosses all of it — so the axis has to
+     * come from the shading the window shows, not from the band points it contains. Since P-23 a shaded piece only joins
+     * points at most one and a half buckets apart, so a crossing like this spans no more than that; here it is one bucket,
+     * with the window inside it.
      */
     @Test
     fun aBandDrawnRightAcrossTheWindowIsNotClipped() {
-        // Points every 12 minutes — inside the 1.5-bucket gap rule, so the line has no holds and
-        // the band gets no shoulders. Only 00:00 and 02:00 carry a high/low.
+        // Points every 10 minutes, so the line has no holds and the band gets no shoulders. Only
+        // 00:00 and 00:10 carry a high/low.
         val sparseBand = FreeGraphSeries(
             seriesId = "investing.usd", label = "인베스팅", axisGroup = "krw",
             points = (0..119).map {
-                val wide = it == 0 || it == 10
+                val wide = it == 0 || it == 1
                 FreeGraphPoint(
-                    midnight + (it * 12).minutes, 1400.0,
+                    midnight + (it * 10).minutes, 1400.0,
                     if (wide) 1425.0 else null,
                     if (wide) 1375.0 else null
                 )
@@ -220,7 +221,7 @@ class GraphZoomYTightenTest {
         val band = p.bySeries["investing.usd"]!!.bandPoints
         assertEquals("the fixture stopped being the sparse band it is named for", 2, band.size)
 
-        val zoomed = GraphProjection.plot(p, everything, (midnight + 1.hours)..(midnight + 90.minutes))!!
+        val zoomed = GraphProjection.plot(p, everything, (midnight + 2.minutes)..(midnight + 8.minutes))!!
         assertAxisHoldsWhatIsPainted(zoomed)
         val axis = zoomed.valueRange!!
         assertTrue("the shading above the window was clipped: $axis", axis.endInclusive >= 1425.0)
@@ -306,7 +307,7 @@ class GraphZoomYTightenTest {
         val edgeBand = FreeGraphSeries(
             seriesId = "investing.usd", label = "인베스팅", axisGroup = "krw",
             points = (0..143).map {
-                val wide = it == 0 || it == 6   // 00:00 and 01:00
+                val wide = it == 5 || it == 6   // 00:50 and 01:00
                 FreeGraphPoint(
                     midnight + (it * 10).minutes, 1400.0,
                     if (wide) 1450.0 else null,

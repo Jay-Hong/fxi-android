@@ -98,7 +98,13 @@ internal fun rememberGraphZoomGestures(
      * gesture overlay only in fullscreen (`GraphV2Section.swift`), and the recogniser is not even
      * registered when it is nil (`GestureOverlayView.swift`).
      */
-    onSingleTap: (() -> Unit)? = null
+    onSingleTap: (() -> Unit)? = null,
+    /**
+     * Told after a double tap has been handed to [onZoom], so the chart can glide to the new
+     * window instead of jumping (see [GraphGlide]). After, not before: the plot it reads is still
+     * the one on screen, because nothing has recomposed in between.
+     */
+    onDoubleTap: () -> Unit = {}
 ): Modifier {
     // The loop outlives any single value it reads. Keyed on `period` alone below, it must not close
     // over a stale plot — the data refreshes hourly and the toggles move under it.
@@ -106,6 +112,7 @@ internal fun rememberGraphZoomGestures(
     val currentZoom by rememberUpdatedState(zoom)
     val emit by rememberUpdatedState(onZoom)
     val dismiss by rememberUpdatedState(onSingleTap)
+    val doubleTapped by rememberUpdatedState(onDoubleTap)
 
     if (!enabled) return Modifier
 
@@ -400,6 +407,7 @@ internal fun rememberGraphZoomGestures(
                     sinceLastTap <= viewConfiguration.doubleTapTimeoutMillis &&
                     (down.position - previousTapAt).getDistance() <= doubleTapSlop -> {
                     send(GraphGesture.DoubleTap(down.position.x))
+                    doubleTapped()
                     // A third tap starts a new pair rather than toggling again — `UITapGestureRecognizer`
                     // with `numberOfTapsRequired = 2` behaves the same way.
                     previousTapUpAt = null

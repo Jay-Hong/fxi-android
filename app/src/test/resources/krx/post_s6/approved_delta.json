@@ -1642,6 +1642,62 @@
         "src/main/java/com/jay/fxi/ui/components/SourceIcon.kt": "d78e088388acdd96149d45a81907b9fedc0f8824042e838c0c762c4702075470",
         "src/main/java/com/jay/fxi/ui/rates/view/RateTableHeader.kt": "a9432e2d65c6acfad6a24bde3669035a53123856946ae3e0fbc7699328656988"
       }
+    },
+    {
+      "id": "S10-23",
+      "source_parent": "f7b74c451fb513b88c45fd2726875b8c20beec4c",
+      "approval_record_sha256": "e7895ea81365a209c787d6c7fe909157511c2acd05bab861e39e285bd989a007",
+      "changed": {
+        "src/main/java/com/jay/fxi/ui/components/PeriodTabBar.kt": {
+          "from": "171e9ec8645ea15297a32476a588291b01554d6908ff7887d13e6658363f864a",
+          "to": "d40039c1058e82dddceb332acb15fc64517a292155d53a0800e5c31ac910059c"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotScreen.kt": {
+          "from": "756e9bf01e27d2d8785891219df8f4bdc04b4bfb9471c411fe9da251d555487c",
+          "to": "e3aefff9596f5ad468bf655bc3176e2e0a35f1aacc1979672428c3e8ba6d2280"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotUiState.kt": {
+          "from": "00469b023341326066597d454b65aba253bac5e9bdeb0480959d5bfb73ac237c",
+          "to": "9d007d3c888f0e80097fa87be62dfe22badaa5ad3fee6a4e7641fbc58442f8e1"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotViewModel.kt": {
+          "from": "5e6b8b519aa69a6633a44d3f8890d67fe9993732392975c59d697bb99256bce3",
+          "to": "dd687cb0b25fd5500502ea882f1f2e64754cfcc9d7242de3d0be6039b37ef711"
+        },
+        "src/main/java/com/jay/fxi/ui/graph/GraphChart.kt": {
+          "from": "5d6721783c1f021871299fecc394b294180af2e57f59eea83f48b0dd241d2996",
+          "to": "05c7ace0765a1ebf34f565921c1fcfd405c78ac4ac190f7c6ba416114ca56a2d"
+        },
+        "src/main/java/com/jay/fxi/ui/graph/GraphGestures.kt": {
+          "from": "8a1531779227daaf2a451aa7b9d5664008b8f56cda03d4f961ee4646c9e39d2c",
+          "to": "deb04f4d27fda13bfdc2c9196e10a2ad7955f3cf923fb949cad28314dd2c27c5"
+        },
+        "src/main/java/com/jay/fxi/ui/graph/GraphProjection.kt": {
+          "from": "e3696c5cc180347eca534366e65f88b31b13a08b03bde6b3ae23f0ee3d183395",
+          "to": "a7ccf26f25df3378fe6dea1280079833b56d233509e8493272f78b68b44cf273"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2SurfaceOwner.kt": {
+          "from": "d245faf487f197088a23b407f9ee4d1df4b6a2e0d294eeb84d83f7fbb8a7a737",
+          "to": "66679db5c502e55584bac6c5aaf30128f6b550f7b790ef186353798d85627107"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2ToggleHeader.kt": {
+          "from": "6344219cc50c3b4b9c3f62c162955e4b4e7350afa1edae78f7df675499f4e82f",
+          "to": "7a23c2017baed828cb0c5c971387396575a65004af2d8bb825bb59b3851cf329"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2UiTags.kt": {
+          "from": "71fb1f43d39b109fd52d12f9f96ba64ea5c0a5c57c5be642005419807aadac9d",
+          "to": "60d5bf06ceff89a1f9148df4531751b5e8c18f3f002b5e656bfb3ef93ddbcae2"
+        },
+        "src/main/java/com/jay/fxi/ui/rates/view/RateTableHeader.kt": {
+          "from": "a9432e2d65c6acfad6a24bde3669035a53123856946ae3e0fbc7699328656988",
+          "to": "00009265e25f5cccfeb97a895a58c4a0c009323e4af95fb1c39e33b4ca3d9646"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/ui/graph/GraphGlide.kt": "3e492d1e62e6d5590232101524e561002ef3cf39a797b99fd40c4c8821e93e42",
+        "src/main/java/com/jay/fxi/ui/graph/GraphToggleGroups.kt": "0940bb6e54851366211f3e07f93636aa2ecac2edcd1688979dff45d2ce5ca362",
+        "src/main/java/com/jay/fxi/ui/graph/GraphToggleRow.kt": "53eac8a98153c68f5e9c081dec52cd8466208b0b253a3ef70e3fac5088091a3b"
+      }
     }
   ]
 }

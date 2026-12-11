@@ -504,6 +504,36 @@ class FreeSnapshotViewModelTest {
         }
     }
 
+    /**
+     * P-24: each tab keeps its own period, as iOS keeps one `activePeriod` in each tab's view model — a choice on 달러 does not
+     * move 엔화, and coming back finds each where it was left. A new owner starts every tab on the default again.
+     */
+    @Test
+    fun eachTabKeepsItsOwnPeriod_andANewOwnerStartsOver() = withViewModel { vm, _ ->
+        vm.bind("u1")
+        testScheduler.runCurrent()
+        vm.selectTab(FreeTab.USD)
+        vm.selectPeriod(GraphPeriod.ONE_WEEK)
+        assertEquals(GraphPeriod.ONE_WEEK, vm.uiState.value.period)
+
+        vm.selectTab(FreeTab.JPY)
+        assertEquals("엔화 was never moved", FreeSnapshotUiState.DEFAULT_PERIOD, vm.uiState.value.period)
+        vm.selectPeriod(GraphPeriod.ONE_YEAR)
+        assertEquals(GraphPeriod.ONE_YEAR, vm.uiState.value.period)
+
+        vm.selectTab(FreeTab.USD)
+        assertEquals("달러 kept its own", GraphPeriod.ONE_WEEK, vm.uiState.value.period)
+        vm.selectTab(FreeTab.JPY)
+        assertEquals("엔화 kept its own", GraphPeriod.ONE_YEAR, vm.uiState.value.period)
+
+        vm.bind("u2")
+        testScheduler.runCurrent()
+        vm.selectTab(FreeTab.JPY)
+        assertEquals(FreeSnapshotUiState.DEFAULT_PERIOD, vm.uiState.value.period)
+        vm.selectTab(FreeTab.USD)
+        assertEquals("u1's choices do not carry over", FreeSnapshotUiState.DEFAULT_PERIOD, vm.uiState.value.period)
+    }
+
     /** Nothing is bound yet, so a selection has no owner to be stored against. */
     @Test
     fun selectionsBeforeBindAreIgnored() {

@@ -1,0 +1,693 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/ui/components/PeriodTabBar.kt": [
+   [
+    85,
+    86,
+    [
+     "                    .padding(vertical = 2.dp),"
+    ]
+   ],
+   [
+    69,
+    71,
+    [
+     "                fontSize = 13.sp,"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSnapshotScreen.kt": [
+   [
+    843,
+    849,
+    []
+   ],
+   [
+    785,
+    786,
+    []
+   ],
+   [
+    762,
+    762,
+    [
+     "        PeriodTabBar(state.period, onSelectPeriod)",
+     "        if (state.seriesToggles.isNotEmpty()) SeriesToggles(state.seriesToggles, onToggleSeries)"
+    ]
+   ],
+   [
+    758,
+    761,
+    [
+     "        Row(",
+     "            Modifier.fillMaxWidth(),",
+     "            horizontalArrangement = Arrangement.SpaceBetween,",
+     "            verticalAlignment = Alignment.CenterVertically",
+     "        ) {",
+     "            Text(tab.heading, style = MaterialTheme.typography.titleMedium)",
+     "            TextButton(onClick = onClose) { Text(\"닫기\") }"
+    ]
+   ],
+   [
+    728,
+    728,
+    [
+     "    tab: FreeTab,"
+    ]
+   ],
+   [
+    705,
+    716,
+    [
+     "private fun SeriesToggles(toggles: List<FreeSeriesToggle>, onToggle: (String) -> Unit) {",
+     "    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {",
+     "        toggles.forEach { series ->",
+     "            FilterChip(",
+     "                selected = series.visible,",
+     "                onClick = { onToggle(series.seriesId) },",
+     "                label = { Text(series.label) },",
+     "                // The line's own colour. Without it several lines in one frame are unattributable",
+     "                // — the per-series cards used to carry the name, and merging them took that away.",
+     "                leadingIcon = {",
+     "                    Box(",
+     "                        Modifier",
+     "                            .size(10.dp)",
+     "                            .background(",
+     "                                Color(GraphSeriesStyles.of(series.seriesId, series.label).colorHex),",
+     "                                CircleShape",
+     "                            )",
+     "                    )",
+     "                }",
+     "            )",
+     "        }"
+    ]
+   ],
+   [
+    700,
+    704,
+    [
+     "@OptIn(ExperimentalLayoutApi::class)"
+    ]
+   ],
+   [
+    549,
+    549,
+    [
+     "    }",
+     "    }"
+    ]
+   ],
+   [
+    491,
+    495,
+    []
+   ],
+   [
+    482,
+    489,
+    []
+   ],
+   [
+    474,
+    481,
+    [
+     "                Card(Modifier.fillMaxWidth()) {",
+     "                    Column {",
+     "                        Row(",
+     "                            Modifier.fillMaxWidth().padding(end = 4.dp, top = 4.dp),",
+     "                            horizontalArrangement = Arrangement.End",
+     "                        ) {",
+     "                            TextButton(onClick = onExpand) { Text(\"전체화면\") }",
+     "                        }",
+     "                        GraphSurface(",
+     "                            state,",
+     "                            Modifier.fillMaxWidth().height(220.dp).padding(12.dp),",
+     "                            zoom = zoom,",
+     "                            onZoom = { zoom = it }",
+     "                        )"
+    ]
+   ],
+   [
+    471,
+    473,
+    [
+     "            item { Text(\"환율 추이\", style = MaterialTheme.typography.titleMedium) }",
+     "            if (state.seriesToggles.isNotEmpty()) {",
+     "                item { SeriesToggles(state.seriesToggles, onToggleSeries) }",
+     "            }"
+    ]
+   ],
+   [
+    470,
+    470,
+    [
+     "        // Outside `visible`: the four periods stay reachable while the selected one is expired or",
+     "        // has not arrived. Hiding them would strand the user on the one period they cannot see.",
+     "        item { PeriodTabBar(state.period, onSelectPeriod) }"
+    ]
+   ],
+   [
+    459,
+    463,
+    [
+     "    // The metrics are the *window's*, measured outside the list. Read from inside an item they",
+     "    // would be the content width — 40dp narrower here — and the phone/tablet threshold would move",
+     "    // by that much, which is invisible until a device lands between the two.",
+     "    BoxWithConstraints(Modifier.fillMaxSize()) {",
+     "    val rateMetrics = RateLayoutMetrics.fromWindow(maxWidth, maxHeight)",
+     "    CompositionLocalProvider(LocalRateLayoutMetrics provides rateMetrics) {"
+    ]
+   ],
+   [
+    224,
+    226,
+    []
+   ],
+   [
+    176,
+    176,
+    [
+     "            tab = selectedTab,"
+    ]
+   ],
+   [
+    170,
+    174,
+    [
+     "    Surface(color = Background, contentColor = PrimaryText, modifier = modifier.fillMaxSize()) {"
+    ]
+   ],
+   [
+    87,
+    90,
+    []
+   ],
+   [
+    54,
+    54,
+    [
+     "import androidx.compose.material3.TextButton"
+    ]
+   ],
+   [
+    49,
+    49,
+    [
+     "import androidx.compose.material3.Card",
+     "import androidx.compose.material3.FilterChip"
+    ]
+   ],
+   [
+    42,
+    42,
+    [
+     "import androidx.compose.foundation.shape.CircleShape"
+    ]
+   ],
+   [
+    35,
+    37,
+    []
+   ],
+   [
+    30,
+    31,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSnapshotUiState.kt": [
+   [
+    212,
+    213,
+    [
+     "                        FreeSeriesToggle(id, GraphSeriesStyles.of(id, it.label).label, id in visibleSeriesIds)"
+    ]
+   ],
+   [
+    68,
+    73,
+    [
+     "/** One entry of the graph's series switch. Absent from the snapshot means absent from the row. */",
+     "data class FreeSeriesToggle(val seriesId: String, val label: String, val visible: Boolean)"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSnapshotViewModel.kt": [
+   [
+    322,
+    323,
+    [
+     "            owner, selected, period, read,"
+    ]
+   ],
+   [
+    301,
+    303,
+    []
+   ],
+   [
+    296,
+    299,
+    [
+     "        if (uid == null || this.period == period) return",
+     "        this.period = period"
+    ]
+   ],
+   [
+    184,
+    185,
+    [
+     "        this.period = FreeSnapshotUiState.DEFAULT_PERIOD"
+    ]
+   ],
+   [
+    156,
+    157,
+    []
+   ],
+   [
+    96,
+    101,
+    [
+     "    private var period = FreeSnapshotUiState.DEFAULT_PERIOD"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/graph/GraphChart.kt": [
+   [
+    237,
+    247,
+    []
+   ],
+   [
+    214,
+    235,
+    [
+     "    if (line.band.size < 2) return",
+     "    val path = Path()",
+     "    // The same rule the line uses: keep the shoulders that straddle the window, or the band stops",
+     "    // short of the edge the line runs to.",
+     "    val visible = GraphProjection.visibleBandSpan(line.band, plot.display)",
+     "    if (visible.size < 2) return",
+     "    visible.forEachIndexed { index, point ->",
+     "        val x = area.left + GraphProjection.xOf(point.ts, plot.display) * area.width",
+     "        val y = area.top + GraphProjection.yOf(point.high, range) * area.height",
+     "        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)",
+     "    }",
+     "    visible.asReversed().forEach { point ->",
+     "        val x = area.left + GraphProjection.xOf(point.ts, plot.display) * area.width",
+     "        val y = area.top + GraphProjection.yOf(point.low, range) * area.height",
+     "        path.lineTo(x, y)",
+     "    }",
+     "    path.close()",
+     "    clipRect(area.left, area.top, area.right, area.bottom) {",
+     "        drawPath(path, Color(line.style.colorHex).copy(alpha = 0.12f))"
+    ]
+   ],
+   [
+    164,
+    170,
+    [
+     "    Canvas(modifier.then(dismissal).then(gestures).semantics { contentDescription = plot.describe() }) {"
+    ]
+   ],
+   [
+    143,
+    148,
+    [
+     "        onZoom = onZoom ?: {},",
+     "        onSingleTap = onSingleTap"
+    ]
+   ],
+   [
+    88,
+    109,
+    []
+   ],
+   [
+    86,
+    87,
+    [
+     "    val plot = remember(prepared, visibleIds, window, rightEdgeNow) {"
+    ]
+   ],
+   [
+    29,
+    30,
+    []
+   ],
+   [
+    16,
+    17,
+    []
+   ],
+   [
+    10,
+    15,
+    []
+   ],
+   [
+    2,
+    3,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/graph/GraphGestures.kt": [
+   [
+    409,
+    410,
+    []
+   ],
+   [
+    114,
+    115,
+    []
+   ],
+   [
+    100,
+    107,
+    [
+     "    onSingleTap: (() -> Unit)? = null"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/graph/GraphProjection.kt": [
+   [
+    224,
+    226,
+    [
+     "                isIndex = isIndex"
+    ]
+   ],
+   [
+    185,
+    186,
+    [
+     "            if (banded && series.axisGroup != INDEX_AXIS) series.bandPoints else emptyList()"
+    ]
+   ],
+   [
+    183,
+    184,
+    []
+   ],
+   [
+    114,
+    129,
+    []
+   ],
+   [
+    107,
+    113,
+    [
+     "        val band = visibleBandSpan(bandPoints, window).takeIf { it.size >= 2 }.orEmpty()",
+     "        val values = onScreenValues(line.map { it.ts to listOf(it.rate) }, window) +",
+     "            onScreenValues(band.map { it.ts to listOf(it.low, it.high) }, window)"
+    ]
+   ],
+   [
+    103,
+    104,
+    [
+     "        bandPoints: List<BandPoint>,"
+    ]
+   ],
+   [
+    53,
+    59,
+    [
+     "    val isIndex: Boolean"
+    ]
+   ],
+   [
+    3,
+    4,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2SurfaceOwner.kt": [
+   [
+    149,
+    151,
+    [
+     "                modifier = Modifier.testTag(GraphV2UiTags.periods(surface)),"
+    ]
+   ],
+   [
+    122,
+    123,
+    [
+     "                else Modifier.fillMaxWidth().height(240.dp)"
+    ]
+   ],
+   [
+    120,
+    121,
+    []
+   ],
+   [
+    113,
+    114,
+    []
+   ],
+   [
+    105,
+    111,
+    [
+     "                .windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp)",
+     "        } else modifier.fillMaxWidth()",
+     "        Column(",
+     "            modifier = surfaceModifier.testTag(GraphV2UiTags.root(surface)).onGloballyPositioned { coordinates ->",
+     "                val bounds = coordinates.boundsInWindow()",
+     "                inViewport = bounds.width > 0f && bounds.height > 0f",
+     "            },",
+     "            verticalArrangement = Arrangement.spacedBy(8.dp),",
+     "        ) {"
+    ]
+   ],
+   [
+    94,
+    103,
+    []
+   ],
+   [
+    38,
+    40,
+    []
+   ],
+   [
+    24,
+    25,
+    []
+   ],
+   [
+    13,
+    14,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2ToggleHeader.kt": [
+   [
+    107,
+    109,
+    [
+     "            .semantics { if (!confirmed) stateDescription = \"설정 확인 중\" }",
+     "            .padding(horizontal = 6.dp, vertical = 6.dp),",
+     "        horizontalArrangement = Arrangement.spacedBy(4.dp),",
+     "        verticalAlignment = Alignment.CenterVertically,",
+     "    ) {",
+     "        if (selected) {",
+     "            Icon(",
+     "                Icons.Default.Check,",
+     "                contentDescription = null,",
+     "                tint = color,",
+     "                modifier = Modifier.size(14.dp).testTag(GraphV2UiTags.check(surface, toggle.seriesId)),",
+     "            )",
+     "        } else {",
+     "            Box(Modifier.size(14.dp).padding(3.dp).background(color, CircleShape))",
+     "        }",
+     "        Text(text = toggle.style.label, color = color, fontSize = 12.sp)",
+     "    }"
+    ]
+   ],
+   [
+    104,
+    104,
+    [
+     "            .clip(RoundedCornerShape(6.dp))",
+     "            .background(color.copy(alpha = if (selected) 0.18f else 0.06f))"
+    ]
+   ],
+   [
+    98,
+    102,
+    [
+     "    val color = Color(toggle.style.colorHex)",
+     "    Row("
+    ]
+   ],
+   [
+    78,
+    80,
+    [
+     "        }",
+     "        FlowRow(",
+     "            modifier = Modifier.weight(1f).testTag(GraphV2UiTags.references(surface)),",
+     "            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),",
+     "            verticalArrangement = Arrangement.spacedBy(4.dp),",
+     "        ) {",
+     "            layout.referenceFlow.forEach { toggle ->",
+     "                GraphV2Toggle(toggle, selectionStatus, token, surface, onToggle)",
+     "            }",
+     "        }",
+     "        IconButton(",
+     "            onClick = { if (token != null) onAction(token) },",
+     "            enabled = token != null,",
+     "            modifier = Modifier.size(48.dp).testTag(",
+     "                if (action == GraphV2HeaderAction.EXPAND) GraphV2UiTags.expand() else GraphV2UiTags.close()",
+     "            ),",
+     "        ) {",
+     "            Icon(",
+     "                imageVector = if (action == GraphV2HeaderAction.EXPAND) Icons.Default.OpenInFull else Icons.Default.Close,",
+     "                contentDescription = if (action == GraphV2HeaderAction.EXPAND) \"그래프 확대\" else \"닫기\",",
+     "            )",
+     "        }",
+     "    }"
+    ]
+   ],
+   [
+    57,
+    77,
+    [
+     "    val layout = arrangeGraphV2Toggles(toggles)",
+     "    // Separate row children reserve the action's width, including its touch target, before the flow is measured.",
+     "    Row(",
+     "        modifier = modifier.fillMaxWidth(),",
+     "        horizontalArrangement = Arrangement.spacedBy(8.dp),",
+     "        verticalAlignment = Alignment.CenterVertically,",
+     "    ) {",
+     "        Column(",
+     "            modifier = Modifier.widthIn(max = 96.dp).testTag(GraphV2UiTags.indices(surface)),",
+     "            verticalArrangement = Arrangement.spacedBy(4.dp),",
+     "        ) {",
+     "            layout.indexColumn.forEach { toggle ->",
+     "                GraphV2Toggle(toggle, selectionStatus, token, surface, onToggle)"
+    ]
+   ],
+   [
+    48,
+    49,
+    []
+   ],
+   [
+    22,
+    45,
+    [
+     "@OptIn(ExperimentalLayoutApi::class)"
+    ]
+   ],
+   [
+    14,
+    19,
+    [
+     "import androidx.compose.ui.unit.sp"
+    ]
+   ],
+   [
+    7,
+    7,
+    [
+     "import androidx.compose.ui.draw.clip"
+    ]
+   ],
+   [
+    6,
+    6,
+    [
+     "import androidx.compose.ui.Alignment"
+    ]
+   ],
+   [
+    5,
+    5,
+    [
+     "import androidx.compose.foundation.shape.CircleShape",
+     "import androidx.compose.foundation.shape.RoundedCornerShape",
+     "import androidx.compose.material.icons.Icons",
+     "import androidx.compose.material.icons.filled.Check",
+     "import androidx.compose.material.icons.filled.Close",
+     "import androidx.compose.material.icons.filled.OpenInFull",
+     "import androidx.compose.material3.Icon",
+     "import androidx.compose.material3.IconButton",
+     "import androidx.compose.material3.Text"
+    ]
+   ],
+   [
+    2,
+    2,
+    [
+     "import androidx.compose.foundation.background",
+     "import androidx.compose.foundation.layout.Arrangement",
+     "import androidx.compose.foundation.layout.Box",
+     "import androidx.compose.foundation.layout.Column",
+     "import androidx.compose.foundation.layout.ExperimentalLayoutApi",
+     "import androidx.compose.foundation.layout.FlowRow",
+     "import androidx.compose.foundation.layout.Row",
+     "import androidx.compose.foundation.layout.fillMaxWidth",
+     "import androidx.compose.foundation.layout.padding"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2UiTags.kt": [
+   [
+    16,
+    16,
+    [
+     "    fun check(surface: GraphV2Surface, id: String) = tag(surface, \"toggle:$id:check\")"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/rates/view/RateTableHeader.kt": [
+   [
+    105,
+    111,
+    [
+     "            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(16.dp))"
+    ]
+   ],
+   [
+    80,
+    104,
+    [
+     "private fun HeaderButton(icon: ImageVector, label: String, tint: Color, tile: Color, onClick: () -> Unit, modifier: Modifier) {",
+     "    Box(modifier.size(40.dp).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {"
+    ]
+   ],
+   [
+    75,
+    79,
+    []
+   ],
+   [
+    70,
+    71,
+    [
+     "            if (expanded) {",
+     "                Box(expandModifier.size(40.dp).clickable(role = Role.Button, onClick = it), Alignment.Center) {",
+     "                    Icon(Icons.Filled.Cancel, contentDescription = \"닫기\", tint = SecondaryText, modifier = Modifier.size(24.dp))",
+     "                }",
+     "            } else {",
+     "                HeaderButton(Icons.Filled.OpenInFull, \"전체화면\", SecondaryText, InputBackground, it, expandModifier)",
+     "            }"
+    ]
+   ],
+   [
+    19,
+    20,
+    []
+   ]
+  ]
+ },
+ "parent": "f7b74c451fb513b88c45fd2726875b8c20beec4c",
+ "schema": 1
+}

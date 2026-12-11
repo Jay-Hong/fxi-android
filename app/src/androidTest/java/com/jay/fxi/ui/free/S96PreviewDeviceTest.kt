@@ -269,7 +269,8 @@ class S96PreviewDeviceTest {
             val order = sections.map { hasTestTag(it) }
             // U5: the yen table carries its unit caption as one more item under its first list.
             val total = state.value.rateSections.sumOf { it.rows.size.coerceAtLeast(1) + 1 } + (if (page == FreeTab.JPY) 1 else 0)
-            val first = 4 + (if (state.value.seriesToggles.isNotEmpty()) 1 else 0) + total
+            // U3: above the tables, the header and one graph card holding the switches, the chart and the period bar.
+            val first = 2 + total
             for ((i, pair) in order.zipWithNext().withIndex()) {
                 list().performScrollToIndex(first + i)
                 compose.waitForIdle()

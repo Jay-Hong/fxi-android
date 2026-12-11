@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "ef4cf05bd9b9bfae07a84f88b5cc455f21fa9f8a4cda0a642b6b0af96506ce8e"
+    const val APPROVED_SHA256 = "2fcd5775f3c0e429a93e9bacc9097f7575d2468b50210fa640443f73b79c1177"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,18 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-23 predecessors at [S1023_PARENT] (polish-r1 after the S10-22 commit), comment-free text with no KRX reference:
+     * - 171e9ec8… ui/components/PeriodTabBar.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - 756e9bf0… ui/free/FreeSnapshotScreen.kt (its last link), no KRX references.
+     * - 00469b02… ui/free/FreeSnapshotUiState.kt (its last link), KRX only in comments.
+     * - 5e6b8b51… ui/free/FreeSnapshotViewModel.kt (its last link), no KRX references.
+     * - 5d672178… ui/graph/GraphChart.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - 8a153177… ui/graph/GraphGestures.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - e3696c5c… ui/graph/GraphProjection.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - d245faf4… ui/premium/graph/GraphV2SurfaceOwner.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - 6344219c… ui/premium/graph/GraphV2ToggleHeader.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - 71fb1f43… ui/premium/graph/GraphV2UiTags.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - a9432e2d… ui/rates/view/RateTableHeader.kt (its last link), no KRX references.
      * S10-22 predecessors at [S1022_PARENT] (main after the PR #9 merge), comment-free text with no KRX reference:
      * - 1282d736… data/free/FreeSnapshotScheduler.kt (its last link), no KRX references.
      * - c24c3ca3… domain/model/Exchange.kt (the S64b product base; this unit is its first change), no KRX references.
@@ -199,6 +211,17 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "171e9ec8645ea15297a32476a588291b01554d6908ff7887d13e6658363f864a", // S10-23: PeriodTabBar.kt
+        "756e9bf01e27d2d8785891219df8f4bdc04b4bfb9471c411fe9da251d555487c", // S10-23: FreeSnapshotScreen.kt
+        "00469b023341326066597d454b65aba253bac5e9bdeb0480959d5bfb73ac237c", // S10-23: FreeSnapshotUiState.kt
+        "5e6b8b519aa69a6633a44d3f8890d67fe9993732392975c59d697bb99256bce3", // S10-23: FreeSnapshotViewModel.kt
+        "5d6721783c1f021871299fecc394b294180af2e57f59eea83f48b0dd241d2996", // S10-23: GraphChart.kt
+        "8a1531779227daaf2a451aa7b9d5664008b8f56cda03d4f961ee4646c9e39d2c", // S10-23: GraphGestures.kt
+        "e3696c5cc180347eca534366e65f88b31b13a08b03bde6b3ae23f0ee3d183395", // S10-23: GraphProjection.kt
+        "d245faf487f197088a23b407f9ee4d1df4b6a2e0d294eeb84d83f7fbb8a7a737", // S10-23: GraphV2SurfaceOwner.kt
+        "6344219cc50c3b4b9c3f62c162955e4b4e7350afa1edae78f7df675499f4e82f", // S10-23: GraphV2ToggleHeader.kt
+        "71fb1f43d39b109fd52d12f9f96ba64ea5c0a5c57c5be642005419807aadac9d", // S10-23: GraphV2UiTags.kt
+        "a9432e2d65c6acfad6a24bde3669035a53123856946ae3e0fbc7699328656988", // S10-23: RateTableHeader.kt
         "1282d73651c58e8397f60bf0d80aa9cb01f49ac3ad39c7a4509f6a6a4f94ad73", // S10-22: FreeSnapshotScheduler.kt
         "c24c3ca38173e8fb39aeb7740206ca5b7e680bdcd3e942ba5a3b0dfaed3b724a", // S10-22: Exchange.kt
         "84b0c31bdbb3103457329a437b13d36d892dbcc60224bc0fd7d2b532e97b83c3", // S10-22: BankAlertEditor.kt
@@ -518,6 +541,11 @@ internal object PostS6ApprovedDelta {
     // bytes whose comment-free text names no KRX; its 3 additions lie outside it and name no KRX outside comments.
     internal const val S1022_PARENT = "06201a503658e4c0d4a0a9681e9ac5916b367613"
     internal const val S1022_DECISION = "e9dc86d03f3bb04214085198a17433e84337748b83af0421ec278c7937255036"
+    // S10-23 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1023_s6_scope.r1.md). UI polish r1, unit 3 (the graph):
+    // 0 changes to forbidden S6 surfaces. Its 11 changes lie outside the forbidden scope and start from reviewed
+    // bytes whose comment-free text names no KRX; its 3 additions lie outside it and name no KRX outside comments.
+    internal const val S1023_PARENT = "f7b74c451fb513b88c45fd2726875b8c20beec4c"
+    internal const val S1023_DECISION = "e7895ea81365a209c787d6c7fe909157511c2acd05bab861e39e285bd989a007"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

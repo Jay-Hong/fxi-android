@@ -66,8 +66,11 @@ data class RateRowEditor(
     val entries: List<RateRowEditEntry>
 )
 
-/** One entry of the graph's series switch. Absent from the snapshot means absent from the row. */
-data class FreeSeriesToggle(val seriesId: String, val label: String, val visible: Boolean)
+/**
+ * One entry of the graph's series switch. Absent from the snapshot means absent from the row. [axisGroup] is the series' own,
+ * which decides the group the switch stands in (U3).
+ */
+data class FreeSeriesToggle(val seriesId: String, val label: String, val visible: Boolean, val axisGroup: String? = null)
 
 data class FreeSnapshotUiState(
     val uid: String? = null,
@@ -207,7 +210,7 @@ data class FreeSnapshotUiState(
                 visibleSeriesIds = visibleSeriesIds,
                 seriesToggles = graph.order.mapNotNull { id ->
                     graph.bySeries[id]?.let {
-                        FreeSeriesToggle(id, GraphSeriesStyles.of(id, it.label).label, id in visibleSeriesIds)
+                        FreeSeriesToggle(id, GraphSeriesStyles.of(id, it.label).label, id in visibleSeriesIds, it.axisGroup)
                     }
                 }
             )

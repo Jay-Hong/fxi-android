@@ -94,7 +94,11 @@ class FreeSnapshotViewModel internal constructor(
     private var identity: AuthIdentityFence? = null
     private val uid: String? get() = identity?.uid
     private var tab: FreeTab? = null
-    private var period = FreeSnapshotUiState.DEFAULT_PERIOD
+    /**
+     * P-24: each tab's last chosen period, for the owner in [identity] only (iOS keeps one `activePeriod` in each tab's view model
+     * of its `FreeSnapshotViewModelStore`). Absent means the default; a choice on one tab leaves the others where they were.
+     */
+    private val periods = HashMap<FreeTab, GraphPeriod>()
 
     /** Only tabs chosen for. Absent means the tab's default; present-and-empty means all-off. */
     private var storedSeries: Map<FreeTab, Set<String>> = emptyMap()
@@ -150,6 +154,7 @@ class FreeSnapshotViewModel internal constructor(
         // for even one frame under someone else's identity.
         identity = null
         this.tab = null
+        periods.clear()
         shownSnapshots.clear()
         heldDeadline?.cancel()
         heldDeadline = null
@@ -177,7 +182,7 @@ class FreeSnapshotViewModel internal constructor(
         if (revision != bindRevision || requestedUid != uid || currentIdentity(uid) != owner) return
         identity = owner
         this.tab = restored
-        this.period = FreeSnapshotUiState.DEFAULT_PERIOD
+        periods.clear()
         this.storedSeries = series
         this.storedRows = rows
         publish()
@@ -289,10 +294,13 @@ class FreeSnapshotViewModel internal constructor(
     }
 
     fun selectPeriod(period: GraphPeriod) {
-        if (uid == null || this.period == period) return
-        this.period = period
+        val selected = tab ?: return
+        if (uid == null || periodOf(selected) == period) return
+        periods[selected] = period
         publish()
     }
+
+    private fun periodOf(tab: FreeTab): GraphPeriod = periods[tab] ?: FreeSnapshotUiState.DEFAULT_PERIOD
 
     /** Synchronous, so a previous UID or selection never survives until the next emission. */
     private fun publish() {
@@ -312,7 +320,7 @@ class FreeSnapshotViewModel internal constructor(
             shown.copy(freshness = FreeSnapshotSchedulePolicy.freshnessOf(shown.snapshot.asOf, now))
         }
         val state = FreeSnapshotUiState.from(
-            owner, selected, period, read,
+            owner, selected, periodOf(selected), read,
             FreeSeriesVisibility.resolve(selected, storedSeries[selected]),
             storedRows, held
         )

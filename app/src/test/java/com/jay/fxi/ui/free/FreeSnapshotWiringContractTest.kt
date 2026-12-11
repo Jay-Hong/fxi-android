@@ -256,7 +256,7 @@ class FreeSnapshotWiringContractTest {
                 "com/jay/fxi/data/graph/ProcessGraphBuilder" in it && "com/jay/fxi/data/graph/GraphRuntimeAssembly" in it
             })
         assertEquals("the reviewed VM requests the unqualified scheduler in its injected constructor",
-            "5e6b8b519aa69a6633a44d3f8890d67fe9993732392975c59d697bb99256bce3",
+            "dd687cb0b25fd5500502ea882f1f2e64754cfcc9d7242de3d0be6039b37ef711",
             PostS6ApprovedDelta.sha(vmBytes))
     }
 

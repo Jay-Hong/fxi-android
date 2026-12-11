@@ -14,7 +14,6 @@ internal object GraphV2UiTags {
     fun indices(surface: GraphV2Surface) = tag(surface, "indices")
     fun references(surface: GraphV2Surface) = tag(surface, "references")
     fun toggle(surface: GraphV2Surface, id: String) = tag(surface, "toggle:$id")
-    fun check(surface: GraphV2Surface, id: String) = tag(surface, "toggle:$id:check")
     fun expand() = tag(GraphV2Surface.INLINE, "expand")
     fun close() = tag(GraphV2Surface.FULLSCREEN, "close")
     fun status(surface: GraphV2Surface) = tag(surface, "status")

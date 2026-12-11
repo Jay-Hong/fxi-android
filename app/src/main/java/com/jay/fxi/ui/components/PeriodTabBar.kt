@@ -67,7 +67,8 @@ fun PeriodTabBar(
             Text(
                 text = period.displayName,
                 color = textColor,
-                fontSize = 13.sp,
+                // P-29: iOS `.subheadline` (15pt) in a capsule padded 8 above and below.
+                fontSize = 15.sp,
                 fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
@@ -82,7 +83,7 @@ fun PeriodTabBar(
                     .selectable(selected = isActive, enabled = enabled, role = Role.Tab) {
                         if (!isActive) onSelectPeriod(period)
                     }
-                    .padding(vertical = 2.dp),
+                    .padding(vertical = 8.dp),
             )
         }
     }

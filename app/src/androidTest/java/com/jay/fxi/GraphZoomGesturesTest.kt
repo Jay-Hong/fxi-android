@@ -37,6 +37,7 @@ import com.jay.fxi.ui.graph.GraphChart
 import com.jay.fxi.ui.graph.GraphFrame
 import com.jay.fxi.ui.graph.GraphPlotGeometry
 import com.jay.fxi.ui.graph.GraphPreparedBuilder
+import com.jay.fxi.ui.graph.GraphShownWindow
 import com.jay.fxi.ui.graph.GraphZoomState
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -472,6 +473,48 @@ class GraphZoomGesturesTest {
         val centre = window.start + length / 2
         val drift = (centre - expected).absoluteValue
         assertTrue("the window centred $drift away from the finger", drift < 10.minutes)
+    }
+
+    /**
+     * P-27: it glides there, as iOS animates the double tap (`GraphV2Section.handleDoubleTap`, a quarter-second ease-out). A
+     * tenth of a second in, the chart is drawing a window strictly between the day and the six hours — on both edges — and
+     * once the glide is over it draws the zoom. Read off the drawn window itself, since the zoom state jumps at once.
+     */
+    @Test
+    fun aDoubleTapGlidesToItsWindow() {
+        var zoom by mutableStateOf(GraphZoomState())
+        val prepared = dayGraph()
+        composeRule.setContent {
+            GraphChart(
+                prepared = prepared,
+                visibleIds = setOf("investing.usd"),
+                modifier = Modifier.size(360.dp, 220.dp).testTag(CHART),
+                zoom = zoom,
+                onZoom = { zoom = it }
+            )
+        }
+        composeRule.waitForIdle()
+        fun shown() = composeRule.onNodeWithTag(CHART).fetchSemanticsNode().config[GraphShownWindow]
+        val day = shown()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag(CHART).performTouchInput {
+            val x = width * 0.40f
+            val y = height / 2f
+            down(0, Offset(x, y)); up(0)
+            advanceEventTime(100)
+            down(0, Offset(x, y)); up(0)
+        }
+        composeRule.mainClock.advanceTimeBy(100)
+        val during = shown()
+        assertNotNull("premise: the double tap opened a zoom", zoom.visible)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        val zoomed = shown()
+
+        assertTrue("premise: the zoom is inside the day on both edges $day $zoomed", day.start < zoomed.start && zoomed.end < day.end)
+        assertTrue("a tenth of a second in, the left edge is not between: $day $during $zoomed", day.start < during.start && during.start < zoomed.start)
+        assertTrue("a tenth of a second in, the right edge is not between: $day $during $zoomed", zoomed.end < during.end && during.end < day.end)
     }
 
     /**

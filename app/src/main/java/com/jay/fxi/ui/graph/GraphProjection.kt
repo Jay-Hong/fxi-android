@@ -1,6 +1,7 @@
 package com.jay.fxi.ui.graph
 
 import com.jay.fxi.domain.model.GraphPeriod
+import kotlin.time.Duration
 import kotlinx.datetime.Instant
 
 /**
@@ -50,7 +51,12 @@ data class GraphPlotLine(
     /** Already projected onto the value axis — an index line is folded onto the rate scale here. */
     val points: List<LinePoint>,
     val band: List<BandPoint>,
-    val isIndex: Boolean
+    val isIndex: Boolean,
+    /**
+     * [band] in the pieces that are shaded (P-23, iOS `GraphBucketMath.segmentedBands`): cut wherever two consecutive band
+     * points lie more than 1.5 buckets apart, so no spread is painted across a stretch that carried only a close.
+     */
+    val bandSegments: List<List<BandPoint>> = if (band.isEmpty()) emptyList() else listOf(band)
 )
 
 object GraphProjection {
@@ -95,14 +101,32 @@ object GraphProjection {
      */
     internal fun windowExtrema(
         linePoints: List<LinePoint>,
-        bandPoints: List<BandPoint>,
+        bandSegments: List<List<BandPoint>>,
         window: TimeFrame
     ): ClosedFloatingPointRange<Double>? {
         val line = visibleSpan(linePoints, window)
-        val band = visibleBandSpan(bandPoints, window).takeIf { it.size >= 2 }.orEmpty()
-        val values = onScreenValues(line.map { it.ts to listOf(it.rate) }, window) +
-            onScreenValues(band.map { it.ts to listOf(it.low, it.high) }, window)
+        // Piece by piece, as `drawBand` paints them: nothing is interpolated across a cut.
+        val band = bandSegments.flatMap { segment ->
+            val shown = visibleBandSpan(segment, window).takeIf { it.size >= 2 }.orEmpty()
+            onScreenValues(shown.map { it.ts to listOf(it.low, it.high) }, window)
+        }
+        val values = onScreenValues(line.map { it.ts to listOf(it.rate) }, window) + band
         return if (values.isEmpty()) null else values.min()..values.max()
+    }
+
+    /**
+     * The band cut into the pieces that are shaded (P-23). iOS's `GraphBucketMath.segmentedBands` cuts where consecutive band
+     * points are more than one interval apart; half a bucket more absorbs observation-time jitter, the tolerance
+     * [GraphPreparedBuilder.forwardFilledBand] already uses for a gap, so its own collapse points stay inside a piece. A piece of
+     * one point has no width and is not drawn.
+     */
+    internal fun bandSegments(band: List<BandPoint>, bucket: Duration): List<List<BandPoint>> {
+        if (band.isEmpty()) return emptyList()
+        val pieces = mutableListOf(mutableListOf(band.first()))
+        for ((previous, point) in band.zipWithNext()) {
+            if (point.ts - previous.ts > bucket * 1.5) pieces += mutableListOf(point) else pieces.last() += point
+        }
+        return pieces
     }
 
     /**
@@ -157,8 +181,9 @@ object GraphProjection {
         // because that is where `drawBand` decides it too.
         val drawnLine = visible.associate { it.seriesId to GraphFrame.lineWithTrailing(it, prepared.period, data) }
         fun lineOf(series: PreparedSeries) = drawnLine[series.seriesId].orEmpty()
+        val bucket = GraphPreparedBuilder.bucketFor(prepared.period)
         fun bandOf(series: PreparedSeries) =
-            if (banded && series.axisGroup != INDEX_AXIS) series.bandPoints else emptyList()
+            if (banded && series.axisGroup != INDEX_AXIS) bandSegments(series.bandPoints, bucket) else emptyList()
 
         // One set, two uses: the axis must hold what is on screen and the description must name it.
         val rateWindow = rates.mapNotNull { windowExtrema(lineOf(it), bandOf(it), display) }
@@ -197,7 +222,8 @@ object GraphProjection {
                     points
                 },
                 band = if (banded && !isIndex) series.bandPoints else emptyList(),
-                isIndex = isIndex
+                isIndex = isIndex,
+                bandSegments = bandOf(series)
             )
         }
 

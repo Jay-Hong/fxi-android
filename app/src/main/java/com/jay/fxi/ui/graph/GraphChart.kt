@@ -1,5 +1,6 @@
 package com.jay.fxi.ui.graph
 
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -7,7 +8,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -20,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -76,8 +84,29 @@ fun GraphChart(
     // unpadded end of the data window, not the padded frame the x scale maps onto.
     val frame = remember(prepared, rightEdgeNow) { GraphFrame.resolve(prepared, rightEdgeNow) }
     val window = remember(zoom, frame, prepared.period, rightEdgeNow) { zoom.windowFor(frame, prepared.period) }
-    val plot = remember(prepared, visibleIds, window, rightEdgeNow) {
+    val target = remember(prepared, visibleIds, window, rightEdgeNow) {
         GraphProjection.plot(prepared, visibleIds, window, rightEdgeNow)
+    }
+    // A double tap glides to its window instead of jumping there; see `GraphGlide`. Forgotten with
+    // the period, because a glide that began on another period has nothing to glide from. The
+    // effect runs before the early return below so that it occupies the same slot either way.
+    var glideFrom by remember(prepared.period) { mutableStateOf<GraphPlot?>(null) }
+    var glideFraction by remember { mutableFloatStateOf(1f) }
+    var glides by remember { mutableIntStateOf(0) }
+    // The tap this effect belongs to is taken when it is composed, not when it starts running: one that starts late reads
+    // the number a newer tap already set. A new period restarts it too, and finds no glide.
+    val run = glides
+    LaunchedEffect(prepared.period, run) {
+        if (glides != run || glideFrom == null) return@LaunchedEffect
+        // A newer double tap restarts this effect, but only at the next recomposition: a frame of the old glide can still
+        // land after the tap has set its own start, and the old ending could clear it. Each write checks it is still current.
+        animate(0f, 1f, animationSpec = GraphGlide.SPEC) { value, _ -> if (glides == run) glideFraction = value }
+        if (glides == run) glideFrom = null
+    }
+    val from = glideFrom
+    val plot = remember(target, from, glideFraction, prepared, visibleIds, rightEdgeNow) {
+        if (from == null || target == null) target
+        else GraphGlide.frame(from, target, glideFraction, prepared, visibleIds, rightEdgeNow)
     }
     if (plot == null || plot.isEmpty) {
         // No loop here at all, so the tap is unconditional — including on 1일.
@@ -112,8 +141,11 @@ fun GraphChart(
         period = prepared.period,
         plot = plot,
         zoom = effectiveZoom,
-        onZoom = onZoom ?: {},
-        onSingleTap = onSingleTap
+        // Any gesture that moves the zoom ends a glide still in flight: a pinch or a drag follows
+        // the finger from where the zoom now is. A double tap starts its own glide just after.
+        onZoom = { next -> glideFrom = null; onZoom?.invoke(next) },
+        onSingleTap = onSingleTap,
+        onDoubleTap = { glideFrom = plot; glideFraction = 0f; glides++ }
     )
 
     // The loop reports the dismissal only where it actually runs: on 1일, and only when zoom is
@@ -130,7 +162,12 @@ fun GraphChart(
         onSingleTap == null -> Modifier
         else -> Modifier.semantics { onClick(label = "닫기") { onSingleTap(); true } }
     }
-    Canvas(modifier.then(dismissal).then(gestures).semantics { contentDescription = plot.describe() }) {
+    Canvas(
+        modifier.then(dismissal).then(gestures).semantics {
+            contentDescription = plot.describe()
+            this[GraphShownWindow] = plot.display
+        }
+    ) {
         // Shared with the gestures rather than computed here: see `GraphPlotGeometry`.
         val plotted = GraphPlotGeometry.area(
             widthPx = size.width,
@@ -175,27 +212,39 @@ private fun DrawScope.drawGridlines(
 
 private fun DrawScope.drawBand(line: GraphPlotLine, plot: GraphPlot, area: Rect) {
     val range = plot.valueRange ?: return
-    if (line.band.size < 2) return
-    val path = Path()
-    // The same rule the line uses: keep the shoulders that straddle the window, or the band stops
-    // short of the edge the line runs to.
-    val visible = GraphProjection.visibleBandSpan(line.band, plot.display)
-    if (visible.size < 2) return
-    visible.forEachIndexed { index, point ->
-        val x = area.left + GraphProjection.xOf(point.ts, plot.display) * area.width
-        val y = area.top + GraphProjection.yOf(point.high, range) * area.height
-        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    visible.asReversed().forEach { point ->
-        val x = area.left + GraphProjection.xOf(point.ts, plot.display) * area.width
-        val y = area.top + GraphProjection.yOf(point.low, range) * area.height
-        path.lineTo(x, y)
-    }
-    path.close()
-    clipRect(area.left, area.top, area.right, area.bottom) {
-        drawPath(path, Color(line.style.colorHex).copy(alpha = 0.12f))
+    // P-23: one shaded piece per run of observed spread (iOS `segmentedBands`), at iOS's 0.35.
+    line.bandSegments.forEach { segment ->
+        // The same rule the line uses: keep the shoulders that straddle the window, or the band stops
+        // short of the edge the line runs to.
+        val visible = GraphProjection.visibleBandSpan(segment, plot.display)
+        if (visible.size < 2) return@forEach
+        val path = Path()
+        visible.forEachIndexed { index, point ->
+            val x = area.left + GraphProjection.xOf(point.ts, plot.display) * area.width
+            val y = area.top + GraphProjection.yOf(point.high, range) * area.height
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        visible.asReversed().forEach { point ->
+            val x = area.left + GraphProjection.xOf(point.ts, plot.display) * area.width
+            val y = area.top + GraphProjection.yOf(point.low, range) * area.height
+            path.lineTo(x, y)
+        }
+        path.close()
+        clipRect(area.left, area.top, area.right, area.bottom) {
+            drawPath(path, Color(line.style.colorHex).copy(alpha = BAND_ALPHA))
+        }
     }
 }
+
+/**
+ * The window the chart is drawing at this frame, for device tests of the double-tap glide.
+ *
+ * A custom key, so assistive technology never sees it; what a screen reader hears is [describe].
+ */
+internal val GraphShownWindow = SemanticsPropertyKey<TimeFrame>("GraphShownWindow")
+
+/** The opacity of the band `AreaMark` in iOS `GraphV2Section.chartMarks`. */
+internal const val BAND_ALPHA = 0.35f
 
 private fun DrawScope.drawLine(line: GraphPlotLine, plot: GraphPlot, area: Rect, density: Float) {
     val range = plot.valueRange ?: return

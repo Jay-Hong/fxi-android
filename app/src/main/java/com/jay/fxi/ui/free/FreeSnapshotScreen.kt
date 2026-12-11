@@ -28,16 +28,18 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.CompositionLocalProvider
 import com.jay.fxi.ui.rates.view.RateBarRow
 import com.jay.fxi.ui.rates.view.RateRowCustomizeSheet
+import com.jay.fxi.ui.rates.view.CloseCircleButton
+import com.jay.fxi.ui.rates.view.ExpandTileButton
 import com.jay.fxi.ui.rates.view.RateTableHeader
 import com.jay.fxi.ui.theme.LocalRateLayoutMetrics
 import com.jay.fxi.ui.theme.RateLayoutMetrics
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CardGiftcard
@@ -45,14 +47,11 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -86,6 +85,9 @@ import com.jay.fxi.domain.model.UserInfo
 import com.jay.fxi.ui.components.PeriodTabBar
 import com.jay.fxi.ui.graph.GraphChart
 import com.jay.fxi.ui.graph.GraphSeriesStyles
+import com.jay.fxi.ui.graph.GraphToggleRow
+import com.jay.fxi.ui.graph.SourceToggleChip
+import com.jay.fxi.ui.graph.groupGraphToggles
 import com.jay.fxi.ui.graph.GraphZoomState
 import com.jay.fxi.ui.graph.GraphZoomStateSaver
 import com.jay.fxi.ui.theme.Background
@@ -166,10 +168,12 @@ fun FreeSnapshotScreen(
     // to the account that left it, and the next account's first 뉴스 page is the list. A rotation keeps the same account.
     val pageState = key(state.uid) { rememberSaveableStateHolder() }
 
-    Surface(color = Background, contentColor = PrimaryText, modifier = modifier.fillMaxSize()) {
+    // The rate layout's metrics, measured on the whole window here and nowhere further in, as the paid screen measures them.
+    BoxWithConstraints(modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalRateLayoutMetrics provides RateLayoutMetrics.fromWindow(maxWidth, maxHeight)) {
+    Surface(color = Background, contentColor = PrimaryText, modifier = Modifier.fillMaxSize()) {
     if (fullscreen && selectedTab?.isData == true) {
         FreeGraphFullscreen(
-            tab = selectedTab,
             state = state,
             onSelectPeriod = onSelectPeriod,
             onToggleSeries = onToggleSeries,
@@ -218,6 +222,8 @@ fun FreeSnapshotScreen(
                 }
             }
         }
+    }
+    }
     }
     }
 }
@@ -451,12 +457,10 @@ private fun FreeSnapshotTabContent(
         onDispose { onPage(pageMount, false) }
     }
 
-    // The metrics are the *window's*, measured outside the list. Read from inside an item they
-    // would be the content width — 40dp narrower here — and the phone/tablet threshold would move
-    // by that much, which is invisible until a device lands between the two.
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-    val rateMetrics = RateLayoutMetrics.fromWindow(maxWidth, maxHeight)
-    CompositionLocalProvider(LocalRateLayoutMetrics provides rateMetrics) {
+    // The metrics are the *window's*, measured once at the screen's root as the paid screen does. Read from inside an item they
+    // would be the content width — 40dp narrower here — and read inside the pager the height would lose the status bar and the
+    // tab row; either moves a threshold by that much, which is invisible until a device lands between the two.
+    val rateMetrics = LocalRateLayoutMetrics.current
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
@@ -464,32 +468,31 @@ private fun FreeSnapshotTabContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item { FreeSnapshotHeader(tab, state) }
-        // Outside `visible`: the four periods stay reachable while the selected one is expired or
-        // has not arrived. Hiding them would strand the user on the one period they cannot see.
-        item { PeriodTabBar(state.period, onSelectPeriod) }
         if (visible || hasTable) {
-            item { Text("환율 추이", style = MaterialTheme.typography.titleMedium) }
-            if (state.seriesToggles.isNotEmpty()) {
-                item { SeriesToggles(state.seriesToggles, onToggleSeries) }
-            }
+            // U3 (iOS `FreeGraphView`): one card — the switches with the expand button at their end, the chart at the window's
+            // chart height (P-26), and the period bar under it (P-21).
             item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column {
-                        Row(
-                            Modifier.fillMaxWidth().padding(end = 4.dp, top = 4.dp),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(onClick = onExpand) { Text("전체화면") }
-                        }
-                        GraphSurface(
-                            state,
-                            Modifier.fillMaxWidth().height(220.dp).padding(12.dp),
-                            zoom = zoom,
-                            onZoom = { zoom = it }
-                        )
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBackground)
+                        .padding(rateMetrics.sectionPadding),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FreeGraphToggleHeader(state, onToggleSeries) {
+                        ExpandTileButton("그래프 전체화면", onExpand, Modifier.testTag(FreeSnapshotTags.GRAPH_EXPAND))
                     }
+                    GraphSurface(
+                        state,
+                        Modifier.fillMaxWidth().padding(vertical = rateMetrics.graphVerticalPadding).height(rateMetrics.graphHeight),
+                        zoom = zoom,
+                        onZoom = { zoom = it }
+                    )
+                    PeriodTabBar(state.period, onSelectPeriod)
                 }
             }
+        } else {
+            // Without the card the four periods still stand on their own: the selected one may be expired or not arrived
+            // while another is there, and hiding them would strand the user on the one period they cannot see.
+            item { PeriodTabBar(state.period, onSelectPeriod) }
         }
         if (hasTable) {
             if (state.rateSections.isEmpty()) {
@@ -544,8 +547,6 @@ private fun FreeSnapshotTabContent(
             item { FreeComparisonAlertPreviewSection(tab = tab, kind = COMPARISON_PREVIEW_SIGNED, expanded = kimchiExpanded, onToggle = { kimchiExpanded = !kimchiExpanded }, onOpen = onOpenComparisonPreview) }
             item { FreeComparisonAlertPreviewSection(tab = tab, kind = COMPARISON_PREVIEW_ABSOLUTE, expanded = comparisonExpanded, onToggle = { comparisonExpanded = !comparisonExpanded }, onOpen = onOpenComparisonPreview) }
         }
-    }
-    }
     }
 }
 
@@ -697,29 +698,22 @@ private fun GraphSurface(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * U3 (iOS `FreeGraphView.toggleHeader`): the series switches in the paid chart's groups and look, with [trailing] — the expand
+ * or the close button — at their end. A switch is coloured as its line, so several lines in one frame stay attributable.
+ */
 @Composable
-private fun SeriesToggles(toggles: List<FreeSeriesToggle>, onToggle: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        toggles.forEach { series ->
-            FilterChip(
-                selected = series.visible,
-                onClick = { onToggle(series.seriesId) },
-                label = { Text(series.label) },
-                // The line's own colour. Without it several lines in one frame are unattributable
-                // — the per-series cards used to carry the name, and merging them took that away.
-                leadingIcon = {
-                    Box(
-                        Modifier
-                            .size(10.dp)
-                            .background(
-                                Color(GraphSeriesStyles.of(series.seriesId, series.label).colorHex),
-                                CircleShape
-                            )
-                    )
-                }
-            )
-        }
+private fun FreeGraphToggleHeader(state: FreeSnapshotUiState, onToggle: (String) -> Unit, trailing: @Composable () -> Unit) {
+    GraphToggleRow(
+        groups = groupGraphToggles(state.seriesToggles, { it.seriesId }, { it.axisGroup }),
+        trailing = trailing
+    ) { series ->
+        SourceToggleChip(
+            label = series.label,
+            color = Color(GraphSeriesStyles.of(series.seriesId, series.label).colorHex),
+            selected = series.visible,
+            modifier = Modifier.toggleable(value = series.visible, role = Role.Checkbox) { onToggle(series.seriesId) }
+        )
     }
 }
 
@@ -732,7 +726,6 @@ private fun SeriesToggles(toggles: List<FreeSeriesToggle>, onToggle: (String) ->
  */
 @Composable
 private fun FreeGraphFullscreen(
-    tab: FreeTab,
     state: FreeSnapshotUiState,
     onSelectPeriod: (GraphPeriod) -> Unit,
     onToggleSeries: (String) -> Unit,
@@ -763,16 +756,10 @@ private fun FreeGraphFullscreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(tab.heading, style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = onClose) { Text("닫기") }
+        // U3 (iOS `fullscreenGraphView`): the switches with the close button, the chart, then the period bar at the bottom.
+        FreeGraphToggleHeader(state, onToggleSeries) {
+            CloseCircleButton("전체화면 닫기", onClose, Modifier.testTag(FreeSnapshotTags.GRAPH_CLOSE))
         }
-        PeriodTabBar(state.period, onSelectPeriod)
-        if (state.seriesToggles.isNotEmpty()) SeriesToggles(state.seriesToggles, onToggleSeries)
 
         // A tap anywhere leaves, on every period — but by two different mechanisms, because on 1일
         // the same finger might be starting a zoom.
@@ -796,6 +783,7 @@ private fun FreeGraphFullscreen(
             onZoom = { zoom = it },
             onSingleTap = onClose
         )
+        PeriodTabBar(state.period, onSelectPeriod, Modifier.padding(bottom = 16.dp))
     }
 }
 
@@ -853,6 +841,12 @@ internal object FreeSnapshotTags {
 
     /** The close button of the rates table's fullscreen. */
     const val RATES_CLOSE = "free-rates-close"
+
+    /** U3: the chart card's expand button. */
+    const val GRAPH_EXPAND = "free-graph-expand"
+
+    /** U3: the close button of the chart's fullscreen. */
+    const val GRAPH_CLOSE = "free-graph-close"
 }
 
 /**

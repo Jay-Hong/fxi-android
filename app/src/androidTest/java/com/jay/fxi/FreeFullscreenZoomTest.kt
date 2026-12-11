@@ -23,6 +23,7 @@ import com.jay.fxi.ui.components.PeriodTabBarTags
 import com.jay.fxi.ui.free.FreeSeriesToggle
 import com.jay.fxi.ui.free.FreeSnapshotAvailability
 import com.jay.fxi.ui.free.FreeSnapshotScreen
+import com.jay.fxi.ui.free.FreeSnapshotTags
 import com.jay.fxi.ui.free.FreeSnapshotUiState
 import com.jay.fxi.ui.graph.GraphPreparedBuilder
 import kotlin.time.Duration.Companion.hours
@@ -117,13 +118,29 @@ class FreeFullscreenZoomTest {
     }
 
     private fun openFullscreen() {
-        composeRule.onNodeWithText("전체화면").performClick()
+        // U3: icon buttons now, as iOS's, so they are found by tag rather than by words they no longer show.
+        composeRule.onNodeWithTag(FreeSnapshotTags.GRAPH_EXPAND).performClick()
         composeRule.waitForIdle()
     }
 
     private fun closeFullscreen() {
-        composeRule.onNodeWithText("닫기").performClick()
+        composeRule.onNodeWithTag(FreeSnapshotTags.GRAPH_CLOSE).performClick()
         composeRule.waitForIdle()
+    }
+
+    /**
+     * U3 / P-21: fullscreen stacks as iOS's `fullscreenGraphView` does — the switches with the close button on top, the chart,
+     * then the period bar at the bottom.
+     */
+    @Test
+    fun fullscreenPutsThePeriodBarUnderTheChart() {
+        mount()
+        openFullscreen()
+        val chart = chart().fetchSemanticsNode().boundsInRoot
+        val close = composeRule.onNodeWithTag(FreeSnapshotTags.GRAPH_CLOSE).fetchSemanticsNode().boundsInRoot
+        val period = composeRule.onNodeWithTag(PeriodTabBarTags.period(GraphPeriod.ONE_DAY)).fetchSemanticsNode().boundsInRoot
+        assertTrue("the close button is above the chart: $close $chart", close.bottom <= chart.top)
+        assertTrue("the period bar is under the chart: $period $chart", period.top >= chart.bottom)
     }
 
     /** Fullscreen opens at full extent every time, however the last visit left it. */

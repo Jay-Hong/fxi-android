@@ -8,7 +8,9 @@ import android.os.Build
 import android.util.Log
 import android.view.WindowInsets
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.dp
@@ -112,7 +114,7 @@ class S87PreviewDeviceTest {
             if (tab == FreeTab.TETHER) tetherPreferences else emptyMap())
     }
 
-    private fun screen() = @androidx.compose.runtime.Composable {
+    private fun screen(modifier: Modifier = Modifier) = @androidx.compose.runtime.Composable {
         if (mounted.value) FreeSnapshotScreen(
             state = state.value,
             onSelectTab = { tab -> state.value = stateFor(tab) },
@@ -120,7 +122,8 @@ class S87PreviewDeviceTest {
             onToggleSeries = {},
             onApplyRowPreference = { _, _, _, _ -> },
             onOpenSettings = {},
-            onSubscribe = { paywalls += 1 }
+            onSubscribe = { paywalls += 1 },
+            modifier = modifier
         )
     }
 
@@ -502,7 +505,9 @@ class S87PreviewDeviceTest {
     @Test fun D06_expansionBelongsToPage() {
         val restoration = StateRestorationTester(compose)
         state.value = stateFor(FreeTab.TETHER)
-        restoration.setContent(screen())
+        // A short screen, so that the section really leaves the list when it scrolls to the top: on the rig's full screen the
+        // page since U3 (the graph in one card) is short enough to keep it composed there.
+        restoration.setContent(screen(Modifier.height(480.dp)))
         compose.waitForIdle()
         scrollTo(FreeSourcePreviewTags.SECTION)
         tapInList(FreeSourcePreviewTags.TOGGLE)

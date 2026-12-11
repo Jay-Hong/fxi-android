@@ -1,0 +1,79 @@
+package com.jay.fxi.ui.graph
+
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * U3 / P-22, the tether arrangement of [GraphToggleRow] (Astra u3_review r2, change 1). The exchanges are measured before the
+ * references, so without a share of their own a long exchange name took the whole width and left the references none. Under
+ * Density(1f) on a 320dp row in a 320dp-wide window (so two exchanges stand to a row on any device), with a 48dp button and
+ * no index column:
+ * T01 — a 60-character exchange name still leaves every reference its own width, inside the row and clear of the button;
+ * T02 — the five exchanges by their real names still stand two to a row, so the share does not wrap the usual case.
+ */
+class GraphToggleRowWidthTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val references = listOf("인베스팅", "국민은행", "하나은행")
+
+    private fun show(exchanges: List<String>) {
+        rule.setContent {
+            val compact = Configuration(LocalConfiguration.current).apply { screenWidthDp = 320 }
+            CompositionLocalProvider(
+                LocalConfiguration provides compact,
+                LocalDensity provides Density(1f),
+            ) {
+                GraphToggleRow(
+                    groups = GraphToggleGroups(emptyList(), exchanges, references),
+                    modifier = Modifier.width(320.dp).testTag("row"),
+                    tetherLayout = true,
+                    trailing = { Box(Modifier.size(48.dp).testTag("button")) },
+                ) { name -> SourceToggleChip(name, Color.Gray, selected = true, modifier = Modifier.testTag("chip:$name")) }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    @Test fun T01_aLongExchangeNameLeavesTheReferencesTheirWidth() {
+        show(listOf("x".repeat(60), "빗썸"))
+        val row = bounds("row")
+        val button = bounds("button")
+        references.forEach {
+            val chip = bounds("chip:$it")
+            // A reference chip is 16dp of padding around four characters; squeezed it would be a sliver or nothing.
+            assertTrue("$it has its width: ${chip.width}", chip.width >= 50f)
+            assertTrue("$it stays inside the row", chip.left >= row.left && chip.right <= row.right + 1f)
+            assertFalse("$it overlaps the button", chip.overlaps(button))
+        }
+    }
+
+    @Test fun T02_theFiveExchangesStillStandTwoToARow() {
+        val names = listOf("업비트", "빗썸", "코인원", "코빗", "고팍스")
+        show(names)
+        val tops = names.map { bounds("chip:$it").top }
+        assertEquals("업비트 and 빗썸 share the first row", tops[0], tops[1], 1f)
+        assertEquals("코인원 and 코빗 share the second row", tops[2], tops[3], 1f)
+        assertTrue("the second row is below the first", tops[2] > tops[0] + 1f)
+        assertTrue("고팍스 starts the third row", tops[4] > tops[2] + 1f)
+    }
+}
