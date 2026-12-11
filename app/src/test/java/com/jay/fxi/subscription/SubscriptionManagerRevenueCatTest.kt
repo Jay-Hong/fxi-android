@@ -16,6 +16,7 @@ import com.jay.fxi.service.PushRegistrationState
 import com.jay.fxi.service.PushServerSession
 import com.jay.fxi.ui.auth.EmptyRevisionWatch
 import com.jay.fxi.ui.auth.observeReopenedSubscriptions
+import com.jay.fxi.ui.subscription.PaywallNotice
 import com.jay.fxi.ui.subscription.PaywallTransactions
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.CoroutineContext
@@ -356,7 +357,7 @@ class SubscriptionManagerRevenueCatTest {
             settle()
             val screenJob = SupervisorJob(currentCoroutineContext()[Job])
             val screenScope = CoroutineScope(currentCoroutineContext() + screenJob)
-            val pending = mutableListOf<(Boolean, String?) -> Unit>()
+            val pending = mutableListOf<(Boolean, PaywallNotice?) -> Unit>()
             try {
                 val first = PaywallTransactions(m, screenScope)
                 first.submit { pending += it }
@@ -370,27 +371,27 @@ class SubscriptionManagerRevenueCatTest {
                 assertEquals("no SDK resubmission on recreation", 1, pending.size)
 
                 holdAndReopen()
-                pending[0](false, "old SDK error")
+                pending[0](false, PaywallNotice("old SDK error"))
                 settle()
                 assertSame("no writes to the disposed instance", disposedState, first.state.value)
-                assertNull(recreated.state.value.errorMessage)
-                assertFalse(recreated.state.value.showError)
+                assertNull(recreated.state.value.notice)
+                assertFalse(recreated.state.value.showNotice)
 
                 recreated.submit { pending += it }
                 while (pending.size < 2) kotlinx.coroutines.yield()
                 holdAndReopen()
-                pending[1](false, "retired SDK error")
+                pending[1](false, PaywallNotice("retired SDK error"))
                 settle()
                 assertFalse("progress ends on the mounted instance", recreated.state.value.isPurchasing)
-                assertNull(recreated.state.value.errorMessage)
-                assertFalse(recreated.state.value.showError)
+                assertNull(recreated.state.value.notice)
+                assertFalse(recreated.state.value.showNotice)
 
                 recreated.submit { pending += it }
                 while (pending.size < 3) kotlinx.coroutines.yield()
-                pending[2](false, "current SDK error")
+                pending[2](false, PaywallNotice("current SDK error"))
                 settle()
-                assertEquals("current SDK error", recreated.state.value.errorMessage)
-                assertTrue(recreated.state.value.showError)
+                assertEquals(PaywallNotice("current SDK error"), recreated.state.value.notice)
+                assertTrue(recreated.state.value.showNotice)
             } finally {
                 screenJob.cancel()
             }
@@ -460,14 +461,14 @@ class SubscriptionManagerRevenueCatTest {
             listOf(screen, errorScreen).forEach { transactions ->
                 scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) {
                     transactions.state.collect { state ->
-                        if (state.showError) shownErrors += state.errorMessage.orEmpty()
+                        state.notice?.let { shownErrors += it.text }
                     }
                 }
             }
             var sdkStarts = 0
-            suspend fun submitBoth(): Pair<(Boolean, String?) -> Unit, (Boolean, String?) -> Unit> {
-                val success = CompletableDeferred<(Boolean, String?) -> Unit>()
-                val failure = CompletableDeferred<(Boolean, String?) -> Unit>()
+            suspend fun submitBoth(): Pair<(Boolean, PaywallNotice?) -> Unit, (Boolean, PaywallNotice?) -> Unit> {
+                val success = CompletableDeferred<(Boolean, PaywallNotice?) -> Unit>()
+                val failure = CompletableDeferred<(Boolean, PaywallNotice?) -> Unit>()
                 screen.submit {
                     sdkStarts++
                     success.complete(it)
@@ -494,8 +495,8 @@ class SubscriptionManagerRevenueCatTest {
                 live = b
                 val baseline = port.calls.size
 
-                oldSuccess(true, null)
-                oldError(false, "old A error")
+                oldSuccess(true, PaywallNotice.CONFIRMING)
+                oldError(false, PaywallNotice("old A error"))
                 port.release()
                 settle()
                 assertEquals(listOf("A" to true), port.loginResults)
@@ -516,7 +517,7 @@ class SubscriptionManagerRevenueCatTest {
                 assertTrue("no Paywall success signal requesting a probe", probes.isEmpty())
                 assertTrue("no push POST", posts.isEmpty())
                 assertTrue("no error shown", shownErrors.isEmpty())
-                assertFalse(errorScreen.state.value.showError)
+                assertFalse(errorScreen.state.value.showNotice)
 
                 // Positive controls, on the same points, once the hold is cancelled and the gate reopens.
                 val approval = checkNotNull(gate.approveCancel("op", hold))
@@ -533,13 +534,13 @@ class SubscriptionManagerRevenueCatTest {
                     port.calls.drop(baseline))
                 val (currentSuccess, currentError) = submitBoth()
                 assertEquals("valid transactions reach the SDK", 4, sdkStarts)
-                currentSuccess(true, null)
+                currentSuccess(true, PaywallNotice.CONFIRMING)
                 settle()
                 assertEquals("the current success requests a probe for B", listOf(b), probes)
-                currentError(false, "current error")
+                currentError(false, PaywallNotice("current error"))
                 settle()
-                assertEquals(listOf("current error"), shownErrors)
-                assertTrue(errorScreen.state.value.showError)
+                assertEquals(listOf(PaywallNotice.CONFIRMING.text, "current error"), shownErrors)
+                assertTrue(errorScreen.state.value.showNotice)
                 live = null
                 m.onAuthSignedOut()
                 m.endRevenueCatSession()

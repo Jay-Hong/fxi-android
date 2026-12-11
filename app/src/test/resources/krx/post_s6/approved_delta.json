@@ -1698,6 +1698,22 @@
         "src/main/java/com/jay/fxi/ui/graph/GraphToggleGroups.kt": "0940bb6e54851366211f3e07f93636aa2ecac2edcd1688979dff45d2ce5ca362",
         "src/main/java/com/jay/fxi/ui/graph/GraphToggleRow.kt": "53eac8a98153c68f5e9c081dec52cd8466208b0b253a3ef70e3fac5088091a3b"
       }
+    },
+    {
+      "id": "S10-24",
+      "source_parent": "913b31df921c5e408b88838261e26e437baa4226",
+      "approval_record_sha256": "aa8839e24e1f23d39bfa6a01f4ec774b31c7be795b1bee81b515021d2d5d00f7",
+      "changed": {
+        "src/main/java/com/jay/fxi/ui/settings/SettingsScreen.kt": {
+          "from": "3c6bf44b0fb1b4b57449389a21e282229d4a92f5dcb978f71eaa9c6edbc67627",
+          "to": "71a7004a1085906213ceba837cda27331446ece2d1445c9bd1aacb0b0acdf0b1"
+        },
+        "src/main/java/com/jay/fxi/ui/subscription/PaywallScreen.kt": {
+          "from": "22a3e1e2226400e87b4b5e3d399f76ba2f7149c83477579f9b12c8d6b398a63d",
+          "to": "33f12c476c5a0cdc896ba5a767f88ceae1d85eb13b3415bcd16ce5c4cb41ffb8"
+        }
+      },
+      "added": {}
     }
   ]
 }

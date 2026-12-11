@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "2fcd5775f3c0e429a93e9bacc9097f7575d2468b50210fa640443f73b79c1177"
+    const val APPROVED_SHA256 = "ae54371f3015dbbe1aa0f2eccd6aaa34963e766432427e530ac3c08b4159cd9b"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,9 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-24 predecessors at [S1024_PARENT] (polish-r1 after the S10-23 commit), comment-free text with no KRX reference:
+     * - 3c6bf44b… ui/settings/SettingsScreen.kt (its last link), no KRX references.
+     * - 22a3e1e2… ui/subscription/PaywallScreen.kt (its last link), no KRX references.
      * S10-23 predecessors at [S1023_PARENT] (polish-r1 after the S10-22 commit), comment-free text with no KRX reference:
      * - 171e9ec8… ui/components/PeriodTabBar.kt (the S64b product base; this unit is its first change), no KRX references.
      * - 756e9bf0… ui/free/FreeSnapshotScreen.kt (its last link), no KRX references.
@@ -211,6 +214,8 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "3c6bf44b0fb1b4b57449389a21e282229d4a92f5dcb978f71eaa9c6edbc67627", // S10-24: SettingsScreen.kt
+        "22a3e1e2226400e87b4b5e3d399f76ba2f7149c83477579f9b12c8d6b398a63d", // S10-24: PaywallScreen.kt
         "171e9ec8645ea15297a32476a588291b01554d6908ff7887d13e6658363f864a", // S10-23: PeriodTabBar.kt
         "756e9bf01e27d2d8785891219df8f4bdc04b4bfb9471c411fe9da251d555487c", // S10-23: FreeSnapshotScreen.kt
         "00469b023341326066597d454b65aba253bac5e9bdeb0480959d5bfb73ac237c", // S10-23: FreeSnapshotUiState.kt
@@ -546,6 +551,11 @@ internal object PostS6ApprovedDelta {
     // bytes whose comment-free text names no KRX; its 3 additions lie outside it and name no KRX outside comments.
     internal const val S1023_PARENT = "f7b74c451fb513b88c45fd2726875b8c20beec4c"
     internal const val S1023_DECISION = "e7895ea81365a209c787d6c7fe909157511c2acd05bab861e39e285bd989a007"
+    // S10-24 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1024_s6_scope.r1.md). UI polish r1, unit 5 (payment and terms):
+    // 0 changes to forbidden S6 surfaces. Its 2 changes lie outside the forbidden scope and start from reviewed
+    // bytes whose comment-free text names no KRX; its 0 additions lie outside it and name no KRX outside comments.
+    internal const val S1024_PARENT = "913b31df921c5e408b88838261e26e437baa4226"
+    internal const val S1024_DECISION = "aa8839e24e1f23d39bfa6a01f4ec774b31c7be795b1bee81b515021d2d5d00f7"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

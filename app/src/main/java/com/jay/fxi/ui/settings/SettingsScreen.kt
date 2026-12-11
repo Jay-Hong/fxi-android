@@ -511,6 +511,14 @@ private fun ProfileDetailCard(userInfo: UserInfo) {
 
 // MARK: - 앱 정보 화면 (iOS AppInfoView)
 
+/**
+ * P-58 (iOS `AppInfoView`): the eight banks every rate list shows, in iOS's words. The paid lists never carry Citi
+ * (`RateSourceSets.PREMIUM_FX_SOURCES`); the free list accepts it when the snapshot has it but hides it on a fresh install
+ * (`RateRowRoster.hiddenByDefault`), and the editing sheet named here can turn it on — so the note says so.
+ */
+internal const val APP_INFO_BANKS = "국민, 하나, 신한, 우리, 기업, 농협, SC제일, 부산"
+internal const val APP_INFO_FREE_CITI_NOTE = "무료 화면에서는 씨티 시세가 제공되면 ‘은행 순서 설정’에서 켤 수 있습니다."
+
 @Composable
 private fun AppInfoScreen(onBack: () -> Unit) {
     Column(
@@ -665,7 +673,7 @@ private fun AppInfoScreen(onBack: () -> Unit) {
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "국민, 하나, 신한, 우리, 기업, 농협, SC제일, 부산, 씨티",
+                                text = "$APP_INFO_BANKS\n$APP_INFO_FREE_CITI_NOTE",
                                 color = SecondaryText,
                                 fontSize = 12.sp,
                                 lineHeight = 15.sp

@@ -86,12 +86,49 @@ private val GoldGradient = Brush.linearGradient(colors = listOf(Color(0xFFFFD700
 private const val PRIVACY_POLICY_URL = "https://fxfxi.blogspot.com/2026/01/blog-post.html"
 private const val TRANSACTION_UNAVAILABLE = "지금은 결제를 진행할 수 없습니다. 잠시 후 다시 시도해주세요."
 
+/**
+ * P-64 (iOS `PaywallAlertKind`): what the paywall says once a purchase or a restore has answered. [inProgress] is a step that
+ * succeeded and only waits to be reflected — the store holds the subscription and the server has yet to confirm it, or the
+ * store is still processing the payment — and is titled so; anything else is a failure. A cancellation says nothing.
+ */
+internal data class PaywallNotice(val text: String, val inProgress: Boolean = false) {
+    val title: String get() = if (inProgress) "확인 중" else "오류"
+
+    companion object {
+        /** The store holds the subscription; the server's confirmation closes the paywall from Root when it lands. */
+        val CONFIRMING = PaywallNotice("구독을 확인하는 중입니다. 잠시 후 자동으로 반영됩니다.", inProgress = true)
+        /** The purchase went through but the store does not hold it yet. */
+        val PROCESSING = PaywallNotice("결제가 처리 중입니다. 잠시 후 앱을 다시 시작해주세요.", inProgress = true)
+        val NO_SUBSCRIPTION = PaywallNotice("복원할 구독이 없습니다")
+        val UNAVAILABLE = PaywallNotice(TRANSACTION_UNAVAILABLE)
+
+        /** A purchase the store finished: [premium] is whether the store now holds the subscription. */
+        fun afterPurchase(premium: Boolean) = if (premium) CONFIRMING else PROCESSING
+        /** A purchase the store refused; a cancellation says nothing. */
+        fun afterPurchaseError(userCancelled: Boolean, message: String) = if (userCancelled) null else PaywallNotice(message)
+        /** A restore the store answered: [premium] is whether it found the subscription. */
+        fun afterRestore(premium: Boolean) = if (premium) CONFIRMING else NO_SUBSCRIPTION
+        fun afterRestoreError(message: String) = PaywallNotice(message)
+    }
+}
+
+/** P-63: the product a purchase uses — the chosen kind from the current list, else the other kind; none when the list is empty. */
+internal fun <P : Any> chosenPackage(type: PackageType, annual: P?, monthly: P?): P? =
+    if (type == PackageType.MONTHLY) monthly ?: annual else annual ?: monthly
+
+/** P-63 (iOS `purchaseButton`): a product chosen from the current list, and no product query or transaction running. */
+internal fun purchaseEnabled(hasProduct: Boolean, isPurchasing: Boolean, isLoadingOfferings: Boolean) =
+    hasProduct && restoreEnabled(isPurchasing, isLoadingOfferings)
+
+/** P-63 (iOS `restoreButton`): independent of the products on offer; locked only while a product query or a transaction runs. */
+internal fun restoreEnabled(isPurchasing: Boolean, isLoadingOfferings: Boolean) = !isPurchasing && !isLoadingOfferings
+
 internal class PaywallTransactions(
     private val subscriptionManager: SubscriptionManager,
     private val scope: CoroutineScope
 ) {
-    data class State(val isPurchasing: Boolean = false, val errorMessage: String? = null) {
-        val showError: Boolean get() = errorMessage != null
+    data class State(val isPurchasing: Boolean = false, val notice: PaywallNotice? = null) {
+        val showNotice: Boolean get() = notice != null
     }
 
     private val mutableState = MutableStateFlow(State())
@@ -102,18 +139,18 @@ internal class PaywallTransactions(
         disposed = true
     }
 
-    fun dismissError() {
-        updateState(mutableState.value.copy(errorMessage = null))
+    fun dismissNotice() {
+        updateState(mutableState.value.copy(notice = null))
     }
 
     private fun updateState(value: State) {
         if (!disposed) mutableState.value = value
     }
 
-    fun submit(start: ((Boolean, String?) -> Unit) -> Unit) {
+    fun submit(start: ((Boolean, PaywallNotice?) -> Unit) -> Unit) {
         if (disposed) return
         val request = subscriptionManager.transactionRequest() ?: run {
-            updateState(State(errorMessage = TRANSACTION_UNAVAILABLE))
+            updateState(State(notice = PaywallNotice.UNAVAILABLE))
             return
         }
         updateState(State(isPurchasing = true))
@@ -121,14 +158,14 @@ internal class PaywallTransactions(
             val submitted = subscriptionManager.submitTransaction(request) { binding ->
                 start { premium, message ->
                     subscriptionManager.applyTransaction(binding, onDiscarded = { updateState(State()) }) {
-                        updateState(State(errorMessage = message))
+                        updateState(State(notice = message))
                         if (premium) subscriptionManager.onLocalPremiumSignal(binding)
                     }
                 }
             }
             if (submitted == null) {
                 updateState(State())
-                request.caller.admit { updateState(State(errorMessage = TRANSACTION_UNAVAILABLE)) }
+                request.caller.admit { updateState(State(notice = PaywallNotice.UNAVAILABLE)) }
             }
         }
     }
@@ -149,7 +186,8 @@ fun PaywallScreen(
     val trialDurationText by subscriptionManager.trialDurationText.collectAsStateWithLifecycle()
     val isPremium by subscriptionManager.isPremium.collectAsStateWithLifecycle()
 
-    var selectedPackage by remember { mutableStateOf<Package?>(null) }
+    // P-63: the kind the user chose, not the product object; the product is looked up in the current list below.
+    var selectedType by remember { mutableStateOf(PackageType.ANNUAL) }
     val transactions = remember(subscriptionManager, coroutineScope) {
         PaywallTransactions(subscriptionManager, coroutineScope)
     }
@@ -159,6 +197,9 @@ fun PaywallScreen(
     val transactionState by transactions.state.collectAsStateWithLifecycle()
     val isPurchasing = transactionState.isPurchasing
     var showPrivacyPolicy by remember { mutableStateOf(false) }
+    // P-66: system back closes the paywall to the screen that opened it. While a document is open its own handler closes it
+    // first, so the order is document → paywall → the screen underneath.
+    androidx.activity.compose.BackHandler(enabled = !showPrivacyPolicy, onBack = onClose)
 
     val annualPkg = subscriptionManager.annualPackage
     val monthlyPkg = subscriptionManager.monthlyPackage
@@ -169,12 +210,8 @@ fun PaywallScreen(
         subscriptionManager.loadOfferings()
     }
 
-    // offerings 로드 완료 시 기본 선택: 연간 우선
-    LaunchedEffect(offerings) {
-        if (selectedPackage == null) {
-            selectedPackage = annualPkg ?: monthlyPkg
-        }
-    }
+    // 기본 선택: 연간 우선 (iOS `annualPackage ?? monthlyPackage`)
+    val selectedPackage = chosenPackage(selectedType, annualPkg, monthlyPkg)
 
     // 자동 닫기는 여기서 하지 않는다. RevenueCat 의 로컬 active 는 구매 신호일 뿐 접근 권한이
     // 아니어서(I7), 서버가 확인하지 않은 복원만으로도 이 화면이 열리자마자 닫혔다. 닫는 판정은
@@ -211,7 +248,7 @@ fun PaywallScreen(
                 annualPkg = annualPkg,
                 monthlyPkg = monthlyPkg,
                 selectedPackage = selectedPackage,
-                onSelect = { selectedPackage = it },
+                onSelect = { selectedType = it.packageType },
                 trialDurationText = trialDurationText,
                 isLoadingOfferings = isLoadingOfferings,
                 offeringsError = offeringsError,
@@ -233,7 +270,6 @@ fun PaywallScreen(
                 trialDurationText = trialDurationText,
                 isPurchasing = isPurchasing,
                 isLoadingOfferings = isLoadingOfferings,
-                hasAnyPackage = hasAnyPackage,
                 onPurchase = {
                     val pkg = selectedPackage ?: return@PurchaseButton
                     val act = activity ?: return@PurchaseButton
@@ -246,12 +282,11 @@ fun PaywallScreen(
                                     customerInfo: com.revenuecat.purchases.CustomerInfo
                                 ) {
                                     val premium = customerInfo.entitlements["premium"]?.isActive == true
-                                    completed(premium, if (premium) null else
-                                        "결제가 처리 중입니다. 잠시 후 앱을 다시 시작해주세요.")
+                                    completed(premium, PaywallNotice.afterPurchase(premium))
                                 }
 
                                 override fun onError(error: PurchasesError, userCancelled: Boolean) {
-                                    completed(false, if (userCancelled) null else userFriendlyErrorMessage(error))
+                                    completed(false, PaywallNotice.afterPurchaseError(userCancelled, userFriendlyErrorMessage(error)))
                                 }
                             }
                         )
@@ -278,18 +313,17 @@ fun PaywallScreen(
             RestoreButton(
                 isPurchasing = isPurchasing,
                 isLoadingOfferings = isLoadingOfferings,
-                hasAnyPackage = hasAnyPackage,
                 onRestore = {
                     transactions.submit { completed ->
                         Purchases.sharedInstance.restorePurchases(
                             object : ReceiveCustomerInfoCallback {
                                 override fun onReceived(customerInfo: com.revenuecat.purchases.CustomerInfo) {
                                     val premium = customerInfo.entitlements["premium"]?.isActive == true
-                                    completed(premium, if (premium) null else "복원할 구독이 없습니다")
+                                    completed(premium, PaywallNotice.afterRestore(premium))
                                 }
 
                                 override fun onError(error: PurchasesError) {
-                                    completed(false, userFriendlyErrorMessage(error))
+                                    completed(false, PaywallNotice.afterRestoreError(userFriendlyErrorMessage(error)))
                                 }
                             }
                         )
@@ -318,14 +352,14 @@ fun PaywallScreen(
             )
         }
 
-        // 에러 다이얼로그
-        if (transactionState.showError) {
+        // 결과 안내 (P-64: 실패는 "오류", 반영만 남은 성공은 "확인 중")
+        transactionState.notice?.let { notice ->
             androidx.compose.material3.AlertDialog(
-                onDismissRequest = transactions::dismissError,
-                title = { Text("오류") },
-                text = { Text(transactionState.errorMessage.orEmpty()) },
+                onDismissRequest = transactions::dismissNotice,
+                title = { Text(notice.title) },
+                text = { Text(notice.text) },
                 confirmButton = {
-                    androidx.compose.material3.TextButton(onClick = transactions::dismissError) {
+                    androidx.compose.material3.TextButton(onClick = transactions::dismissNotice) {
                         Text("확인")
                     }
                 }
@@ -460,12 +494,20 @@ private fun FeaturesCard() {
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        FeatureRow("은행별 목표 환율 알림")
-        FeatureRow("달러, 엔화, 유로")
-        FeatureRow("24시간 추이 그래프")
-        FeatureRow("인베스팅 및 9개 은행 비교")
+        PAYWALL_FEATURES.forEach { FeatureRow(it) }
     }
 }
+
+/**
+ * P-62 (iOS `PaywallFeatureCopy.items`): what a subscription adds, in iOS's order. "먼저" is load-bearing — the free tier sees the
+ * news list too; what it lacks is the early read of breaking news (and the reports, which a free list never shows).
+ */
+internal val PAYWALL_FEATURES = listOf(
+    "실시간 환율·그래프 업데이트",
+    "은행별 환율·비교 알림",
+    "거래소 테더·김프·비교 알림",
+    "뉴스속보 먼저 보기·환율 보고서",
+)
 
 @Composable
 private fun FeatureRow(text: String) {
@@ -745,20 +787,18 @@ private fun EmptyOfferingsView(onClose: () -> Unit) {
 
 // ── 구매 버튼 ──
 
+/** P-63 (iOS `purchaseButton`): always there; without a chosen product it stays disabled and says so. */
 @Composable
 private fun PurchaseButton(
     selectedPackage: Package?,
     trialDurationText: String?,
     isPurchasing: Boolean,
     isLoadingOfferings: Boolean,
-    hasAnyPackage: Boolean,
     onPurchase: () -> Unit
 ) {
-    if (!hasAnyPackage) return
-
     Button(
         onClick = onPurchase,
-        enabled = !isPurchasing && !isLoadingOfferings && selectedPackage != null,
+        enabled = purchaseEnabled(selectedPackage != null, isPurchasing, isLoadingOfferings),
         modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(
             containerColor = Primary,
@@ -785,15 +825,16 @@ private fun PurchaseButton(
 
 // ── 구매 복원 ──
 
+/**
+ * P-63 (iOS `restoreButton`): independent of the products on offer — a buyer whose product list failed to load must still reach
+ * their subscription — and locked only while a transaction or the product query runs.
+ */
 @Composable
 private fun RestoreButton(
     isPurchasing: Boolean,
     isLoadingOfferings: Boolean,
-    hasAnyPackage: Boolean,
     onRestore: () -> Unit
 ) {
-    if (!hasAnyPackage) return
-
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
@@ -803,7 +844,7 @@ private fun RestoreButton(
             color = if (isPurchasing) SecondaryText.copy(alpha = 0.5f) else SecondaryText,
             fontSize = 14.sp,
             modifier = Modifier.clickable(
-                enabled = !isPurchasing && !isLoadingOfferings,
+                enabled = restoreEnabled(isPurchasing, isLoadingOfferings),
                 onClick = onRestore
             )
         )

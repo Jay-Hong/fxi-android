@@ -139,7 +139,7 @@ class PurchaseSubmissionStructureLockTest {
     @Test fun transactionsAreRememberedPerScreenAndNeverSavedOrReplayed() {
         val identity = "main/java/com/jay/fxi/subscription/RevenueCatIdentity.kt"
         val reviewed = mapOf(
-            paywall to "22a3e1e2226400e87b4b5e3d399f76ba2f7149c83477579f9b12c8d6b398a63d",
+            paywall to "33f12c476c5a0cdc896ba5a767f88ceae1d85eb13b3415bcd16ce5c4cb41ffb8",
             manager to "d3e25022f67ee10b08b78b81a1707d172974d76434b5bf1057f16e27f659485a",
             identity to "a5928b0afbceec41dd421564c88fe61ff3c5a4435993bc2a605d23fc34bc76df"
         )

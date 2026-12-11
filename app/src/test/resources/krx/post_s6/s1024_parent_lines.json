@@ -1,0 +1,238 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/ui/settings/SettingsScreen.kt": [
+   [
+    675,
+    676,
+    [
+     "                                text = \"국민, 하나, 신한, 우리, 기업, 농협, SC제일, 부산, 씨티\","
+    ]
+   ],
+   [
+    513,
+    521,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/subscription/PaywallScreen.kt": [
+   [
+    846,
+    847,
+    [
+     "                enabled = !isPurchasing && !isLoadingOfferings,"
+    ]
+   ],
+   [
+    837,
+    837,
+    [
+     "    if (!hasAnyPackage) return",
+     ""
+    ]
+   ],
+   [
+    835,
+    835,
+    [
+     "    hasAnyPackage: Boolean,"
+    ]
+   ],
+   [
+    827,
+    831,
+    []
+   ],
+   [
+    800,
+    801,
+    [
+     "        enabled = !isPurchasing && !isLoadingOfferings && selectedPackage != null,"
+    ]
+   ],
+   [
+    798,
+    798,
+    [
+     "    if (!hasAnyPackage) return",
+     ""
+    ]
+   ],
+   [
+    796,
+    796,
+    [
+     "    hasAnyPackage: Boolean,"
+    ]
+   ],
+   [
+    789,
+    790,
+    []
+   ],
+   [
+    499,
+    510,
+    []
+   ],
+   [
+    496,
+    497,
+    [
+     "        FeatureRow(\"은행별 목표 환율 알림\")",
+     "        FeatureRow(\"달러, 엔화, 유로\")",
+     "        FeatureRow(\"24시간 추이 그래프\")",
+     "        FeatureRow(\"인베스팅 및 9개 은행 비교\")"
+    ]
+   ],
+   [
+    361,
+    362,
+    [
+     "                    androidx.compose.material3.TextButton(onClick = transactions::dismissError) {"
+    ]
+   ],
+   [
+    357,
+    360,
+    [
+     "                onDismissRequest = transactions::dismissError,",
+     "                title = { Text(\"오류\") },",
+     "                text = { Text(transactionState.errorMessage.orEmpty()) },"
+    ]
+   ],
+   [
+    354,
+    356,
+    [
+     "        // 에러 다이얼로그",
+     "        if (transactionState.showError) {"
+    ]
+   ],
+   [
+    325,
+    326,
+    [
+     "                                    completed(false, userFriendlyErrorMessage(error))"
+    ]
+   ],
+   [
+    321,
+    322,
+    [
+     "                                    completed(premium, if (premium) null else \"복원할 구독이 없습니다\")"
+    ]
+   ],
+   [
+    315,
+    315,
+    [
+     "                hasAnyPackage = hasAnyPackage,"
+    ]
+   ],
+   [
+    288,
+    289,
+    [
+     "                                    completed(false, if (userCancelled) null else userFriendlyErrorMessage(error))"
+    ]
+   ],
+   [
+    284,
+    285,
+    [
+     "                                    completed(premium, if (premium) null else",
+     "                                        \"결제가 처리 중입니다. 잠시 후 앱을 다시 시작해주세요.\")"
+    ]
+   ],
+   [
+    272,
+    272,
+    [
+     "                hasAnyPackage = hasAnyPackage,"
+    ]
+   ],
+   [
+    250,
+    251,
+    [
+     "                onSelect = { selectedPackage = it },"
+    ]
+   ],
+   [
+    212,
+    214,
+    [
+     "    // offerings 로드 완료 시 기본 선택: 연간 우선",
+     "    LaunchedEffect(offerings) {",
+     "        if (selectedPackage == null) {",
+     "            selectedPackage = annualPkg ?: monthlyPkg",
+     "        }",
+     "    }"
+    ]
+   ],
+   [
+    199,
+    202,
+    []
+   ],
+   [
+    188,
+    190,
+    [
+     "    var selectedPackage by remember { mutableStateOf<Package?>(null) }"
+    ]
+   ],
+   [
+    167,
+    168,
+    [
+     "                request.caller.admit { updateState(State(errorMessage = TRANSACTION_UNAVAILABLE)) }"
+    ]
+   ],
+   [
+    160,
+    161,
+    [
+     "                        updateState(State(errorMessage = message))"
+    ]
+   ],
+   [
+    152,
+    153,
+    [
+     "            updateState(State(errorMessage = TRANSACTION_UNAVAILABLE))"
+    ]
+   ],
+   [
+    149,
+    150,
+    [
+     "    fun submit(start: ((Boolean, String?) -> Unit) -> Unit) {"
+    ]
+   ],
+   [
+    141,
+    143,
+    [
+     "    fun dismissError() {",
+     "        updateState(mutableState.value.copy(errorMessage = null))"
+    ]
+   ],
+   [
+    129,
+    131,
+    [
+     "    data class State(val isPurchasing: Boolean = false, val errorMessage: String? = null) {",
+     "        val showError: Boolean get() = errorMessage != null"
+    ]
+   ],
+   [
+    88,
+    125,
+    []
+   ]
+  ]
+ },
+ "parent": "913b31df921c5e408b88838261e26e437baa4226",
+ "schema": 1
+}
