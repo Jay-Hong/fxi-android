@@ -4,7 +4,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -35,10 +34,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -46,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.domain.model.Bank
 import com.jay.fxi.domain.model.Exchange
+import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.rates.RateBarAnimation
 import com.jay.fxi.ui.rates.RateCue
 import com.jay.fxi.ui.rates.RateCueTracker
@@ -165,16 +161,18 @@ fun RateBarRow(
                     .clip(RoundedCornerShape(6.dp))
                     .background(row.brandColor)
                     .then(
-                        if (row.isReference) {
-                            Modifier.border(2.dp, ReferenceBorder, RoundedCornerShape(6.dp))
-                        } else {
-                            Modifier
+                        when {
+                            row.isReference -> Modifier.border(2.dp, ReferenceBorder, RoundedCornerShape(6.dp))
+                            // Too dark to see on black: a faint edge, as iOS draws for these three brands.
+                            Exchange.fromCode(row.id)?.outlinedBar == true ->
+                                Modifier.border(1.dp, DarkBrandBarEdge, RoundedCornerShape(6.dp))
+                            else -> Modifier
                         }
                     )
                     .padding(start = metrics.barInnerStartPadding),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                RateRowGlyph(row.id, row.label, Modifier.size(metrics.bankIconSize))
+                SourceIcon(row.id, row.label, Modifier.size(metrics.bankIconSize), decorative = row.isReference)
                 Spacer(Modifier.width(4.dp))
                 Text(
                     text = RateDisplay.format(shown.value),
@@ -229,53 +227,6 @@ fun RateBarRow(
     }
 }
 
-/**
- * The source's mark: its logo when the app has one, its initials when it does not.
- *
- * Ten banks ship logos; the five exchanges ship none, and this slice cannot draw them. A monogram
- * on the brand colour is the same fallback `BankIconFallback` already uses for a bank whose image
- * fails, so the shape is one the app has already chosen rather than a new one invented here. It is
- * owned by the row instead of borrowed from `BankIcon`, which is four lines of the same thing with
- * no tests and two paid callers — one more consumer is exactly the coupling the graph gate is about.
- * The editing sheet is `internal` to this package and shares this one rather than growing a second
- * copy: the mark a row wears and the mark its entry in the sheet wears have to be the same mark.
- *
- * **The mark carries the name.** Only the reference row prints its source, so without a description
- * here every other row reads out as a number with no owner — worse than the plain two-column list
- * it replaces, which at least said "하나은행". A `contentDescription` on the mark is read in place of
- * the monogram's two letters while leaving the monogram itself on screen.
- */
-@Composable
-internal fun RateRowGlyph(code: String, label: String, modifier: Modifier = Modifier) {
-    val bank = Bank.fromCode(code)
-    if (bank != null) {
-        Image(
-            painter = painterResource(id = bank.iconRes),
-            contentDescription = label,
-            modifier = modifier.clip(RoundedCornerShape(6.dp))
-        )
-        return
-    }
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.White.copy(alpha = 0.22f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = monogram(label),
-            color = Color.White,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            modifier = Modifier.semantics { contentDescription = label }
-        )
-    }
-}
-
-/** Two characters of the display name — 업비트 → 업비, and an unknown code reads as itself. */
-private fun monogram(label: String): String = label.take(2)
-
 @Composable
 private fun Timestamp(row: RateRow, metrics: RateLayoutMetrics, modifier: Modifier = Modifier) {
     val (date, time) = remember(row.observedAt) {
@@ -287,6 +238,9 @@ private fun Timestamp(row: RateRow, metrics: RateLayoutMetrics, modifier: Modifi
         Text(time, color = SecondaryText, fontSize = metrics.timestampFontSize, lineHeight = 14.sp)
     }
 }
+
+/** iOS `Color.gray.opacity(0.4)` — the edge of a non-reference bar whose brand fill is near black. */
+private val DarkBrandBarEdge = Color(0xFF8E8E93).copy(alpha = 0.4f)
 
 /** The bar's fill: the source's own brand colour, or a neutral one for a source we do not know. */
 private val RateRow.brandColor: Color

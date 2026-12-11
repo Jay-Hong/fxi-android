@@ -113,6 +113,11 @@ class S87PreviewClosureTest {
                     "FreeSourceAlertPreviewSheet.kt" -> site.target != "kotlin/jvm/functions/Function1"
                     "FreeSourceAlertPreviewSession.kt" -> site.target !in setOf("kotlin/jvm/functions/Function0",
                         "kotlin/jvm/functions/Function1", "kotlin/jvm/functions/Function2", "kotlin/jvm/functions/Function4")
+                    // The stepper calls back only what its caller hands it — the sheet's `current`, `onStep` and field
+                    // lambdas, whose bodies are already in this closure — and only at the seven sites reviewed, once each.
+                    "ThresholdStep.kt" ->
+                        "${site.owner}.${site.method} ${site.target}" !in STEPPER_CALLBACK_SITES ||
+                            result.callbackSites.count { it == site } != 1
                     else -> true
                 }
             }.map { "${it.owner}.${it.method} ${it.target}" }
@@ -128,6 +133,16 @@ class S87PreviewClosureTest {
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private companion object {
+        val STEPPER_CALLBACK_SITES = listOf(
+            "\$ThresholdStepButton\$2\$1\$1\$1\$hold\$1.invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object; kotlin/jvm/functions/Function0",
+            "\$ThresholdStepButton\$2\$1\$1\$1\$hold\$1.invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object; kotlin/jvm/functions/Function1",
+            "\$ThresholdStepButton\$2\$1\$1\$1.invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object; kotlin/jvm/functions/Function0",
+            ".ThresholdStepButton\$lambda\$6\$lambda\$5(Lcom/jay/fxi/ui/alert/ThresholdStepPolicy;ILandroidx/compose/runtime/State;Landroidx/compose/runtime/State;Landroidx/compose/runtime/State;)Lkotlin/Unit; kotlin/jvm/functions/Function0",
+            ".ThresholdStepButton\$lambda\$6\$lambda\$5(Lcom/jay/fxi/ui/alert/ThresholdStepPolicy;ILandroidx/compose/runtime/State;Landroidx/compose/runtime/State;Landroidx/compose/runtime/State;)Lkotlin/Unit; kotlin/jvm/functions/Function1",
+            ".ThresholdStepButton\$lambda\$9\$lambda\$8\$lambda\$7(Lkotlin/jvm/functions/Function0;)Z kotlin/jvm/functions/Function0",
+            ".ThresholdStepperBox(Lcom/jay/fxi/ui/alert/ThresholdStepPolicy;Lkotlin/ranges/ClosedFloatingPointRange;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;II)V kotlin/jvm/functions/Function3",
+        ).map { "com/jay/fxi/ui/alert/ThresholdStepKt$it" }.toSet()
+
         val PREVIEW_SOURCES = listOf(
             "ui/free/FreeSourceAlertPreviewQuotes.kt",
             "ui/free/FreeSourceAlertPreviewSession.kt",

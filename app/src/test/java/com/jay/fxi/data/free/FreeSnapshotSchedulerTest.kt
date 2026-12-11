@@ -198,6 +198,40 @@ class FreeSnapshotSchedulerTest {
     }
 
     /**
+     * A reader holding an answer (the free table's P-68 hold) tells its slot from a refill by [FreeSnapshotEntry.slotId]:
+     * every answer for one slot keeps the id of the request that first filled it, and a slot filled again after the cache
+     * was emptied has another.
+     */
+    @Test
+    fun aSlotKeepsItsFirstRequestsIdAcrossAnswers_andARefillHasANewOne() = runTest {
+        val f = Fixture(this)
+        try {
+            f.fetcher.respond = { c ->
+                Result.success(snap(CURRENT_BASIS, if (c.nth == 1) T0 + 120.seconds else T0 + 10.hours, c.key))
+            }
+            f.startSignedIn()
+            testScheduler.runCurrent()
+            val first = f.scheduler.readState.value.entries.getValue(KEY)
+            assertTrue("premise: a request's id", first.slotId > 0)
+
+            testScheduler.advanceTimeBy(130_000 + JITTER_MS)
+            assertEquals("premise: the refresh went out", 2, f.fetcher.timesFor(PERIOD).size)
+            val second = f.scheduler.readState.value.entries.getValue(KEY)
+            assertEquals("premise: the second answer replaced the first", T0 + 10.hours, second.snapshot.refreshNotBefore)
+            assertEquals("a later answer for the slot keeps its id", first.slotId, second.slotId)
+
+            f.fence = AuthIdentityFence("u2", 2L)
+            f.scheduler.onIdentityChanged("u2")
+            testScheduler.runCurrent()
+            assertEquals("premise: the emptied slot was asked for again", 3, f.fetcher.timesFor(PERIOD).size)
+            val refilled = f.scheduler.readState.value.entries.getValue(KEY)
+            assertTrue("a refilled slot is told apart from the one before", refilled.slotId != first.slotId)
+        } finally {
+            f.close()
+        }
+    }
+
+    /**
      * The sign-out direction of the same rule, and the one the plan's DoD is actually about
      * ("로그아웃 상태 API 호출 0"). The case below covers a surface that never had an identity;
      * this covers one that had a live schedule and lost it.

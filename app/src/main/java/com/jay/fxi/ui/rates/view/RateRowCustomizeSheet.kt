@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.free.RateRowEditEntry
 import com.jay.fxi.ui.free.RateRowEditor
 import com.jay.fxi.ui.theme.SecondaryText
@@ -175,7 +176,7 @@ private fun SheetRow(
                 tint = if (entry.visible) MaterialTheme.colorScheme.onSurface else SecondaryText
             )
         }
-        RateRowGlyph(entry.code, entry.label, Modifier.size(28.dp))
+        SourceIcon(entry.code, entry.label, Modifier.size(28.dp), decorative = true)
         Column(Modifier.weight(1f)) {
             Text(entry.label, style = MaterialTheme.typography.bodyLarge)
             if (entry.projected) {

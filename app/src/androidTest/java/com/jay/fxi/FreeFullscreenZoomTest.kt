@@ -198,7 +198,7 @@ class FreeFullscreenZoomTest {
             selectedTab = FreeTab.TETHER,
             period = period,
             availability = FreeSnapshotAvailability.FRESH,
-            asOfLabel = "2026.09.08 11:3$i KST",
+            tableAsOf = Instant.parse("2026-09-08T02:3$i:00Z"),
             graph = GraphPreparedBuilder.build(
                 FreeGraph(bucketSize = null, series = listOf(series("upbit.usdt-krw", 1380.0), series("hana.usd", 1350.0))),
                 period
@@ -237,7 +237,7 @@ class FreeFullscreenZoomTest {
             )
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("기준시각 2026.09.08 11:30 KST").assertIsDisplayed()
+        composeRule.onNodeWithText("오전 11시 30분 기준").assertIsDisplayed()
         val day = spoken()
         fun assertPeriodExtrema(p: GraphPeriod, description: String) {
             val i = tetherPeriods.indexOf(p)
@@ -253,7 +253,7 @@ class FreeFullscreenZoomTest {
         for (p in tetherPeriods.drop(1)) {
             composeRule.onNodeWithTag(PeriodTabBarTags.period(p)).performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("기준시각 2026.09.08 11:3${tetherPeriods.indexOf(p)} KST").assertIsDisplayed()
+            composeRule.onNodeWithText("오전 11시 3${tetherPeriods.indexOf(p)}분 기준").assertIsDisplayed()
             seen[p] = spoken()
             assertPeriodExtrema(p, seen.getValue(p))
         }
@@ -284,7 +284,7 @@ class FreeFullscreenZoomTest {
 
         rebuild += 1
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("기준시각 2026.09.08 11:30 KST").assertIsDisplayed()
+        composeRule.onNodeWithText("오전 11시 30분 기준").assertIsDisplayed()
         assertEquals("an identical rebuilt state draws the same chart", day, spoken())
     }
 

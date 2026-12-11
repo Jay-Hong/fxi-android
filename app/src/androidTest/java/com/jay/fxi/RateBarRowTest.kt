@@ -13,6 +13,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
@@ -168,16 +169,18 @@ class RateBarRowTest {
     }
 
     /**
-     * Every row says whose it is, whether or not it prints a name.
+     * Every row says whose it is, whether or not it prints a name — and says it once.
      *
      * Only the reference row shows its source in the difference column; the rest show a number. With
      * nothing on the mark, a screen reader gets a figure with no owner — worse than the plain
-     * two-column list this replaces, which at least said "하나은행". Found by review.
+     * two-column list this replaces, which at least said "하나은행". Found by review. The reference's
+     * mark stays silent, since its printed name already says it (U1 review, point 7).
      */
     @Test
     fun everyRowNamesItsSourceToAScreenReader() {
         show(banks(quote("kb", "국민은행", 1399.0), quote("hana", "하나은행", 1400.5)))
-        rule.onNodeWithContentDescription("국민은행").assertExists()
+        rule.onNodeWithText("국민은행").assertExists()
+        rule.onAllNodesWithContentDescription("국민은행").assertCountEquals(0)
         rule.onNodeWithContentDescription("하나은행").assertExists()
     }
 
@@ -231,13 +234,13 @@ class RateBarRowTest {
     }
 
     /**
-     * An exchange has no logo in this app, so it wears its initials.
+     * An exchange wears its logo, the image iOS ships, as a bank does — not two letters.
      *
-     * Ten banks ship images and the five exchanges ship none. Falling through to nothing would give
-     * the tether tab five bars with a blank square where the identity should be.
+     * The initials stay only for a code with no image, so a known exchange drawn as text means its
+     * image was lost on the way to the bar.
      */
     @Test
-    fun anExchangeWithNoLogoWearsItsInitials() {
+    fun anExchangeWearsItsLogo() {
         val exchanges = RateRowPresenter.present(
             RateScale(
                 listOf(
@@ -249,12 +252,14 @@ class RateBarRowTest {
             )
         ).single()
         show(exchanges)
-        // The monogram is two characters, so it is distinguishable from the full name beside it.
-        rule.onNodeWithText("업비").assertIsDisplayed()
+        rule.onAllNodesWithText("업비").assertCountEquals(0)
+        rule.onAllNodesWithText("빗썸").assertCountEquals(0)
         rule.onNodeWithText("업비트").assertIsDisplayed()   // …the reference row naming itself
         rule.onNodeWithText("1402.00").assertIsDisplayed()
-        // The two letters are for the eye. A screen reader gets the whole name — 빗썸's row prints
-        // a difference rather than its name, so the mark is the only place left to say whose it is.
-        rule.onNodeWithContentDescription("빗썸").assertExists()
+        // A screen reader gets the whole name from the logo — 빗썸's row prints a difference rather
+        // than its name, so the logo is the only place left to say whose it is.
+        rule.onNodeWithContentDescription("빗썸").assertIsDisplayed()
+        // The reference prints its name, so its logo does not say it a second time.
+        rule.onAllNodesWithContentDescription("업비트").assertCountEquals(0)
     }
 }

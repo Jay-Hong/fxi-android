@@ -37,6 +37,18 @@ internal object SourceAlertDraftRules {
     /** A whole won, no grouping: the seed of a quote and the shown value of a row. */
     fun formatThreshold(value: Double): String = BigDecimal.valueOf(value).setScale(0, RoundingMode.HALF_UP).toPlainString()
 
+    /**
+     * The decimal input as typed, rounded to the nearest won, half up, in exact decimal; null for an empty, malformed, negative,
+     * zero or overflowing input, or one that rounds to zero. [allowZero] keeps zero, for what the − / ＋ buttons step from
+     * (iOS steps from the typed `0` rather than from the quote).
+     */
+    fun normalize(text: String, allowZero: Boolean = false): Double? {
+        if (text.isEmpty() || text.any { it !in '0'..'9' && it != '.' } || text.count { it == '.' } > 1) return null
+        val value = text.toBigDecimalOrNull() ?: return null
+        if (value.signum() < 0 || (value.signum() == 0 && !allowZero)) return null
+        return value.setScale(0, RoundingMode.HALF_UP).toDouble().takeIf { it.isFinite() && (it > 0 || allowZero) }
+    }
+
     /** A quote the editor can use: finite and positive. */
     fun usableQuote(quote: Double?): Double? = quote?.takeIf { it.isFinite() && it > 0 }
 

@@ -273,7 +273,15 @@ class S7E5DStructureTest {
         val SCREEN = BASE + "ui/free/FreeSnapshotScreen.kt"
         /** S7 E5d-J: the no-op hook accessor every shipped build type compiles (`e5dj_design.claude.r3.md` §3.1). */
         val HOOKS_DEFAULT = "src/e5dHooksDefault/java/com/jay/fxi/ui/free/PreviewHostHooksDefault.kt"
-        val PREVIEW_FILES = listOf(SESSION, SHEET, SECTION, CTA, FIELDS, HOOKS_DEFAULT)
+        /** P-37: the threshold stepper the fields draw — scanned like the preview's own files, not waved through as a neighbour. */
+        val STEPPER = BASE + "ui/alert/ThresholdStep.kt"
+        val PREVIEW_FILES = listOf(SESSION, SHEET, SECTION, CTA, FIELDS, HOOKS_DEFAULT, STEPPER)
+        /** The stepper's hold loop: what it may import beyond the preview's own allowance, in that file only. */
+        val STEPPER_IMPORTS = setOf(
+            "kotlinx.coroutines.coroutineScope",
+            "kotlinx.coroutines.delay",
+            "kotlinx.coroutines.isActive"
+        )
 
         /** What the preview may import from the app. Everything else of the app is out of its reach. */
         val ALLOWED_IMPORT_PREFIXES = listOf("com.jay.fxi.domain.model.", "com.jay.fxi.ui.theme.")
@@ -408,7 +416,8 @@ class S7E5DStructureTest {
             for (path in PREVIEW_FILES) {
                 val text = code.getValue(path)
                 for (imported in Regex("""(?m)^import\s+([\w.]+)""").findAll(text).map { it.groupValues[1] }) {
-                    if (!allowedName(imported)) v += "P-import $imported $path"
+                    val allowed = allowedName(imported) || (path == STEPPER && imported in STEPPER_IMPORTS)
+                    if (!allowed) v += "P-import $imported $path"
                 }
                 val body = Regex("""(?m)^(?:import|package)\b[^\n]*\n""").replace(text, "\n")
                 for (qualified in QUALIFIED.findAll(body).map { it.value }.toSet()) {

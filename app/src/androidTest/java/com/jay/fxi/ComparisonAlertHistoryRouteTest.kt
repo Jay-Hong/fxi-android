@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -24,6 +25,7 @@ import com.jay.fxi.data.repository.mapAlertHttpFailure
 import com.jay.fxi.domain.model.*
 import com.jay.fxi.domain.repository.NewsRepository
 import com.jay.fxi.ui.alert.*
+import com.jay.fxi.ui.components.SourceLogoPixels
 import com.jay.fxi.ui.free.FreeSnapshotScreen
 import com.jay.fxi.ui.free.FreeSnapshotUiState
 import com.jay.fxi.ui.premium.PremiumTopicConsumer
@@ -231,6 +233,12 @@ class ComparisonAlertHistoryRouteTest {
         }
     }
 
+    /** The logos a history row could carry: the five exchanges and the bank a 김프 row compares with. */
+    private val legLogos by lazy {
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        listOf("upbit", "bithumb", "coinone", "korbit", "gopax", "kb").associateWith { SourceLogoPixels.logoMean(resources, it) }
+    }
+
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
     @Test fun HA02_sheet() {
         show()
@@ -279,6 +287,19 @@ class ComparisonAlertHistoryRouteTest {
                 val firstLeg = rule.onNode(desc and hasContentDescription("왼쪽 업비트 ${1390 + index}")).fetchSemanticsNode()
                 val lastLeg = rule.onNode(desc and hasContentDescription(if (signed) "오른쪽 국민 1500.00" else "오른쪽 빗썸 1500")).fetchSemanticsNode()
                 assertTrue(firstLeg.positionOnScreen.x < lastLeg.positionOnScreen.x)
+                // Each leg wears its own source's logo on its own side (UI polish ①: logos swapped between the legs fail). The
+                // leg reads as one description, so its 26dp glyph is found by place — first in the left leg, last in the right —
+                // and its centre is compared with the centre of each logo the rows could carry.
+                for ((label, code, left) in listOf(Triple("왼쪽 업비트 ${1390 + index}", "upbit", true),
+                    Triple(if (signed) "오른쪽 국민 1500.00" else "오른쪽 빗썸 1500", if (signed) "kb" else "bithumb", false))) {
+                    val image = rule.onNode(desc and hasContentDescription(label)).captureToImage()
+                    val half = with(rule.density) { 13.dp.toPx() }
+                    val side = with(rule.density) { (26.dp * SourceLogoPixels.CENTRE).toPx() }
+                    val ranked = SourceLogoPixels.ranked(SourceLogoPixels.regionMean(image, if (left) half else image.width - half,
+                        image.height / 2f, side), legLogos)
+                    android.util.Log.i("HA02", "$kind $index $code ${SourceLogoPixels.report(ranked)}")
+                    assertTrue("$label 로고 ${SourceLogoPixels.report(ranked)}", SourceLogoPixels.shows(code, ranked))
+                }
                 val date = rule.onNode(desc and hasText("07-02"), true).fetchSemanticsNode()
                 val time = rule.onNode(desc and hasText("00:01"), true).fetchSemanticsNode()
                 assertTrue(date.positionOnScreen.y < time.positionOnScreen.y)
@@ -325,7 +346,9 @@ class ComparisonAlertHistoryRouteTest {
         for (tab in listOf(FreeTab.USD, FreeTab.TETHER)) {
             select(tab)
             val counts = siblings()
-            val editor = rule.onAllNodesWithText("조정").onFirst().fetchSemanticsNode()
+            // The rate-row edit button of this tab's own list, by its tag: the label alone (an icon now, U5) could pick another node.
+            val list = if (tab == FreeTab.TETHER) RateRowList.TETHER_EXCHANGES else RateRowList.FX_BANKS
+            val editor = node(PremiumTopicTags.customize(list)).fetchSemanticsNode()
             val targets = listOf(editor, node(PremiumTopicTags.FULLSCREEN).fetchSemanticsNode(),
                 node(PremiumTopicTags.SETTINGS).fetchSemanticsNode())
             var scrim = 0

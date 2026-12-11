@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "ea45900fcd139f83dc714bf90e4e7639caee105377ccbcb9538cd7b47770a8b9"
+    const val APPROVED_SHA256 = "ef4cf05bd9b9bfae07a84f88b5cc455f21fa9f8a4cda0a642b6b0af96506ce8e"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,36 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-22 predecessors at [S1022_PARENT] (main after the PR #9 merge), comment-free text with no KRX reference:
+     * - 1282d736… data/free/FreeSnapshotScheduler.kt (its last link), no KRX references.
+     * - c24c3ca3… domain/model/Exchange.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - 84b0c31b… ui/alert/BankAlertEditor.kt (its last link), no KRX references.
+     * - b48e4832… ui/alert/BankAlertEditorFields.kt (its last link), no KRX references.
+     * - debcd3d6… ui/alert/ComparisonAlertEditorSheet.kt (its last link), no KRX references.
+     * - e62bffea… ui/alert/ComparisonAlertHistorySheet.kt (its last link), no KRX references.
+     * - b56f116b… ui/alert/ComparisonAlertSection.kt (its last link), no KRX references.
+     * - bbfecea4… ui/alert/SourceAlertDraftRules.kt (its last link), no KRX references.
+     * - 6d89e5a1… ui/alert/SourceAlertEditor.kt (its last link), no KRX references.
+     * - 4ef62dc3… ui/alert/SourceAlertEditorSheet.kt (its last link), no KRX references.
+     * - a930e7b0… ui/alert/SourceAlertSection.kt (its last link), no KRX references.
+     * - 40bd6d14… ui/alert/SourceHistorySheet.kt (its last link), no KRX references.
+     * - 05000f97… ui/free/FreeNewsTab.kt (its last link), no KRX references.
+     * - 50837949… ui/free/FreeSnapshotRoute.kt (its last link), no KRX references.
+     * - 56897ea9… ui/free/FreeSnapshotScreen.kt (its last link), no KRX references.
+     * - 39c5d0fc… ui/free/FreeSnapshotUiState.kt (its last link), KRX only in comments.
+     * - 7464569f… ui/free/FreeSnapshotViewModel.kt (its last link), no KRX references.
+     * - 819580ef… ui/free/FreeSourceAlertPreviewSheet.kt (its last link), no KRX references.
+     * - 5c23277a… ui/premium/PremiumTopicConsumer.kt (its last link), no KRX references.
+     * - 68680ded… ui/premium/PremiumTopicPresenter.kt (its last link), no KRX references.
+     * - 64c42457… ui/premium/PremiumTopicUiState.kt (its last link), no KRX references.
+     * - 5b40e609… ui/premium/view/PremiumTopicRoute.kt (its last link), no KRX references.
+     * - 1007c309… ui/premium/view/PremiumTopicScreen.kt (its last link), no KRX references.
+     * - 1462b6f4… ui/premium/view/PremiumTopicTags.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - ab04aaf9… ui/rates/view/RateBarRow.kt (its last link), no KRX references.
+     * - 64a3bd03… ui/rates/view/RateRowCustomizeSheet.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - ff594943… ui/screen/NewsDetailOverlay.kt (its last link), no KRX references.
+     * - d5db7129… ui/screen/NewsTabContent.kt (its last link), no KRX references.
+     * - 6bd706bf… ui/viewmodel/NewsViewModel.kt (the S64b product base; this unit is its first change), no KRX references.
      * S10-20 predecessors at [S1020_PARENT] (main after the PR #7 merge), with no KRX reference anywhere, comments included:
      * - 41e8a6c6… ui/rates/view/RateBarRow.kt (the S64b product base; this unit is its first change), no KRX references.
      * - e0ef94fb… ui/subscription/PaywallScreen.kt (S10-6's change), no KRX references.
@@ -169,6 +199,35 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "1282d73651c58e8397f60bf0d80aa9cb01f49ac3ad39c7a4509f6a6a4f94ad73", // S10-22: FreeSnapshotScheduler.kt
+        "c24c3ca38173e8fb39aeb7740206ca5b7e680bdcd3e942ba5a3b0dfaed3b724a", // S10-22: Exchange.kt
+        "84b0c31bdbb3103457329a437b13d36d892dbcc60224bc0fd7d2b532e97b83c3", // S10-22: BankAlertEditor.kt
+        "b48e48328c69942c070060a4d8a9d883111c34fa52af0c3ac156909908c1d3f9", // S10-22: BankAlertEditorFields.kt
+        "debcd3d6010c015af92f007dc47806f16d602f979e7509c95455164a603faca2", // S10-22: ComparisonAlertEditorSheet.kt
+        "e62bffeafe43d58898109c0fbcbf47e618da83d3518e629ee59be863add1b9b9", // S10-22: ComparisonAlertHistorySheet.kt
+        "b56f116bc5f9577531ad33fde3ea913854e681af221000e793eebe77bf0e3323", // S10-22: ComparisonAlertSection.kt
+        "bbfecea42956210adbc86827707fabcd6bd6db4330cc81efb506cf3d6bf0062f", // S10-22: SourceAlertDraftRules.kt
+        "6d89e5a1be45da7921210cd2da1ea668a18d0dab881db9fea9ae719168e95dae", // S10-22: SourceAlertEditor.kt
+        "4ef62dc34bd50148a89e35f49b6812b6dcc04dc8b0db0653c5ad5e86e603afbe", // S10-22: SourceAlertEditorSheet.kt
+        "a930e7b0a178886735669e7694fb6f4d0638aab52cf6b2b2f499296c5680a518", // S10-22: SourceAlertSection.kt
+        "40bd6d148a5f1c62a67abea6253b6e77bf94d02f5fef84a7f2d4f9390756f281", // S10-22: SourceHistorySheet.kt
+        "05000f9728a59db2cbe2f3d8e1e7fe10c710ec158e76b3fc9096445ba2c0bff3", // S10-22: FreeNewsTab.kt
+        "50837949e8310efa8103b7ae085d5b233eba50b696a1521eb8c3b68dcae0fb8c", // S10-22: FreeSnapshotRoute.kt
+        "56897ea9ee73cd8b0f024c4dc84de65f891253601151a54b3d5532592e011540", // S10-22: FreeSnapshotScreen.kt
+        "39c5d0fc3262cfeef349ca857c46ab5ac931cff3505ce56cb4763fa447d92543", // S10-22: FreeSnapshotUiState.kt
+        "7464569f35eb2f4b7d1066651e8224084fae1711fe3f22a89edd82901b3ddc88", // S10-22: FreeSnapshotViewModel.kt
+        "819580efbd4e220730cd988cc8c7031e3a2815b58f1eee25bdbc632072950420", // S10-22: FreeSourceAlertPreviewSheet.kt
+        "5c23277a9c093ecfb5edfe7ee7964e7d7a460ba7c4e5af2f76150fe515f3a9fa", // S10-22: PremiumTopicConsumer.kt
+        "68680ded6837eaf057573f4ac8ec4c1795eeeba2ad55bfca549ebbb0dd3e1781", // S10-22: PremiumTopicPresenter.kt
+        "64c424571a3669e6c8a5e7c9a6241831c04cbedc17b947cce9cb9fb18b66d44e", // S10-22: PremiumTopicUiState.kt
+        "5b40e6094ce9f7f2980cefd11eee9f544380fb0fa3db3fc38d0d7be69437a7d0", // S10-22: PremiumTopicRoute.kt
+        "1007c309541f92a1ca978044d096dae0b3dced2187a264414fac559b4bde1e12", // S10-22: PremiumTopicScreen.kt
+        "1462b6f4c313c1f5c82c6ed742ca34d88ea168df2697a83d45419358c3f918aa", // S10-22: PremiumTopicTags.kt
+        "ab04aaf9a2f2ba27fa5bffa9ed471c682b3243a1ceef0d2b6c1959d5bac69aa6", // S10-22: RateBarRow.kt
+        "64a3bd0365266a70e6b0b515c8adf814f1a8cc1ad80fac70bd79bc980b4bfd4e", // S10-22: RateRowCustomizeSheet.kt
+        "ff594943fadadae6239df47f6c108cf99c0bd31df1b6a83e715f26720d74aa68", // S10-22: NewsDetailOverlay.kt
+        "d5db71291df29385f4a87844ea36fa4ff1651a0b5c3f891a0fe2889c4228fb06", // S10-22: NewsTabContent.kt
+        "6bd706bfff9b47ff24ce7b75e5766fa44174fea6eec74e9e7b8ab4a76ac55018", // S10-22: NewsViewModel.kt
         "41e8a6c62fdc4094db70421aaffda18ff392c5dd12ce5f42833779b78ac13973", // S10-20: RateBarRow.kt
         "e0ef94fb2496652b49a0dd533fdf8aa97f9b3520a87b2934b431677fef229591", // S10-20: PaywallScreen.kt
         "a1777c1ba25d6c0e48bbdfbfa2da58b3f543fa9081a720f233e0753745677b3b", // S10-16: FreeBankAlertPreviewSheet.kt
@@ -454,6 +513,11 @@ internal object PostS6ApprovedDelta {
     // other path changes and no path is added.
     internal const val S1021_PARENT = "996f091d22c8bc63bb3ff2ea49f3bf7eb660ba61"
     internal const val S1021_DECISION = "671592661fbce1ac82d7f5f8b616d819a9a4b4f527d2dd0fe5e7bc7eb1bf72f3"
+    // S10-22 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1022_s6_scope.r4.md). UI polish r1, units 1 and 2:
+    // 0 changes to forbidden S6 surfaces. Its 29 changes lie outside the forbidden scope and start from reviewed
+    // bytes whose comment-free text names no KRX; its 3 additions lie outside it and name no KRX outside comments.
+    internal const val S1022_PARENT = "06201a503658e4c0d4a0a9681e9ac5916b367613"
+    internal const val S1022_DECISION = "e9dc86d03f3bb04214085198a17433e84337748b83af0421ec278c7937255036"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

@@ -119,7 +119,7 @@ class S96PreviewQuotesTest {
         expect("지연 entry의 시세와 시각", expected, basis(state(first, second.first to second.second.copy(freshness = FreeSnapshotFreshness.DELAYED), period = other)))
         val empty = emptyMap<Pair<String,String>, Double>()
         val expired = state(first.first to first.second.copy(freshness = FreeSnapshotFreshness.UNAVAILABLE))
-        expect("premise: 만료 label", true, expired.asOfLabel != null)
+        expect("premise: 만료 시각", true, expired.expiredAsOf != null)
         expect("만료 시세와 시각", empty to null, basis(expired))
         for (s in listOf(state(), state(first, owner = "v"), live.forOwner("other"), state(first, tab = FreeTab.NEWS),
             state(entry(FreeRate.Flat("usd-krw", emptyList()))))) expect("중립 상태", empty to null, basis(s))

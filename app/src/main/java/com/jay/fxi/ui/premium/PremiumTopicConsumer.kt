@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
@@ -57,11 +58,15 @@ internal sealed class PremiumTopicScreenBanner(val text: String, val action: Str
     )
 }
 
-/** What the premium screen draws: the presenter's model, the final status line and its time text (KST HH:mm). */
+/**
+ * What the premium screen draws: the presenter's model, the final status line and its time text (KST HH:mm), and the table's own
+ * time line, `업데이트: HH:mm`, whenever a row is drawn.
+ */
 internal data class PremiumTopicScreenState(
     val ui: PremiumTopicUiState,
     val banner: PremiumTopicScreenBanner?,
-    val updatedText: String?
+    val updatedText: String?,
+    val tableTimeText: String? = null
 ) {
     companion object {
         val NONE = PremiumTopicScreenState(PremiumTopicUiState.NONE, null, null)
@@ -256,15 +261,16 @@ internal class PremiumTopicConsumer(
                     ui.selectedTab?.let { topicBanner(currentDisplay.topicState, it) }
                 else -> null
             }
-            val time = ui.lastUpdated?.toLocalDateTime(KST)?.let {
-                "${it.hour.toString().padStart(2, '0')}:${it.minute.toString().padStart(2, '0')}"
+            val clock = { at: Instant ->
+                at.toLocalDateTime(KST).let { "${it.hour.toString().padStart(2, '0')}:${it.minute.toString().padStart(2, '0')}" }
             }
+            val time = ui.lastUpdated?.let(clock)
             val updated = when (banner) {
                 PremiumTopicScreenBanner.Offline -> time?.let { "마지막 업데이트: $it" }
                 PremiumTopicScreenBanner.RefreshingCached -> time
                 else -> null
             }
-            PremiumTopicScreenState(ui, banner, updated)
+            PremiumTopicScreenState(ui, banner, updated, ui.tableUpdated?.let { "업데이트: ${clock(it)}" })
         }
         // Cancellation can occur during projection; serve NONE without publishing a late result or retaining a target.
         if (!scope.isActive) {

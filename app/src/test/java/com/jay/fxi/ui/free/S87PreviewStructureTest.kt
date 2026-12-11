@@ -138,6 +138,7 @@ class S87PreviewStructureTest {
                 "fun range(quote: Double?): ClosedFloatingPointRange<Double>? = SourceAlertDraftRules.range(quote)",
                 "fun formatThreshold(value: Double): String = SourceAlertDraftRules.formatThreshold(value)",
                 "private fun usableQuote(quote: Double?): Double? = SourceAlertDraftRules.usableQuote(quote)",
+                "fun normalize(text: String): Double? = SourceAlertDraftRules.normalize(text)",
                 "SourceAlertDraftRules.addRepeatDescription(null)",
                 "SourceAlertDraftRules.addRepeatDescription(interval)"
             )) if (editor.split(line).size != 2) v += "editor delegation '$line'"
@@ -168,7 +169,7 @@ class S87PreviewStructureTest {
             val uses = Regex("""(?<![\w.])openSourcePreview\b""").findAll(text).count()
             if (uses != 2 || squash(raw).split("onOpenSourcePreview = openSourcePreview,").size != 2) v += "host opener uses $uses"
             val tabs = funBody(text, "FreeSnapshotTabs")?.let { squash(text.substring(it)) }.orEmpty()
-            if ("FreeTab.NEWS -> FreeNewsTab(isVisible = pagerState.settledPage == page) else -> FreeSnapshotTabContent(" !in tabs ||
+            if ("FreeTab.NEWS -> FreeNewsTab(isVisible = pagerState.settledPage == page, bottomClearance = FREE_CTA_CLEARANCE) else -> FreeSnapshotTabContent(" !in tabs ||
                 "state = if (tab == selected) state else FreeSnapshotUiState(uid = state.uid), isSelectedPage = tab == selected," !in tabs) v += "page branch"
             val opener = "onOpenSourcePreview = { if (tab == selected) onOpenSourcePreview.open(tab, state.sourcePreviewQuotes, state.sourcePreviewAsOf) },"
             if (squash(raw).split(opener).size != 2) v += "pager opener"
@@ -176,10 +177,11 @@ class S87PreviewStructureTest {
             val screenBody = funBody(text, "FreeSnapshotScreen")?.let { squash(text.substring(it)) }.orEmpty()
             val pageBody = funBody(text, "FreeSnapshotTabContent")?.let { squash(text.substring(it)) }.orEmpty()
             val subscribe = Regex("""\bonSubscribe\b""")
-            if (subscribe.findAll(screenBody).count() != 8 || subscribe.findAll(tabs).count() != 2 ||
-                subscribe.findAll(pageBody).count() != 1 || "Button(onClick = onSubscribe," !in pageBody ||
+            // P-1: the page no longer carries a subscribe button; the one paywall entry on the pager is the floating bar.
+            if (subscribe.findAll(screenBody).count() != 8 || subscribe.findAll(tabs).count() != 1 ||
+                subscribe.findAll(pageBody).count() != 0 || "FreeSubscribeBar( trialDuration = trialDuration, onClick = onSubscribe," !in tabs ||
                 "FreeSourceAlertPreviewHost(" !in screenBody || opener !in tabs) v += "subscribe origin"
-            if (Regex("""\bonSubscribe\b""").findAll(text).count() != 14) v += "extra subscribe use"
+            if (Regex("""\bonSubscribe\b""").findAll(text).count() != 11) v += "extra subscribe use"
             if (Regex("""\.\s*open\s*\(""").findAll(text).count() != 3 ||
                 Regex("""\bonOpenComparisonPreview\s*\.\s*open\s*\(""").findAll(text).count() != 1) v += "open calls"
             val section = "FreeSourceAlertPreviewSection(expanded = sourcePreviewExpanded, onToggle = { sourcePreviewExpanded = !sourcePreviewExpanded }, onOpen = onOpenSourcePreview)"

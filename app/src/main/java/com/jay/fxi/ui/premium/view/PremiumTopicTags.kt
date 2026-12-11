@@ -25,4 +25,9 @@ internal object PremiumTopicTags {
     const val GRAPH_LAYER = "premium_graph_layer"
     const val FULLSCREEN_CLOSE = "premium_fullscreen_close"
     const val SETTINGS = "premium_settings"
+    /** U5: the table's own time beside the first list's title. */
+    const val TABLE_TIME = "premium_table_time"
+    /** P-69: the rates area with no list to draw, and its retry when the connection failed. */
+    const val RATES_EMPTY = "premium_rates_empty"
+    const val RATES_RETRY = "premium_rates_retry"
 }

@@ -37,7 +37,6 @@ import com.jay.fxi.domain.model.RateRowList
 import com.jay.fxi.domain.model.TopicDollarIndex
 import com.jay.fxi.domain.model.TopicQuote
 import com.jay.fxi.domain.model.TopicRates
-import com.jay.fxi.ui.free.heading
 import com.jay.fxi.ui.premium.PremiumTopicPresenter
 import com.jay.fxi.ui.premium.PremiumTopicScreenBanner
 import com.jay.fxi.ui.premium.PremiumTopicScreenState
@@ -46,6 +45,7 @@ import com.jay.fxi.ui.premium.TopicBannerReason
 import com.jay.fxi.ui.premium.view.PremiumTopicScreen
 import com.jay.fxi.ui.premium.view.PremiumTopicTags
 import com.jay.fxi.ui.rates.RateDisplay
+import com.jay.fxi.ui.rates.view.RATE_ROW_SHEET_TAG
 import kotlinx.datetime.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,6 +62,7 @@ import org.junit.Test
  */
 class PremiumTopicScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val narrow = NarrowRatesHeader(rule)
 
     private val t = Instant.parse("2026-10-01T01:00:00Z")
     private val a1 = AuthIdentityFence("A", 1L)
@@ -139,9 +140,9 @@ class PremiumTopicScreenTest {
         state = screen(FreeTab.EUR); rule.waitForIdle()
         state = screen(FreeTab.JPY); rule.waitForIdle()
         assertEquals("C3c2-01 accepted focus moves report nothing", listOf(o1 to FreeTab.EUR), selections)
-        assertEquals("C3c2-01 the page follows the accepted tab", FreeTab.JPY.heading,
-            rule.onNodeWithTag(PremiumTopicTags.HEADING, useUnmergedTree = true).fetchSemanticsNode()
-                .config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }?.joinToString("") { it.text })
+        // The heading is the first list's own title now (U5), the same on the three currency pages; the yen page is the one
+        // that names its unit under it.
+        rule.onNodeWithText("단위: 원 (100엔)", useUnmergedTree = true).assertExists()
     }
 
     @Test fun c3c2_01c_aQuickReverseClickIsReportedEvenBeforeFocusAnswered() {
@@ -164,7 +165,7 @@ class PremiumTopicScreenTest {
         assertEquals("C3c2-02 kb once, in the selected page", 1, rowsIn(PremiumTopicTags.RATES, "kb"))
         rule.onNodeWithTag(PremiumTopicTags.DXY, useUnmergedTree = true).assertExists()
         state = screen(FreeTab.JPY); rule.waitForIdle()
-        rule.onNode(hasTestTag(PremiumTopicTags.HEADING) and hasText("100엔당", substring = true), useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("단위: 원 (100엔)", useUnmergedTree = true).assertExists()
         rule.onNodeWithText(RateDisplay.format(950.12), useUnmergedTree = true).assertExists()
         rule.onNodeWithTag(PremiumTopicTags.DXY, useUnmergedTree = true).assertDoesNotExist()
         assertEquals("C3c2-02 no dollar row leaks into the yen page", 1, rowsIn(PremiumTopicTags.RATES, "kb"))
@@ -287,9 +288,13 @@ class PremiumTopicScreenTest {
         show(tall(FreeTab.USD))
         scrollDown()
         val position = scrollPosition()
-        rule.onNodeWithTag(PremiumTopicTags.FULLSCREEN).performClick(); rule.waitForIdle()
+        // From the scrolled position: the expand button sits on the first list's heading, scrolled away by now, so the table's own
+        // double tap opens it. The button itself is pressed in c3c2_06.
+        rule.onNodeWithTag(PremiumTopicTags.RATES).performTouchInput { doubleClick() }; rule.waitForIdle()
         rule.onNodeWithTag(PremiumTopicTags.FULLSCREEN_CLOSE).performClick(); rule.waitForIdle()
-        rule.onNode(hasTestTag(PremiumTopicTags.HEADING) and hasText(FreeTab.USD.heading), useUnmergedTree = true).assertExists()
+        // Back on the dollar page: the first list's title, and the dollar index only the dollar page among the currencies shows.
+        rule.onNode(hasTestTag(PremiumTopicTags.HEADING) and hasText("은행별 환율"), useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag(PremiumTopicTags.DXY, useUnmergedTree = true).assertExists()
         assertEquals("C3c2-06 same position", position, scrollPosition(), 0.5f)
         assertTrue("C3c2-06 no selection", selections.isEmpty())
     }
@@ -336,7 +341,7 @@ class PremiumTopicScreenTest {
         val position = scrollPosition()
         tester.emulateSavedInstanceStateRestore()
         rule.waitForIdle()
-        rule.onNode(hasTestTag(PremiumTopicTags.HEADING) and hasText("100엔당", substring = true), useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("단위: 원 (100엔)", useUnmergedTree = true).assertExists()
         assertEquals("C3c2-07 same position after restore", position, scrollPosition(), 0.5f)
         assertTrue("C3c2-07 restore reports nothing", selections.isEmpty())
     }
@@ -358,6 +363,34 @@ class PremiumTopicScreenTest {
         rule.onNodeWithTag(PremiumTopicTags.FULLSCREEN).performClick(); rule.waitForIdle()
         rule.onNodeWithTag(PremiumTopicTags.FULLSCREEN_CLOSE).assertIsDisplayed().performClick(); rule.waitForIdle()
         state = screen(FreeTab.JPY); rule.waitForIdle()
-        rule.onNode(hasTestTag(PremiumTopicTags.HEADING) and hasText("100엔당", substring = true), useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("단위: 원 (100엔)", useUnmergedTree = true).assertIsDisplayed()
     }
+
+    /**
+     * Plan r2 ②, as FreeRatesTableDeviceTest R03 on the free screen: the first list's header — 은행별 환율, its customize button,
+     * the table time 업데이트: HH:mm and the fullscreen button — in [NarrowRatesHeader]'s host, 320dp wide at the app's largest
+     * text, 1.1×, stays whole, and each button still does its job. c3c2_08 above asks only that the screen stay usable at 2×,
+     * past that cap.
+     */
+    @Test fun c3c2_08b_aNarrowScreenAtTheLargestTextKeepsTheWholeRatesHeader() {
+        state = screen(FreeTab.USD).copy(tableTimeText = "업데이트: 10:00")
+        rule.setContent { narrow.Host { content() } }
+        rule.waitForIdle()
+        val customizeTag = PremiumTopicTags.customize(RateRowList.FX_BANKS)
+        val title = narrow.onScreen(hasTestTag(PremiumTopicTags.HEADING) and hasText("은행별 환율"), "제목")
+        val customize = narrow.onScreen(hasTestTag(customizeTag), "조정 버튼")
+        val time = narrow.onScreen(hasTestTag(PremiumTopicTags.TABLE_TIME) and hasText("업데이트: 10:00"), "표 시각")
+        val expand = narrow.onScreen(hasTestTag(PremiumTopicTags.FULLSCREEN), "전체화면 버튼")
+        narrow.assertWhole(title, time, customize, expand)
+
+        narrow.click(hasTestTag(customizeTag), customize)
+        assertEquals("c3c2_08b the customize button opens the row sheet", 1, sheets())
+        Espresso.pressBack(); rule.waitForIdle()
+        assertEquals("c3c2_08b premise: Back closed the sheet", 0, sheets())
+        narrow.click(hasTestTag(PremiumTopicTags.FULLSCREEN), expand)
+        rule.onNodeWithTag(PremiumTopicTags.FULLSCREEN_LAYER).assertExists()
+        assertTrue("c3c2_08b no rows applied and no selection", applied.isEmpty() && selections.isEmpty())
+    }
+
+    private fun sheets() = rule.onAllNodesWithTag(RATE_ROW_SHEET_TAG, useUnmergedTree = true).fetchSemanticsNodes().size
 }

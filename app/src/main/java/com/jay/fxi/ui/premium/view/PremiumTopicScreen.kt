@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -27,7 +29,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import com.jay.fxi.data.remote.TopicDisplayOwner
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.RateRowList
+import com.jay.fxi.ui.free.JPY_UNIT_CAPTION
 import com.jay.fxi.ui.free.RateRowEditor
 import com.jay.fxi.ui.premium.PremiumTopicScreenBanner
 import com.jay.fxi.ui.premium.PremiumTopicScreenState
@@ -72,6 +78,7 @@ import com.jay.fxi.ui.premium.graph.GraphV2Section
 import com.jay.fxi.ui.rates.RateDisplay
 import com.jay.fxi.ui.rates.view.RateBarRow
 import com.jay.fxi.ui.rates.view.RateRowCustomizeSheet
+import com.jay.fxi.ui.rates.view.RateTableHeader
 import com.jay.fxi.ui.theme.Background
 import com.jay.fxi.ui.theme.LocalRateLayoutMetrics
 import com.jay.fxi.ui.theme.Primary
@@ -238,6 +245,7 @@ private fun PremiumTopicOwnedScreen(
     }
 
     val openEditor: (RateRowEditor) -> Unit = { editing = PremiumTopicEdit(owner, selectedTab, it) }
+    val ratesEmpty = state.banner.ratesEmpty(state.ui.tableQuotesArrived)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val metrics = RateLayoutMetrics.fromWindow(maxWidth, maxHeight)
         CompositionLocalProvider(LocalRateLayoutMetrics provides metrics) {
@@ -295,7 +303,8 @@ private fun PremiumTopicOwnedScreen(
                             // Keep each page's position even while it has no accepted rows to draw.
                             val scroll = rememberScrollState()
                             if (tab == selectedTab) {
-                                PremiumTopicRates(state.ui, scroll, fullscreen = false, onToggleFullscreen = {
+                                PremiumTopicRates(state.ui, state.tableTimeText, ratesEmpty, scroll, fullscreen = false,
+                                    onRetry = { onRetryConnection(owner) }, onToggleFullscreen = {
                                     if (!fullscreen && tab == FreeTab.TETHER) overlayEpoch++
                                     fullscreen = true
                                 },
@@ -316,8 +325,8 @@ private fun PremiumTopicOwnedScreen(
                 Surface(Modifier.fillMaxSize().testTag(PremiumTopicTags.FULLSCREEN_LAYER)
                     .pointerInput(Unit) { detectTapGestures(onDoubleTap = { fullscreen = false }) },
                     color = Background, contentColor = PrimaryText) {
-                    PremiumTopicRates(state.ui, rememberScrollState(), fullscreen = true,
-                        onToggleFullscreen = { fullscreen = false }, onOpenEditor = openEditor,
+                    PremiumTopicRates(state.ui, state.tableTimeText, ratesEmpty, rememberScrollState(), fullscreen = true,
+                        onRetry = { onRetryConnection(owner) }, onToggleFullscreen = { fullscreen = false }, onOpenEditor = openEditor,
                         modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars))
                 }
             }
@@ -342,8 +351,11 @@ private fun PremiumTopicOwnedScreen(
 @Composable
 private fun PremiumTopicRates(
     ui: PremiumTopicUiState,
+    timeText: String?,
+    empty: PremiumRatesEmpty,
     scroll: ScrollState,
     fullscreen: Boolean,
+    onRetry: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onOpenEditor: (RateRowEditor) -> Unit,
     modifier: Modifier = Modifier,
@@ -358,15 +370,6 @@ private fun PremiumTopicRates(
         .then(if (pageScrolls && !fullscreen) Modifier.testTag(PremiumTopicTags.PAGE_SCROLL) else Modifier)
         .then(if (pageScrolls) Modifier.verticalScroll(scroll) else Modifier)) {
         graphContent?.invoke()
-        Row(Modifier.fillMaxWidth().padding(horizontal = metrics.horizontalPadding), verticalAlignment = Alignment.CenterVertically) {
-            Text(ui.heading.orEmpty(), modifier = Modifier.weight(1f).then(
-                if (fullscreen) Modifier else Modifier.testTag(PremiumTopicTags.HEADING)),
-                style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = onToggleFullscreen, modifier = Modifier.testTag(
-                if (fullscreen) PremiumTopicTags.FULLSCREEN_CLOSE else PremiumTopicTags.FULLSCREEN)) {
-                Text(if (fullscreen) "닫기" else "전체화면")
-            }
-        }
         Column(
             Modifier.fillMaxWidth().then(if (!pageScrolls) Modifier.weight(1f) else Modifier)
                 .then(if (fullscreen) Modifier else Modifier.testTag(PremiumTopicTags.RATES)
@@ -378,17 +381,33 @@ private fun PremiumTopicRates(
                 .padding(horizontal = metrics.horizontalPadding, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(metrics.rowSpacing)
         ) {
-            if (ui.rateSections.isEmpty()) Text("표시할 환율 데이터가 없습니다.")
-            ui.rateSections.forEach { section ->
+            if (ui.rateSections.isEmpty()) {
+                // The fullscreen keeps its way out when there is nothing to draw.
+                if (fullscreen) RateTableHeader(title = "", timeText = null, expanded = true, onCustomize = null,
+                    onExpand = onToggleFullscreen, modifier = Modifier.fillMaxWidth(),
+                    expandModifier = Modifier.testTag(PremiumTopicTags.FULLSCREEN_CLOSE))
+                PremiumRatesEmptyState(empty, onRetry)
+            }
+            ui.rateSections.forEachIndexed { index, section ->
                 key(section.asset, section.list) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                        ui.rowEditors.firstOrNull { it.list == section.list }?.let { editor ->
-                            TextButton(onClick = { onOpenEditor(editor) }, modifier = Modifier.testTag(PremiumTopicTags.customize(editor.list))) {
-                                Text("조정")
-                            }
-                        }
-                    }
+                    // U5 (iOS `ratesSection` header): the title with its customize button, then — on the first list only — the
+                    // table's time and the fullscreen button.
+                    val editor = ui.rowEditors.firstOrNull { it.list == section.list }
+                    val first = index == 0 && !fullscreen
+                    RateTableHeader(
+                        title = section.title,
+                        timeText = timeText.takeIf { index == 0 },
+                        expanded = fullscreen,
+                        onCustomize = editor?.let { { onOpenEditor(it) } },
+                        onExpand = onToggleFullscreen.takeIf { index == 0 },
+                        modifier = Modifier.fillMaxWidth(),
+                        titleModifier = if (first) Modifier.testTag(PremiumTopicTags.HEADING) else Modifier,
+                        customizeModifier = editor?.let { Modifier.testTag(PremiumTopicTags.customize(it.list)) } ?: Modifier,
+                        timeModifier = if (first) Modifier.testTag(PremiumTopicTags.TABLE_TIME) else Modifier,
+                        expandModifier = Modifier.testTag(
+                            if (fullscreen) PremiumTopicTags.FULLSCREEN_CLOSE else PremiumTopicTags.FULLSCREEN)
+                    )
+                    if (index == 0 && ui.selectedTab == FreeTab.JPY) Text(JPY_UNIT_CAPTION, color = SecondaryText, fontSize = 11.sp)
                     if (section.rows.isEmpty()) Text("모두 숨겨져 있습니다. 조정에서 다시 켤 수 있습니다.")
                     section.rows.forEach { row ->
                         key(row.id) { RateBarRow(row, section.domain, Modifier.testTag(PremiumTopicTags.row(row.id))) }
@@ -402,6 +421,46 @@ private fun PremiumTopicRates(
         }
         belowRates?.let { content ->
             Box(Modifier.fillMaxWidth().testTag(PremiumTopicTags.BELOW_RATES).windowInsetsPadding(WindowInsets.navigationBars)) { content() }
+        }
+    }
+}
+
+/** P-69 (iOS `LoadingView`, `ErrorView`): what the rates area says while it has no list to draw. */
+internal enum class PremiumRatesEmpty { LOADING, FAILED, NO_DATA }
+
+/**
+ * A failed connection offers its retry; offline or topic trouble has nothing coming. With no banner, prices that arrived for the
+ * table yet drew no row mean there is nothing to show — iOS says 환율 데이터가 없습니다 for any empty table — and before any,
+ * the first answer is still on its way. A remaining banner is still arriving.
+ */
+internal fun PremiumTopicScreenBanner?.ratesEmpty(tableQuotesArrived: Boolean): PremiumRatesEmpty = when (this) {
+    PremiumTopicScreenBanner.Failed -> PremiumRatesEmpty.FAILED
+    PremiumTopicScreenBanner.Offline, is PremiumTopicScreenBanner.Topic -> PremiumRatesEmpty.NO_DATA
+    null -> if (tableQuotesArrived) PremiumRatesEmpty.NO_DATA else PremiumRatesEmpty.LOADING
+    else -> PremiumRatesEmpty.LOADING
+}
+
+@Composable
+private fun PremiumRatesEmptyState(empty: PremiumRatesEmpty, onRetry: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 40.dp).testTag(PremiumTopicTags.RATES_EMPTY),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        when (empty) {
+            PremiumRatesEmpty.LOADING -> {
+                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+                Text("환율 정보를 불러오는 중...", color = SecondaryText, style = MaterialTheme.typography.bodyMedium)
+            }
+            PremiumRatesEmpty.FAILED -> {
+                Text("연결할 수 없습니다", style = MaterialTheme.typography.titleSmall)
+                Button(onClick = onRetry, modifier = Modifier.testTag(PremiumTopicTags.RATES_RETRY)) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("다시 시도")
+                }
+            }
+            PremiumRatesEmpty.NO_DATA -> Text("표시할 환율 데이터가 없습니다.", color = SecondaryText)
         }
     }
 }

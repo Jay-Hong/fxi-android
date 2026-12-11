@@ -4,7 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthTokenProvider
+import com.jay.fxi.data.free.FreeSnapshotEntry
+import com.jay.fxi.data.free.FreeSnapshotKey
 import com.jay.fxi.data.free.FreeSnapshotReadState
+import com.jay.fxi.data.free.FreeSnapshotSchedulePolicy
 import com.jay.fxi.data.free.FreeSnapshotScheduler
 import com.jay.fxi.data.local.DirectPreferenceWriter
 import com.jay.fxi.data.local.FreeTabStore
@@ -24,11 +27,15 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Provider
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
 
 @HiltViewModel
 class FreeSnapshotViewModel internal constructor(
@@ -41,7 +48,9 @@ class FreeSnapshotViewModel internal constructor(
     private val seriesWriter: PreferenceWriter,
     private val rowWriter: PreferenceWriter,
     private val currentIdentity: (String) -> AuthIdentityFence? = { AuthIdentityFence(it, 0L) },
-    private val identityChanges: (() -> StateFlow<DeliveredFence?>)? = null
+    private val identityChanges: (() -> StateFlow<DeliveredFence?>)? = null,
+    /** Read only for a held answer's freshness: the scheduler's own clock is the same `Clock.System`. */
+    private val clock: () -> Instant = Clock.System::now
 ) : ViewModel() {
     @Inject internal constructor(
         scheduler: FreeSnapshotScheduler,
@@ -92,6 +101,19 @@ class FreeSnapshotViewModel internal constructor(
 
     /** Only lists chosen for, and each axis of those independently. Absent means the defaults. */
     private var storedRows: Map<RateRowList, RateRowPreference> = emptyMap()
+
+    /**
+     * The answer each tab's table was last shown from (P-68), for the owner in [identity] only, which a period that has not
+     * landed keeps on screen. Per tab and kept across tab switches, as iOS keeps a `lastLoaded` in each tab's view model.
+     * Kept with its slot ([FreeSnapshotEntry.slotId]) and only while that slot is: a cleared cache does not come back.
+     */
+    private val shownSnapshots = HashMap<FreeTab, FreeSnapshotEntry>()
+
+    /**
+     * Republishes when a held answer crosses a freshness mark, as iOS `rescheduleExpiry` wakes for its sticky load. The
+     * scheduler wakes for the answers it caches, and a held one may already have been replaced in its slot.
+     */
+    private var heldDeadline: Job? = null
     private val _uiState = MutableStateFlow(FreeSnapshotUiState())
     val uiState: StateFlow<FreeSnapshotUiState> = _uiState.asStateFlow()
 
@@ -128,6 +150,9 @@ class FreeSnapshotViewModel internal constructor(
         // for even one frame under someone else's identity.
         identity = null
         this.tab = null
+        shownSnapshots.clear()
+        heldDeadline?.cancel()
+        heldDeadline = null
         _uiState.value = FreeSnapshotUiState()
         if (owner == null) return
         val restored = try {
@@ -271,13 +296,40 @@ class FreeSnapshotViewModel internal constructor(
 
     /** Synchronous, so a previous UID or selection never survives until the next emission. */
     private fun publish() {
+        heldDeadline?.cancel()
+        heldDeadline = null
         val owner = uid ?: return
         val selected = tab ?: return
-        _uiState.value = FreeSnapshotUiState.from(
-            owner, selected, period, readState.value,
+        val read = readState.value
+        val now = clock()
+        // An answer is held only while the slot it came from is: once the cache is emptied it is gone, even if this reads
+        // nothing but the refill (a StateFlow may skip the empty cache), and its deadline goes with it.
+        shownSnapshots.values.removeAll { shown ->
+            read.uid != owner ||
+                read.entries[FreeSnapshotKey(shown.snapshot.tab, shown.snapshot.period)]?.slotId != shown.slotId
+        }
+        val held = shownSnapshots[selected]?.let { shown ->
+            shown.copy(freshness = FreeSnapshotSchedulePolicy.freshnessOf(shown.snapshot.asOf, now))
+        }
+        val state = FreeSnapshotUiState.from(
+            owner, selected, period, read,
             FreeSeriesVisibility.resolve(selected, storedSeries[selected]),
-            storedRows
+            storedRows, held
         )
+        val key = state.dataKey
+        // Only the selected period's own live answer builds a chart, so a chart is exactly "this period's table is shown".
+        if (state.graph != null && key != null) {
+            read.entries[key]?.let { shownSnapshots[selected] = it }
+        } else if (held != null && key != null && read.uid == owner && key !in read.entries) {
+            FreeSnapshotSchedulePolicy.nextFreshnessDeadline(held.snapshot.asOf, now)?.let { deadline ->
+                heldDeadline = viewModelScope.launch {
+                    delay(deadline - now)
+                    heldDeadline = null
+                    publish()
+                }
+            }
+        }
+        _uiState.value = state
     }
 
     override fun onCleared() {

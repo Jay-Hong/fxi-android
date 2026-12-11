@@ -27,6 +27,7 @@ import com.jay.fxi.ui.alert.AlertAddSheet
 import com.jay.fxi.ui.alert.AlertAddSheetTags
 import com.jay.fxi.ui.alert.BankAlertEditor
 import com.jay.fxi.ui.alert.BankAlertEditorMode
+import com.jay.fxi.ui.alert.ThresholdStepTags
 import com.jay.fxi.ui.components.SubscribeCTATags
 import kotlinx.datetime.Instant
 import org.junit.Assert.assertEquals
@@ -101,7 +102,7 @@ class S7E5DSheetContentDeviceTest {
     private val bankTags = BankAlertEditor.BANK_CHOICES.map { AlertAddSheetTags.bank(it.code) }
     private val allowedClickable = setOf(
         FreeAlertPreviewTags.CLOSE, SubscribeCTATags.BUTTON, AlertAddSheetTags.THRESHOLD, AlertAddSheetTags.CONDITION, AlertAddSheetTags.REPEAT
-    ) + bankTags
+    ) + bankTags + setOf(ThresholdStepTags.MINUS, ThresholdStepTags.PLUS)
     private val forbiddenWords = listOf("이미 존재", "더 추가", "기록", "히스토리", "예시", "켜집니다", "켜져요", "활성화", "KRX", "미국달러F")
 
     /** Every way the modal could offer or promise more than a preview. Empty means it does not. */

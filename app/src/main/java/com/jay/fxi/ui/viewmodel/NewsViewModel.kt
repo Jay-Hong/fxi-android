@@ -7,6 +7,8 @@ import com.jay.fxi.domain.model.NewsItem
 import com.jay.fxi.domain.repository.NewsRepository
 import com.jay.fxi.util.NewsConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,12 +41,25 @@ class NewsViewModel @Inject constructor(
     private val _refreshTrigger = MutableStateFlow(0)
     val refreshTrigger: StateFlow<Int> = _refreshTrigger.asStateFlow()
 
+    /** A pull-to-refresh fetch is in flight: what the pull indicator shows. */
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
     private var isNewsTabActive = false
     private var lastFetchAt: Long? = null
     private var lastNewestArticleDate: Instant? = null
     private var adaptiveIntervalMs: Long = NewsConfig.POLLING_INTERVAL_LONG_MS
 
     private var pollingJob: Job? = null
+    private var pullJob: Job? = null
+
+    /**
+     * The one request in flight, whoever asked for it. Entry, pull, retry, the foreground return and polling all wait on it
+     * rather than start their own: the cooldown only counts from a finished request, so without this a pull during the
+     * entry request sent a second one, and whichever answered last wrote the list and the disk cache, and set the polling
+     * interval from a second look at the same newest article.
+     */
+    private var fetchJob: Job? = null
     private var timeRefreshJob: Job? = null
 
     companion object {
@@ -87,7 +102,29 @@ class NewsViewModel @Inject constructor(
     fun retry(isPremium: Boolean) {
         val cooldown = if (isPremium) NewsConfig.SUBSCRIBER_COOLDOWN_MS else NewsConfig.NON_SUBSCRIBER_COOLDOWN_MS
         if (!hasCooldownPassed(cooldown)) return
-        viewModelScope.launch { fetchAndUpdate() }
+        viewModelScope.launch { fetchShared() }
+    }
+
+    /**
+     * 당겨서 새로고침 (P-14, iOS `pullToRefresh`). 무료·유료별 요청 간격이 지나지 않았으면 아무 요청도 하지 않고, 진행 중인
+     * 요청이 있으면(앞선 당김이든 진입·재시도·복귀·폴링이든) 그 요청을 기다린다 — 연달아 당겨도 요청은 하나다.
+     */
+    fun refresh(isPremium: Boolean) {
+        if (pullJob?.isActive == true) return
+        val cooldown = if (isPremium) NewsConfig.SUBSCRIBER_COOLDOWN_MS else NewsConfig.NON_SUBSCRIBER_COOLDOWN_MS
+        if (!hasCooldownPassed(cooldown)) return
+        // Lazy, so pullJob names this pull before its body can run: a request that answers without suspending ends it at once.
+        pullJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            _isRefreshing.value = true
+            try {
+                fetchShared()
+            } finally {
+                // Only the current pull ends the spinner. One that reset() cancelled resumes through the main queue, and a
+                // pull started on the main thread meanwhile runs at once, ahead of it.
+                if (pullJob === coroutineContext[Job]) _isRefreshing.value = false
+            }
+        }
+        pullJob?.start()
     }
 
     /**
@@ -107,6 +144,12 @@ class NewsViewModel @Inject constructor(
         _isLoading.value = false
         lastFetchAt = null
         lastNewestArticleDate = null
+        pullJob?.cancel()
+        pullJob = null
+        _isRefreshing.value = false
+        // reset() empties the list: the request in flight must not refill it, or the disk cache, when it answers.
+        fetchJob?.cancel()
+        fetchJob = null
         stopPolling()
         stopTimeRefreshTimer()
     }
@@ -119,7 +162,7 @@ class NewsViewModel @Inject constructor(
             while (isNewsTabActive) {
                 delay(adaptiveIntervalMs)
                 if (!isNewsTabActive) break
-                fetchAndUpdate()
+                fetchShared()
             }
         }
     }
@@ -155,7 +198,18 @@ class NewsViewModel @Inject constructor(
             _isLoading.value = false
             return
         }
-        fetchAndUpdate()
+        fetchShared()
+    }
+
+    /**
+     * Waits for the request in flight, starting one if there is none. A waiter that is cancelled leaves it running for the
+     * others: it is the view model's, not the waiter's. If the request itself is cancelled, so is the waiter: join()
+     * returns normally then, and the entry would go on to start polling after reset() stopped it.
+     */
+    private suspend fun fetchShared() {
+        val job = fetchJob?.takeIf { it.isActive } ?: viewModelScope.launch { fetchAndUpdate() }.also { fetchJob = it }
+        job.join()
+        if (job.isCancelled) throw CancellationException("Shared news request cancelled")
     }
 
     private suspend fun fetchAndUpdate() {
@@ -176,6 +230,9 @@ class NewsViewModel @Inject constructor(
             _newsItems.value = items
             _isLoading.value = false
             newsRepository.saveCache(items)
+        } catch (e: CancellationException) {
+            // A cancelled fetch (reset, or the view model going away) is not a failure: it must not leave an error behind.
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "News fetch failed", e)
             _isLoading.value = false

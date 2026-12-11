@@ -12,7 +12,6 @@ import com.jay.fxi.domain.model.RateRowPreference
 import com.jay.fxi.domain.model.RateRowRoster
 import com.jay.fxi.ui.free.RateRowEditEntry
 import com.jay.fxi.ui.free.RateRowEditor
-import com.jay.fxi.ui.free.heading
 import com.jay.fxi.ui.rates.RateQuote
 import com.jay.fxi.ui.rates.RateRowPresenter
 import com.jay.fxi.ui.rates.displayFor
@@ -68,21 +67,24 @@ internal object PremiumTopicPresenter {
             display.containsSeed && !display.cachedRefreshResolved -> PremiumTopicBanner.REFRESHING_CACHED
             else -> null
         }
-        val lastUpdated = if (banner == null) null else {
-            (sections.flatMap { section -> section.rows.map { it.observedAt } } +
-                listOfNotNull(dollarIndex?.at)).maxOrNull()
-        }
+        val drawnAt = sections.flatMap { section -> section.rows.map { it.observedAt } }
+        val latest = (drawnAt + listOfNotNull(dollarIndex?.at)).maxOrNull()
+        val lastUpdated = if (banner == null) null else latest
+        val tableUpdated = if (drawnAt.isEmpty()) null else latest
+        val tableAsset = tab.serverTab?.let { RateSourceSets.TAB_ASSETS[it] }
+        val tableQuotesArrived = tableAsset != null && display.rates.quotes.keys.any { it.asset == tableAsset }
         return PremiumTopicUiState(
             owner = owner,
             selectedTab = tab,
-            heading = tab.heading,
             rateSections = sections,
             rowEditors = rowEditors,
             dollarIndex = dollarIndex,
             statusBanner = banner,
             lastUpdated = lastUpdated,
+            tableUpdated = tableUpdated,
             alertQuotes = alertQuotes,
-            comparisonQuotes = comparisonQuotes
+            comparisonQuotes = comparisonQuotes,
+            tableQuotesArrived = tableQuotesArrived
         )
     }
 

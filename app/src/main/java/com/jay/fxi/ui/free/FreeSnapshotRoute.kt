@@ -24,6 +24,7 @@ import com.jay.fxi.data.auth.AuthFenceStream
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.domain.model.UserInfo
+import com.jay.fxi.subscription.SubscriptionManager
 import com.jay.fxi.ui.auth.AuthViewModel
 import com.jay.fxi.ui.settings.SettingsDeletion
 import com.jay.fxi.ui.settings.SettingsScreen
@@ -49,6 +50,13 @@ import kotlinx.coroutines.flow.asStateFlow
 internal interface FreeSettingsEntryPoint {
     fun authTokenProvider(): AuthTokenProvider
     fun fenceFeed(): FreeSettingsFenceFeed
+}
+
+/** P-1: the process's one subscription manager, for the floating subscribe bar's trial wording. */
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface FreeSubscribeEntryPoint {
+    fun subscriptionManager(): SubscriptionManager
 }
 
 /** S10-7: a fence the stream delivered; [FreeSettingsFenceFeed.fences] starts with none, which is not a sign-out. */
@@ -199,6 +207,14 @@ fun FreeSnapshotRoute(
         lazy { EntryPointAccessors.fromApplication(appContext, FreeSettingsEntryPoint::class.java) }
     }
     val gate = remember(uid) { FreeSettingsOwnerGate { entry.value.authTokenProvider().currentIdentityFence() } }
+    // P-1: the floating subscribe bar names the trial when Play offers one. The annual package's free phase is already filtered
+    // by this Play account's eligibility, so null — none offered, or the offerings not loaded yet — reads 프리미엄 구독하기.
+    // Loading is a no-op once offerings are held; a sign-out clears them, so it is keyed on the uid.
+    val subscriptions = remember(appContext) {
+        EntryPointAccessors.fromApplication(appContext, FreeSubscribeEntryPoint::class.java).subscriptionManager()
+    }
+    val trialDuration by subscriptions.trialDurationText.collectAsState()
+    LaunchedEffect(subscriptions, uid) { subscriptions.loadOfferings() }
     val activeNow by rememberUpdatedState(isActive)
     val userInfoNow by rememberUpdatedState(userInfo)
     val ownUserInfo = userInfo?.takeIf { it.uid == uid }
@@ -218,7 +234,8 @@ fun FreeSnapshotRoute(
             onApplyRowPreference = viewModel::applyRowPreference,
             onOpenSettings = { gate.open(activeNow, uid, userInfoNow) },
             // Settings are closed before any paywall is handed over.
-            onSubscribe = gate.closingBefore(onSubscribe)
+            onSubscribe = gate.closingBefore(onSubscribe),
+            trialDuration = trialDuration
         )
         val opened = gate.session
         if (opened != null && isActive && ownUserInfo != null) {

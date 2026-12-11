@@ -26,6 +26,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -168,11 +173,30 @@ class S7E5DScreenDeviceTest {
     /** Scrolled to, then — with the list and the candidates looked up again — the one on screen inside the settled list. */
     private fun tapInList(tag: String) {
         toInList(hasTestTag(tag))
+        clearOfSubscribe(hasTestTag(tag))
         val ids = placed(hasTestTag(tag)).map { it.id }
         assertEquals("premise: 목록 안 화면에 놓인 $tag 하나 $ids", 1, ids.size)
         val all = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true)
         all[all.fetchSemanticsNodes().indexOfFirst { it.id == ids.single() }].performClick()
         compose.waitForIdle()
+    }
+    /**
+     * P-1: the subscribe button floats over the pager's bottom, as iOS's does on purpose, so a node a scroll has brought into the
+     * list's viewport can still lie under it, where a touch reaches the button instead. Moves the settled list until the one node
+     * [matcher] picks on screen ends 8dp above the button; each page's end clearance (`FREE_CTA_CLEARANCE`) leaves room for it.
+     */
+    private fun clearOfSubscribe(matcher: SemanticsMatcher) {
+        val bar = compose.onNodeWithTag(FreeSnapshotTags.SUBSCRIBE, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun bottom(): Float = placed(matcher).let {
+            assertEquals("premise: 목록 안 화면에 놓인 하나 ${it.map { n -> n.boundsInRoot }}", 1, it.size)
+            it.single().box().bottom
+        }
+        val by = bottom() + with(compose.density) { 8.dp.toPx() } - bar.top
+        if (by > 0f) {
+            list().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+            compose.waitForIdle()
+        }
+        assertTrue("premise: 구독 버튼 위에 놓였다 bottom=${bottom()} bar=$bar", bottom() <= bar.top)
     }
     /** For the first run's record (X2): every candidate [matcher] picks, with what decides whether it counts. */
     private fun logCandidates(label: String, what: String, matcher: SemanticsMatcher) {
@@ -238,7 +262,8 @@ class S7E5DScreenDeviceTest {
     }
 
     /**
-     * The teaser comes after the last rate row (when there are rates) and before the premium button (X3). For each comparison the
+     * The teaser comes after the last rate row (when there are rates) and before the comparison preview (X3, where the premium
+     * button stood until P-1 floated it over the pager). For each comparison the
      * list is moved by the teaser's own box against the list's viewport, and both ends are looked up afresh, on screen.
      */
     private fun assertOrder(label: String, hasRates: Boolean) {
@@ -251,9 +276,11 @@ class S7E5DScreenDeviceTest {
             val rows = alignUntil(label, "마지막 시세 행 $lastRow", named) { teaser, view -> teaser.bottom - view.bottom }
             assertTrue("$label: 시세 → 미리보기", rows.maxOf { it.box().bottom } <= shownTeaser(label).box().top)
         }
-        // The teaser's top up to the list's top: the premium button right below it comes into view with it.
-        val premium = alignUntil(label, "프리미엄 구독", hasText("프리미엄 구독")) { teaser, view -> teaser.top - view.top }
-        assertTrue("$label: 미리보기 → 프리미엄 구독", shownTeaser(label).box().bottom <= premium.minOf { it.box().top })
+        // The teaser's top up to the list's top: the comparison preview right below it comes into view with it. (P-1: the
+        // subscribe button floats over the pager now, so the list's next fixed item after the teaser is the comparison preview.)
+        val comparison = hasTestTag(comparisonPreviewTag(COMPARISON_PREVIEW_ABSOLUTE, "section"))
+        val next = alignUntil(label, "비교 알림 미리보기", comparison) { teaser, view -> teaser.top - view.top }
+        assertTrue("$label: 미리보기 → 비교 알림 미리보기", shownTeaser(label).box().bottom <= next.minOf { it.box().top })
     }
 
     /**
@@ -287,9 +314,11 @@ class S7E5DScreenDeviceTest {
         state.value = stateFor(FreeTab.TETHER, null, FreeSnapshotFreshness.FRESH)
         compose.setContent(screen())
         compose.waitForIdle()
-        // Down to the last item: a teaser would sit right before it.
-        toInList(hasText("프리미엄 구독"))
-        assertTrue("premise: 목록 끝까지 왔다", compose.onAllNodes(hasText("프리미엄 구독"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        // Down to the last item — the comparison preview, now that the subscribe button floats over the pager (P-1): a teaser
+        // would sit above it.
+        val last = hasTestTag(comparisonPreviewTag(COMPARISON_PREVIEW_ABSOLUTE, "section"))
+        toInList(last)
+        assertTrue("premise: 목록 끝까지 왔다", compose.onAllNodes(last, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         assertEquals("테더 직접", 0, count(FreeAlertPreviewTags.SECTION))
         assertEquals("premise: 테더 page 그대로", FreeTab.TETHER, state.value.selectedTab)
     }
@@ -312,7 +341,11 @@ class S7E5DScreenDeviceTest {
      */
     @Test fun S7E5D_S07_scrollingItAwayAndBackKeepsItOpen() {
         state.value = stateFor(FreeTab.USD, snapshot(FreeTab.USD, FreeSnapshotUiState.DEFAULT_PERIOD, 1400.0, 1500.0, basis), FreeSnapshotFreshness.FRESH)
-        compose.setContent(screen())
+        // A short window, so that the teaser can leave the list at all. With the one-line header (U4) and table heading (U5)
+        // the full-height page no longer lost the opened teaser at its top: r2 entered the loop below, which scrolls toward
+        // the top and so can never move it.
+        val content = screen()
+        compose.setContent { Box(Modifier.fillMaxWidth().height(480.dp)) { content() } }
         compose.waitForIdle()
         toTeaser()
         tapInList(FreeAlertPreviewTags.SECTION_TOGGLE)
@@ -323,7 +356,10 @@ class S7E5DScreenDeviceTest {
         compose.waitForIdle()
         var tries = 0
         while ((placed(hasTestTag(FreeAlertPreviewTags.SECTION)).isNotEmpty() || count(FreeAlertPreviewTags.SECTION) > 0) && tries < 3) {
-            list().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -list().fetchSemanticsNode().boundsInRoot.height) }
+            // Read off the main thread: the action's block runs on it, where a lookup cannot wait for idle.
+            val activeList = list()
+            val height = activeList.fetchSemanticsNode().boundsInRoot.height
+            activeList.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -height) }
             compose.waitForIdle()
             tries++
         }
@@ -385,6 +421,8 @@ class S7E5DScreenDeviceTest {
         compose.setContent(screen())
         update { state.value = stateFor(FreeTab.USD, snapshot(FreeTab.USD, FreeSnapshotUiState.DEFAULT_PERIOD, 1400.0, 1500.0, basis), FreeSnapshotFreshness.FRESH) }
         toTeaser()
+        // Above the floating subscribe button (P-1): a drag that starts on the button moves no page.
+        clearOfSubscribe(hasTestTag(FreeAlertPreviewTags.SECTION))
         val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
         val teaser = compose.onNodeWithTag(FreeAlertPreviewTags.SECTION, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("premise: 활성 USD teaser 가 보인다 $teaser", teaser.width > 0f && teaser.height > 0f)

@@ -14,6 +14,7 @@ import com.jay.fxi.data.alerts.SourceAlertDraft
 import com.jay.fxi.data.alerts.SourceAlertEdit
 import com.jay.fxi.data.local.LastSelectedSourceMemory
 import com.jay.fxi.data.local.SourceSelectionSnapshot
+import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.theme.StatusError
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -71,6 +72,7 @@ import com.jay.fxi.data.repository.AlertRepositoryFailureKind
 import com.jay.fxi.domain.model.AlertCondition
 import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.domain.model.ExchangeRate
+import com.jay.fxi.domain.model.RepeatInterval
 import com.jay.fxi.domain.model.SourceAlertSetting
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.ui.theme.CardBackground
@@ -864,7 +866,10 @@ private fun SourceAlertRow(setting: SourceAlertSetting, onEdit: () -> Unit, onTo
                 .alpha(if (setting.isEnabled) 1f else 0.5f).padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.width(96.dp)) {
+            SourceIcon(setting.source, Exchange.fromCode(setting.source)?.displayName ?: setting.source,
+                Modifier.size(18.dp), decorative = true)
+            Spacer(Modifier.width(4.dp))
+            Column(Modifier.width(74.dp)) {
                 Text(
                     Exchange.fromCode(setting.source)?.displayName ?: setting.source,
                     color = PrimaryText,
@@ -875,6 +880,9 @@ private fun SourceAlertRow(setting: SourceAlertSetting, onEdit: () -> Unit, onTo
                 )
                 Text(if (setting.isEnabled) "켜짐" else "꺼짐", color = SecondaryText, fontSize = 11.sp)
                 if (setting.triggered) Text("알림 발송됨", color = StatusConnecting, fontSize = 11.sp)
+                // P-32: the actual interval, as the bank and comparison rows and iOS print it — "5분마다", not "반복".
+                else if (setting.repeatIntervalSec != null) Text(
+                    RepeatInterval.from(setting.repeatIntervalSec)?.everyLabel ?: "반복 알림", color = Primary, fontSize = 11.sp)
             }
             Text(
                 ExchangeRate.formatRate(setting.threshold, setting.asset).replace("원", ""),
@@ -887,10 +895,6 @@ private fun SourceAlertRow(setting: SourceAlertSetting, onEdit: () -> Unit, onTo
             Text(setting.condition.symbol, color = conditionColor, fontSize = 12.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.width(2.dp))
             Text(setting.condition.displayText, color = conditionColor, fontSize = 14.sp, maxLines = 1)
-            if (setting.repeatIntervalSec != null) {
-                Spacer(Modifier.width(8.dp))
-                Text("반복", color = SecondaryText, fontSize = 12.sp)
-            }
         }
         Switch(
             checked = setting.isEnabled,

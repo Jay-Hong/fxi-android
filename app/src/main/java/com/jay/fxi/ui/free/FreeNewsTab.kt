@@ -9,6 +9,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jay.fxi.ui.screen.NewsDetailOverlay
@@ -27,12 +31,13 @@ import com.jay.fxi.ui.viewmodel.NewsViewModel
  * deactivated for as long as this tab is the selection.
  */
 @Composable
-internal fun FreeNewsTab(isVisible: Boolean, modifier: Modifier = Modifier) {
+internal fun FreeNewsTab(isVisible: Boolean, modifier: Modifier = Modifier, bottomClearance: Dp = 0.dp) {
     val viewModel: NewsViewModel = hiltViewModel()
     val items by viewModel.newsItems.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val refreshTrigger by viewModel.refreshTrigger.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     var detailUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Paired appear/disappear. Leaving the tab is what stops the refresh, so it has to be reported
@@ -54,8 +59,21 @@ internal fun FreeNewsTab(isVisible: Boolean, modifier: Modifier = Modifier) {
             onRetry = { viewModel.retry(isPremium = false) },
             onDetailOpen = { detailUrl = it },
             // KB articles are subscriber-only and the free list hides them; one that slips through opens nothing.
-            admitKbArticle = { false }
+            admitKbArticle = { false },
+            isRefreshing = isRefreshing,
+            onRefresh = { viewModel.refresh(isPremium = false) },
+            bottomClearance = bottomClearance
         )
-        detailUrl?.let { url -> NewsDetailOverlay(url = url, onDismiss = { detailUrl = null }) }
+        // A window of its own, as iOS opens an article in a full-screen cover: drawn inside the page it sat under the floating
+        // subscribe button, which covered the article's foot and took its taps (Astra ② r1 Q8). Only on the visible page,
+        // so a page composed beside the selected one never raises an article over another tab.
+        if (isVisible) detailUrl?.let { url ->
+            Dialog(
+                onDismissRequest = { detailUrl = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+            ) {
+                NewsDetailOverlay(url = url, onDismiss = { detailUrl = null })
+            }
+        }
     }
 }

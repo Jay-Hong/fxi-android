@@ -188,6 +188,7 @@ internal fun PremiumTopicRoute(
                         val loading by newsViewModel.isLoading.collectAsState()
                         val error by newsViewModel.error.collectAsState()
                         val refresh by newsViewModel.refreshTrigger.collectAsState()
+                        val pulling by newsViewModel.isRefreshing.collectAsState()
                         val visibleNow by rememberUpdatedState(visible)
 
                         DisposableEffect(newsViewModel, visible) {
@@ -223,7 +224,9 @@ internal fun PremiumTopicRoute(
                                     detailUrl = url
                                 }
                             },
-                            admitKbArticle = { visibleNow && allowed() }
+                            admitKbArticle = { visibleNow && allowed() },
+                            isRefreshing = pulling,
+                            onRefresh = { if (visibleNow && allowed()) newsViewModel.refresh(isPremium = true) }
                         )
                     },
                     graphSlot = graphSlot,

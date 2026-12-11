@@ -128,7 +128,7 @@ class FreeSnapshotWiringContractTest {
         // 1. route -> Hilt VM -> scheduler
         val routeBytes = File(MAIN + "ui/free/FreeSnapshotRoute.kt").readBytes()
         assertEquals("the reviewed route collects uiState from the Hilt VM",
-            "50837949e8310efa8103b7ae085d5b233eba50b696a1521eb8c3b68dcae0fb8c",
+            "296eea13245bead6497602a3085282058776d8e86d0a4a028238ea6fd09903cf",
             PostS6ApprovedDelta.sha(routeBytes))
         val route = strip(routeBytes.toString(Charsets.UTF_8))
         assertTrue("the route reads the Hilt VM", "val viewModel: FreeSnapshotViewModel = hiltViewModel()" in route)
@@ -256,7 +256,7 @@ class FreeSnapshotWiringContractTest {
                 "com/jay/fxi/data/graph/ProcessGraphBuilder" in it && "com/jay/fxi/data/graph/GraphRuntimeAssembly" in it
             })
         assertEquals("the reviewed VM requests the unqualified scheduler in its injected constructor",
-            "7464569f35eb2f4b7d1066651e8224084fae1711fe3f22a89edd82901b3ddc88",
+            "5e6b8b519aa69a6633a44d3f8890d67fe9993732392975c59d697bb99256bce3",
             PostS6ApprovedDelta.sha(vmBytes))
     }
 

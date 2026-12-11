@@ -20,18 +20,25 @@ internal enum class PremiumTopicBanner(val text: String) {
 /**
  * What the premium topic screen draws for one owner and one accepted tab (R4-c C3b). Pure data: the presenter fills it, the
  * screen only lays it out. [lastUpdated] is the latest observed time among what is shown, and only when a banner is shown.
+ * [tableUpdated] is the table's own time (P-5, iOS `업데이트:` beside the rates' title): the same latest time, whenever a row is
+ * drawn. It lives with the rows, not with a banner, so the two come and go on their own.
  */
 internal data class PremiumTopicUiState(
     val owner: TopicDisplayOwner?,
     val selectedTab: FreeTab?,
-    val heading: String?,
     val rateSections: List<RateRowsView>,
     val rowEditors: List<RateRowEditor>,
     val dollarIndex: TopicDollarIndex?,
     val statusBanner: PremiumTopicBanner?,
     val lastUpdated: Instant?,
+    val tableUpdated: Instant? = null,
     val alertQuotes: Map<String, Double> = emptyMap(),
-    val comparisonQuotes: Map<TopicQuoteKey, Double> = emptyMap()
+    val comparisonQuotes: Map<TopicQuoteKey, Double> = emptyMap(),
+    /**
+     * P-69: a merged or restored price for this tab's table asset exists, even one the list does not draw (Citi on the FX tabs).
+     * An empty list with one is out of data, not still loading; the dollar index and KRX futures are other assets and do not count.
+     */
+    val tableQuotesArrived: Boolean = false
 ) {
     /** This model when it still belongs to the current owner, grant turn and tab; [NONE] otherwise. */
     fun forCurrent(display: TopicDisplayState, focus: OwnedTopicFocus?, liveIdentity: AuthIdentityFence?): PremiumTopicUiState {
@@ -45,6 +52,6 @@ internal data class PremiumTopicUiState(
     }
 
     companion object {
-        val NONE = PremiumTopicUiState(null, null, null, emptyList(), emptyList(), null, null, null)
+        val NONE = PremiumTopicUiState(null, null, emptyList(), emptyList(), null, null, null)
     }
 }

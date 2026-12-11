@@ -2,6 +2,8 @@ package com.jay.fxi.ui.free
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,20 +25,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.CompositionLocalProvider
 import com.jay.fxi.ui.rates.view.RateBarRow
 import com.jay.fxi.ui.rates.view.RateRowCustomizeSheet
+import com.jay.fxi.ui.rates.view.RateTableHeader
 import com.jay.fxi.ui.theme.LocalRateLayoutMetrics
 import com.jay.fxi.ui.theme.RateLayoutMetrics
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -48,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
@@ -57,9 +67,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +89,7 @@ import com.jay.fxi.ui.graph.GraphSeriesStyles
 import com.jay.fxi.ui.graph.GraphZoomState
 import com.jay.fxi.ui.graph.GraphZoomStateSaver
 import com.jay.fxi.ui.theme.Background
+import com.jay.fxi.ui.theme.CardBackground
 import com.jay.fxi.ui.theme.Primary
 import com.jay.fxi.ui.theme.PrimaryText
 import com.jay.fxi.ui.theme.SecondaryText
@@ -83,8 +99,12 @@ import kotlinx.coroutines.flow.drop
 /**
  * Renders sanitized hourly data only. No live tail, request status inference, or premium VM.
  *
- * S10-7: [onOpenSettings] is the header's settings button. Sign-out is reached through settings → profile, as on iOS; the
- * header has no sign-out of its own.
+ * S10-7: [onOpenSettings] is the settings button at the end of the tab row (P-75, iOS `LockedTabPicker`). Sign-out is reached
+ * through settings → profile, as on iOS. There is no account header: the first thing under the tabs is the tab's own basis
+ * time and what the free plan gives (U4).
+ *
+ * [trialDuration] is the store's free-trial length when the annual plan offers one to this account — the floating button
+ * then says so; null (none, or not known yet) says 프리미엄 구독하기 (P-1, iOS `primaryCTATitle`).
  */
 @Composable
 fun FreeSnapshotScreen(
@@ -95,8 +115,9 @@ fun FreeSnapshotScreen(
     onApplyRowPreference: (RateRowList, List<String>, List<String>, Set<String>) -> Unit,
     onOpenSettings: () -> Unit,
     onSubscribe: () -> Unit,
-    userInfo: UserInfo? = null,
-    modifier: Modifier = Modifier
+    @Suppress("UNUSED_PARAMETER") userInfo: UserInfo? = null,
+    modifier: Modifier = Modifier,
+    trialDuration: String? = null
 ) {
     // Edge-to-edge is on for the whole app, so a surface that insets nowhere is drawn under the
     // clock and under the navigation bar. The premium topic surface also pads the status bar;
@@ -115,12 +136,20 @@ fun FreeSnapshotScreen(
     // view model, so the period chosen inside it is still chosen when it closes. Saved, so a
     // rotation does not drop the user back out of it.
     var fullscreen by rememberSaveable { mutableStateOf(false) }
+    // The rates table's own fullscreen (U5, P-5): a separate flag, so the table's expand button can never open the chart.
+    // Keyed by the owner, so an account change closes it rather than handing the open table to someone else (Astra ② r1 Q8).
+    var ratesFullscreen by key(state.uid) { rememberSaveable { mutableStateOf(false) } }
 
     // The flag belongs to the tab it was opened from, and only a tab with a graph can open it. If a
     // restore ever lands on 뉴스 while it is set, drop it — otherwise the next data tab the user
     // opens would arrive already in fullscreen, which they never asked for.
     val selectedTab = state.selectedTab
-    LaunchedEffect(selectedTab) { if (selectedTab != null && !selectedTab.isData) fullscreen = false }
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != null && !selectedTab.isData) {
+            fullscreen = false
+            ratesFullscreen = false
+        }
+    }
 
     // iOS presents fullscreen *over* the free screen (`.fullScreenCover`), so the list underneath is
     // still there when it closes. Replacing the content instead keeps the pager and its chart from
@@ -133,7 +162,9 @@ fun FreeSnapshotScreen(
     // foundation 1.7.2, and its KDoc says so outright). Wrapping the pager would therefore restore
     // the page you left from and silently drop the other four — the news list you had scrolled
     // included. Providing per page puts that state in this holder instead, where nothing prunes it.
-    val pageState = rememberSaveableStateHolder()
+    // Per account, like the rates fullscreen flag above: an article left open (뉴스's `detailUrl`) or a scrolled list belongs
+    // to the account that left it, and the next account's first 뉴스 page is the list. A rotation keeps the same account.
+    val pageState = key(state.uid) { rememberSaveableStateHolder() }
 
     Surface(color = Background, contentColor = PrimaryText, modifier = modifier.fillMaxSize()) {
     if (fullscreen && selectedTab?.isData == true) {
@@ -146,21 +177,16 @@ fun FreeSnapshotScreen(
         )
         return@Surface
     }
+    if (ratesFullscreen && selectedTab?.isData == true) {
+        FreeRatesFullscreen(
+            tab = selectedTab,
+            state = state,
+            onApplyRowPreference = onApplyRowPreference,
+            onClose = { ratesFullscreen = false }
+        )
+        return@Surface
+    }
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("무료 · 시간별 스냅샷", style = MaterialTheme.typography.bodyMedium)
-                (userInfo?.displayName ?: userInfo?.email)?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            IconButton(onClick = onOpenSettings, modifier = Modifier.testTag(FreeSnapshotTags.SETTINGS)) {
-                Icon(Icons.Default.Settings, contentDescription = "설정")
-            }
-        }
         // The row and the pager come up with the restored selection, and not one frame before it.
         // `rememberPagerState` captures its initial page exactly once: built while the selection is
         // still unknown, it anchors on 달러 and then *reports that back* as its settled page —
@@ -183,7 +209,9 @@ fun FreeSnapshotScreen(
             FreeSourceAlertPreviewHost(uid = state.uid, activeTab = selected, onSubscribe = onSubscribe) { openSourcePreview ->
                 FreeComparisonAlertPreviewHost(uid = state.uid, activeTab = selected, onSubscribe = onSubscribe) { openComparisonPreview ->
                     FreeSnapshotTabs(selected, state, pageState, onSelectTab, onSelectPeriod, onToggleSeries,
-                        onApplyRowPreference, onExpand = { fullscreen = true }, onSubscribe = onSubscribe,
+                        onApplyRowPreference, onExpand = { fullscreen = true },
+                        onExpandRates = { ratesFullscreen = true }, onOpenSettings = onOpenSettings,
+                        onSubscribe = onSubscribe, trialDuration = trialDuration,
                         onOpenComparisonPreview = openComparisonPreview,
                         onOpenSourcePreview = openSourcePreview, onOpenPreview = openPreview,
                         onPage = hooks::onPage)
@@ -204,7 +232,10 @@ private fun ColumnScope.FreeSnapshotTabs(
     onToggleSeries: (String) -> Unit,
     onApplyRowPreference: (RateRowList, List<String>, List<String>, Set<String>) -> Unit,
     onExpand: () -> Unit,
+    onExpandRates: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSubscribe: () -> Unit,
+    trialDuration: String?,
     onOpenComparisonPreview: FreeComparisonAlertPreviewOpener,
     onOpenSourcePreview: FreeSourceAlertPreviewOpener,
     onOpenPreview: FreeAlertPreviewOpener,
@@ -227,15 +258,22 @@ private fun ColumnScope.FreeSnapshotTabs(
             .drop(1)
             .collect { page -> tabs.getOrNull(page)?.let(onSelectTab) }
     }
+    // P-4: a tab two or more pages away is jumped to, not swept to — an animated sweep composes and settles on every page in
+    // between, and the free pages each read the selected tab's state. A neighbour still slides (iOS `LockedTabPicker`).
     LaunchedEffect(selected) {
-        if (pagerState.currentPage != selected.ordinal) pagerState.animateScrollToPage(selected.ordinal)
+        val distance = kotlin.math.abs(pagerState.currentPage - selected.ordinal)
+        when {
+            distance == 0 -> Unit
+            distance == 1 -> pagerState.animateScrollToPage(selected.ordinal)
+            else -> pagerState.scrollToPage(selected.ordinal)
+        }
     }
 
     // Equal widths, not a scrolling row. Five two-character labels fit any phone, and letting the
     // row scroll centred 달러 and pushed 뉴스 and 유로 half off their edges. Deliberately the same
     // idiom as the premium topic tab row so the two surfaces do not drift apart.
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp).padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { tab ->
@@ -257,15 +295,22 @@ private fun ColumnScope.FreeSnapshotTabs(
                 )
             }
         }
+        // P-75: settings at the end of the tab row, as iOS puts it, so no account header stands above the tab's content.
+        IconButton(onClick = onOpenSettings, modifier = Modifier.testTag(FreeSnapshotTags.SETTINGS)) {
+            Icon(Icons.Default.Settings, contentDescription = "설정")
+        }
     }
+    // P-1: the subscribe button floats over every page, 뉴스 included, as iOS floats it over its pager. Each page leaves
+    // [FREE_CTA_CLEARANCE] at its end so its last row can still be scrolled clear of the button.
+    Box(Modifier.fillMaxSize().weight(1f)) {
     HorizontalPager(
         state = pagerState,
-        modifier = Modifier.fillMaxSize().weight(1f),
+        modifier = Modifier.fillMaxSize(),
         key = { tabs[it].name }
     ) { page ->
         pageState.SaveableStateProvider(tabs[page].name) {
         when (val tab = tabs[page]) {
-            FreeTab.NEWS -> FreeNewsTab(isVisible = pagerState.settledPage == page)
+            FreeTab.NEWS -> FreeNewsTab(isVisible = pagerState.settledPage == page, bottomClearance = FREE_CTA_CLEARANCE)
             // Every data tab reads the state for the *selected* one. An off-screen page holds no
             // snapshot of its own, which is why only the settled page is ever the one shown.
             else -> FreeSnapshotTabContent(
@@ -276,7 +321,7 @@ private fun ColumnScope.FreeSnapshotTabs(
                 onToggleSeries = onToggleSeries,
                 onApplyRowPreference = onApplyRowPreference,
                 onExpand = onExpand,
-                onSubscribe = onSubscribe,
+                onExpandRates = onExpandRates,
                 onOpenComparisonPreview = { kind -> if (tab == selected) onOpenComparisonPreview.open(tab, kind, state.comparisonPreviewQuotes, state.comparisonPreviewAsOf) },
                 onOpenSourcePreview = { if (tab == selected) onOpenSourcePreview.open(tab, state.sourcePreviewQuotes, state.sourcePreviewAsOf) },
                 onOpenPreview = { onOpenPreview.open(tab, state.previewQuotes, state.previewAsOf) },
@@ -285,7 +330,59 @@ private fun ColumnScope.FreeSnapshotTabs(
         }
         }
     }
+    FreeSubscribeBar(
+        trialDuration = trialDuration,
+        onClick = onSubscribe,
+        modifier = Modifier.align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 24.dp, vertical = 12.dp)
+    )
+    }
 }
+
+/** What each free page leaves below its last row so the floating subscribe button never hides it (iOS 70pt). */
+internal val FREE_CTA_CLEARANCE = 76.dp
+
+/**
+ * P-1 (iOS `floatingCTAWithGlass`): one capsule over the free pager. A trial the store offers this account is named — gift,
+ * "{기간} 무료 체험 시작하기" — and otherwise the crown and 프리미엄 구독하기. Gold on a dark glass, an orange edge, a chevron.
+ */
+@Composable
+internal fun FreeSubscribeBar(trialDuration: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val gold = Brush.linearGradient(listOf(Color(0xFFFFD60A), Color(0xFFFF9F0A)))
+    val capsule = RoundedCornerShape(percent = 50)
+    Row(
+        modifier = modifier.fillMaxWidth()
+            .testTag(FreeSnapshotTags.SUBSCRIBE)
+            .clip(capsule)
+            .background(CardBackground.copy(alpha = 0.92f))
+            .border(1.dp, Color(0xFFFF9F0A).copy(alpha = 0.5f), capsule)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            if (trialDuration != null) Icons.Filled.CardGiftcard else Icons.Filled.WorkspacePremium,
+            contentDescription = null,
+            tint = Color(0xFFFFC20A),
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            freeSubscribeTitle(trialDuration),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium.merge(androidx.compose.ui.text.TextStyle(brush = gold)),
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color(0xFFFF9F0A).copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+    }
+}
+
+/** iOS `primaryCTATitle`. */
+internal fun freeSubscribeTitle(trialDuration: String?): String =
+    trialDuration?.let { "$it 무료 체험 시작하기" } ?: "프리미엄 구독하기"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -297,7 +394,7 @@ private fun FreeSnapshotTabContent(
     onToggleSeries: (String) -> Unit,
     onApplyRowPreference: (RateRowList, List<String>, List<String>, Set<String>) -> Unit,
     onExpand: () -> Unit,
-    onSubscribe: () -> Unit,
+    onExpandRates: () -> Unit,
     onOpenComparisonPreview: (String) -> Unit,
     onOpenSourcePreview: () -> Unit,
     onOpenPreview: () -> Unit,
@@ -305,6 +402,8 @@ private fun FreeSnapshotTabContent(
 ) {
     val visible = state.availability == FreeSnapshotAvailability.FRESH ||
         state.availability == FreeSnapshotAvailability.DELAYED
+    // P-68: a table can stand while the selected period is still on its way; the chart card then stays too, saying so.
+    val hasTable = state.tableAsOf != null
 
     // Held per page, inside the holder slice 5 put around each one: that makes the zoom this tab's
     // own, and carries it across the fullscreen trip that removes the pager. iOS gets the same two
@@ -358,31 +457,17 @@ private fun FreeSnapshotTabContent(
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val rateMetrics = RateLayoutMetrics.fromWindow(maxWidth, maxHeight)
     CompositionLocalProvider(LocalRateLayoutMetrics provides rateMetrics) {
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = navBottom + FREE_CTA_CLEARANCE),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tab.heading, style = MaterialTheme.typography.headlineSmall)
-                state.asOfLabel?.let { Text("기준시각 $it", style = MaterialTheme.typography.bodySmall) }
-                when (state.availability) {
-                    FreeSnapshotAvailability.FRESH -> FreshnessBadge("정상", delayed = false)
-                    FreeSnapshotAvailability.DELAYED -> {
-                        FreshnessBadge("지연", delayed = true)
-                        Text("업데이트가 지연되어 마지막 스냅샷을 표시합니다.")
-                    }
-                    FreeSnapshotAvailability.AWAITING_SNAPSHOT,
-                    FreeSnapshotAvailability.UNAVAILABLE ->
-                        state.availability.missingChartNotice?.let { Text(it) }
-                }
-            }
-        }
+        item { FreeSnapshotHeader(tab, state) }
         // Outside `visible`: the four periods stay reachable while the selected one is expired or
         // has not arrived. Hiding them would strand the user on the one period they cannot see.
         item { PeriodTabBar(state.period, onSelectPeriod) }
-        if (visible) {
+        if (visible || hasTable) {
             item { Text("환율 추이", style = MaterialTheme.typography.titleMedium) }
             if (state.seriesToggles.isNotEmpty()) {
                 item { SeriesToggles(state.seriesToggles, onToggleSeries) }
@@ -405,24 +490,28 @@ private fun FreeSnapshotTabContent(
                     }
                 }
             }
+        }
+        if (hasTable) {
             if (state.rateSections.isEmpty()) {
                 item { Text("표시할 환율 데이터가 없습니다.") }
             }
-            state.rateSections.forEach { section ->
+            state.rateSections.forEachIndexed { index, section ->
                 item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            section.title,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        // The way back. It sits on the heading rather than under the rows so that a
-                        // list with nothing left to draw still has it — that is the case where it
-                        // matters most.
-                        state.rowEditors.firstOrNull { it.list == section.list }?.let { editor ->
-                            TextButton(onClick = { editing = editor.list }) { Text("조정") }
-                        }
-                    }
+                    // U5: one line — the title with its customize button, then the table's own time and the expand
+                    // button, on the first list only. The customize button is the way back: it sits on the heading rather
+                    // than under the rows so that a list with nothing left to draw still has it.
+                    RateTableHeader(
+                        title = section.title,
+                        timeText = state.tableTimeLabel.takeIf { index == 0 },
+                        expanded = false,
+                        onCustomize = state.rowEditors.firstOrNull { it.list == section.list }?.let { editor -> { editing = editor.list } },
+                        onExpand = onExpandRates.takeIf { index == 0 },
+                        modifier = Modifier.fillMaxWidth(),
+                        expandModifier = Modifier.testTag(FreeSnapshotTags.RATES_EXPAND)
+                    )
+                }
+                if (index == 0 && tab == FreeTab.JPY) {
+                    item { Text(JPY_UNIT_CAPTION, color = SecondaryText, fontSize = 11.sp) }
                 }
                 if (section.rows.isEmpty()) {
                     item {
@@ -434,10 +523,15 @@ private fun FreeSnapshotTabContent(
                 }
                 section.rows.forEach { row ->
                     item(key = "${section.title}/${row.id}") {
-                        RateBarRow(row, section.domain, metrics = rateMetrics)
+                        // P-5: a double tap on the table opens the table's fullscreen, as iOS's `onTapGesture(count: 2)`.
+                        Box(Modifier.pointerInput(onExpandRates) { detectTapGestures(onDoubleTap = { onExpandRates() }) }) {
+                            RateBarRow(row, section.domain, metrics = rateMetrics)
+                        }
                     }
                 }
             }
+        } else if (state.availability == FreeSnapshotAvailability.UNAVAILABLE) {
+            item { FreeUnavailableCard(state) }
         }
         // S7 E5d (D26): outside `visible`, as on iOS — with no live snapshot the preview still opens, on empty quotes.
         if (tab in FREE_BANK_ALERT_PREVIEW_TABS) {
@@ -449,11 +543,6 @@ private fun FreeSnapshotTabContent(
             item { FreeSourceAlertPreviewSection(expanded = sourcePreviewExpanded, onToggle = { sourcePreviewExpanded = !sourcePreviewExpanded }, onOpen = onOpenSourcePreview) }
             item { FreeComparisonAlertPreviewSection(tab = tab, kind = COMPARISON_PREVIEW_SIGNED, expanded = kimchiExpanded, onToggle = { kimchiExpanded = !kimchiExpanded }, onOpen = onOpenComparisonPreview) }
             item { FreeComparisonAlertPreviewSection(tab = tab, kind = COMPARISON_PREVIEW_ABSOLUTE, expanded = comparisonExpanded, onToggle = { comparisonExpanded = !comparisonExpanded }, onOpen = onOpenComparisonPreview) }
-        }
-        item {
-            Button(onClick = onSubscribe, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                Text("프리미엄 구독")
-            }
         }
     }
     }
@@ -474,23 +563,91 @@ internal val FreeTab.heading: String
         "$title · ${it.displayName}$unit"
     } ?: title
 
+/** The yen table's unit. Its rows print a bare number, as iOS does, so the table says what the number buys. */
+internal const val JPY_UNIT_CAPTION = "단위: 원 (100엔)"
+
+private val Amber = Color(0xFFFF9F0A)
+
+/**
+ * U4 / P-6 / P-70 (iOS `FreeCurrencyTabView.header`, `FreeTetherTabView.header`): the first line of a free data tab.
+ *
+ * With a table, its time — "오후 3시 30분 기준", with 업데이트 지연 beside it once the answer is past the delay mark — on the
+ * left, and on the right how often it changes and what the subscription adds, worded for currencies or for tether. With the
+ * selected answer expired, only when it was last good: never its time as if it were current. Before anything has landed,
+ * the plain waiting line.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FreshnessBadge(label: String, delayed: Boolean) {
-    Surface(
-        color = if (delayed) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-        shape = MaterialTheme.shapes.small
+private fun FreeSnapshotHeader(tab: FreeTab, state: FreeSnapshotUiState) {
+    val time = state.headerTimeLabel
+    val expired = state.expiredLabel
+    when {
+        time != null -> Row(Modifier.fillMaxWidth().testTag(FreeSnapshotTags.HEADER), verticalAlignment = Alignment.Top) {
+            FlowRow(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(time, color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (state.tableDelayed) {
+                    Text(
+                        "업데이트 지연",
+                        modifier = Modifier.clip(RoundedCornerShape(percent = 50)).background(Amber.copy(alpha = 0.18f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        color = Amber,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("- 매시 30분 갱신", color = SecondaryText, fontSize = 12.sp)
+                Text(
+                    if (tab == FreeTab.TETHER) "- 실시간 시세와 알림은 구독 시 제공" else "- 실시간 환율과 알림은 구독 시 제공",
+                    color = SecondaryText,
+                    fontSize = 12.sp
+                )
+            }
+        }
+        expired != null -> Row(
+            Modifier.fillMaxWidth().testTag(FreeSnapshotTags.HEADER),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(Icons.Outlined.Schedule, contentDescription = null, tint = Amber, modifier = Modifier.size(16.dp))
+            Text(expired, color = SecondaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+        else -> state.availability.missingChartNotice?.let { Text(it, Modifier.testTag(FreeSnapshotTags.HEADER)) }
+    }
+}
+
+/** iOS `unavailableCard`: where the table was, the reason it is not there and when it was last good. */
+@Composable
+private fun FreeUnavailableCard(state: FreeSnapshotUiState) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBackground).padding(vertical = 16.dp, horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+        Icon(Icons.Outlined.Schedule, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(24.dp))
+        Text(
+            listOfNotNull("데이터를 일시적으로 불러올 수 없습니다", state.expiredLabel).joinToString("\n"),
+            color = SecondaryText,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium
+        )
     }
 }
 
 /**
  * What the screen says in place of a chart it cannot draw.
  *
- * Inline this only ever reaches the header, because the chart card is not built at all unless the
- * snapshot is FRESH or DELAYED. Fullscreen keeps its chrome across a period change, so it can be
- * holding the frame when the answer turns out to be missing or expired — and there the same
- * sentence goes where the chart was, from here, so the two cannot come to disagree.
+ * Inline it is the header's line before anything has landed, and the chart card's while a table held from another period
+ * stands below it (P-68). Fullscreen keeps its chrome across a period change, so it can be holding the frame when the
+ * answer turns out to be missing or expired — and there the same sentence goes where the chart was, from here, so the
+ * two cannot come to disagree.
  */
 private val FreeSnapshotAvailability.missingChartNotice: String?
     get() = when (this) {
@@ -679,6 +836,100 @@ internal class PreviewPageMount(val tab: FreeTab)
 
 /** S10-7: test tags of the free surface. */
 internal object FreeSnapshotTags {
-    /** The header's settings button, the free surface's only way to settings, profile and sign-out. */
+    /** The tab row's settings button, the free surface's only way to settings, profile and sign-out. */
     const val SETTINGS = "free-settings"
+
+    /** A data tab's first line: its basis time and the free plan's terms, the expired notice, or the waiting line. */
+    const val HEADER = "free-header"
+
+    /** The floating subscribe button over the pager. */
+    const val SUBSCRIBE = "free-subscribe"
+
+    /** The rates table's expand button on a data tab. */
+    const val RATES_EXPAND = "free-rates-expand"
+
+    /** The rates table's fullscreen. */
+    const val RATES_FULLSCREEN = "free-rates-fullscreen"
+
+    /** The close button of the rates table's fullscreen. */
+    const val RATES_CLOSE = "free-rates-close"
+}
+
+/**
+ * U5 / P-5 (iOS `fullscreenRatesView`): the table alone, its header in the expanded form — customize, the table's time, and
+ * a close button where the expand button was. Back, that button or a double tap on the table closes it. A branch of the
+ * surface like the chart's fullscreen: it reads the same state, so the customize sheet here edits the same lists, and a
+ * table with nothing to show still has its way out.
+ */
+@Composable
+private fun FreeRatesFullscreen(
+    tab: FreeTab,
+    state: FreeSnapshotUiState,
+    onApplyRowPreference: (RateRowList, List<String>, List<String>, Set<String>) -> Unit,
+    onClose: () -> Unit
+) {
+    BackHandler(onBack = onClose)
+    var editing by rememberSaveable { mutableStateOf<RateRowList?>(null) }
+    state.rowEditors.firstOrNull { it.list == editing }?.let { editor ->
+        RateRowCustomizeSheet(
+            editor = editor,
+            onDismiss = { editing = null },
+            onApply = { seeded, order, hidden ->
+                onApplyRowPreference(editor.list, seeded, order, hidden)
+                editing = null
+            }
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().testTag(FreeSnapshotTags.RATES_FULLSCREEN)) {
+        val metrics = RateLayoutMetrics.fromWindow(maxWidth, maxHeight)
+        CompositionLocalProvider(LocalRateLayoutMetrics provides metrics) {
+            Column(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp)
+                    .pointerInput(onClose) { detectTapGestures(onDoubleTap = { onClose() }) }
+            ) {
+                if (state.rateSections.isEmpty()) {
+                    RateTableHeader(
+                        title = "",
+                        timeText = state.tableTimeLabel,
+                        expanded = true,
+                        onCustomize = null,
+                        onExpand = onClose,
+                        modifier = Modifier.fillMaxWidth(),
+                        expandModifier = Modifier.testTag(FreeSnapshotTags.RATES_CLOSE)
+                    )
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        // Expiry while it is open is named as on the list, as iOS keeps its expired card under the cover.
+                        if (state.availability == FreeSnapshotAvailability.UNAVAILABLE) FreeUnavailableCard(state)
+                        else Text("표시할 환율 데이터가 없습니다.", color = SecondaryText)
+                    }
+                    return@Column
+                }
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.rateSections.forEachIndexed { index, section ->
+                        item {
+                            RateTableHeader(
+                                title = section.title,
+                                timeText = state.tableTimeLabel.takeIf { index == 0 },
+                                expanded = true,
+                                onCustomize = state.rowEditors.firstOrNull { it.list == section.list }
+                                    ?.let { editor -> { editing = editor.list } },
+                                onExpand = onClose.takeIf { index == 0 },
+                                modifier = Modifier.fillMaxWidth(),
+                                expandModifier = Modifier.testTag(FreeSnapshotTags.RATES_CLOSE)
+                            )
+                        }
+                        if (index == 0 && tab == FreeTab.JPY) {
+                            item { Text(JPY_UNIT_CAPTION, color = SecondaryText, fontSize = 11.sp) }
+                        }
+                        if (section.rows.isEmpty()) {
+                            item { Text("모두 숨겨져 있습니다. 조정에서 다시 켤 수 있습니다.", style = MaterialTheme.typography.bodySmall) }
+                        }
+                        section.rows.forEach { row ->
+                            item(key = "${section.title}/${row.id}") { RateBarRow(row, section.domain, metrics = metrics) }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

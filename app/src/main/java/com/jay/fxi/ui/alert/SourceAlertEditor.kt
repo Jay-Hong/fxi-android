@@ -10,7 +10,6 @@ import com.jay.fxi.domain.model.AlertCondition
 import com.jay.fxi.domain.model.RepeatInterval
 import com.jay.fxi.domain.model.SourceAlertSetting
 import java.math.BigDecimal
-import java.math.RoundingMode
 
 /**
  * S8-5b (`R4c/S8/s8_5b_contract.agreed.r1.md` §2): the tether alert editor's pure rules — seed, the one normalised price,
@@ -115,12 +114,10 @@ internal object SourceAlertEditor {
      * The decimal input as typed, rounded to the nearest won, half up, in exact decimal; null for an empty, malformed, negative,
      * zero or overflowing input, or one that rounds to zero.
      */
-    fun normalize(text: String): Double? {
-        if (text.isEmpty() || text.any { it !in '0'..'9' && it != '.' } || text.count { it == '.' } > 1) return null
-        val value = text.toBigDecimalOrNull() ?: return null
-        if (value.signum() <= 0) return null
-        return value.setScale(0, RoundingMode.HALF_UP).toDouble().takeIf { it.isFinite() && it > 0 }
-    }
+    fun normalize(text: String): Double? = SourceAlertDraftRules.normalize(text)
+
+    /** What the − / ＋ buttons step from: [normalize] with zero kept, or null to step from the quote. */
+    fun stepValue(text: String): Double? = SourceAlertDraftRules.normalize(text, allowZero = true)
 
     fun check(
         mode: SourceAlertEditorMode,

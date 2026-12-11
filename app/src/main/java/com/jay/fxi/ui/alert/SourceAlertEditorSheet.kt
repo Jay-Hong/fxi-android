@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -44,6 +45,7 @@ import com.jay.fxi.data.remote.dto.RepeatIntervalChange
 import com.jay.fxi.domain.model.AlertCondition
 import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.domain.model.SourceAlertSetting
+import com.jay.fxi.ui.components.SourceCardLabel
 import com.jay.fxi.ui.theme.Background
 import com.jay.fxi.ui.theme.CardBackground
 import com.jay.fxi.ui.theme.InputBackground
@@ -198,12 +200,11 @@ private fun SourceAlertEditorFields(
                                 .background(if (selected) Primary.copy(alpha = 0.15f) else InputBackground)
                                 .border(if (selected) 2.dp else 0.dp, if (selected) Primary else Color.Transparent, RoundedCornerShape(10.dp))
                                 .testTag(SourceAlertEditorSheetTags.source(code))
-                                .clickable(enabled = enabled) { onPick(code) }
+                                .selectable(selected = selected, enabled = enabled, onClick = { onPick(code) })
                                 .padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(Exchange.fromCode(code)?.displayName ?: code, color = PrimaryText, fontSize = 14.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                            SourceCardLabel(code, Exchange.fromCode(code)?.displayName ?: code, selected)
                         }
                     }
                     repeat(3 - line.size) { Box(Modifier.weight(1f)) }
@@ -233,9 +234,13 @@ private fun SourceAlertEditorFields(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(InputBackground).padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                ThresholdStepperBox(
+                    policy = ThresholdStepPolicy.INTEGER,
+                    range = check.range,
+                    enabled = enabled,
+                    current = { SourceAlertEditor.stepValue(input.thresholdText) ?: check.quote ?: 0.0 },
+                    onStep = { value -> if (enabled) onInput(input.copy(thresholdText = SourceAlertEditor.formatThreshold(value))) },
+                    modifier = Modifier.weight(1f)
                 ) {
                     BasicTextField(
                         value = input.thresholdText,
@@ -249,7 +254,7 @@ private fun SourceAlertEditorFields(
                             fontSize = 24.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace,
-                            textAlign = TextAlign.End
+                            textAlign = TextAlign.Center
                         ),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,

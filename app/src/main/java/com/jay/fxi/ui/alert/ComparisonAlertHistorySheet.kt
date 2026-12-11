@@ -21,8 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.jay.fxi.data.remote.dto.ComparisonAlertHistoryItem
 import com.jay.fxi.domain.model.Bank
 import com.jay.fxi.domain.model.Exchange
-import com.jay.fxi.ui.components.BankIcon
-import com.jay.fxi.ui.rates.view.RateRowGlyph
+import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.theme.*
 import java.math.BigDecimal
 import java.math.MathContext
@@ -152,11 +151,7 @@ private fun DeliveredRow(row: ComparisonHistoryRow) {
 @Composable
 private fun Leg(leg: ComparisonHistoryLeg, left: Boolean) {
     val side = if (left) "왼쪽" else "오른쪽"
-    val glyph: @Composable () -> Unit = {
-        val bank = Bank.fromCode(leg.code)
-        if (bank == null) RateRowGlyph(leg.code, leg.name, Modifier.size(26.dp))
-        else BankIcon(bank, useHighRes = true, modifier = Modifier.size(26.dp))
-    }
+    val glyph: @Composable () -> Unit = { SourceIcon(leg.code, leg.name, Modifier.size(26.dp), highRes = true) }
     Row(Modifier.clearAndSetSemantics { contentDescription = "$side ${leg.name} ${leg.rate}" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         if (left) glyph()

@@ -45,9 +45,25 @@ class S96PreviewStructureTest {
         expect("신규 직접 item 수",listOf(1,1,1),listOf(fxItems.count { it == "absolute" },tetherItems.count { it == "signed" },tetherItems.count { it == "absolute" }))
         expect("FX 진입점 순서",listOf("bank","absolute"),fxItems)
         expect("테더 진입점 순서",listOf("source","signed","absolute"),tetherItems)
-        val visible = screen.indexOf("if (visible) {")
-        val end = scan.balanced(scan.blankStrings(screen),screen.indexOf('{',visible),'{','}')!!.last
-        for (g in listOf(fx,tether)) expect("visible 밖, 구독 앞",true,screen.indexOf("if ($g) {") in end until screen.indexOf("Button(onClick = onSubscribe,"))
+        // P-1 moved the subscribe button off the page (the floating bar), so the guards now sit after every data-dependent
+        // block — the chart, the table and the expired card — and inside the page.
+        val blank = scan.blankStrings(screen)
+        val expired = screen.indexOf("} else if (state.availability == FreeSnapshotAvailability.UNAVAILABLE) {")
+        val end = scan.balanced(blank,screen.indexOf('{',expired + 1),'{','}')!!.last
+        val chart = screen.indexOf("if (visible || hasTable) {")
+        expect("premise: 차트·표·만료 블록 순서",true,chart in 0 until expired)
+        val page = scan.funBody(blank,"FreeSnapshotTabContent")!!
+        // Order alone would pass a new `if (hasTable) { … }` wrapped around both guards, which would drop the previews while
+        // waiting or expired (Astra ② r1 Q7): each guard must also be a direct child of the page's list.
+        val lazyColumn = blank.indexOf("LazyColumn(", page.first)
+        expect("premise: 페이지의 목록", true, lazyColumn in page)
+        val args = scan.balanced(blank, blank.indexOf('(', lazyColumn), '(', ')')!!
+        val itemsBody = scan.balanced(blank, blank.indexOf('{', args.last + 1), '{', '}')!!
+        for (g in listOf(fx,tether)) {
+            val at = blank.indexOf("if ($g) {", page.first)
+            expect("만료 안내 뒤의 가드", true, at in (end + 1) until itemsBody.last)
+            expect("목록의 직접 자식인 가드", itemsBody, scan.enclosing(blank, at))
+        }
     }
     private val openCall = "onOpenComparisonPreview = { kind -> if (tab == selected) onOpenComparisonPreview.open(tab, kind, state.comparisonPreviewQuotes, state.comparisonPreviewAsOf) },"
     private val host = "FreeComparisonAlertPreviewHost(uid = state.uid, activeTab = selected, onSubscribe = onSubscribe) { openComparisonPreview ->"
@@ -58,7 +74,7 @@ class S96PreviewStructureTest {
         if (Regex("""\bonOpenComparisonPreview\b""").findAll(text).count() != 8 ||
             Regex("""\bopenComparisonPreview\b""").findAll(text).count() != 2) add("escape")
         val page = scan.funBody(text,"FreeSnapshotTabs")?.let { scan.squash(text.substring(it)) }.orEmpty()
-        if ("FreeTab.NEWS -> FreeNewsTab(isVisible = pagerState.settledPage == page) else -> FreeSnapshotTabContent(" !in page ||
+        if ("FreeTab.NEWS -> FreeNewsTab(isVisible = pagerState.settledPage == page, bottomClearance = FREE_CTA_CLEARANCE) else -> FreeSnapshotTabContent(" !in page ||
             "state = if (tab == selected) state else FreeSnapshotUiState(uid = state.uid), isSelectedPage = tab == selected," !in page) add("page")
         for ((flag, count) in listOf("comparisonExpanded" to 7, "kimchiExpanded" to 4)) {
             val decl = "var $flag by remember { mutableStateOf(false) }"

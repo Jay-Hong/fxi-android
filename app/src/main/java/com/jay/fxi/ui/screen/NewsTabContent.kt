@@ -27,10 +27,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.domain.model.NewsContentType
@@ -107,10 +110,13 @@ internal fun openKbArticleInBrowser(context: Context, link: String) {
 /**
  * 뉴스 탭 콘텐츠
  *
- * - 수동 새로고침 없음 (polling/foreground refresh/초기 fetch로 자동 갱신)
+ * - 당겨서 새로고침 (P-14, iOS `.refreshable`): [onRefresh]가 있으면 목록을 당겨 갱신. 요청 간격·중복 방지는 VM 몫
+ * - 그 밖에는 polling/foreground refresh/초기 fetch로 자동 갱신
+ * - [bottomClearance]: 목록 끝 여백 (무료 화면의 떠 있는 구독 버튼에 마지막 기사가 가리지 않게)
  * - 새 뉴스 도착 시: 상단 근처면 자동 스크롤, 아니면 "새 뉴스" 배너 표시
  * - 첫 진입/상세 오버레이 열림/탭 비활성 시 자동 동작 보류
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewsTabContent(
     newsItems: List<NewsItem>,
@@ -123,7 +129,10 @@ fun NewsTabContent(
     onRetry: () -> Unit,
     onDetailOpen: (String) -> Unit,
     /** The caller's article admission, the same one its [onDetailOpen] applies; asked before a KB handoff. */
-    admitKbArticle: () -> Boolean
+    admitKbArticle: () -> Boolean,
+    isRefreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
+    bottomClearance: Dp = 0.dp
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -228,6 +237,7 @@ fun NewsTabContent(
                 }
             }
             is NewsListState.Content -> {
+                val list: @Composable () -> Unit = {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -265,6 +275,15 @@ fun NewsTabContent(
                             modifier = Modifier.padding(horizontal = 20.dp)
                         )
                     }
+                    if (bottomClearance > 0.dp) {
+                        item(key = "bottom_clearance") { Spacer(Modifier.height(bottomClearance)) }
+                    }
+                }
+                }
+                if (onRefresh != null) {
+                    PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) { list() }
+                } else {
+                    list()
                 }
 
                 // 새 뉴스 배너 (플로팅 칩)

@@ -7,6 +7,7 @@ import com.jay.fxi.data.free.FreeSnapshotEntry
 import com.jay.fxi.data.free.FreeSnapshotFreshness
 import com.jay.fxi.data.free.FreeSnapshotKey
 import com.jay.fxi.data.free.FreeSnapshotReadState
+import com.jay.fxi.data.free.FreeSnapshotSchedulePolicy
 import com.jay.fxi.data.free.FreeSnapshotScheduler
 import com.jay.fxi.data.local.FreeTabStore
 import com.jay.fxi.data.local.FreeVisibleSeriesStore
@@ -73,6 +74,15 @@ class FreeSnapshotViewModelTest {
                 FreeGraphPoint(basis, 1400.0, null, null)
             )
         )))
+    )
+
+    /** u1's cache as the scheduler would publish it now: each answer's freshness by the shared policy, all from [slot]. */
+    private fun TestScope.answers(vararg answers: FreeSnapshot, slot: Long = 1L) = FreeSnapshotReadState(
+        "u1", answers.associate { answer ->
+            val now = basis + testScheduler.currentTime.milliseconds
+            FreeSnapshotKey(answer.tab, answer.period) to
+                FreeSnapshotEntry(answer, FreeSnapshotSchedulePolicy.freshnessOf(answer.asOf, now), slot)
+        }
     )
 
     private fun readState(
@@ -144,7 +154,8 @@ class FreeSnapshotViewModelTest {
             reads, FreeSnapshotActivityCoordinator({ _, _ -> }, {}), tabStore, seriesStore, rowStore,
             com.jay.fxi.data.local.DirectPreferenceWriter,
             com.jay.fxi.data.local.DirectPreferenceWriter,
-            com.jay.fxi.data.local.DirectPreferenceWriter
+            com.jay.fxi.data.local.DirectPreferenceWriter,
+            clock = { basis + testScheduler.currentTime.milliseconds }
         )
         try {
             block(vm, reads)
@@ -177,7 +188,7 @@ class FreeSnapshotViewModelTest {
         vm.bind("u2")
         assertTrue(vm.uiState.value.rateSections.isEmpty())
         testScheduler.runCurrent()
-        assertNull(vm.uiState.value.asOfLabel)
+        assertNull(vm.uiState.value.tableAsOf)
         reads.value = readState(uid = "u2")
         testScheduler.runCurrent()
         assertFalse(vm.uiState.value.rateSections.isEmpty())
@@ -193,7 +204,9 @@ class FreeSnapshotViewModelTest {
         val other = key.copy(period = GraphPeriod.ONE_WEEK)
         vm.selectPeriod(other.period)
         assertNull("the previous period's graph was reused", vm.uiState.value.graph)
-        assertNull(vm.uiState.value.asOfLabel)
+        // P-68: the table stays, with the time it was really read at; only the chart belongs to the period.
+        assertEquals(basis, vm.uiState.value.tableAsOf)
+        assertFalse(vm.uiState.value.rateSections.isEmpty())
         reads.value = readState(snapshot = snapshot(other))
         testScheduler.runCurrent()
         assertEquals(other, vm.uiState.value.dataKey)
@@ -201,22 +214,149 @@ class FreeSnapshotViewModelTest {
     }
 
     @Test
+    fun heldTableIsTheLastShownPeriod_notANewerWarmUp_andIsForgottenWithTheOwner() = withViewModel { vm, reads ->
+        val week = key.copy(period = GraphPeriod.ONE_WEEK)
+        val weekEntry = FreeSnapshotEntry(snapshot(week), FreeSnapshotFreshness.FRESH)
+        val newerDay = snapshot().copy(
+            asOf = basis + 1.hours,
+            rate = FreeRate.Flat("usd-krw", listOf(ExchangeRate("usd-krw", "kb", 1420.0, basis)))
+        )
+        fun both(uid: String) =
+            FreeSnapshotReadState(uid, mapOf(week to weekEntry, key to FreeSnapshotEntry(newerDay, FreeSnapshotFreshness.FRESH)))
+        vm.bind("u1")
+        vm.selectPeriod(GraphPeriod.ONE_WEEK)
+        reads.value = FreeSnapshotReadState("u1", mapOf(week to weekEntry))
+        testScheduler.runCurrent()
+        val weekRows = vm.uiState.value.rateSections
+        reads.value = both("u1")   // a warm-up of 1일 lands behind it, with a newer basis
+        testScheduler.runCurrent()
+        vm.selectPeriod(GraphPeriod.ONE_YEAR)
+        assertEquals("the table on screen stays", basis, vm.uiState.value.tableAsOf)
+        assertEquals(weekRows, vm.uiState.value.rateSections)
+
+        // A new owner has shown nothing yet: u1's 1주 does not carry over, even though u2's read holds a 1주.
+        vm.bind("u2")
+        reads.value = FreeSnapshotReadState("u2", mapOf(week to weekEntry))
+        testScheduler.runCurrent()
+        assertEquals(GraphPeriod.ONE_DAY, vm.uiState.value.period)
+        assertNull("nothing shown for u2 yet", vm.uiState.value.tableAsOf)
+        assertTrue(vm.uiState.value.rateSections.isEmpty())
+    }
+
+    @Test
+    fun heldTableIsTheAnswerShown_notALaterOneOfItsPeriod_andAgesOnItsOwn() = withViewModel { vm, reads ->
+        // Astra r3 P1: 1주 A on screen, 1년 chosen, a newer 1주 B lands, and 1년 C only later.
+        val week = key.copy(period = GraphPeriod.ONE_WEEK)
+        val year = key.copy(period = GraphPeriod.ONE_YEAR)
+        val a = snapshot(week)
+        val b = a.copy(
+            asOf = basis + 1.hours,
+            rate = FreeRate.Flat("usd-krw", listOf(ExchangeRate("usd-krw", "kb", 1420.0, basis)))
+        )
+        vm.bind("u1")
+        vm.selectPeriod(GraphPeriod.ONE_WEEK)
+        reads.value = answers(a)
+        testScheduler.runCurrent()
+        val aRows = vm.uiState.value.rateSections
+        vm.selectPeriod(GraphPeriod.ONE_YEAR)
+        reads.value = answers(b)
+        testScheduler.runCurrent()
+        assertEquals("B does not move the table", basis, vm.uiState.value.tableAsOf)
+        assertEquals("오전 11시 30분 기준", vm.uiState.value.headerTimeLabel)
+        assertEquals(aRows, vm.uiState.value.rateSections)
+        assertTrue("premise: B's rows differ", aRows != FreeSnapshotUiState.from(
+            "u1", FreeTab.USD, GraphPeriod.ONE_WEEK, answers(b), emptySet()).rateSections)
+
+        testScheduler.advanceTimeBy(2.hours.inWholeMilliseconds)
+        testScheduler.runCurrent()
+        assertTrue("A is delayed on its own time, though nothing was read", vm.uiState.value.tableDelayed)
+        assertEquals(basis, vm.uiState.value.tableAsOf)
+        testScheduler.advanceTimeBy(22.hours.inWholeMilliseconds)
+        testScheduler.runCurrent()
+        assertEquals(FreeSnapshotAvailability.UNAVAILABLE, vm.uiState.value.availability)
+        assertTrue(vm.uiState.value.rateSections.isEmpty())
+        assertEquals("A expired: its own last time", basis, vm.uiState.value.expiredAsOf)
+        assertEquals("마지막 갱신 9월 6일 11:30", vm.uiState.value.expiredLabel)
+
+        // Astra r4 P1-2: C answers now, as the scheduler would publish it — not a day-old answer it would call unavailable.
+        val c = snapshot(year).copy(asOf = basis + 24.hours, generatedAt = basis + 24.hours + 1.minutes)
+        reads.value = answers(b, c)
+        testScheduler.runCurrent()
+        assertEquals(year, vm.uiState.value.dataKey)
+        assertEquals(FreeSnapshotAvailability.FRESH, vm.uiState.value.availability)
+        assertEquals("C, once it lands", c.asOf, vm.uiState.value.tableAsOf)
+        assertNull(vm.uiState.value.expiredAsOf)
+    }
+
+    /** Astra r4 P1-1: the cache is emptied (a deletion step for the same owner) while 1년 has not landed, then 1주 refills. */
+    @Test
+    fun aHeldTableEndsWithItsSlot_whenTheCacheIsEmptiedAndFilledAgain() = withViewModel { vm, reads ->
+        val week = key.copy(period = GraphPeriod.ONE_WEEK)
+        val a = snapshot(week)
+        val b = a.copy(asOf = basis + 1.hours)
+        vm.bind("u1")
+        vm.selectPeriod(GraphPeriod.ONE_WEEK)
+        reads.value = answers(a, slot = 1)
+        testScheduler.runCurrent()
+        vm.selectPeriod(GraphPeriod.ONE_YEAR)
+        reads.value = answers(b, slot = 1)
+        testScheduler.runCurrent()
+        assertEquals("premise: B in A's slot keeps A", basis, vm.uiState.value.tableAsOf)
+
+        reads.value = FreeSnapshotReadState()
+        testScheduler.runCurrent()
+        assertNull(vm.uiState.value.tableAsOf)
+        reads.value = answers(b, slot = 2)
+        testScheduler.runCurrent()
+        assertNull("A does not come back with the refill", vm.uiState.value.tableAsOf)
+        assertTrue(vm.uiState.value.rateSections.isEmpty())
+        testScheduler.advanceTimeBy(2.hours.inWholeMilliseconds)
+        testScheduler.runCurrent()
+        assertFalse("nor does its deadline", vm.uiState.value.tableDelayed)
+        assertNull(vm.uiState.value.tableAsOf)
+    }
+
+    /** The same, read without the empty cache between: a StateFlow hands its reader only the latest value. */
+    @Test
+    fun aHeldTableEndsWithItsSlot_evenWhenOnlyTheRefillIsRead() = withViewModel { vm, reads ->
+        val week = key.copy(period = GraphPeriod.ONE_WEEK)
+        val a = snapshot(week)
+        vm.bind("u1")
+        vm.selectPeriod(GraphPeriod.ONE_WEEK)
+        reads.value = answers(a, slot = 1)
+        testScheduler.runCurrent()
+        vm.selectPeriod(GraphPeriod.ONE_YEAR)
+        testScheduler.runCurrent()
+        assertEquals("premise: A is held", basis, vm.uiState.value.tableAsOf)
+        reads.value = answers(a.copy(asOf = basis + 1.hours), slot = 2)
+        testScheduler.runCurrent()
+        assertNull("a refilled slot is not the one A came from", vm.uiState.value.tableAsOf)
+        assertTrue(vm.uiState.value.rateSections.isEmpty())
+    }
+
+    @Test
     fun delayedRetainsSnapshot_expiredRemovesAllValues_butKeepsBasis() = withViewModel { vm, reads ->
         reads.value = readState()
         vm.bind("u1")
-        assertEquals("2026.09.06 11:30 KST", vm.uiState.value.asOfLabel)
+        assertEquals("오전 11시 30분 기준", vm.uiState.value.headerTimeLabel)
+        assertEquals("기준: 11:30", vm.uiState.value.tableTimeLabel)
+        assertFalse(vm.uiState.value.tableDelayed)
         val fresh = vm.uiState.value
         reads.value = readState(freshness = FreeSnapshotFreshness.DELAYED)
         testScheduler.runCurrent()
         assertEquals(FreeSnapshotAvailability.DELAYED, vm.uiState.value.availability)
         assertEquals(fresh.rateSections, vm.uiState.value.rateSections)
         assertEquals(fresh.graph, vm.uiState.value.graph)
+        assertEquals(fresh.tableAsOf, vm.uiState.value.tableAsOf)
+        assertTrue("past the delay mark", vm.uiState.value.tableDelayed)
         reads.value = readState(freshness = FreeSnapshotFreshness.UNAVAILABLE)
         testScheduler.runCurrent()
         assertEquals(FreeSnapshotAvailability.UNAVAILABLE, vm.uiState.value.availability)
         assertTrue(vm.uiState.value.rateSections.isEmpty())
         assertNull(vm.uiState.value.graph)
-        assertEquals(fresh.asOfLabel, vm.uiState.value.asOfLabel)
+        assertNull("an expired answer has no table time", vm.uiState.value.tableAsOf)
+        assertEquals(fresh.tableAsOf, vm.uiState.value.expiredAsOf)
+        assertEquals("마지막 갱신 9월 6일 11:30", vm.uiState.value.expiredLabel)
     }
 
     @Test
@@ -805,21 +945,15 @@ class FreeSnapshotViewModelTest {
         tetherPeriods.map { FreeSnapshotKey(spec.tab, it) to FreeSnapshotEntry(periodSnapshot(spec, it), FreeSnapshotFreshness.FRESH) }
     }.toMap())
 
-    /** The KST label the screen shows for [at] (the existing format, e.g. "2026.09.06 11:30 KST"). */
-    private fun label(at: Instant): String {
-        val local = at.plus(9.hours).toString()
-        return "${local.substring(0, 4)}.${local.substring(5, 7)}.${local.substring(8, 10)} ${local.substring(11, 16)} KST"
-    }
-
-    /** The selected tether period shows its own snapshot: its key, as_of label, last reading and nothing else. */
+    /** The selected tether period shows its own snapshot: its key, as_of, last reading and nothing else. */
     private fun assertShowsTetherSnapshot(label: String, state: FreeSnapshotUiState, period: GraphPeriod, foreign: Set<Double>) =
         assertShowsSnapshot(label, state, tetherTab, period, foreign)
 
-    /** The selected period of [spec]'s tab shows its own snapshot: its key, as_of label, last reading and nothing else. */
+    /** The selected period of [spec]'s tab shows its own snapshot: its key, as_of, last reading and nothing else. */
     private fun assertShowsSnapshot(label: String, state: FreeSnapshotUiState, spec: PeriodTab, period: GraphPeriod, foreign: Set<Double>) {
         val snapshot = periodSnapshot(spec, period)
         assertEquals("$label: the key", FreeSnapshotKey(spec.tab, period), state.dataKey)
-        assertEquals("$label: the as_of label", label(snapshot.asOf), state.asOfLabel)
+        assertEquals("$label: the table's as_of", snapshot.asOf, state.tableAsOf)
         val graph = checkNotNull(state.graph)
         assertEquals("$label: graph period", period, graph.period)
         assertEquals("$label: series order", spec.ids, graph.order)

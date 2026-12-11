@@ -30,7 +30,13 @@ data class FreeSnapshotKey(val tab: String, val period: GraphPeriod)
 /** One slot as the UI sees it. */
 data class FreeSnapshotEntry(
     val snapshot: FreeSnapshot,
-    val freshness: FreeSnapshotFreshness
+    val freshness: FreeSnapshotFreshness,
+    /**
+     * The request that first filled this slot since the cache was last emptied: kept by every later answer for the slot,
+     * new once a cleared cache is filled again. A reader holding an answer can tell its own slot from a refill by this, even
+     * if it never read the empty cache between them.
+     */
+    val slotId: Long = 0L
 )
 
 /** Owner and cache travel together so a new destination cannot read the previous user's cache. */
@@ -414,7 +420,8 @@ class FreeSnapshotScheduler(
             gate?.observe?.invoke("free-apply")
             slot.entry = FreeSnapshotEntry(
                 snapshot = snapshot,
-                freshness = FreeSnapshotSchedulePolicy.freshnessOf(snapshot.asOf, now)
+                freshness = FreeSnapshotSchedulePolicy.freshnessOf(snapshot.asOf, now),
+                slotId = slot.entry?.slotId ?: event.requestId
             )
         }
 

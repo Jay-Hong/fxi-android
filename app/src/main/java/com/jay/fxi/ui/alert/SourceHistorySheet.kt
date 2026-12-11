@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jay.fxi.data.remote.dto.SourceAlertHistoryItem
 import com.jay.fxi.domain.model.Exchange
+import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.theme.Background
 import com.jay.fxi.ui.theme.PrimaryText
 import com.jay.fxi.ui.theme.SecondaryText
@@ -35,6 +36,8 @@ import kotlinx.datetime.toLocalDateTime
 
 /** One delivered source alert as drawn: the condition's threshold and the rate that fired it are separate fields. */
 internal data class SourceHistoryRow(
+    /** The server's source code, which picks the logo; [exchangeName] is what is printed and read. */
+    val source: String,
     val exchangeName: String,
     val condition: String,
     val triggeredRate: String,
@@ -45,6 +48,7 @@ internal data class SourceHistoryRow(
 internal fun sourceHistoryRow(item: SourceAlertHistoryItem): SourceHistoryRow {
     val local = item.sentAt.toLocalDateTime(TimeZone.of("Asia/Seoul"))
     return SourceHistoryRow(
+        source = item.source,
         exchangeName = Exchange.fromCode(item.source)?.displayName ?: item.source,
         condition = "${formatSourceHistoryNumber(item.threshold)} ${item.condition.symbol} ${item.condition.displayText}",
         triggeredRate = formatSourceHistoryNumber(item.triggeredRate),
@@ -128,6 +132,7 @@ private fun SourceHistoryReadRow(row: SourceHistoryRow) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        SourceIcon(row.source, row.exchangeName, Modifier.size(32.dp), highRes = true, decorative = true)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(row.exchangeName, color = PrimaryText, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)

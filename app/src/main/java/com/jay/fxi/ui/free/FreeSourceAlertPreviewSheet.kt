@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -43,7 +44,10 @@ import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.domain.model.RepeatInterval
 import com.jay.fxi.ui.alert.SourceAlertDraftRules
 import com.jay.fxi.ui.alert.SourceAlertEditorInput
+import com.jay.fxi.ui.alert.ThresholdStepPolicy
+import com.jay.fxi.ui.alert.ThresholdStepperBox
 import com.jay.fxi.ui.alert.symbol
+import com.jay.fxi.ui.components.SourceCardLabel
 import com.jay.fxi.ui.components.SubscribeCTA
 import com.jay.fxi.ui.theme.Background
 import com.jay.fxi.ui.theme.InputBackground
@@ -126,12 +130,11 @@ internal fun FreeSourceAlertPreviewSheet(
                                         .background(if (selected) Primary.copy(alpha = 0.15f) else InputBackground)
                                         .border(if (selected) 2.dp else 0.dp, if (selected) Primary else Color.Transparent, RoundedCornerShape(10.dp))
                                         .testTag(FreeSourcePreviewTags.source(code))
-                                        .clickable(enabled = enabled) { onInput(SourceAlertDraftRules.pick(input, code, quotes)) }
+                                        .selectable(selected = selected, enabled = enabled, onClick = { onInput(SourceAlertDraftRules.pick(input, code, quotes)) })
                                         .padding(vertical = 12.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(Exchange.fromCode(code)?.displayName ?: code, color = PrimaryText, fontSize = 14.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                                    SourceCardLabel(code, Exchange.fromCode(code)?.displayName ?: code, selected)
                                 }
                             }
                             repeat(3 - line.size) { Box(Modifier.weight(1f)) }
@@ -161,9 +164,13 @@ internal fun FreeSourceAlertPreviewSheet(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(InputBackground).padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        ThresholdStepperBox(
+                            policy = ThresholdStepPolicy.INTEGER,
+                            range = range,
+                            enabled = enabled,
+                            current = { SourceAlertDraftRules.normalize(input.thresholdText, allowZero = true) ?: quote ?: 0.0 },
+                            onStep = { value -> if (enabled) onInput(input.copy(thresholdText = SourceAlertDraftRules.formatThreshold(value))) },
+                            modifier = Modifier.weight(1f)
                         ) {
                             BasicTextField(
                                 value = input.thresholdText,
@@ -175,7 +182,7 @@ internal fun FreeSourceAlertPreviewSheet(
                                     fontSize = 24.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = FontFamily.Monospace,
-                                    textAlign = TextAlign.End
+                                    textAlign = TextAlign.Center
                                 ),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,

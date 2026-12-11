@@ -1,5 +1,6 @@
 package com.jay.fxi.ui.free
 
+import com.jay.fxi.data.free.FreeSnapshotEntry
 import com.jay.fxi.data.free.FreeSnapshotFreshness
 import com.jay.fxi.data.free.FreeSnapshotKey
 import com.jay.fxi.data.free.FreeSnapshotReadState
@@ -20,6 +21,7 @@ import com.jay.fxi.ui.rates.RateRowsView
 import com.jay.fxi.ui.rates.asRateScales
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.datetime.Instant
 
 /** Missing entries carry no request status: neither a spinner nor an error can be inferred. */
@@ -80,7 +82,20 @@ data class FreeSnapshotUiState(
     val selectedTab: FreeTab? = null,
     val period: GraphPeriod = DEFAULT_PERIOD,
     val availability: FreeSnapshotAvailability = FreeSnapshotAvailability.AWAITING_SNAPSHOT,
-    val asOfLabel: String? = null,
+    /**
+     * The as_of of the snapshot [rateSections] and [rowEditors] were built from — the one pair the table and its time are
+     * (P-68). The selected period's, or, while that one has not landed, the as_of of the exact snapshot this tab last displayed:
+     * changing period keeps the table on screen with the time it really has, rather than blanking it or stamping it with a
+     * time it was not read at. Null when there is no table — never an expired one's.
+     */
+    val tableAsOf: Instant? = null,
+    /** The table's snapshot is past the delay mark: the header says 업데이트 지연 beside its time. */
+    val tableDelayed: Boolean = false,
+    /**
+     * The expired as_of the unavailable notice names — the selected period's, or the held table's while that period has not
+     * landed. Null unless [availability] is UNAVAILABLE.
+     */
+    val expiredAsOf: Instant? = null,
     val rateSections: List<FreeSnapshotRateSection> = emptyList(),
     /** Draw-ready geometry for every series in the answer, hidden ones included. */
     val graph: PreparedGraph? = null,
@@ -116,6 +131,18 @@ data class FreeSnapshotUiState(
     val dataKey: FreeSnapshotKey?
         get() = selectedTab?.serverTab?.let { FreeSnapshotKey(it, period) }
 
+    /** The header's time, iOS `"a h시 mm분" 기준` (`FreeCurrencyTabView`): "오후 3시 30분 기준". */
+    val headerTimeLabel: String?
+        get() = tableAsOf?.let { headerFormatter.format(it.toJavaInstant()) + " 기준" }
+
+    /** The table's own time beside its header, iOS `기준: HH:mm`. */
+    val tableTimeLabel: String?
+        get() = tableAsOf?.let { "기준: " + timeFormatter.format(it.toJavaInstant()) }
+
+    /** iOS `lastUpdatedLabel`: "마지막 갱신 12월 11일 09:30". */
+    val expiredLabel: String?
+        get() = expiredAsOf?.let { "마지막 갱신 " + stampFormatter.format(it.toJavaInstant()) }
+
     /** Also used at render time, before the effect binding a changed UID has run. */
     fun forOwner(uid: String): FreeSnapshotUiState =
         if (this.uid == uid) this else FreeSnapshotUiState(uid = uid)
@@ -136,25 +163,28 @@ data class FreeSnapshotUiState(
             period: GraphPeriod,
             readState: FreeSnapshotReadState,
             visibleSeriesIds: Set<String>,
-            rowPreferences: Map<RateRowList, RateRowPreference> = emptyMap()
+            rowPreferences: Map<RateRowList, RateRowPreference> = emptyMap(),
+            /**
+             * The answer this tab's table was last shown from, for the same owner (P-68), with its freshness now — null if
+             * none has been yet.
+             */
+            held: FreeSnapshotEntry? = null
         ): FreeSnapshotUiState {
             val empty = FreeSnapshotUiState(uid = uid, selectedTab = tab, period = period)
             // 뉴스 has no snapshot of its own, so there is nothing here that could be stale,
             // delayed or expired — the neutral state is the whole of it.
             val key = empty.dataKey ?: return empty
             if (readState.uid != uid) return empty
-            val entry = readState.entries[key] ?: return empty
+            val entry = readState.entries[key] ?: return heldTable(empty, key, readState, rowPreferences, held)
             val availability = when (entry.freshness) {
                 FreeSnapshotFreshness.FRESH -> FreeSnapshotAvailability.FRESH
                 FreeSnapshotFreshness.DELAYED -> FreeSnapshotAvailability.DELAYED
                 FreeSnapshotFreshness.UNAVAILABLE -> FreeSnapshotAvailability.UNAVAILABLE
             }
-            val state = empty.copy(
-                availability = availability,
-                asOfLabel = basisFormatter.format(entry.snapshot.asOf.toJavaInstant())
-            )
-            // Expired values must not survive in the presentation state, including chart points.
-            if (availability == FreeSnapshotAvailability.UNAVAILABLE) return state
+            val state = empty.copy(availability = availability)
+            // Expired values must not survive in the presentation state, including chart points — and no other period's
+            // table stands in for them either: iOS shows nothing over an expired answer rather than an older one.
+            if (availability == FreeSnapshotAvailability.UNAVAILABLE) return state.copy(expiredAsOf = entry.snapshot.asOf)
             // Built over the whole answer, hidden series included: the time axis spans all of
             // them, so filtering here would let a toggle slide the chart sideways. All-off then
             // draws an empty frame, which `ANDROID_V2_PLAN.md §7 S2` allows outright — D18's
@@ -163,6 +193,8 @@ data class FreeSnapshotUiState(
             val tether = (entry.snapshot.rate as? FreeRate.Grouped)?.takeIf { tab == FreeTab.TETHER }
             val comparison = comparisonPreviewBasis(tab, entry.snapshot.rate, entry.snapshot.asOf)
             return state.copy(
+                tableAsOf = entry.snapshot.asOf,
+                tableDelayed = availability == FreeSnapshotAvailability.DELAYED,
                 comparisonPreviewQuotes = comparison.first,
                 comparisonPreviewAsOf = comparison.second,
                 rateSections = sections(entry.snapshot.rate, rowPreferences),
@@ -178,6 +210,37 @@ data class FreeSnapshotUiState(
                         FreeSeriesToggle(id, GraphSeriesStyles.of(id, it.label).label, id in visibleSeriesIds)
                     }
                 }
+            )
+        }
+
+        /**
+         * The table while the selected period has not landed (P-68, iOS `displayData`'s sticky `lastLoaded`): the very
+         * answer this tab last showed, with its own as_of — not another period's newer warm-up, which would change the values
+         * under a user who only changed period, and not a newer answer of the same period either: the selected period's own
+         * answer, once it lands, may be older, and the time on screen would go forward and back with nothing touched. Only
+         * the table — the chart is the period's, and the alert previews stay on the selected answer they have always read.
+         * Nothing shown yet is a wait; a held answer that has expired is the expiry, named by its as_of, as iOS turns a stale
+         * sticky load into `.unavailable(lastAsOf:)`. It stands only while its period is still cached for this owner, so a
+         * cleared cache takes it too.
+         */
+        private fun heldTable(
+            empty: FreeSnapshotUiState,
+            key: FreeSnapshotKey,
+            readState: FreeSnapshotReadState,
+            preferences: Map<RateRowList, RateRowPreference>,
+            pinned: FreeSnapshotEntry?
+        ): FreeSnapshotUiState {
+            val held = pinned?.takeIf {
+                it.snapshot.tab == key.tab && FreeSnapshotKey(key.tab, it.snapshot.period) in readState.entries
+            } ?: return empty
+            if (held.freshness == FreeSnapshotFreshness.UNAVAILABLE) {
+                return empty.copy(availability = FreeSnapshotAvailability.UNAVAILABLE, expiredAsOf = held.snapshot.asOf)
+            }
+            return empty.copy(
+                tableAsOf = held.snapshot.asOf,
+                tableDelayed = held.freshness == FreeSnapshotFreshness.DELAYED,
+                rateSections = sections(held.snapshot.rate, preferences),
+                rowEditors = editors(held.snapshot.rate, preferences)
             )
         }
 
@@ -249,7 +312,9 @@ data class FreeSnapshotUiState(
             }
 
         private val zone = ZoneId.of("Asia/Seoul")
-        private val basisFormatter = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm 'KST'").withZone(zone)
+        private val headerFormatter = DateTimeFormatter.ofPattern("a h시 mm분", Locale.KOREAN).withZone(zone)
+        private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
+        private val stampFormatter = DateTimeFormatter.ofPattern("M월 d일 HH:mm").withZone(zone)
         private val dateFormatter = DateTimeFormatter.ofPattern("MM.dd").withZone(zone)
 
         private fun Instant.toJavaInstant() = java.time.Instant.ofEpochSecond(epochSeconds, nanosecondsOfSecond.toLong())

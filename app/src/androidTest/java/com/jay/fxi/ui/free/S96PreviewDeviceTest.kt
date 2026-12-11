@@ -159,8 +159,28 @@ class S96PreviewDeviceTest {
         return placed(matcher).size == 1
     }
 
+    /**
+     * P-1: the subscribe button floats over the pager's bottom, as iOS's does on purpose, so a node a scroll has brought into the
+     * list's viewport can still lie under it, where a touch reaches the button instead. Moves the settled list until the one node
+     * [matcher] picks on screen ends 8dp above the button; each page's end clearance (`FREE_CTA_CLEARANCE`) leaves room for it.
+     */
+    private fun clearOfSubscribe(matcher: SemanticsMatcher) {
+        val bar = compose.onNodeWithTag(FreeSnapshotTags.SUBSCRIBE, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun bottom(): Float = placed(matcher).let {
+            check("premise: 목록 안 화면에 놓인 하나 ${it.map { n -> n.boundsInRoot }}", it.size == 1)
+            it.single().let { n -> n.positionInRoot.y + n.size.height }
+        }
+        val by = bottom() + with(compose.density) { 8.dp.toPx() } - bar.top
+        if (by > 0f) {
+            list().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+            compose.waitForIdle()
+        }
+        check("premise: 구독 버튼 위에 놓였다 bottom=${bottom()} bar=$bar", bottom() <= bar.top)
+    }
+
     private fun tapInList(tag: String) {
         check("premise: 선택 페이지의 $tag", scrollTo(tag))
+        clearOfSubscribe(hasTestTag(tag))
         val id = placed(hasTestTag(tag)).single().id
         val all = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true)
         all[all.fetchSemanticsNodes().indexOfFirst { it.id == id }].performClick()
@@ -245,8 +265,10 @@ class S96PreviewDeviceTest {
             visit(page)
             val sections = if (page == FreeTab.TETHER) listOf("free-source-preview-section","free-kimchi-preview-section","free-comparison-preview-section")
                 else listOf("free-alert-preview-section","free-comparison-preview-section")
-            val order = sections.map { hasTestTag(it) } + hasText("프리미엄 구독")
-            val total = state.value.rateSections.sumOf { it.rows.size.coerceAtLeast(1) + 1 }
+            // P-1: the subscribe button floats over the pager now, so the sections end the list.
+            val order = sections.map { hasTestTag(it) }
+            // U5: the yen table carries its unit caption as one more item under its first list.
+            val total = state.value.rateSections.sumOf { it.rows.size.coerceAtLeast(1) + 1 } + (if (page == FreeTab.JPY) 1 else 0)
             val first = 4 + (if (state.value.seriesToggles.isNotEmpty()) 1 else 0) + total
             for ((i, pair) in order.zipWithNext().withIndex()) {
                 list().performScrollToIndex(first + i)
@@ -256,6 +278,12 @@ class S96PreviewDeviceTest {
                 check("직접 item 순서", before != null && after != null &&
                     before.positionInRoot.y + before.size.height <= after.positionInRoot.y + 1f)
             }
+            // P-1: at the list's end its last section sits clear above the floating subscribe button.
+            list().performScrollToIndex(first + sections.size - 1)
+            compose.waitForIdle()
+            val end = placed(hasTestTag(sections.last())).singleOrNull()
+            val bar = compose.onNodeWithTag(FreeSnapshotTags.SUBSCRIBE).fetchSemanticsNode()
+            check("목록 끝 → 구독 버튼 위", end != null && end.positionInRoot.y + end.size.height <= bar.positionInRoot.y + 1f)
             for (mode in (if (page == FreeTab.TETHER) listOf("signed","absolute") else listOf("absolute"))) {
                 kind = mode
                 check("섹션",scrollTo(tag("section")))

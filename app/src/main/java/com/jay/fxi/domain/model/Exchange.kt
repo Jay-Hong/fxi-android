@@ -1,5 +1,7 @@
 package com.jay.fxi.domain.model
 
+import com.jay.fxi.R
+
 /**
  * The five USDT/KRW exchanges the tether tab shows.
  *
@@ -12,13 +14,26 @@ package com.jay.fxi.domain.model
  * line and a bar are two views of one identity, and two copies would drift. The graph keeps
  * separate *line* colours on top of these: several brands are too dark to read as a 1dp stroke on
  * a dark chart, which is a drawing problem and not a different identity.
+ *
+ * [iconRes] and [iconResLarge] are iOS's own logo files copied byte for byte, the way the banks'
+ * are: the 65px one for bars and lists, the 200px one for pickers and history (iOS `SourceIconView`).
+ *
+ * [outlinedBar] marks the brands whose fill is too dark to see against the app's black background;
+ * their bar gets a faint grey edge when it is not the reference (iOS `SourceRateBarView`).
  */
-enum class Exchange(val code: String, val displayName: String, val colorHex: Long) {
-    UPBIT("upbit", "업비트", 0xFF093687),
-    BITHUMB("bithumb", "빗썸", 0xFFFF6D00),
-    COINONE("coinone", "코인원", 0xFF004CE4),
-    KORBIT("korbit", "코빗", 0xFF000000),
-    GOPAX("gopax", "고팍스", 0xFF2C2B2A);
+enum class Exchange(
+    val code: String,
+    val displayName: String,
+    val colorHex: Long,
+    val iconRes: Int,
+    val iconResLarge: Int,
+    val outlinedBar: Boolean
+) {
+    UPBIT("upbit", "업비트", 0xFF093687, R.drawable.ic_exchange_upbit, R.drawable.ic_exchange_upbit_large, true),
+    BITHUMB("bithumb", "빗썸", 0xFFFF6D00, R.drawable.ic_exchange_bithumb, R.drawable.ic_exchange_bithumb_large, false),
+    COINONE("coinone", "코인원", 0xFF004CE4, R.drawable.ic_exchange_coinone, R.drawable.ic_exchange_coinone_large, false),
+    KORBIT("korbit", "코빗", 0xFF000000, R.drawable.ic_exchange_korbit, R.drawable.ic_exchange_korbit_large, true),
+    GOPAX("gopax", "고팍스", 0xFF2C2B2A, R.drawable.ic_exchange_gopax, R.drawable.ic_exchange_gopax_large, true);
 
     companion object {
         fun fromCode(code: String): Exchange? = entries.firstOrNull { it.code == code }

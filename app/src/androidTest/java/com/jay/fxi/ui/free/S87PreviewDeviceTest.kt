@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -54,6 +55,8 @@ import com.jay.fxi.domain.model.GraphPeriod
 import com.jay.fxi.domain.model.RateRowList
 import com.jay.fxi.domain.model.RateRowPreference
 import com.jay.fxi.domain.model.SourceRate
+import com.jay.fxi.ui.alert.ThresholdStepTags
+import com.jay.fxi.ui.components.SourceLogoPixels
 import com.jay.fxi.ui.components.SubscribeCTATags
 import java.io.File
 import java.security.MessageDigest
@@ -180,6 +183,29 @@ class S87PreviewDeviceTest {
 
     private val verticalList = hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
 
+    /**
+     * P-1: the subscribe button floats over the pager's bottom, as iOS's does on purpose, so a node a scroll has brought into the
+     * list's viewport can still lie under it, where a touch reaches the button instead. Moves the settled list until the one [tag]
+     * on screen ends 8dp above the button; each page's end clearance (`FREE_CTA_CLEARANCE`) leaves room for it.
+     */
+    private fun clearOfSubscribe(tag: String) {
+        val bar = compose.onNodeWithTag(FreeSnapshotTags.SUBSCRIBE, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun bottom(): Float {
+            val shown = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().filter(::onScreen)
+            if (shown.size != 1) throw AssertionError("premise: 화면에 놓인 $tag 하나 ${shown.map { it.boundsInRoot }}")
+            return shown.single().let { it.positionInRoot.y + it.size.height }
+        }
+        val by = bottom() + with(compose.density) { 8.dp.toPx() } - bar.top
+        if (by > 0f) {
+            list().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+            compose.waitForIdle()
+        }
+        if (bottom() > bar.top) throw AssertionError("premise: $tag 가 구독 버튼 위에 놓였다 bar=$bar")
+    }
+
+    /** A control in the settled page's list, moved clear of the floating subscribe button first. */
+    private fun tapInList(tag: String) { clearOfSubscribe(tag); tap(tag) }
+
     /** Placed in the last layout, with a size, inside the root across: a page the pager holds off to the side reports a zero box. */
     private fun onScreen(node: SemanticsNode): Boolean {
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
@@ -249,12 +275,13 @@ class S87PreviewDeviceTest {
         if (!scrollTo(FreeSourcePreviewTags.SECTION)) throw AssertionError(message)
         if (count(FreeSourcePreviewTags.OPEN) == 0) {
             if (count(FreeSourcePreviewTags.TOGGLE) != 1) throw AssertionError(message)
-            tap(FreeSourcePreviewTags.TOGGLE)
+            tapInList(FreeSourcePreviewTags.TOGGLE)
         }
         if (count(FreeSourcePreviewTags.OPEN) != 1) throw AssertionError(message)
         val open = compose.onNodeWithTag(FreeSourcePreviewTags.OPEN, useUnmergedTree = true)
         open.performScrollTo()
         compose.waitForIdle()
+        clearOfSubscribe(FreeSourcePreviewTags.OPEN)
         if (!open.isDisplayed()) throw AssertionError(message)
         open.performClick()
         try {
@@ -275,7 +302,7 @@ class S87PreviewDeviceTest {
         showTether()
         val tether = scrollTo(FreeSourcePreviewTags.SECTION) && count(FreeSourcePreviewTags.SECTION) == 1 && count(FreeSourcePreviewTags.OPEN) == 0
         val header = tether && modalLessText(FreeSourcePreviewTags.SECTION).containsAll(listOf("테더 알림", "미리보기"))
-        tap(FreeSourcePreviewTags.TOGGLE)
+        tapInList(FreeSourcePreviewTags.TOGGLE)
         val expanded = count(FreeSourcePreviewTags.OPEN) == 1 && modalLessText(FreeSourcePreviewTags.SECTION)
             .containsAll(listOf("구독하면 거래소별 목표 시세 알림을 받을 수 있어요", "알림 추가 (미리보기)"))
         // 테더 → 달러 with the clock held: the tether page still lies across the screen's left edge but is no longer the selected
@@ -329,14 +356,14 @@ class S87PreviewDeviceTest {
         val pickers = listOf("upbit", "bithumb", "coinone", "korbit", "gopax").map(FreeSourcePreviewTags::source)
         val allowed = pickers + intervals.map { FreeSourcePreviewTags.repeat(it.first) } + listOf(
             FreeSourcePreviewTags.REPEAT_ONCE, FreeSourcePreviewTags.CONDITION, FreeSourcePreviewTags.THRESHOLD,
-            FreeSourcePreviewTags.CLOSE, SubscribeCTATags.BUTTON)
+            FreeSourcePreviewTags.CLOSE, SubscribeCTATags.BUTTON, ThresholdStepTags.MINUS, ThresholdStepTags.PLUS)
         fun inspect(line: String) {
             val root = compose.onAllNodes(hasTestTag(FreeSourcePreviewTags.SHEET), useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()
                 ?: throw AssertionError(message)
             fun walk(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::walk)
             val nodes = walk(root)
             val words = nodes.flatMap { n -> listOf(n.own()).filter(String::isNotEmpty) + n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
-            val want = required - "조건 충족 시 1회만 발송" + line
+            val want = required - "조건 충족 시 1회만 발송" + line + setOf("내리기", "올리기")
             check(message, want.all { w -> words.count { it == w } == 1 } && words.all { it in want })
             val title = nodes.singleOrNull { it.own() == "알림 방식" } ?: throw AssertionError(message)
             val desc = nodes.singleOrNull { it.own() == line } ?: throw AssertionError(message)
@@ -478,13 +505,16 @@ class S87PreviewDeviceTest {
         restoration.setContent(screen())
         compose.waitForIdle()
         scrollTo(FreeSourcePreviewTags.SECTION)
-        tap(FreeSourcePreviewTags.TOGGLE)
+        tapInList(FreeSourcePreviewTags.TOGGLE)
         val open = count(FreeSourcePreviewTags.OPEN) == 1
         list().performScrollToIndex(0)
         compose.waitForIdle()
         var tries = 0
         while (count(FreeSourcePreviewTags.SECTION) > 0 && tries < 3) {
-            list().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -list().fetchSemanticsNode().boundsInRoot.height) }
+            // Read off the main thread: the action's block runs on it, where a lookup cannot wait for idle.
+            val activeList = list()
+            val height = activeList.fetchSemanticsNode().boundsInRoot.height
+            activeList.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -height) }
             compose.waitForIdle()
             tries++
         }
@@ -501,7 +531,7 @@ class S87PreviewDeviceTest {
         val collapsedAfterRemount = scrollTo(FreeSourcePreviewTags.SECTION) && count(FreeSourcePreviewTags.SECTION) == 1 &&
             count(FreeSourcePreviewTags.OPEN) == 0
         check("페이지 수명의 펼침 상태", collapsedAfterRemount)
-        tap(FreeSourcePreviewTags.TOGGLE)
+        tapInList(FreeSourcePreviewTags.TOGGLE)
         if (count(FreeSourcePreviewTags.OPEN) != 1) throw AssertionError("premise: 다시 펼쳤다")
         restoration.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
@@ -567,6 +597,45 @@ class S87PreviewDeviceTest {
         compose.waitForIdle()
         val afterCta = observe("after cta")
         check(message, discards.size == 8 && discards.all { it } && paywalls == 1 && afterCta == start)
+    }
+
+    /**
+     * Each exchange card draws its own logo beside its name (UI polish ①: a card that falls back to the name alone fails). The logo
+     * is decorative and has no node, so the selected card is captured and the square where `SourceCardLabel` puts its 24dp logo —
+     * 6dp left of the name, on the name's centre line — is compared with the centre of every exchange's logo. An unselected card
+     * greys its logo, so each card is judged once selected; the capture is retried briefly while the press ripple fades.
+     */
+    @Test fun D08_selectedCardShowsItsLogo() {
+        showTether()
+        openTrial()
+        val message = "선택한 거래소 카드의 로고"
+        val codes = listOf("upbit", "bithumb", "coinone", "korbit", "gopax")
+        val names = listOf("업비트", "빗썸", "코인원", "코빗", "고팍스")
+        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val logos = codes.associateWith { SourceLogoPixels.logoMean(resources, it) }
+        val side = with(compose.density) { (24.dp * SourceLogoPixels.CENTRE).toPx() }
+        val reach = with(compose.density) { (6.dp + 12.dp).toPx() }
+        val seen = codes.zip(names).map { (code, name) ->
+            val tag = FreeSourcePreviewTags.source(code)
+            pressInSheet(tag, message)
+            fun ranked(): List<Pair<String, Float>> {
+                val card = sheetNode(tag, message)
+                val label = generateSequence(card.children) { level -> level.flatMap { it.children }.ifEmpty { null } }.flatten()
+                    .singleOrNull { it.own() == name } ?: throw AssertionError("$message: $code 이름")
+                val image = compose.onNode(inSheet(tag), useUnmergedTree = true).captureToImage()
+                val box = label.boundsInRoot
+                val cx = box.left - card.boundsInRoot.left - reach
+                val cy = box.center.y - card.boundsInRoot.top
+                return SourceLogoPixels.ranked(SourceLogoPixels.regionMean(image, cx, cy, side), logos)
+            }
+            var last = ranked()
+            try {
+                compose.waitUntil(3_000) { last = ranked(); SourceLogoPixels.shows(code, last) }
+            } catch (_: androidx.compose.ui.test.ComposeTimeoutException) { }
+            Log.i("S87D08", "$code ${SourceLogoPixels.report(last)}")
+            code to SourceLogoPixels.shows(code, last)
+        }
+        check("$message $seen", seen.all { it.second })
     }
 
     private fun promptShown(device: UiDevice): Boolean =

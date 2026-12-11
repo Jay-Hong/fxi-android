@@ -135,43 +135,45 @@ class S96PreviewClosureTest {
         )
         const val VERSION_CATALOG = "../gradle/libs.versions.toml"
 
-        // Per-file digests of the reports reviewed on 2026-11-27 (R4c/S9/s9_6_impl/closure_r2/review.wf1.md). The six
-        // BankAlertEditorFieldsKt callback sites come in at class granularity through the premium sheet's drag handle and are
-        // not executed on the free path; a change to that file or to the bank owner file also changes these pins.
+        // Per-file digests of the reports reviewed on 2026-11-27 (R4c/S9/s9_6_impl/closure_r2/review.wf1.md) and again on
+        // 2026-12-11 for S10-22 (R4c/polish_r1/seal_r1/s96_review.r2.md). The seven BankAlertEditorFieldsKt callback sites, and
+        // the seven of the threshold stepper (ThresholdStepKt) those fields call, come in at class granularity through the
+        // premium sheet's drag handle and are not executed on the free path; a change to those files or to the bank owner file
+        // also changes these pins.
         val REVIEWED: Map<String, Map<String, String>> = mapOf(
             "debug" to mapOf(
                 "roots.txt" to "4a967c955a77bc6c12514e034b805ad1c86b14e483a9ac3ee7e1c04addcf6f56",
-                "closure_app_classes.txt" to "eb2cadfc9cf2bb71f57293fa90a3627daa9d7009a0ecfb419cbfb94d75b59b0d",
-                "closure_uses.txt" to "0b9e209ef7c188f6026572604cdba9d1f879403cfe06262ef082a01f56d34188",
-                "closure_callbacks.txt" to "9ccc94e5b2ac4e4cbab67d9173da3768b199b8bb818d7f0f6c73531742b5bb30",
-                "closure_sources.txt" to "3247f97b2adab9e261070cfa8aaf03578a2173ff162a55b69cdb9ef48c987cc2",
+                "closure_app_classes.txt" to "fd01a5944f4a6f7aa064bd1ad3482db321ada9150d1ab7466eb051d7cd7804a6",
+                "closure_uses.txt" to "fb056c9a9a77bf9548b746be223848cad806f4751dd6c924a8db532dba6858b8",
+                "closure_callbacks.txt" to "1a5c50fd24804f9fd564ed233ebabaad0cbc525503b53603d96bc2cd6208b7d0",
+                "closure_sources.txt" to "ec7caa21f91a2cc773ea168fb394887e9860ec8cefd3f77e68610bc7a23f6a96",
                 "closure_versions.txt" to "7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa",
                 "unresolved_and_writes.txt" to "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
             ),
             "ciMinified" to mapOf(
                 "roots.txt" to "4a967c955a77bc6c12514e034b805ad1c86b14e483a9ac3ee7e1c04addcf6f56",
-                "closure_app_classes.txt" to "eb2cadfc9cf2bb71f57293fa90a3627daa9d7009a0ecfb419cbfb94d75b59b0d",
-                "closure_uses.txt" to "f594365cc8964f9d5f4e761d899aca23b7e1c6e3b3093e65e8ef475002d4fe67",
-                "closure_callbacks.txt" to "9ccc94e5b2ac4e4cbab67d9173da3768b199b8bb818d7f0f6c73531742b5bb30",
-                "closure_sources.txt" to "3247f97b2adab9e261070cfa8aaf03578a2173ff162a55b69cdb9ef48c987cc2",
+                "closure_app_classes.txt" to "fd01a5944f4a6f7aa064bd1ad3482db321ada9150d1ab7466eb051d7cd7804a6",
+                "closure_uses.txt" to "902db36bbfc318f132df2ca9f35dbe969cf8e21bc7dd444151ea813f143a382c",
+                "closure_callbacks.txt" to "1a5c50fd24804f9fd564ed233ebabaad0cbc525503b53603d96bc2cd6208b7d0",
+                "closure_sources.txt" to "ec7caa21f91a2cc773ea168fb394887e9860ec8cefd3f77e68610bc7a23f6a96",
                 "closure_versions.txt" to "7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa",
                 "unresolved_and_writes.txt" to "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
             ),
             "benchmark" to mapOf(
                 "roots.txt" to "4a967c955a77bc6c12514e034b805ad1c86b14e483a9ac3ee7e1c04addcf6f56",
-                "closure_app_classes.txt" to "eb2cadfc9cf2bb71f57293fa90a3627daa9d7009a0ecfb419cbfb94d75b59b0d",
-                "closure_uses.txt" to "f594365cc8964f9d5f4e761d899aca23b7e1c6e3b3093e65e8ef475002d4fe67",
-                "closure_callbacks.txt" to "9ccc94e5b2ac4e4cbab67d9173da3768b199b8bb818d7f0f6c73531742b5bb30",
-                "closure_sources.txt" to "3247f97b2adab9e261070cfa8aaf03578a2173ff162a55b69cdb9ef48c987cc2",
+                "closure_app_classes.txt" to "fd01a5944f4a6f7aa064bd1ad3482db321ada9150d1ab7466eb051d7cd7804a6",
+                "closure_uses.txt" to "902db36bbfc318f132df2ca9f35dbe969cf8e21bc7dd444151ea813f143a382c",
+                "closure_callbacks.txt" to "1a5c50fd24804f9fd564ed233ebabaad0cbc525503b53603d96bc2cd6208b7d0",
+                "closure_sources.txt" to "ec7caa21f91a2cc773ea168fb394887e9860ec8cefd3f77e68610bc7a23f6a96",
                 "closure_versions.txt" to "7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa",
                 "unresolved_and_writes.txt" to "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
             ),
             "s5Benchmark" to mapOf(
                 "roots.txt" to "4a967c955a77bc6c12514e034b805ad1c86b14e483a9ac3ee7e1c04addcf6f56",
-                "closure_app_classes.txt" to "eb2cadfc9cf2bb71f57293fa90a3627daa9d7009a0ecfb419cbfb94d75b59b0d",
-                "closure_uses.txt" to "f594365cc8964f9d5f4e761d899aca23b7e1c6e3b3093e65e8ef475002d4fe67",
-                "closure_callbacks.txt" to "9ccc94e5b2ac4e4cbab67d9173da3768b199b8bb818d7f0f6c73531742b5bb30",
-                "closure_sources.txt" to "3247f97b2adab9e261070cfa8aaf03578a2173ff162a55b69cdb9ef48c987cc2",
+                "closure_app_classes.txt" to "fd01a5944f4a6f7aa064bd1ad3482db321ada9150d1ab7466eb051d7cd7804a6",
+                "closure_uses.txt" to "902db36bbfc318f132df2ca9f35dbe969cf8e21bc7dd444151ea813f143a382c",
+                "closure_callbacks.txt" to "1a5c50fd24804f9fd564ed233ebabaad0cbc525503b53603d96bc2cd6208b7d0",
+                "closure_sources.txt" to "ec7caa21f91a2cc773ea168fb394887e9860ec8cefd3f77e68610bc7a23f6a96",
                 "closure_versions.txt" to "7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa",
                 "unresolved_and_writes.txt" to "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
             )

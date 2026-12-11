@@ -66,6 +66,7 @@ import com.jay.fxi.domain.model.ComparisonAlertSetting
 import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.RepeatInterval
+import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.premium.PremiumTopicConsumer
 import com.jay.fxi.ui.theme.CardBackground
 import com.jay.fxi.ui.theme.NegativeColor
@@ -379,7 +380,11 @@ private fun ComparisonRow(row: ComparisonAlertSetting, holder: ComparisonAlertSe
             .testTag("comparison-edit-${row.id}")
             .clickable(onClickLabel = "${text.description} 알림 수정") { holder.edit(row) }
             .semantics { contentDescription = text.description }) {
-            Text(text.pair, color = PrimaryText)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                SourceIcon(row.leftSource, comparisonName(row.leftSource), Modifier.size(18.dp), decorative = true)
+                Text(text.pair, color = PrimaryText, modifier = Modifier.weight(1f, fill = false))
+                SourceIcon(row.rightSource, comparisonName(row.rightSource), Modifier.size(18.dp), decorative = true)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(text.value, color = PrimaryText)
                 Text(text.direction, color = if (row.operator == "gte") PositiveColor else NegativeColor)

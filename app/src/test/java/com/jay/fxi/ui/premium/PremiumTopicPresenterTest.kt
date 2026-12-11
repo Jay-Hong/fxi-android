@@ -12,7 +12,6 @@ import com.jay.fxi.domain.model.RateRowPreference
 import com.jay.fxi.domain.model.TopicDollarIndex
 import com.jay.fxi.domain.model.TopicQuote
 import com.jay.fxi.domain.model.TopicRates
-import com.jay.fxi.ui.free.heading
 import com.jay.fxi.ui.rates.RateRowPresenter
 import com.jay.fxi.ui.rates.RateRowsView
 import com.jay.fxi.ui.rates.displayFor
@@ -87,13 +86,12 @@ class PremiumTopicPresenterTest {
         r.displayFor(tab, prefs).scales.flatMap { RateRowPresenter.present(it) }
             .filter { it.rows.isNotEmpty() || (it.list != null && it.list in editors) }
 
-    @Test fun `C3b-01 each tab is drawn through the free projection, with its heading and the preferences given`() {
+    @Test fun `C3b-01 each tab is drawn through the free projection with the preferences given`() {
         val prefs = mapOf(RateRowList.FX_BANKS to RateRowPreference(order = listOf("hana", "kb")))
         for (tab in FreeTab.entries) {
             val ui = present(tab, prefs = prefs)
             assertEquals("C3b-01 $tab owner", TopicDisplayOwner(a1, 1L), ui.owner)
             assertEquals("C3b-01 $tab selected", tab, ui.selectedTab)
-            assertEquals("C3b-01 $tab heading", tab.heading, ui.heading)
             assertEquals("C3b-01 $tab sections", expectedSections(full, tab, prefs, ui.rowEditors.map { it.list }.toSet()), ui.rateSections)
         }
         assertTrue("C3b-01 news has no rows", present(FreeTab.NEWS).rateSections.isEmpty())
@@ -101,10 +99,9 @@ class PremiumTopicPresenterTest {
         assertEquals("C3b-01 the preference reached the rows", "hana", present(FreeTab.USD, prefs = prefs).rateSections.first().rows.first().id)
     }
 
-    @Test fun `C3b-02 the yen tab keeps the figure and names its unit in the heading`() {
+    @Test fun `C3b-02 the yen tab keeps the figure, its unit now the screen caption (U5)`() {
         val ui = present(FreeTab.JPY)
         assertEquals("C3b-02 value", 950.12, ui.rateSections.flatMap { it.rows }.single { it.id == "kb" }.value, 0.0)
-        assertTrue("C3b-02 unit", ui.heading!!.contains("100엔당"))
     }
 
     @Test fun `C3b-03 the dollar index is offered on the dollar and tether tabs only, and never makes rows`() {
@@ -174,7 +171,6 @@ class PremiumTopicPresenterTest {
     @Test fun `C3b-07 an empty roster keeps the tab, and a default-hidden arrival keeps its editor`() {
         val empty = present(FreeTab.USD, display(TopicRates(), connection = TopicConnectionDisplay.OFFLINE))
         assertEquals("C3b-07 tab kept", FreeTab.USD, empty.selectedTab)
-        assertEquals("C3b-07 heading kept", FreeTab.USD.heading, empty.heading)
         assertTrue("C3b-07 no section", empty.rateSections.isEmpty())
         assertTrue("C3b-07 no editor", empty.rowEditors.isEmpty())
         assertEquals("C3b-07 banner kept", PremiumTopicBanner.OFFLINE, empty.statusBanner)
@@ -184,6 +180,26 @@ class PremiumTopicPresenterTest {
         val editor = tether.rowEditors.single { it.list == RateRowList.TETHER_EXCHANGES }
         assertEquals("C3b-07 kb offered, hidden by default", false, editor.entries.single { it.code == "kb" }.visible)
         assertEquals("C3b-07 sections as projected", expectedSections(kbOnly, FreeTab.TETHER, emptyMap(), setOf(RateRowList.TETHER_EXCHANGES)), tether.rateSections)
+    }
+
+    @Test fun `C3b-09 the table's time is there whenever a row is drawn, and only then, banner or not (P-5)`() {
+        val online = present(FreeTab.USD)
+        assertNull("C3b-09 premise: no banner, no banner time", online.lastUpdated)
+        assertEquals("C3b-09 dollar tab: its rows and its index", t3, online.tableUpdated)
+        assertEquals("C3b-09 yen tab: its own rows only", t1, present(FreeTab.JPY).tableUpdated)
+        val offline = present(FreeTab.USD, display(connection = TopicConnectionDisplay.OFFLINE))
+        assertEquals("C3b-09 with a banner the two agree", offline.lastUpdated, offline.tableUpdated)
+        val noIndex = display(rates(q("kb", "usd-krw", 1390.0), q("hana", "usd-krw", 1391.0, t2)))
+        val hideHana = mapOf(RateRowList.FX_BANKS to RateRowPreference(hidden = setOf("hana")))
+        assertEquals("C3b-09 a hidden row does not count", t1, present(FreeTab.USD, noIndex, hideHana).tableUpdated)
+        // Hiding every row rescues one (RateRowRoster.effective); only a hidden-by-default arrival alone draws none.
+        val citiOnly = display(rates(q("citi", "usd-krw", 1388.0), index = dxy), connection = TopicConnectionDisplay.OFFLINE)
+        val hidden = present(FreeTab.USD, citiOnly)
+        assertTrue("C3b-09 premise: nothing drawn", hidden.rateSections.all { it.rows.isEmpty() })
+        assertEquals("C3b-09 premise: the banner keeps the index's time", t3, hidden.lastUpdated)
+        assertNull("C3b-09 no row, no table time — not the index's", hidden.tableUpdated)
+        assertNull("C3b-09 empty roster", present(FreeTab.USD, display(TopicRates(), connection = TopicConnectionDisplay.OFFLINE)).tableUpdated)
+        assertNull("C3b-09 news", present(FreeTab.NEWS).tableUpdated)
     }
 
     @Test fun `C3b-08 each call reflects only its input, values and times kept`() {

@@ -63,7 +63,6 @@ import com.jay.fxi.domain.model.RepeatInterval
 import com.jay.fxi.domain.model.SupportedCurrency
 import com.jay.fxi.ui.components.BankIcon
 import com.jay.fxi.ui.theme.CardBackground
-import com.jay.fxi.ui.theme.InputBackground
 import com.jay.fxi.ui.theme.LocalRateLayoutMetrics
 import com.jay.fxi.ui.theme.NegativeColor
 import com.jay.fxi.ui.theme.PositiveColor
@@ -126,6 +125,15 @@ internal fun BankAlertEditorFields(
             thresholdColor = thresholdColor,
             condition = input.condition,
             enabled = enabled,
+            range = check.range,
+            current = { BankAlertEditor.stepValue(input.thresholdText) ?: check.quote ?: 0.0 },
+            onStep = { value ->
+                // The keyboard cannot type a fifth whole digit (`sanitize`), so a step cannot write one either.
+                val bounded = value.coerceAtMost(9_999.99)
+                if (enabled && (bounded == value || check.range == null || bounded in check.range)) {
+                    onInput(input.copy(thresholdText = BankAlertEditor.formatThreshold(bounded)))
+                }
+            },
             onConditionToggle = {
                 if (enabled) onInput(input.copy(
                     condition = if (input.condition == AlertCondition.ABOVE) AlertCondition.BELOW
@@ -265,6 +273,9 @@ private fun ThresholdInputSection(
     thresholdColor: Color,
     condition: AlertCondition,
     enabled: Boolean,
+    range: ClosedFloatingPointRange<Double>?,
+    current: () -> Double,
+    onStep: (Double) -> Unit,
     onConditionToggle: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,12 +285,13 @@ private fun ThresholdInputSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
+            ThresholdStepperBox(
+                policy = ThresholdStepPolicy.BANK,
+                range = range,
+                enabled = enabled,
+                current = current,
+                onStep = onStep,
                 modifier = Modifier.weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(InputBackground)
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
             ) {
                 BasicTextField(
                     value = thresholdText,
@@ -291,7 +303,7 @@ private fun ThresholdInputSection(
                         fontSize = 24.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
-                        textAlign = TextAlign.End
+                        textAlign = TextAlign.Center
                     ),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,

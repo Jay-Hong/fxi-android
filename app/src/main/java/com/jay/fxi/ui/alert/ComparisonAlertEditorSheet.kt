@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.domain.model.RepeatInterval
+import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.theme.*
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -92,6 +93,8 @@ internal fun ComparisonAlertEditorFields(fields: ComparisonFields, quotes: Compa
                         Column(Modifier.weight(1f).testTag("comparison-pick-${leg.first}").clickable(enabled = enabled) {
                             change { state, live -> state.select(leg, right, live) }
                         }.semantics { selected = picked }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            SourceIcon(leg.first, comparisonName(leg.first), Modifier.size(30.dp), highRes = true,
+                                selected = picked, decorative = true)
                             Text(comparisonName(leg.first), color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                             fields.caption(leg, quotes)?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
                         }

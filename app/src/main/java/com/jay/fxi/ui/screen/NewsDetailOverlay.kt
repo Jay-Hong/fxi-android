@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -87,7 +87,9 @@ private fun NewsDetailWebContent(
         modifier = Modifier
             .fillMaxSize()
             .background(Background)
-            .windowInsetsPadding(WindowInsets.statusBars)
+            // iOS keeps the article inside the safe area and lets only the background run under the bars; the page here
+            // stops above the navigation bar the same way, so its last lines are never under the buttons or the handle.
+            .windowInsetsPadding(WindowInsets.systemBars)
     ) {
         if (hasError) {
             // 에러 화면

@@ -242,11 +242,17 @@ internal object BankAlertEditor {
             maximumFractionDigits = 2
         }.format(value)
 
-    private fun parseThreshold(text: String): Double? {
+    /**
+     * What the − / ＋ buttons step from: the typed value, zero included, as iOS reads `Double(text)`; null (step from the quote)
+     * for an empty or malformed one. Saving still refuses zero through [check].
+     */
+    fun stepValue(text: String): Double? = parseThreshold(text, allowZero = true)
+
+    private fun parseThreshold(text: String, allowZero: Boolean = false): Double? {
         if (text.isEmpty() || text.any { it !in '0'..'9' && it != '.' } || text.count { it == '.' } > 1) {
             return null
         }
-        return text.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+        return text.toDoubleOrNull()?.takeIf { it.isFinite() && (it > 0 || (allowZero && it == 0.0)) }
     }
 
     private fun usableQuote(quote: Double?): Double? = quote?.takeIf { it.isFinite() && it > 0 }
