@@ -335,6 +335,67 @@ class S87PreviewDeviceTest {
         .flatMap { root -> generateSequence(listOf(root)) { level -> level.flatMap { it.children }.ifEmpty { null } }.flatten().toList() }
         .map { it.own() }.filter { it.isNotEmpty() }
 
+    /** The ten repeat intervals the menu offers after "한번만", with the label each is shown by. */
+    private val intervals = listOf(60 to "1분", 300 to "5분", 600 to "10분", 1800 to "30분", 3600 to "1시간",
+        7200 to "2시간", 14400 to "4시간", 21600 to "6시간", 43200 to "12시간", 86400 to "1일")
+
+    /** The repeat menu's eleven item tags, in the order the menu lists them. */
+    private val menuTags = listOf(FreeSourcePreviewTags.REPEAT_ONCE) + intervals.map { FreeSourcePreviewTags.repeat(it.first) }
+
+    /** Every own word under [node], top first. */
+    private fun labelsUnder(node: SemanticsNode): List<String> =
+        generateSequence(listOf(node)) { level -> level.flatMap { it.children }.ifEmpty { null } }.flatten()
+            .map { it.own() }.filter { it.isNotEmpty() }.toList()
+
+    /** Every accessibility name under the sheet's one node with [tag]. */
+    private fun sheetNames(tag: String, message: String): List<String> =
+        generateSequence(listOf(sheetNode(tag, message))) { level -> level.flatMap { it.children }.ifEmpty { null } }.flatten()
+            .flatMap { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }.toList()
+
+    /** The repeat menu is closed: none of its items is composed anywhere. */
+    private fun menuClosed() = menuTags.all { count(it) == 0 } &&
+        compose.onAllNodes(androidx.compose.ui.test.isPopup(), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+
+    /** Opens the repeat menu by its one control, the pill in the sheet. */
+    private fun openMenu(message: String) {
+        pressInSheet(FreeSourcePreviewTags.REPEAT_BUTTON, message)
+        try {
+            compose.waitUntil(5_000) { menuTags.all { count(it) == 1 } }
+        } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError(message, failure)
+        }
+    }
+
+    /**
+     * The open menu lists the eleven choices once each, top to bottom, each a live control reading its own label, with [chosen]
+     * alone selected. The menu is its own popup, so its items are looked up across every root, not under the sheet.
+     */
+    private fun checkMenu(chosen: String, message: String) {
+        val labels = listOf("한번만") + intervals.map { it.second }
+        val popup = androidx.compose.ui.test.isPopup()
+        check(message, compose.onAllNodes(popup, useUnmergedTree = true).fetchSemanticsNodes().size == 1)
+        val nodes = compose.onAllNodes(
+            hasAnyAncestor(popup) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick),
+            useUnmergedTree = true
+        ).fetchSemanticsNodes().sortedBy { it.positionInRoot.y }
+        check(message, nodes.map { it.config.getOrNull(SemanticsProperties.TestTag) } == menuTags)
+        check(message, nodes.zip(labels).all { (n, label) -> labelsUnder(n) == listOf(label) })
+        check(message, nodes.zipWithNext().all { (a, b) -> a.positionInRoot.y < b.positionInRoot.y })
+        check(message, nodes.all { it.config.getOrNull(SemanticsActions.OnClick) != null && SemanticsProperties.Disabled !in it.config })
+        check(message, menuTags.zip(nodes).all { (tag, n) -> (n.config.getOrNull(SemanticsProperties.Selected) == true) == (tag == chosen) })
+    }
+
+    /** Picks [tag] in the open menu; the menu then closes. */
+    private fun chooseRepeat(tag: String, message: String) {
+        compose.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitForIdle()
+        try {
+            compose.waitUntil(5_000) { menuClosed() }
+        } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError(message, failure)
+        }
+    }
+
     @Test fun D02_modalHasOnlyPreviewContent() {
         showTether()
         openTrial()
@@ -346,48 +407,72 @@ class S87PreviewDeviceTest {
         compose.onNode(field, useUnmergedTree = true).performTextReplacement("99999999")
         compose.waitForIdle()
         closeKeyboard()
-        val texts = modalTexts().toSet()
-        val required = setOf("테더 알림 추가 (미리보기)", "닫기", "거래소", "업비트", "빗썸", "코인원", "코빗", "고팍스", "현재 시세 1433원",
-            "설정 가능 범위 720 ~ 2150원", "알림 받을 시세", "99999999", "원", "▽ 이하", "알림 방식", "조건 충족 시 1회만 발송", "한번만",
-            "1분", "5분", "10분", "30분", "1시간", "2시간", "4시간", "6시간", "12시간", "1일", "구독 혜택 보기", "알림 저장과 발송은 구독 후 사용할 수 있어요")
-        val forbiddenWords = listOf("저장", "중복", "최대", "추가할 수", "범위를 벗어", "발송됨", "기록", "KRX", "달러선물")
-        val unexpected = texts.filter { it !in required }
-        val forbidden = texts.filter { t -> t != "알림 저장과 발송은 구독 후 사용할 수 있어요" && forbiddenWords.any { it in t } }
-        check(message, texts.containsAll(required) && unexpected.isEmpty() && forbidden.isEmpty())
-        val intervals = listOf(60 to "1분", 300 to "5분", 600 to "10분", 1800 to "30분", 3600 to "1시간",
-            7200 to "2시간", 14400 to "4시간", 21600 to "6시간", 43200 to "12시간", 86400 to "1일")
+        // Every word the closed sheet shows or reads, by how many times: the chosen exchange is the header's name and the first
+        // cell's accessibility name; the other cells are read only by their names.
+        val fixed = mapOf("테더 알림 추가 (미리보기)" to 1, "닫기" to 1, "업비트" to 2, "빗썸" to 1, "코인원" to 1, "코빗" to 1, "고팍스" to 1,
+            "테더" to 1, "(USDT/KRW)" to 1, "알림 받을 시세" to 1, "99999999" to 1, "원" to 1, "내리기" to 1, "올리기" to 1, "▽" to 1,
+            "이하" to 1, "현재 업비트 시세: 1433원" to 1, "설정 가능: 720 ~ 2150원" to 1, "반복 발송" to 1,
+            "거래소 테더(USDT/KRW) 시세 알림입니다" to 1, "구독 혜택 보기" to 1, "알림 저장과 발송은 구독 후 사용할 수 있어요" to 1)
+        val forbiddenWords = listOf("저장", "중복", "최대", "추가할 수", "범위를 벗어", "발송됨", "기록", "KRX", "달러선물", "거래소 선택", "알림 방식")
         val pickers = listOf("upbit", "bithumb", "coinone", "korbit", "gopax").map(FreeSourcePreviewTags::source)
-        val allowed = pickers + intervals.map { FreeSourcePreviewTags.repeat(it.first) } + listOf(
-            FreeSourcePreviewTags.REPEAT_ONCE, FreeSourcePreviewTags.CONDITION, FreeSourcePreviewTags.THRESHOLD,
+        val allowed = pickers + listOf(FreeSourcePreviewTags.REPEAT_BUTTON, FreeSourcePreviewTags.CONDITION, FreeSourcePreviewTags.THRESHOLD,
             FreeSourcePreviewTags.CLOSE, SubscribeCTATags.BUTTON, ThresholdStepTags.MINUS, ThresholdStepTags.PLUS)
-        fun inspect(line: String) {
+        /** The closed sheet with [line] as the repeat card's line, [label] on its button and [banner] as the note's first line. */
+        fun inspect(line: String, label: String, banner: String) {
             val root = compose.onAllNodes(hasTestTag(FreeSourcePreviewTags.SHEET), useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()
                 ?: throw AssertionError(message)
             fun walk(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::walk)
             val nodes = walk(root)
             val words = nodes.flatMap { n -> listOf(n.own()).filter(String::isNotEmpty) + n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
-            val want = required - "조건 충족 시 1회만 발송" + line + setOf("내리기", "올리기")
-            check(message, want.all { w -> words.count { it == w } == 1 } && words.all { it in want })
-            val title = nodes.singleOrNull { it.own() == "알림 방식" } ?: throw AssertionError(message)
-            val desc = nodes.singleOrNull { it.own() == line } ?: throw AssertionError(message)
-            val once = nodes.singleOrNull { it.own() == "한번만" } ?: throw AssertionError(message)
-            check(message, title.positionInRoot.y < desc.positionInRoot.y && desc.positionInRoot.y < once.positionInRoot.y)
+            val want = fixed + mapOf(line to 1, label to 1, banner to 1)
+            check(message, want.all { (w, times) -> words.count { it == w } == times } && words.all { it in want })
+            check(message, words.none { t -> t != "알림 저장과 발송은 구독 후 사용할 수 있어요" && forbiddenWords.any { it in t } })
+            check(message, menuClosed())
+            // Each word in its role: the header names the chosen exchange, each cell is read by its own name and shows no word.
+            check(message, sheetText(FreeSourcePreviewTags.HEADER, message) == "업비트" &&
+                pickers.zip(listOf("업비트", "빗썸", "코인원", "코빗", "고팍스")).all { (tag, name) ->
+                    sheetNames(tag, message) == listOf(name) && sheetLabels(tag, message).isEmpty() } &&
+                sheetText(FreeSourcePreviewTags.REPEAT_BUTTON, message) == label &&
+                sheetText(FreeSourcePreviewTags.BANNER_REPEAT, message) == banner)
+            fun at(text: String) = (nodes.singleOrNull { it.own() == text } ?: throw AssertionError(message)).positionInRoot
+            val order = listOf(sheetNode(FreeSourcePreviewTags.HEADER, message).positionInRoot.y,
+                sheetNode(pickers.first(), message).positionInRoot.y, at("알림 받을 시세").y,
+                sheetNode(FreeSourcePreviewTags.QUOTE, message).positionInRoot.y, sheetNode(FreeSourcePreviewTags.RANGE, message).positionInRoot.y,
+                at("반복 발송").y, at(line).y, sheetNode(FreeSourcePreviewTags.BANNER_REPEAT, message).positionInRoot.y,
+                at("거래소 테더(USDT/KRW) 시세 알림입니다").y)
+            check(message, order.zipWithNext().all { (a, b) -> a < b } &&
+                sheetNode(FreeSourcePreviewTags.REPEAT_BUTTON, message).positionInRoot.x > at(line).x)
             val actions = nodes.filter { it.config.getOrNull(SemanticsActions.OnClick) != null }
             check(message, actions.map { it.config.getOrNull(SemanticsProperties.TestTag) }.groupingBy { it }.eachCount() ==
                 allowed.associateWith { 1 } && actions.none { SemanticsProperties.Disabled in it.config })
             check(message, count(SubscribeCTATags.NOTE) == 1 && count(FreeSourcePreviewTags.RANGE) == 1)
         }
-        inspect("조건 충족 시 1회만 발송")
+        val onceLine = "조건 충족 시 1회만 발송"
+        val onceBanner = "알림은 1회 발송 후 자동으로 꺼집니다"
+        inspect(onceLine, "한번만", onceBanner)
+        var chosen = FreeSourcePreviewTags.REPEAT_ONCE
         for ((seconds, label) in intervals) {
-            val tag = FreeSourcePreviewTags.repeat(seconds)
-            check(message, count(tag) == 1)
-            compose.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo().performClick()
-            compose.waitForIdle()
-            inspect("조건 충족 동안 ${label}마다 발송")
+            openMenu(message)
+            checkMenu(chosen, message)
+            chooseRepeat(FreeSourcePreviewTags.repeat(seconds), message)
+            inspect("조건 충족 동안 ${label}마다 발송", label, "조건이 충족되는 동안 ${label}마다 반복 발송됩니다")
+            chosen = FreeSourcePreviewTags.repeat(seconds)
         }
-        compose.onNodeWithTag(FreeSourcePreviewTags.REPEAT_ONCE, useUnmergedTree = true).performScrollTo().performClick()
-        compose.waitForIdle()
-        inspect("조건 충족 시 1회만 발송")
+        openMenu(message)
+        checkMenu(chosen, message)
+        // The last choice was 1일. Back must preserve it.
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        try {
+            compose.waitUntil(5_000) { menuClosed() }
+        } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError(message, failure)
+        }
+        check(message, sheetOpen())
+        inspect("조건 충족 동안 1일마다 발송", "1일", "조건이 충족되는 동안 1일마다 반복 발송됩니다")
+        openMenu(message)
+        checkMenu(chosen, message)
+        chooseRepeat(FreeSourcePreviewTags.REPEAT_ONCE, message)
+        inspect(onceLine, "한번만", onceBanner)
     }
 
     @Test fun D03_pickerUsesFivePolicySources() {
@@ -407,29 +492,38 @@ class S87PreviewDeviceTest {
         val present = pickers()
         check(message, present)
         val names = listOf("업비트", "빗썸", "코인원", "코빗", "고팍스")
-        check(message, codes.zip(names).all { (code, name) -> sheetLabels(FreeSourcePreviewTags.source(code), message) == listOf(name) })
+        check(message, codes.zip(names).all { (code, name) ->
+            sheetNames(FreeSourcePreviewTags.source(code), message) == listOf(name) && sheetLabels(FreeSourcePreviewTags.source(code), message).isEmpty() })
+        // One row, left to right in policy order.
         val positions = codes.map { sheetNode(FreeSourcePreviewTags.source(it), message).positionInRoot }
-        val ordered = positions.zipWithNext().all { (a, b) -> a.y < b.y || (a.y == b.y && a.x < b.x) }
+        val ordered = positions.zipWithNext().all { (a, b) -> a.y == b.y && a.x < b.x }
         fun price() = sheetEditable(FreeSourcePreviewTags.THRESHOLD, message)
         fun quote() = sheetText(FreeSourcePreviewTags.QUOTE, message)
+        fun header() = sheetText(FreeSourcePreviewTags.HEADER, message)
+        fun only(code: String) = codes.all { c ->
+            (sheetNode(FreeSourcePreviewTags.source(c), message).config.getOrNull(SemanticsProperties.Selected) == true) == (c == code) }
+        val first = only("upbit") && header() == "업비트"
         pressInSheet(FreeSourcePreviewTags.source("bithumb"), message)
-        val bithumb = price() == "1431" && quote() == "현재 시세 1431원"
+        val bithumb = price() == "1431" && quote() == "현재 빗썸 시세: 1431원" && header() == "빗썸" && only("bithumb")
         pressInSheet(FreeSourcePreviewTags.source("coinone"), message)
-        val coinone = price() == "1431" && quote() == "현재 시세를 확인할 수 없습니다" && count(FreeSourcePreviewTags.RANGE) == 0
+        val coinone = price() == "1431" && quote() == "현재 시세를 확인할 수 없습니다" && count(FreeSourcePreviewTags.RANGE) == 0 &&
+            header() == "코인원" && only("coinone")
         pressInSheet(FreeSourcePreviewTags.source("korbit"), message)
-        val korbit = price() == "1433"
+        val korbit = price() == "1433" && header() == "코빗" && only("korbit")
         pressInSheet(FreeSourcePreviewTags.source("gopax"), message)
-        val gopax = quote() == "현재 시세를 확인할 수 없습니다" && count(FreeSourcePreviewTags.RANGE) == 0
+        val gopax = quote() == "현재 시세를 확인할 수 없습니다" && count(FreeSourcePreviewTags.RANGE) == 0 && header() == "고팍스" && only("gopax")
         pressInSheet(FreeSourcePreviewTags.source("upbit"), message)
-        check(message, present && ordered && bithumb && coinone && korbit && gopax && quote() == "현재 시세 1433원")
+        check(message, present && ordered && first && bithumb && coinone && korbit && gopax && quote() == "현재 업비트 시세: 1433원" &&
+            only("upbit"))
         closeBy()
         tetherQuotes = mapOf("upbit" to 1401.0, "bithumb" to 1402.0, "coinone" to 1403.0, "korbit" to 1404.0, "gopax" to 1405.0)
         update { state.value = stateFor(FreeTab.TETHER, at = basis + 1.hours) }
         openTrial()
         check(message, pickers())
-        val wired = codes.zip(listOf("1401", "1402", "1403", "1404", "1405")).map { (code, value) ->
+        val wired = codes.zip(names).zip(listOf("1401", "1402", "1403", "1404", "1405")).map { (pair, value) ->
+            val (code, name) = pair
             pressInSheet(FreeSourcePreviewTags.source(code), message)
-            quote() == "현재 시세 ${value}원" && price() == value
+            quote() == "현재 $name 시세: ${value}원" && price() == value && header() == name && only(code)
         }
         check(message, wired.size == 5 && wired.all { it })
     }
@@ -443,12 +537,15 @@ class S87PreviewDeviceTest {
         compose.onNode(inSheet(FreeSourcePreviewTags.THRESHOLD), useUnmergedTree = true).performTextReplacement("1500")
         compose.waitForIdle()
         closeKeyboard()
-        pressInSheet(FreeSourcePreviewTags.repeat(300), message)
+        openMenu(message)
+        chooseRepeat(FreeSourcePreviewTags.repeat(300), message)
         fun same() = sheetOpen() && count(FreeSourcePreviewTags.THRESHOLD) == 1 && count(FreeSourcePreviewTags.QUOTE) == 1 &&
             count(FreeSourcePreviewTags.CONDITION) == 1 && count(FreeSourcePreviewTags.RANGE) == 1 &&
-            textOf(FreeSourcePreviewTags.RANGE) == "설정 가능 범위 720 ~ 2150원" && textOf(FreeSourcePreviewTags.THRESHOLD) == "1500" &&
-            textOf(FreeSourcePreviewTags.QUOTE) == "현재 시세 1431원" &&
-            textOf(FreeSourcePreviewTags.CONDITION) == "△ 이상" && modalTexts().contains("조건 충족 동안 5분마다 발송")
+            textOf(FreeSourcePreviewTags.RANGE) == "설정 가능: 720 ~ 2150원" && textOf(FreeSourcePreviewTags.THRESHOLD) == "1500" &&
+            textOf(FreeSourcePreviewTags.QUOTE) == "현재 빗썸 시세: 1431원" && textOf(FreeSourcePreviewTags.HEADER) == "빗썸" &&
+            textOf(FreeSourcePreviewTags.CONDITION) == "△이상" && modalTexts().contains("조건 충족 동안 5분마다 발송") &&
+            textOf(FreeSourcePreviewTags.REPEAT_BUTTON) == "5분" &&
+            textOf(FreeSourcePreviewTags.BANNER_REPEAT) == "조건이 충족되는 동안 5분마다 반복 발송됩니다" && menuClosed()
         check(message, same())
         update { state.value = stateFor(FreeTab.TETHER, GraphPeriod.entries.first { it != FreeSnapshotUiState.DEFAULT_PERIOD }) }
         check("열린 입력과 시세 고정", same())
@@ -465,8 +562,10 @@ class S87PreviewDeviceTest {
         tetherFreshness = FreeSnapshotFreshness.FRESH
         update { state.value = stateFor(FreeTab.TETHER, at = basis + 2.hours) }
         openTrial("열린 입력과 시세 고정")
-        val fresh = textOf(FreeSourcePreviewTags.THRESHOLD) == "1500" && textOf(FreeSourcePreviewTags.QUOTE) == "현재 시세 1500원" &&
-            textOf(FreeSourcePreviewTags.CONDITION) == "▽ 이하" && modalTexts().contains("조건 충족 시 1회만 발송")
+        val fresh = textOf(FreeSourcePreviewTags.THRESHOLD) == "1500" && textOf(FreeSourcePreviewTags.QUOTE) == "현재 업비트 시세: 1500원" &&
+            textOf(FreeSourcePreviewTags.CONDITION) == "▽이하" && modalTexts().contains("조건 충족 시 1회만 발송") &&
+            textOf(FreeSourcePreviewTags.REPEAT_BUTTON) == "한번만" &&
+            textOf(FreeSourcePreviewTags.BANNER_REPEAT) == "알림은 1회 발송 후 자동으로 꺼집니다"
         check("열린 입력과 시세 고정", fresh)
     }
 
@@ -605,33 +704,28 @@ class S87PreviewDeviceTest {
     }
 
     /**
-     * Each exchange card draws its own logo beside its name (UI polish ①: a card that falls back to the name alone fails). The logo
-     * is decorative and has no node, so the selected card is captured and the square where `SourceCardLabel` puts its 24dp logo —
-     * 6dp left of the name, on the name's centre line — is compared with the centre of every exchange's logo. An unselected card
-     * greys its logo, so each card is judged once selected; the capture is retried briefly while the press ripple fades.
+     * Each exchange cell draws its own logo (UI polish ① and r2b: a cell that falls back to a monogram fails). The logo is read by
+     * its accessibility name, so its pixels are what show it is there: the selected cell is captured and the square around its
+     * centre, where `SourceAlertGrid` puts a logo 0.68 of the cell's side and scales the selected one by 1.05, is compared with the
+     * centre of every exchange's logo. An unselected cell greys its logo, so each cell is judged once selected; the capture is
+     * retried briefly while the press ripple fades and the scale settles.
      */
     @Test fun D08_selectedCardShowsItsLogo() {
         showTether()
         openTrial()
         val message = "선택한 거래소 카드의 로고"
         val codes = listOf("upbit", "bithumb", "coinone", "korbit", "gopax")
-        val names = listOf("업비트", "빗썸", "코인원", "코빗", "고팍스")
         val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
         val logos = codes.associateWith { SourceLogoPixels.logoMean(resources, it) }
-        val side = with(compose.density) { (24.dp * SourceLogoPixels.CENTRE).toPx() }
-        val reach = with(compose.density) { (6.dp + 12.dp).toPx() }
-        val seen = codes.zip(names).map { (code, name) ->
+        val seen = codes.map { code ->
             val tag = FreeSourcePreviewTags.source(code)
             pressInSheet(tag, message)
             fun ranked(): List<Pair<String, Float>> {
-                val card = sheetNode(tag, message)
-                val label = generateSequence(card.children) { level -> level.flatMap { it.children }.ifEmpty { null } }.flatten()
-                    .singleOrNull { it.own() == name } ?: throw AssertionError("$message: $code 이름")
+                val cell = sheetNode(tag, message)
+                if (cell.config.getOrNull(SemanticsProperties.Selected) != true) throw AssertionError("$message: $code 선택")
                 val image = compose.onNode(inSheet(tag), useUnmergedTree = true).captureToImage()
-                val box = label.boundsInRoot
-                val cx = box.left - card.boundsInRoot.left - reach
-                val cy = box.center.y - card.boundsInRoot.top
-                return SourceLogoPixels.ranked(SourceLogoPixels.regionMean(image, cx, cy, side), logos)
+                val side = cell.size.width * 0.68f * 1.05f * SourceLogoPixels.CENTRE
+                return SourceLogoPixels.ranked(SourceLogoPixels.regionMean(image, image.width / 2f, image.height / 2f, side), logos)
             }
             var last = ranked()
             try {

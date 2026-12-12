@@ -381,7 +381,24 @@ class S85BTetherAlertJourneyTest {
         .config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
     private fun sheetOpen() = count(SourceAlertEditorSheetTags.SAVE) == 1
     private fun save() = tapInSheet(SourceAlertEditorSheetTags.SAVE)
-    private fun repeat(interval: RepeatInterval?) = tapInSheet(SourceAlertEditorSheetTags.repeatOption(SourceAlertEditor.REPEAT_CHOICES.indexOf(interval)))
+    /** S10-26: the repeat card's button opens the menu, and a choice in it closes the menu. */
+    private fun openRepeatMenu() {
+        tapInSheet(SourceAlertEditorSheetTags.REPEAT_BUTTON)
+        await("the repeat menu opened") { count(SourceAlertEditorSheetTags.repeatOption(0)) == 1 }
+    }
+    private fun pickRepeat(tag: String) {
+        tapInSheet(tag)
+        await("the repeat menu closed") { count(SourceAlertEditorSheetTags.repeatOption(0)) == 0 }
+    }
+    private fun repeat(interval: RepeatInterval?) {
+        openRepeatMenu()
+        pickRepeat(SourceAlertEditorSheetTags.repeatOption(SourceAlertEditor.REPEAT_CHOICES.indexOf(interval)))
+    }
+    /** The words a tag's node reads as one, its children's included (the repeat button's label sits in a child). */
+    private fun readAs(tag: String): String = rule.onNodeWithTag(tag).fetchSemanticsNode()
+        .config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
+    private fun selectedIn(tag: String) =
+        rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected) == true
     private fun publishBithumb(value: Double) {
         rule.runOnUiThread { display.value = display.value.copy(rates = display.value.rates.merge(listOf(
             TopicQuote("bithumb", "usdt-krw", value, Instant.fromEpochMilliseconds(t.toEpochMilliseconds() + 60_000))))) }
@@ -403,12 +420,12 @@ class S85BTetherAlertJourneyTest {
         assertEquals("nothing remembered: upbit, seeded from its quote", "1401", threshold())
         tapInSheet(SourceAlertEditorSheetTags.source("bithumb"))
         assertEquals("the hidden exchange's own quote refills the price", "1399", threshold())
-        assertEquals("현재 시세 1399원", textOf(SourceAlertEditorSheetTags.CURRENT_RATE))
-        assertEquals("설정 가능 범위 700 ~ 2100원", textOf(SourceAlertEditorSheetTags.RANGE))
+        assertEquals("현재 빗썸 시세: 1399원", textOf(SourceAlertEditorSheetTags.CURRENT_RATE))
+        assertEquals("설정 가능: 700 ~ 2100원", textOf(SourceAlertEditorSheetTags.RANGE))
         type("1450")
         publishBithumb(1500.0)
         assertEquals("a quote that moves keeps the typed price", "1450", threshold())
-        assertEquals("and moves the range", "설정 가능 범위 750 ~ 2250원", textOf(SourceAlertEditorSheetTags.RANGE))
+        assertEquals("and moves the range", "설정 가능: 750 ~ 2250원", textOf(SourceAlertEditorSheetTags.RANGE))
         save()
         await("the add settled") { !sheetOpen() && shownIds().size == 1 }
         val post = server.writes().single()
@@ -541,6 +558,36 @@ class S85BTetherAlertJourneyTest {
         await("the failed switch was sent once") { server.writes().size == before + 1 }
         await("and rolled back") { rule.onAllNodes(hasTestTag(SourceAlertSectionTags.toggle(added)) and isOn()).fetchSemanticsNodes().size == 1 }
         assertEquals("the server row is unchanged", JsonPrimitive(true), server.row(added)?.get("is_enabled"))
+    }
+
+    /**
+     * S10-26: an edit whose stored interval the picker does not list keeps it as its own first choice. Picking another choice
+     * and then that one again leaves the repeat untouched, so a save of another field sends only that field.
+     */
+    @Test fun s85b_d1d_anUnlistedIntervalComesBackFromAnotherChoice_andASaveOfAnotherFieldLeavesItOut() {
+        start(rowJson(70, fields = mapOf("repeat_interval_sec" to JsonPrimitive(120)), threshold = 1300.0))
+        tap(SourceAlertSectionTags.rowOpen(70))
+        assertTrue("the edit opened", sheetOpen())
+        assertEquals("the unlisted interval reads as kept", "기존 반복 간격 유지", readAs(SourceAlertEditorSheetTags.REPEAT_BUTTON))
+        assertEquals("and still repeats", "조건이 충족되는 동안 반복 발송됩니다", textOf(SourceAlertEditorSheetTags.BANNER_REPEAT))
+        openRepeatMenu()
+        assertTrue("the kept interval leads the menu, selected", selectedIn(SourceAlertEditorSheetTags.REPEAT_KEEP))
+        assertTrue("no listed choice is selected", SourceAlertEditor.REPEAT_CHOICES.indices.none { selectedIn(SourceAlertEditorSheetTags.repeatOption(it)) })
+        pickRepeat(SourceAlertEditorSheetTags.repeatOption(SourceAlertEditor.REPEAT_CHOICES.indexOf(RepeatInterval.FIVE_MINUTES)))
+        assertEquals("another choice", "5분", readAs(SourceAlertEditorSheetTags.REPEAT_BUTTON))
+        assertEquals("조건이 충족되는 동안 5분마다 반복 발송됩니다", textOf(SourceAlertEditorSheetTags.BANNER_REPEAT))
+        openRepeatMenu()
+        assertTrue("the kept interval is still offered, now unselected", count(SourceAlertEditorSheetTags.REPEAT_KEEP) == 1 &&
+            !selectedIn(SourceAlertEditorSheetTags.REPEAT_KEEP))
+        pickRepeat(SourceAlertEditorSheetTags.REPEAT_KEEP)
+        assertEquals("back to the kept interval", "기존 반복 간격 유지", readAs(SourceAlertEditorSheetTags.REPEAT_BUTTON))
+        assertEquals("조건이 충족되는 동안 반복 발송됩니다", textOf(SourceAlertEditorSheetTags.BANNER_REPEAT))
+        type("1310")
+        save()
+        await("the edit settled") { !sheetOpen() && server.writes().size == 1 }
+        assertEquals("PUT $PATH/70", server.writes().single().let { "${it.method} ${it.path}" })
+        assertEquals("the price alone: the repeat is left out", mapOf("threshold" to "1310.0"), body(server.writes().single()))
+        assertEquals("the server keeps the interval", JsonPrimitive(120), server.row(70)?.get("repeat_interval_sec"))
     }
 
     private companion object {

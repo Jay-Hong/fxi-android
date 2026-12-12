@@ -149,6 +149,7 @@ class S87PreviewClosureTest {
             "ui/free/FreeSourceAlertPreviewSection.kt",
             "ui/free/FreeSourceAlertPreviewSheet.kt",
             "ui/alert/SourceAlertDraftRules.kt",
+            "ui/alert/SourceAlertFields.kt",
             "ui/components/SubscribeCTA.kt"
         )
         const val VERSION_CATALOG = "../gradle/libs.versions.toml"

@@ -70,8 +70,15 @@ class S87PreviewSessionTest {
             SourceAlertDraftRules.addRepeatDescription(interval) == want &&
                 SourceAlertEditor.repeatTexts(SourceAlertEditorMode.Add, repeat).description == want
         }
+        // S10-26: the note's first line (iOS `infoBanner`), one rule for the free preview and the premium add.
+        val banners = listOf("알림은 1회 발송 후 자동으로 꺼집니다") + labels.map { "조건이 충족되는 동안 ${it}마다 반복 발송됩니다" }
+        val bannerLine = choices.size == banners.size && choices.zip(banners).all { (interval, want) ->
+            val repeat = interval?.let { RepeatIntervalChange.Every(it) } ?: RepeatIntervalChange.Once
+            val texts = SourceAlertEditor.repeatTexts(SourceAlertEditorMode.Add, repeat)
+            SourceAlertDraftRules.addRepeatBanner(interval) == want && texts.banner == want && texts.repeats == (interval != null)
+        }
         check("추가 입력의 초기값과 재선택", free == wantSeed && SourceAlertDraftRules.seed(sources, emptyMap(), null).thresholdText == "" &&
-            picks.all { it } && premium.all { it } && editKeeps && repeatLine)
+            picks.all { it } && premium.all { it } && editKeeps && repeatLine && bannerLine)
     }
 
     /** The quotes are copied at open: later changes to the caller's map reach neither the frozen quotes nor the draft. */

@@ -136,9 +136,10 @@ class S96PreviewClosureTest {
         const val VERSION_CATALOG = "../gradle/libs.versions.toml"
 
         // Per-file digests of the reports reviewed on 2026-11-27 (R4c/S9/s9_6_impl/closure_r2/review.wf1.md), on 2026-12-11 for
-        // S10-22 (R4c/polish_r1/seal_r1/s96_review.r2.md) and on 2026-12-12 for S10-25 (R4c/polish_r2/seal_r2a/s96_review.r1.md, sources
+        // S10-22 (R4c/polish_r1/seal_r1/s96_review.r2.md), on 2026-12-12 for S10-25 (R4c/polish_r2/seal_r2a/s96_review.r1.md, sources
         // re-pinned by R4c/polish_r2/seal_r2a2/s96_review.r2.md, R4c/polish_r2/seal_r2a3/s96_review.r3.md and
-        // R4c/polish_r2/seal_r2a4/s96_review.r4.md).
+        // R4c/polish_r2/seal_r2a4/s96_review.r4.md) and for S10-26 (R4c/polish_r2/seal_r2b/s96_review.r1.md, sources re-pinned by
+        // R4c/polish_r2/seal_r2b3/s96_review.r2.md).
         // The seven BankAlertEditorFieldsKt callback sites, and the seven of the threshold stepper composable (ThresholdStepKt)
         // those fields call, come in at class granularity through the premium sheet's drag handle and are not executed on the
         // free path. The stepper's pure policy and engine (ThresholdStepPolicy, ThresholdStepEngine) are executed on it since
@@ -147,36 +148,36 @@ class S96PreviewClosureTest {
             "debug" to mapOf(
                 "roots.txt" to "278cc34281c14aadf81a76e4851c15fe86756a10eaad250f8e0d9decd581214e",
                 "closure_app_classes.txt" to "ffcbb79f596645f90d8cc8b89a9459358858e28aceaceee85f2d732bb6287ef7",
-                "closure_uses.txt" to "a702413e5fd81c5122d23605c5371081b11833251020fbdf5890399304d46b9a",
+                "closure_uses.txt" to "e310c4b7a50d5e6404e3d6697db4987b94f678de3097c8885d07c18b254ae0be",
                 "closure_callbacks.txt" to "50943c94571c6fae4650d18ef50cf28e9e870d76cb53b7c0f7feaf28f486dc35",
-                "closure_sources.txt" to "b64e26ed07235d3413777f125e3e69e1091d9b6bcfb87f045b39a6283c9758e6",
+                "closure_sources.txt" to "624fb354688bab881ad68e72506890cda62c4461283ec1bac05cf4e8895823c0",
                 "closure_versions.txt" to "7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa",
                 "unresolved_and_writes.txt" to "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
             ),
             "ciMinified" to mapOf(
                 "roots.txt" to "278cc34281c14aadf81a76e4851c15fe86756a10eaad250f8e0d9decd581214e",
                 "closure_app_classes.txt" to "ffcbb79f596645f90d8cc8b89a9459358858e28aceaceee85f2d732bb6287ef7",
-                "closure_uses.txt" to "2a44e9a0255b8577307ecdcf787fca5699c473dd17e8016b8d62c23ef9c86821",
+                "closure_uses.txt" to "e9c8c48f5c71561299ded21147efb28018d1da529fa73f4cd8877e68aa98b831",
                 "closure_callbacks.txt" to "50943c94571c6fae4650d18ef50cf28e9e870d76cb53b7c0f7feaf28f486dc35",
-                "closure_sources.txt" to "b64e26ed07235d3413777f125e3e69e1091d9b6bcfb87f045b39a6283c9758e6",
+                "closure_sources.txt" to "624fb354688bab881ad68e72506890cda62c4461283ec1bac05cf4e8895823c0",
                 "closure_versions.txt" to "7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa",
                 "unresolved_and_writes.txt" to "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
             ),
             "benchmark" to mapOf(
                 "roots.txt" to "278cc34281c14aadf81a76e4851c15fe86756a10eaad250f8e0d9decd581214e",
                 "closure_app_classes.txt" to "ffcbb79f596645f90d8cc8b89a9459358858e28aceaceee85f2d732bb6287ef7",
-                "closure_uses.txt" to "2a44e9a0255b8577307ecdcf787fca5699c473dd17e8016b8d62c23ef9c86821",
+                "closure_uses.txt" to "e9c8c48f5c71561299ded21147efb28018d1da529fa73f4cd8877e68aa98b831",
                 "closure_callbacks.txt" to "50943c94571c6fae4650d18ef50cf28e9e870d76cb53b7c0f7feaf28f486dc35",
-                "closure_sources.txt" to "b64e26ed07235d3413777f125e3e69e1091d9b6bcfb87f045b39a6283c9758e6",
+                "closure_sources.txt" to "624fb354688bab881ad68e72506890cda62c4461283ec1bac05cf4e8895823c0",
                 "closure_versions.txt" to "7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa",
                 "unresolved_and_writes.txt" to "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
             ),
             "s5Benchmark" to mapOf(
                 "roots.txt" to "278cc34281c14aadf81a76e4851c15fe86756a10eaad250f8e0d9decd581214e",
                 "closure_app_classes.txt" to "ffcbb79f596645f90d8cc8b89a9459358858e28aceaceee85f2d732bb6287ef7",
-                "closure_uses.txt" to "2a44e9a0255b8577307ecdcf787fca5699c473dd17e8016b8d62c23ef9c86821",
+                "closure_uses.txt" to "e9c8c48f5c71561299ded21147efb28018d1da529fa73f4cd8877e68aa98b831",
                 "closure_callbacks.txt" to "50943c94571c6fae4650d18ef50cf28e9e870d76cb53b7c0f7feaf28f486dc35",
-                "closure_sources.txt" to "b64e26ed07235d3413777f125e3e69e1091d9b6bcfb87f045b39a6283c9758e6",
+                "closure_sources.txt" to "624fb354688bab881ad68e72506890cda62c4461283ec1bac05cf4e8895823c0",
                 "closure_versions.txt" to "7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa",
                 "unresolved_and_writes.txt" to "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
             )

@@ -30,9 +30,13 @@ internal object SourceAlertDraftRules {
     fun pick(input: SourceAlertEditorInput, source: String, quotes: Map<String, Double>): SourceAlertEditorInput =
         input.copy(source = source, thresholdText = usableQuote(quotes[source])?.let(::formatThreshold) ?: input.thresholdText)
 
-    /** The line under "알림 방식" for an add: once when [interval] is null, else the repeat at that interval. */
+    /** The repeat card's line for an add (under "반복 발송"): once when [interval] is null, else the repeat at that interval. */
     fun addRepeatDescription(interval: RepeatInterval?): String =
         if (interval == null) "조건 충족 시 1회만 발송" else "조건 충족 동안 ${interval.everyLabel} 발송"
+
+    /** The first line of the note under the repeat card (iOS `infoBanner`): once when [interval] is null, else the repeat. */
+    fun addRepeatBanner(interval: RepeatInterval?): String =
+        if (interval == null) "알림은 1회 발송 후 자동으로 꺼집니다" else "조건이 충족되는 동안 ${interval.everyLabel} 반복 발송됩니다"
 
     /** A whole won, no grouping: the seed of a quote and the shown value of a row. */
     fun formatThreshold(value: Double): String = BigDecimal.valueOf(value).setScale(0, RoundingMode.HALF_UP).toPlainString()

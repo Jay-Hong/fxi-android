@@ -1,11 +1,8 @@
 package com.jay.fxi.ui.free
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -15,8 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -24,17 +19,15 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.data.alerts.SourceAlertRowPolicy
@@ -44,16 +37,17 @@ import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.domain.model.RepeatInterval
 import com.jay.fxi.ui.alert.SourceAlertDraftRules
 import com.jay.fxi.ui.alert.SourceAlertEditorInput
-import com.jay.fxi.ui.alert.ThresholdStepPolicy
-import com.jay.fxi.ui.alert.ThresholdStepperBox
-import com.jay.fxi.ui.alert.symbol
-import com.jay.fxi.ui.components.SourceCardLabel
+import com.jay.fxi.ui.alert.SOURCE_ALERT_SECTION_SPACING
+import com.jay.fxi.ui.alert.SourceAlertCell
+import com.jay.fxi.ui.alert.SourceAlertGrid
+import com.jay.fxi.ui.alert.SourceAlertHeader
+import com.jay.fxi.ui.alert.SourceAlertHelperLine
+import com.jay.fxi.ui.alert.SourceAlertInfoBanner
+import com.jay.fxi.ui.alert.SourceAlertRepeatCard
+import com.jay.fxi.ui.alert.SourceAlertRepeatItem
+import com.jay.fxi.ui.alert.SourceAlertThresholdSection
 import com.jay.fxi.ui.components.SubscribeCTA
 import com.jay.fxi.ui.theme.Background
-import com.jay.fxi.ui.theme.InputBackground
-import com.jay.fxi.ui.theme.NegativeColor
-import com.jay.fxi.ui.theme.PositiveColor
-import com.jay.fxi.ui.theme.Primary
 import com.jay.fxi.ui.theme.PrimaryText
 import com.jay.fxi.ui.theme.SecondaryText
 
@@ -69,6 +63,9 @@ internal object FreeSourcePreviewTags {
     const val THRESHOLD = "free-source-preview-threshold"
     const val CONDITION = "free-source-preview-condition"
     const val REPEAT_ONCE = "free-source-preview-repeat-once"
+    const val HEADER = "free-source-preview-header"
+    const val REPEAT_BUTTON = "free-source-preview-repeat-button"
+    const val BANNER_REPEAT = "free-source-preview-banner-repeat"
     fun source(code: String) = "free-source-preview-source-$code"
     fun repeat(seconds: Int) = "free-source-preview-repeat-$seconds"
 }
@@ -94,6 +91,8 @@ internal fun FreeSourceAlertPreviewSheet(
     val sources = SourceAlertRowPolicy.EXCHANGES.sources(SourceAlertRowPolicy.SETTINGS_ASSET)
     val quote = SourceAlertDraftRules.usableQuote(quotes[input.source])
     val range = SourceAlertDraftRules.range(quote)
+    val name = Exchange.fromCode(input.source)?.displayName ?: input.source
+    var menu by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = sheetState,
@@ -116,129 +115,75 @@ internal fun FreeSourceAlertPreviewSheet(
             }
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(SOURCE_ALERT_SECTION_SPACING.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("거래소", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    sources.chunked(3).forEach { line ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            line.forEach { code ->
-                                val selected = code == input.source
-                                Box(
-                                    modifier = Modifier.weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) Primary.copy(alpha = 0.15f) else InputBackground)
-                                        .border(if (selected) 2.dp else 0.dp, if (selected) Primary else Color.Transparent, RoundedCornerShape(10.dp))
-                                        .testTag(FreeSourcePreviewTags.source(code))
-                                        .selectable(selected = selected, enabled = enabled, onClick = { onInput(SourceAlertDraftRules.pick(input, code, quotes)) })
-                                        .padding(vertical = 12.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    SourceCardLabel(code, Exchange.fromCode(code)?.displayName ?: code, selected)
-                                }
-                            }
-                            repeat(3 - line.size) { Box(Modifier.weight(1f)) }
-                        }
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        quote?.let { "현재 시세 ${SourceAlertDraftRules.formatThreshold(it)}원" } ?: "현재 시세를 확인할 수 없습니다",
-                        color = SecondaryText,
-                        fontSize = 13.sp,
-                        modifier = Modifier.testTag(FreeSourcePreviewTags.QUOTE)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SourceAlertHeader(name, FreeSourcePreviewTags.HEADER)
+                    SourceAlertGrid(
+                        cells = sources.map { code ->
+                            SourceAlertCell(code, Exchange.fromCode(code)?.displayName ?: code, code == input.source,
+                                FreeSourcePreviewTags.source(code)) { onInput(SourceAlertDraftRules.pick(input, code, quotes)) }
+                        },
+                        enabled = enabled
                     )
-                    range?.let {
-                        Text(
-                            "설정 가능 범위 ${SourceAlertDraftRules.formatThreshold(it.start)} ~ ${SourceAlertDraftRules.formatThreshold(it.endInclusive)}원",
-                            color = SecondaryText,
-                            fontSize = 12.sp,
-                            modifier = Modifier.testTag(FreeSourcePreviewTags.RANGE)
-                        )
-                    }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("알림 받을 시세", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ThresholdStepperBox(
-                            policy = ThresholdStepPolicy.INTEGER,
-                            range = range,
-                            enabled = enabled,
-                            current = { SourceAlertDraftRules.normalize(input.thresholdText, allowZero = true) ?: quote ?: 0.0 },
-                            onStep = { value -> if (enabled) onInput(input.copy(thresholdText = SourceAlertDraftRules.formatThreshold(value))) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            BasicTextField(
-                                value = input.thresholdText,
-                                onValueChange = { onInput(input.copy(thresholdText = it)) },
-                                enabled = enabled,
-                                modifier = Modifier.weight(1f).testTag(FreeSourcePreviewTags.THRESHOLD),
-                                textStyle = TextStyle(
-                                    color = PrimaryText,
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = FontFamily.Monospace,
-                                    textAlign = TextAlign.Center
-                                ),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                cursorBrush = SolidColor(Primary)
+                SourceAlertThresholdSection(
+                    text = input.thresholdText,
+                    textColor = PrimaryText,
+                    textTag = FreeSourcePreviewTags.THRESHOLD,
+                    enabled = enabled,
+                    range = range,
+                    current = { SourceAlertDraftRules.normalize(input.thresholdText, allowZero = true) ?: quote ?: 0.0 },
+                    onStep = { value -> if (enabled) onInput(input.copy(thresholdText = SourceAlertDraftRules.formatThreshold(value))) },
+                    onText = { onInput(input.copy(thresholdText = it)) },
+                    condition = input.condition,
+                    conditionTag = FreeSourcePreviewTags.CONDITION,
+                    onToggleCondition = {
+                        onInput(input.copy(condition = if (input.condition == AlertCondition.ABOVE) AlertCondition.BELOW else AlertCondition.ABOVE))
+                    },
+                    helpers = listOfNotNull(
+                        SourceAlertHelperLine(
+                            quote?.let { "현재 $name 시세: ${SourceAlertDraftRules.formatThreshold(it)}원" } ?: "현재 시세를 확인할 수 없습니다",
+                            SecondaryText,
+                            FreeSourcePreviewTags.QUOTE
+                        ),
+                        range?.let {
+                            SourceAlertHelperLine(
+                                "설정 가능: ${SourceAlertDraftRules.formatThreshold(it.start)} ~ ${SourceAlertDraftRules.formatThreshold(it.endInclusive)}원",
+                                SecondaryText,
+                                FreeSourcePreviewTags.RANGE
                             )
-                            Text("원", color = SecondaryText, fontSize = 16.sp, modifier = Modifier.padding(start = 4.dp))
                         }
-                        val conditionColor = if (input.condition == AlertCondition.ABOVE) PositiveColor else NegativeColor
-                        Row(
-                            modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                                .background(conditionColor.copy(alpha = 0.15f))
-                                .border(2.dp, conditionColor, RoundedCornerShape(12.dp))
-                                .testTag(FreeSourcePreviewTags.CONDITION)
-                                .clickable(enabled = enabled) {
-                                    onInput(input.copy(condition = if (input.condition == AlertCondition.ABOVE) AlertCondition.BELOW else AlertCondition.ABOVE))
-                                }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("${input.condition.symbol} ${input.condition.displayText}", color = conditionColor, fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val chosen = (input.repeat as? RepeatIntervalChange.Every)?.interval
-                    Text("알림 방식", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text(SourceAlertDraftRules.addRepeatDescription(chosen), color = SecondaryText, fontSize = 12.sp)
-                    (listOf<RepeatInterval?>(null) + RepeatInterval.entries).forEach { interval ->
+                    )
+                )
+                val chosen = (input.repeat as? RepeatIntervalChange.Every)?.interval
+                SourceAlertRepeatCard(
+                    description = SourceAlertDraftRules.addRepeatDescription(chosen),
+                    label = chosen?.label ?: "한번만",
+                    buttonTag = FreeSourcePreviewTags.REPEAT_BUTTON,
+                    items = (listOf<RepeatInterval?>(null) + RepeatInterval.entries).map { interval ->
                         val change = interval?.let { RepeatIntervalChange.Every(it) } ?: RepeatIntervalChange.Once
-                        PreviewRepeatOption(
-                            label = interval?.label ?: "한번만",
-                            selected = chosen == interval,
-                            enabled = enabled,
-                            tag = interval?.let { FreeSourcePreviewTags.repeat(it.seconds) } ?: FreeSourcePreviewTags.REPEAT_ONCE
-                        ) { onInput(input.copy(repeat = change)) }
-                    }
-                }
+                        SourceAlertRepeatItem(interval?.label ?: "한번만", chosen == interval,
+                            interval?.let { FreeSourcePreviewTags.repeat(it.seconds) } ?: FreeSourcePreviewTags.REPEAT_ONCE) {
+                            menu = false
+                            if (enabled) onInput(input.copy(repeat = change))
+                        }
+                    },
+                    expanded = menu,
+                    enabled = enabled,
+                    onExpand = { menu = true },
+                    onDismiss = { menu = false }
+                )
+                SourceAlertInfoBanner(
+                    repeatLine = SourceAlertDraftRules.addRepeatBanner(chosen),
+                    repeatTag = FreeSourcePreviewTags.BANNER_REPEAT,
+                    repeats = chosen != null,
+                    remaining = null,
+                    remainingTag = null
+                )
             }
             SubscribeCTA(onClick = onSubscribe, modifier = Modifier.padding(vertical = 12.dp))
         }
-    }
-}
-
-@Composable
-private fun PreviewRepeatOption(label: String, selected: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Primary.copy(alpha = 0.15f) else InputBackground)
-            .testTag(tag)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = PrimaryText, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 

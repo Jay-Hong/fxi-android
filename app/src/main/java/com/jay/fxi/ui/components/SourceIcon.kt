@@ -3,10 +3,7 @@ package com.jay.fxi.ui.components
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,12 +19,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.domain.model.Bank
 import com.jay.fxi.domain.model.Exchange
-import com.jay.fxi.ui.theme.PrimaryText
 
 /**
  * The logo a source code draws, or null when the app ships none for it.
@@ -101,26 +96,6 @@ fun SourceIcon(
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             modifier = if (decorative) Modifier.clearAndSetSemantics {} else Modifier.semantics { contentDescription = label }
-        )
-    }
-}
-
-/**
- * A source picker card's content: the logo, then the name the card reads as (iOS shows the logo in
- * every picker cell). Shared by the paid editor and the free preview so the two cards stay one card.
- */
-@Composable
-fun SourceCardLabel(code: String, name: String, selected: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        SourceIcon(code, name, Modifier.size(24.dp), highRes = true, selected = selected, decorative = true)
-        Text(
-            name,
-            color = PrimaryText,
-            fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
         )
     }
 }

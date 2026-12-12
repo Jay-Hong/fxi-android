@@ -1,0 +1,650 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/domain/model/Exchange.kt": [
+   [
+    38,
+    40,
+    [
+     "    KORBIT(\"korbit\", \"코빗\", 0xFF000000, R.drawable.ic_exchange_korbit, R.drawable.ic_exchange_korbit_large, true),",
+     "    GOPAX(\"gopax\", \"고팍스\", 0xFF2C2B2A, R.drawable.ic_exchange_gopax, R.drawable.ic_exchange_gopax_large, true);"
+    ]
+   ],
+   [
+    35,
+    36,
+    [
+     "    UPBIT(\"upbit\", \"업비트\", 0xFF093687, R.drawable.ic_exchange_upbit, R.drawable.ic_exchange_upbit_large, true),"
+    ]
+   ],
+   [
+    32,
+    34,
+    [
+     "    val outlinedBar: Boolean"
+    ]
+   ],
+   [
+    22,
+    25,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertDraftRules.kt": [
+   [
+    35,
+    39,
+    []
+   ],
+   [
+    32,
+    33,
+    [
+     "    /** The line under \"알림 방식\" for an add: once when [interval] is null, else the repeat at that interval. */"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertEditor.kt": [
+   [
+    245,
+    246,
+    [
+     "            \"조건이 충족되는 동안 ${interval.everyLabel} 반복 발송됩니다\","
+    ]
+   ],
+   [
+    239,
+    240,
+    [
+     "            ?: return SourceAlertRepeatTexts(\"한번만\", SourceAlertDraftRules.addRepeatDescription(null), \"알림은 1회 발송 후 자동으로 꺼집니다\", false)"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertEditorSheet.kt": [
+   [
+    260,
+    277,
+    [
+     "        if (remaining != null && remaining <= 3) {",
+     "            Text(",
+     "                if (remaining <= 0) \"알림을 더 추가할 수 없습니다\" else \"${remaining}개 더 추가할 수 있습니다\",",
+     "                color = if (remaining <= 0) NegativeColor else SecondaryText,",
+     "                fontSize = 12.sp,",
+     "                modifier = Modifier.testTag(SourceAlertEditorSheetTags.REMAINING)",
+     "            )",
+     "        }",
+     "    }",
+     "}",
+     "",
+     "@Composable",
+     "private fun SourceRepeatOption(label: String, selected: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {",
+     "    Row(",
+     "        modifier = Modifier.fillMaxWidth()",
+     "            .clip(RoundedCornerShape(10.dp))",
+     "            .background(if (selected) Primary.copy(alpha = 0.15f) else InputBackground)",
+     "            .testTag(tag)",
+     "            .clickable(enabled = enabled, onClick = onClick)",
+     "            .padding(horizontal = 16.dp, vertical = 12.dp),",
+     "        verticalAlignment = Alignment.CenterVertically",
+     "    ) {",
+     "        Text(label, color = PrimaryText, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)"
+    ]
+   ],
+   [
+    253,
+    258,
+    [
+     "                val selectedSeconds = when (val repeat = input.repeat) {",
+     "                    RepeatIntervalChange.Keep -> (mode as? SourceAlertEditorMode.Edit)?.setting?.repeatIntervalSec",
+     "                    RepeatIntervalChange.Once -> null",
+     "                    is RepeatIntervalChange.Every -> repeat.interval.seconds",
+     "                }",
+     "                val selected = !keptUnregistered && selectedSeconds == interval?.seconds",
+     "                SourceRepeatOption(interval?.label ?: \"한번만\", selected, enabled, SourceAlertEditorSheetTags.repeatOption(i)) {",
+     "                    onInput(input.copy(repeat = change))",
+     "                }"
+    ]
+   ],
+   [
+    246,
+    250,
+    [
+     "                SourceRepeatOption(\"기존 반복 간격 유지\", selected = keptUnregistered, enabled = enabled, tag = SourceAlertEditorSheetTags.REPEAT_KEEP) {",
+     "                    onInput(input.copy(repeat = RepeatIntervalChange.Keep))",
+     "                }"
+    ]
+   ],
+   [
+    244,
+    245,
+    [
+     "        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {",
+     "            val texts = SourceAlertEditor.repeatTexts(mode, input.repeat)",
+     "            Text(\"알림 방식\", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)",
+     "            Text(texts.description, color = SecondaryText, fontSize = 12.sp)",
+     "            // An unregistered original interval keeps its own option, so another choice can be undone.",
+     "            val unregistered = (mode as? SourceAlertEditorMode.Edit)?.setting?.repeatIntervalSec?.let { seconds ->",
+     "                com.jay.fxi.domain.model.RepeatInterval.from(seconds) == null",
+     "            } == true",
+     "            val keptUnregistered = unregistered && input.repeat == RepeatIntervalChange.Keep"
+    ]
+   ],
+   [
+    231,
+    243,
+    [
+     "                val conditionColor = if (input.condition == AlertCondition.ABOVE) PositiveColor else NegativeColor",
+     "                Row(",
+     "                    modifier = Modifier.clip(RoundedCornerShape(12.dp))",
+     "                        .background(conditionColor.copy(alpha = 0.15f))",
+     "                        .border(2.dp, conditionColor, RoundedCornerShape(12.dp))",
+     "                        .testTag(SourceAlertEditorSheetTags.CONDITION)",
+     "                        .clickable(enabled = enabled) {",
+     "                            onInput(input.copy(condition = if (input.condition == AlertCondition.ABOVE) AlertCondition.BELOW else AlertCondition.ABOVE))",
+     "                        }",
+     "                        .padding(horizontal = 16.dp, vertical = 14.dp),",
+     "                    verticalAlignment = Alignment.CenterVertically",
+     "                ) {",
+     "                    Text(\"${input.condition.symbol} ${input.condition.displayText}\", color = conditionColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)",
+     "                }",
+     "            }",
+     "            SourceAlertEditor.hint(check)?.let { hint ->",
+     "                Text(hint, color = NegativeColor, fontSize = 12.sp, modifier = Modifier.testTag(SourceAlertEditorSheetTags.HINT))",
+     "            }"
+    ]
+   ],
+   [
+    226,
+    230,
+    [
+     "                    Text(\"원\", color = SecondaryText, fontSize = 16.sp, modifier = Modifier.padding(start = 4.dp))"
+    ]
+   ],
+   [
+    198,
+    225,
+    [
+     "        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {",
+     "            Text(\"알림 받을 시세\", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)",
+     "            Row(",
+     "                modifier = Modifier.fillMaxWidth(),",
+     "                horizontalArrangement = Arrangement.spacedBy(12.dp),",
+     "                verticalAlignment = Alignment.CenterVertically",
+     "            ) {",
+     "                ThresholdStepperBox(",
+     "                    policy = ThresholdStepPolicy.INTEGER,",
+     "                    range = check.range,",
+     "                    enabled = enabled,",
+     "                    current = { SourceAlertEditor.stepValue(input.thresholdText) ?: check.quote ?: 0.0 },",
+     "                    onStep = { value -> if (enabled) onInput(input.copy(thresholdText = SourceAlertEditor.formatThreshold(value))) },",
+     "                    modifier = Modifier.weight(1f)",
+     "                ) {",
+     "                    BasicTextField(",
+     "                        value = input.thresholdText,",
+     "                        onValueChange = { onInput(input.copy(thresholdText = it)) },",
+     "                        enabled = enabled,",
+     "                        modifier = Modifier.weight(1f).testTag(SourceAlertEditorSheetTags.THRESHOLD),",
+     "                        textStyle = TextStyle(",
+     "                            color = if (input.thresholdText.isNotEmpty() &&",
+     "                                (check.threshold == null || check.duplicate || check.noQuote || check.outOfRange)",
+     "                            ) NegativeColor else PrimaryText,",
+     "                            fontSize = 24.sp,",
+     "                            fontWeight = FontWeight.SemiBold,",
+     "                            fontFamily = FontFamily.Monospace,",
+     "                            textAlign = TextAlign.Center",
+     "                        ),",
+     "                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),",
+     "                        singleLine = true,",
+     "                        cursorBrush = SolidColor(Primary)"
+    ]
+   ],
+   [
+    197,
+    197,
+    [
+     "            check.range?.let { range ->",
+     "                Text(",
+     "                    \"설정 가능 범위 ${SourceAlertEditor.formatThreshold(range.start)} ~ ${SourceAlertEditor.formatThreshold(range.endInclusive)}원\",",
+     "                    color = SecondaryText,",
+     "                    fontSize = 12.sp,",
+     "                    modifier = Modifier.testTag(SourceAlertEditorSheetTags.RANGE)",
+     "                )",
+     "            }"
+    ]
+   ],
+   [
+    188,
+    196,
+    [
+     "        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {",
+     "            Text(\"거래소\", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)",
+     "            sources.chunked(3).forEach { line ->",
+     "                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {",
+     "                    line.forEach { code ->",
+     "                        val selected = code == input.source",
+     "                        Box(",
+     "                            modifier = Modifier.weight(1f)",
+     "                                .clip(RoundedCornerShape(10.dp))",
+     "                                .background(if (selected) Primary.copy(alpha = 0.15f) else InputBackground)",
+     "                                .border(if (selected) 2.dp else 0.dp, if (selected) Primary else Color.Transparent, RoundedCornerShape(10.dp))",
+     "                                .testTag(SourceAlertEditorSheetTags.source(code))",
+     "                                .selectable(selected = selected, enabled = enabled, onClick = { onPick(code) })",
+     "                                .padding(vertical = 12.dp),",
+     "                            contentAlignment = Alignment.Center",
+     "                        ) {",
+     "                            SourceCardLabel(code, Exchange.fromCode(code)?.displayName ?: code, selected)",
+     "                        }",
+     "                    }",
+     "                    repeat(3 - line.size) { Box(Modifier.weight(1f)) }",
+     "                }",
+     "            }",
+     "        }",
+     "        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {",
+     "            Text(",
+     "                check.quote?.let { \"현재 시세 ${SourceAlertEditor.formatThreshold(it)}원\" } ?: \"현재 시세를 확인할 수 없습니다\",",
+     "                color = SecondaryText,",
+     "                fontSize = 13.sp,",
+     "                modifier = Modifier.testTag(SourceAlertEditorSheetTags.CURRENT_RATE)"
+    ]
+   ],
+   [
+    186,
+    187,
+    [
+     "        verticalArrangement = Arrangement.spacedBy(16.dp)"
+    ]
+   ],
+   [
+    182,
+    184,
+    []
+   ],
+   [
+    61,
+    64,
+    []
+   ],
+   [
+    47,
+    49,
+    []
+   ],
+   [
+    44,
+    44,
+    [
+     "import com.jay.fxi.ui.theme.PositiveColor"
+    ]
+   ],
+   [
+    43,
+    43,
+    [
+     "import com.jay.fxi.ui.theme.InputBackground"
+    ]
+   ],
+   [
+    41,
+    41,
+    [
+     "import com.jay.fxi.ui.components.SourceCardLabel"
+    ]
+   ],
+   [
+    35,
+    35,
+    [
+     "import androidx.compose.ui.text.input.KeyboardType",
+     "import androidx.compose.ui.text.style.TextAlign"
+    ]
+   ],
+   [
+    34,
+    34,
+    [
+     "import androidx.compose.ui.text.TextStyle",
+     "import androidx.compose.ui.text.font.FontFamily"
+    ]
+   ],
+   [
+    33,
+    33,
+    [
+     "import androidx.compose.ui.graphics.SolidColor"
+    ]
+   ],
+   [
+    25,
+    29,
+    []
+   ],
+   [
+    16,
+    16,
+    [
+     "import androidx.compose.foundation.text.BasicTextField",
+     "import androidx.compose.foundation.text.KeyboardOptions"
+    ]
+   ],
+   [
+    5,
+    5,
+    [
+     "import androidx.compose.foundation.selection.selectable"
+    ]
+   ],
+   [
+    3,
+    3,
+    [
+     "import androidx.compose.foundation.border",
+     "import androidx.compose.foundation.clickable"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/components/SourceIcon.kt": [
+   [
+    102,
+    102,
+    [
+     "/**",
+     " * A source picker card's content: the logo, then the name the card reads as (iOS shows the logo in",
+     " * every picker cell). Shared by the paid editor and the free preview so the two cards stay one card.",
+     " */",
+     "@Composable",
+     "fun SourceCardLabel(code: String, name: String, selected: Boolean) {",
+     "    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {",
+     "        SourceIcon(code, name, Modifier.size(24.dp), highRes = true, selected = selected, decorative = true)",
+     "        Text(",
+     "            name,",
+     "            color = PrimaryText,",
+     "            fontSize = 14.sp,",
+     "            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,",
+     "            maxLines = 1,",
+     "            overflow = TextOverflow.Ellipsis,",
+     "            modifier = Modifier.weight(1f, fill = false)",
+     "        )",
+     "    }",
+     "}",
+     ""
+    ]
+   ],
+   [
+    25,
+    25,
+    [
+     "import com.jay.fxi.ui.theme.PrimaryText"
+    ]
+   ],
+   [
+    21,
+    21,
+    [
+     "import androidx.compose.ui.text.style.TextOverflow"
+    ]
+   ],
+   [
+    6,
+    6,
+    [
+     "import androidx.compose.foundation.layout.Row",
+     "import androidx.compose.foundation.layout.size"
+    ]
+   ],
+   [
+    5,
+    5,
+    [
+     "import androidx.compose.foundation.layout.Arrangement"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSourceAlertPreviewSheet.kt": [
+   [
+    186,
+    186,
+    [
+     "    }",
+     "}",
+     "",
+     "@Composable",
+     "private fun PreviewRepeatOption(label: String, selected: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {",
+     "    Row(",
+     "        modifier = Modifier.fillMaxWidth()",
+     "            .clip(RoundedCornerShape(10.dp))",
+     "            .background(if (selected) Primary.copy(alpha = 0.15f) else InputBackground)",
+     "            .testTag(tag)",
+     "            .clickable(enabled = enabled, onClick = onClick)",
+     "            .padding(horizontal = 16.dp, vertical = 12.dp),",
+     "        verticalAlignment = Alignment.CenterVertically",
+     "    ) {",
+     "        Text(label, color = PrimaryText, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)"
+    ]
+   ],
+   [
+    165,
+    183,
+    [
+     "                        PreviewRepeatOption(",
+     "                            label = interval?.label ?: \"한번만\",",
+     "                            selected = chosen == interval,",
+     "                            enabled = enabled,",
+     "                            tag = interval?.let { FreeSourcePreviewTags.repeat(it.seconds) } ?: FreeSourcePreviewTags.REPEAT_ONCE",
+     "                        ) { onInput(input.copy(repeat = change)) }",
+     "                    }",
+     "                }"
+    ]
+   ],
+   [
+    156,
+    164,
+    [
+     "                        val conditionColor = if (input.condition == AlertCondition.ABOVE) PositiveColor else NegativeColor",
+     "                        Row(",
+     "                            modifier = Modifier.clip(RoundedCornerShape(12.dp))",
+     "                                .background(conditionColor.copy(alpha = 0.15f))",
+     "                                .border(2.dp, conditionColor, RoundedCornerShape(12.dp))",
+     "                                .testTag(FreeSourcePreviewTags.CONDITION)",
+     "                                .clickable(enabled = enabled) {",
+     "                                    onInput(input.copy(condition = if (input.condition == AlertCondition.ABOVE) AlertCondition.BELOW else AlertCondition.ABOVE))",
+     "                                }",
+     "                                .padding(horizontal = 16.dp, vertical = 14.dp),",
+     "                            verticalAlignment = Alignment.CenterVertically",
+     "                        ) {",
+     "                            Text(\"${input.condition.symbol} ${input.condition.displayText}\", color = conditionColor, fontSize = 15.sp,",
+     "                                fontWeight = FontWeight.SemiBold)",
+     "                        }",
+     "                    }",
+     "                }",
+     "                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {",
+     "                    val chosen = (input.repeat as? RepeatIntervalChange.Every)?.interval",
+     "                    Text(\"알림 방식\", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)",
+     "                    Text(SourceAlertDraftRules.addRepeatDescription(chosen), color = SecondaryText, fontSize = 12.sp)",
+     "                    (listOf<RepeatInterval?>(null) + RepeatInterval.entries).forEach { interval ->"
+    ]
+   ],
+   [
+    155,
+    155,
+    [
+     "                            Text(\"원\", color = SecondaryText, fontSize = 16.sp, modifier = Modifier.padding(start = 4.dp))"
+    ]
+   ],
+   [
+    129,
+    154,
+    [
+     "                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {",
+     "                    Text(\"알림 받을 시세\", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)",
+     "                    Row(",
+     "                        modifier = Modifier.fillMaxWidth(),",
+     "                        horizontalArrangement = Arrangement.spacedBy(12.dp),",
+     "                        verticalAlignment = Alignment.CenterVertically",
+     "                    ) {",
+     "                        ThresholdStepperBox(",
+     "                            policy = ThresholdStepPolicy.INTEGER,",
+     "                            range = range,",
+     "                            enabled = enabled,",
+     "                            current = { SourceAlertDraftRules.normalize(input.thresholdText, allowZero = true) ?: quote ?: 0.0 },",
+     "                            onStep = { value -> if (enabled) onInput(input.copy(thresholdText = SourceAlertDraftRules.formatThreshold(value))) },",
+     "                            modifier = Modifier.weight(1f)",
+     "                        ) {",
+     "                            BasicTextField(",
+     "                                value = input.thresholdText,",
+     "                                onValueChange = { onInput(input.copy(thresholdText = it)) },",
+     "                                enabled = enabled,",
+     "                                modifier = Modifier.weight(1f).testTag(FreeSourcePreviewTags.THRESHOLD),",
+     "                                textStyle = TextStyle(",
+     "                                    color = PrimaryText,",
+     "                                    fontSize = 24.sp,",
+     "                                    fontWeight = FontWeight.SemiBold,",
+     "                                    fontFamily = FontFamily.Monospace,",
+     "                                    textAlign = TextAlign.Center",
+     "                                ),",
+     "                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),",
+     "                                singleLine = true,",
+     "                                cursorBrush = SolidColor(Primary)"
+    ]
+   ],
+   [
+    128,
+    128,
+    [
+     "                    range?.let {",
+     "                        Text(",
+     "                            \"설정 가능 범위 ${SourceAlertDraftRules.formatThreshold(it.start)} ~ ${SourceAlertDraftRules.formatThreshold(it.endInclusive)}원\",",
+     "                            color = SecondaryText,",
+     "                            fontSize = 12.sp,",
+     "                            modifier = Modifier.testTag(FreeSourcePreviewTags.RANGE)",
+     "                        )",
+     "                    }"
+    ]
+   ],
+   [
+    119,
+    127,
+    [
+     "                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {",
+     "                    Text(\"거래소\", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)",
+     "                    sources.chunked(3).forEach { line ->",
+     "                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {",
+     "                            line.forEach { code ->",
+     "                                val selected = code == input.source",
+     "                                Box(",
+     "                                    modifier = Modifier.weight(1f)",
+     "                                        .clip(RoundedCornerShape(10.dp))",
+     "                                        .background(if (selected) Primary.copy(alpha = 0.15f) else InputBackground)",
+     "                                        .border(if (selected) 2.dp else 0.dp, if (selected) Primary else Color.Transparent, RoundedCornerShape(10.dp))",
+     "                                        .testTag(FreeSourcePreviewTags.source(code))",
+     "                                        .selectable(selected = selected, enabled = enabled, onClick = { onInput(SourceAlertDraftRules.pick(input, code, quotes)) })",
+     "                                        .padding(vertical = 12.dp),",
+     "                                    contentAlignment = Alignment.Center",
+     "                                ) {",
+     "                                    SourceCardLabel(code, Exchange.fromCode(code)?.displayName ?: code, selected)",
+     "                                }",
+     "                            }",
+     "                            repeat(3 - line.size) { Box(Modifier.weight(1f)) }",
+     "                        }",
+     "                    }",
+     "                }",
+     "                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {",
+     "                    Text(",
+     "                        quote?.let { \"현재 시세 ${SourceAlertDraftRules.formatThreshold(it)}원\" } ?: \"현재 시세를 확인할 수 없습니다\",",
+     "                        color = SecondaryText,",
+     "                        fontSize = 13.sp,",
+     "                        modifier = Modifier.testTag(FreeSourcePreviewTags.QUOTE)"
+    ]
+   ],
+   [
+    117,
+    118,
+    [
+     "                verticalArrangement = Arrangement.spacedBy(16.dp)"
+    ]
+   ],
+   [
+    93,
+    95,
+    []
+   ],
+   [
+    65,
+    68,
+    []
+   ],
+   [
+    50,
+    50,
+    [
+     "import com.jay.fxi.ui.theme.InputBackground",
+     "import com.jay.fxi.ui.theme.NegativeColor",
+     "import com.jay.fxi.ui.theme.PositiveColor",
+     "import com.jay.fxi.ui.theme.Primary"
+    ]
+   ],
+   [
+    39,
+    48,
+    [
+     "import com.jay.fxi.ui.alert.ThresholdStepPolicy",
+     "import com.jay.fxi.ui.alert.ThresholdStepperBox",
+     "import com.jay.fxi.ui.alert.symbol",
+     "import com.jay.fxi.ui.components.SourceCardLabel"
+    ]
+   ],
+   [
+    30,
+    30,
+    [
+     "import androidx.compose.ui.text.input.KeyboardType",
+     "import androidx.compose.ui.text.style.TextAlign"
+    ]
+   ],
+   [
+    29,
+    29,
+    [
+     "import androidx.compose.ui.text.TextStyle",
+     "import androidx.compose.ui.text.font.FontFamily"
+    ]
+   ],
+   [
+    28,
+    28,
+    [
+     "import androidx.compose.ui.graphics.Color",
+     "import androidx.compose.ui.graphics.SolidColor"
+    ]
+   ],
+   [
+    21,
+    25,
+    []
+   ],
+   [
+    14,
+    14,
+    [
+     "import androidx.compose.foundation.text.BasicTextField",
+     "import androidx.compose.foundation.text.KeyboardOptions"
+    ]
+   ],
+   [
+    5,
+    5,
+    [
+     "import androidx.compose.foundation.selection.selectable"
+    ]
+   ],
+   [
+    3,
+    3,
+    [
+     "import androidx.compose.foundation.border",
+     "import androidx.compose.foundation.clickable"
+    ]
+   ]
+  ]
+ },
+ "parent": "2fc351fa3711e22a28cff70fc0e824e928f80933",
+ "schema": 1
+}
