@@ -30,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -59,12 +58,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jay.fxi.R
 import com.jay.fxi.data.remote.TopicDisplayOwner
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.RateRowList
@@ -268,8 +269,10 @@ private fun PremiumTopicOwnedScreen(
                             Box(Modifier.fillMaxWidth().height(2.dp).background(if (isSelected) Primary else Color.Transparent))
                         }
                     }
+                    // Polish r2 U7: iOS `SettingsButton`'s own image in its own colours, drawn at 20dp inside the 48dp target.
                     IconButton(onClick = onOpenSettings, modifier = Modifier.testTag(PremiumTopicTags.SETTINGS)) {
-                        Icon(Icons.Default.Settings, contentDescription = "설정")
+                        Icon(painterResource(R.drawable.ic_settings), contentDescription = "설정", tint = Color.Unspecified,
+                            modifier = Modifier.size(20.dp))
                     }
                 }
                 state.banner?.let { banner ->

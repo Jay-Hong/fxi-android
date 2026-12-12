@@ -157,4 +157,20 @@ class SourceAlertEditorTest {
         assertEquals(SourceAlertResultView(null, true), SourceAlertEditor.result(SourceAlertSaveOutcome.NotSent(NotSentReason.RESET)))
         assertNull(SourceAlertEditor.result(SourceAlertSaveOutcome.Pending))
     }
+
+    /**
+     * S10-26: the repeat card and the note under it. An edit keeping an interval the app does not list still repeats, so it
+     * keeps its own label and a repeating note (iOS shows its once note here; Android does not copy that), and a listed or no
+     * interval reads as the add does.
+     */
+    @Test fun `S10_26 an edit keeping an unlisted interval keeps its own label and a repeating note`() {
+        val unlisted = SourceAlertEditor.repeatTexts(SourceAlertEditorMode.Edit(row(1, repeat = 120)), RepeatIntervalChange.Keep)
+        assertEquals(SourceAlertRepeatTexts("기존 반복 간격 유지", "조건 충족 동안 반복 발송", "조건이 충족되는 동안 반복 발송됩니다", true), unlisted)
+        val listed = SourceAlertEditor.repeatTexts(SourceAlertEditorMode.Edit(row(1, repeat = 300)), RepeatIntervalChange.Keep)
+        assertEquals(SourceAlertRepeatTexts("5분", "조건 충족 동안 5분마다 발송", "조건이 충족되는 동안 5분마다 반복 발송됩니다", true), listed)
+        val none = SourceAlertEditor.repeatTexts(SourceAlertEditorMode.Edit(row(1, repeat = null)), RepeatIntervalChange.Keep)
+        assertEquals(SourceAlertRepeatTexts("한번만", "조건 충족 시 1회만 발송", "알림은 1회 발송 후 자동으로 꺼집니다", false), none)
+        val switched = SourceAlertEditor.repeatTexts(SourceAlertEditorMode.Edit(row(1, repeat = 120)), RepeatIntervalChange.Every(RepeatInterval.ONE_DAY))
+        assertEquals(SourceAlertRepeatTexts("1일", "조건 충족 동안 1일마다 발송", "조건이 충족되는 동안 1일마다 반복 발송됩니다", true), switched)
+    }
 }

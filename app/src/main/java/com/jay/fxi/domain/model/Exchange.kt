@@ -20,6 +20,9 @@ import com.jay.fxi.R
  *
  * [outlinedBar] marks the brands whose fill is too dark to see against the app's black background;
  * their bar gets a faint grey edge when it is not the reference (iOS `SourceRateBarView`).
+ *
+ * [selectionColorHex] tints the chosen cell of the tether alert's exchange grid (iOS `RateSourceDefinition.selectionColor`): the brand
+ * colour, except where it is too dark to read on black, where iOS keeps a lighter one.
  */
 enum class Exchange(
     val code: String,
@@ -27,13 +30,14 @@ enum class Exchange(
     val colorHex: Long,
     val iconRes: Int,
     val iconResLarge: Int,
-    val outlinedBar: Boolean
+    val outlinedBar: Boolean,
+    val selectionColorHex: Long = colorHex
 ) {
-    UPBIT("upbit", "업비트", 0xFF093687, R.drawable.ic_exchange_upbit, R.drawable.ic_exchange_upbit_large, true),
+    UPBIT("upbit", "업비트", 0xFF093687, R.drawable.ic_exchange_upbit, R.drawable.ic_exchange_upbit_large, true, 0xFF3F8AE0),
     BITHUMB("bithumb", "빗썸", 0xFFFF6D00, R.drawable.ic_exchange_bithumb, R.drawable.ic_exchange_bithumb_large, false),
     COINONE("coinone", "코인원", 0xFF004CE4, R.drawable.ic_exchange_coinone, R.drawable.ic_exchange_coinone_large, false),
-    KORBIT("korbit", "코빗", 0xFF000000, R.drawable.ic_exchange_korbit, R.drawable.ic_exchange_korbit_large, true),
-    GOPAX("gopax", "고팍스", 0xFF2C2B2A, R.drawable.ic_exchange_gopax, R.drawable.ic_exchange_gopax_large, true);
+    KORBIT("korbit", "코빗", 0xFF000000, R.drawable.ic_exchange_korbit, R.drawable.ic_exchange_korbit_large, true, 0xFFD6D6D6),
+    GOPAX("gopax", "고팍스", 0xFF2C2B2A, R.drawable.ic_exchange_gopax, R.drawable.ic_exchange_gopax_large, true, 0xFFFFB832);
 
     companion object {
         fun fromCode(code: String): Exchange? = entries.firstOrNull { it.code == code }

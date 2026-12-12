@@ -237,13 +237,13 @@ internal object SourceAlertEditor {
 
     fun repeatTexts(mode: SourceAlertEditorMode, repeat: RepeatIntervalChange): SourceAlertRepeatTexts {
         val seconds = repeatSeconds(mode, repeat)
-            ?: return SourceAlertRepeatTexts("한번만", SourceAlertDraftRules.addRepeatDescription(null), "알림은 1회 발송 후 자동으로 꺼집니다", false)
+            ?: return SourceAlertRepeatTexts("한번만", SourceAlertDraftRules.addRepeatDescription(null), SourceAlertDraftRules.addRepeatBanner(null), false)
         val interval = RepeatInterval.from(seconds)
             ?: return SourceAlertRepeatTexts("기존 반복 간격 유지", "조건 충족 동안 반복 발송", "조건이 충족되는 동안 반복 발송됩니다", true)
         return SourceAlertRepeatTexts(
             interval.label,
             SourceAlertDraftRules.addRepeatDescription(interval),
-            "조건이 충족되는 동안 ${interval.everyLabel} 반복 발송됩니다",
+            SourceAlertDraftRules.addRepeatBanner(interval),
             true
         )
     }

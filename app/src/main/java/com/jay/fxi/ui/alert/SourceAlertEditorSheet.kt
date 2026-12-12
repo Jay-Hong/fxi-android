@@ -1,11 +1,8 @@
 package com.jay.fxi.ui.alert
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,8 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,32 +23,30 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.data.remote.dto.RepeatIntervalChange
 import com.jay.fxi.domain.model.AlertCondition
 import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.domain.model.SourceAlertSetting
-import com.jay.fxi.ui.components.SourceCardLabel
 import com.jay.fxi.ui.theme.Background
 import com.jay.fxi.ui.theme.CardBackground
-import com.jay.fxi.ui.theme.InputBackground
 import com.jay.fxi.ui.theme.NegativeColor
-import com.jay.fxi.ui.theme.PositiveColor
 import com.jay.fxi.ui.theme.Primary
 import com.jay.fxi.ui.theme.PrimaryText
 import com.jay.fxi.ui.theme.SecondaryText
+import com.jay.fxi.ui.theme.StatusConnecting
+import com.jay.fxi.ui.theme.StatusError
 
 internal object SourceAlertEditorSheetTags {
     const val SHEET = "source-alert-editor-sheet"
@@ -66,6 +59,9 @@ internal object SourceAlertEditorSheetTags {
     const val CURRENT_RATE = "source-alert-editor-current-rate"
     const val RANGE = "source-alert-editor-range"
     const val HINT = "source-alert-editor-hint"
+    const val HEADER = "source-alert-editor-header"
+    const val REPEAT_BUTTON = "source-alert-editor-repeat-button"
+    const val BANNER_REPEAT = "source-alert-editor-banner-repeat"
     fun repeatOption(i: Int) = "source-alert-editor-repeat-option-$i"
     const val REPEAT_KEEP = "source-alert-editor-repeat-keep"
     const val REMAINING = "source-alert-editor-remaining"
@@ -184,153 +180,101 @@ private fun SourceAlertEditorFields(
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var menu by remember { mutableStateOf(false) }
+    val name = Exchange.fromCode(input.source)?.displayName ?: input.source
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(SOURCE_ALERT_SECTION_SPACING.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("거래소", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            sources.chunked(3).forEach { line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    line.forEach { code ->
-                        val selected = code == input.source
-                        Box(
-                            modifier = Modifier.weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) Primary.copy(alpha = 0.15f) else InputBackground)
-                                .border(if (selected) 2.dp else 0.dp, if (selected) Primary else Color.Transparent, RoundedCornerShape(10.dp))
-                                .testTag(SourceAlertEditorSheetTags.source(code))
-                                .selectable(selected = selected, enabled = enabled, onClick = { onPick(code) })
-                                .padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            SourceCardLabel(code, Exchange.fromCode(code)?.displayName ?: code, selected)
-                        }
-                    }
-                    repeat(3 - line.size) { Box(Modifier.weight(1f)) }
-                }
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                check.quote?.let { "현재 시세 ${SourceAlertEditor.formatThreshold(it)}원" } ?: "현재 시세를 확인할 수 없습니다",
-                color = SecondaryText,
-                fontSize = 13.sp,
-                modifier = Modifier.testTag(SourceAlertEditorSheetTags.CURRENT_RATE)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SourceAlertHeader(name, SourceAlertEditorSheetTags.HEADER)
+            SourceAlertGrid(
+                cells = sources.map { code ->
+                    SourceAlertCell(code, Exchange.fromCode(code)?.displayName ?: code, code == input.source,
+                        SourceAlertEditorSheetTags.source(code)) { onPick(code) }
+                },
+                enabled = enabled
             )
-            check.range?.let { range ->
-                Text(
-                    "설정 가능 범위 ${SourceAlertEditor.formatThreshold(range.start)} ~ ${SourceAlertEditor.formatThreshold(range.endInclusive)}원",
-                    color = SecondaryText,
-                    fontSize = 12.sp,
-                    modifier = Modifier.testTag(SourceAlertEditorSheetTags.RANGE)
-                )
-            }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("알림 받을 시세", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ThresholdStepperBox(
-                    policy = ThresholdStepPolicy.INTEGER,
-                    range = check.range,
-                    enabled = enabled,
-                    current = { SourceAlertEditor.stepValue(input.thresholdText) ?: check.quote ?: 0.0 },
-                    onStep = { value -> if (enabled) onInput(input.copy(thresholdText = SourceAlertEditor.formatThreshold(value))) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    BasicTextField(
-                        value = input.thresholdText,
-                        onValueChange = { onInput(input.copy(thresholdText = it)) },
-                        enabled = enabled,
-                        modifier = Modifier.weight(1f).testTag(SourceAlertEditorSheetTags.THRESHOLD),
-                        textStyle = TextStyle(
-                            color = if (input.thresholdText.isNotEmpty() &&
-                                (check.threshold == null || check.duplicate || check.noQuote || check.outOfRange)
-                            ) NegativeColor else PrimaryText,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = FontFamily.Monospace,
-                            textAlign = TextAlign.Center
-                        ),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        cursorBrush = SolidColor(Primary)
+        SourceAlertThresholdSection(
+            text = input.thresholdText,
+            textColor = if (input.thresholdText.isNotEmpty() &&
+                (check.threshold == null || check.duplicate || check.noQuote || check.outOfRange)
+            ) NegativeColor else PrimaryText,
+            textTag = SourceAlertEditorSheetTags.THRESHOLD,
+            enabled = enabled,
+            range = check.range,
+            current = { SourceAlertEditor.stepValue(input.thresholdText) ?: check.quote ?: 0.0 },
+            onStep = { value -> if (enabled) onInput(input.copy(thresholdText = SourceAlertEditor.formatThreshold(value))) },
+            onText = { onInput(input.copy(thresholdText = it)) },
+            condition = input.condition,
+            conditionTag = SourceAlertEditorSheetTags.CONDITION,
+            onToggleCondition = {
+                onInput(input.copy(condition = if (input.condition == AlertCondition.ABOVE) AlertCondition.BELOW else AlertCondition.ABOVE))
+            },
+            helpers = listOfNotNull(
+                SourceAlertHelperLine(
+                    check.quote?.let { "현재 $name 시세: ${SourceAlertEditor.formatThreshold(it)}원" } ?: "현재 시세를 확인할 수 없습니다",
+                    SecondaryText,
+                    SourceAlertEditorSheetTags.CURRENT_RATE
+                ),
+                check.range?.let { range ->
+                    SourceAlertHelperLine(
+                        "설정 가능: ${SourceAlertEditor.formatThreshold(range.start)} ~ ${SourceAlertEditor.formatThreshold(range.endInclusive)}원",
+                        if (check.outOfRange) StatusConnecting else SecondaryText,
+                        SourceAlertEditorSheetTags.RANGE
                     )
-                    Text("원", color = SecondaryText, fontSize = 16.sp, modifier = Modifier.padding(start = 4.dp))
+                },
+                SourceAlertEditor.hint(check)?.let { hint ->
+                    SourceAlertHelperLine(hint, if (hint == SourceAlertEditor.Copy.PRICE_KEPT) SecondaryText else StatusError,
+                        SourceAlertEditorSheetTags.HINT)
                 }
-                val conditionColor = if (input.condition == AlertCondition.ABOVE) PositiveColor else NegativeColor
-                Row(
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                        .background(conditionColor.copy(alpha = 0.15f))
-                        .border(2.dp, conditionColor, RoundedCornerShape(12.dp))
-                        .testTag(SourceAlertEditorSheetTags.CONDITION)
-                        .clickable(enabled = enabled) {
-                            onInput(input.copy(condition = if (input.condition == AlertCondition.ABOVE) AlertCondition.BELOW else AlertCondition.ABOVE))
-                        }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("${input.condition.symbol} ${input.condition.displayText}", color = conditionColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            SourceAlertEditor.hint(check)?.let { hint ->
-                Text(hint, color = NegativeColor, fontSize = 12.sp, modifier = Modifier.testTag(SourceAlertEditorSheetTags.HINT))
-            }
+            )
+        )
+        val texts = SourceAlertEditor.repeatTexts(mode, input.repeat)
+        // An unregistered original interval keeps its own choice, so another choice can be undone.
+        val unregistered = (mode as? SourceAlertEditorMode.Edit)?.setting?.repeatIntervalSec?.let { seconds ->
+            com.jay.fxi.domain.model.RepeatInterval.from(seconds) == null
+        } == true
+        val keptUnregistered = unregistered && input.repeat == RepeatIntervalChange.Keep
+        val selectedSeconds = when (val repeat = input.repeat) {
+            RepeatIntervalChange.Keep -> (mode as? SourceAlertEditorMode.Edit)?.setting?.repeatIntervalSec
+            RepeatIntervalChange.Once -> null
+            is RepeatIntervalChange.Every -> repeat.interval.seconds
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val texts = SourceAlertEditor.repeatTexts(mode, input.repeat)
-            Text("알림 방식", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(texts.description, color = SecondaryText, fontSize = 12.sp)
-            // An unregistered original interval keeps its own option, so another choice can be undone.
-            val unregistered = (mode as? SourceAlertEditorMode.Edit)?.setting?.repeatIntervalSec?.let { seconds ->
-                com.jay.fxi.domain.model.RepeatInterval.from(seconds) == null
-            } == true
-            val keptUnregistered = unregistered && input.repeat == RepeatIntervalChange.Keep
+        val items = buildList {
             if (unregistered) {
-                SourceRepeatOption("기존 반복 간격 유지", selected = keptUnregistered, enabled = enabled, tag = SourceAlertEditorSheetTags.REPEAT_KEEP) {
-                    onInput(input.copy(repeat = RepeatIntervalChange.Keep))
-                }
+                add(SourceAlertRepeatItem("기존 반복 간격 유지", keptUnregistered, SourceAlertEditorSheetTags.REPEAT_KEEP) {
+                    menu = false
+                    if (enabled) onInput(input.copy(repeat = RepeatIntervalChange.Keep))
+                })
             }
             SourceAlertEditor.REPEAT_CHOICES.forEachIndexed { i, interval ->
                 val change = interval?.let { RepeatIntervalChange.Every(it) } ?: RepeatIntervalChange.Once
-                val selectedSeconds = when (val repeat = input.repeat) {
-                    RepeatIntervalChange.Keep -> (mode as? SourceAlertEditorMode.Edit)?.setting?.repeatIntervalSec
-                    RepeatIntervalChange.Once -> null
-                    is RepeatIntervalChange.Every -> repeat.interval.seconds
-                }
-                val selected = !keptUnregistered && selectedSeconds == interval?.seconds
-                SourceRepeatOption(interval?.label ?: "한번만", selected, enabled, SourceAlertEditorSheetTags.repeatOption(i)) {
-                    onInput(input.copy(repeat = change))
-                }
+                add(SourceAlertRepeatItem(interval?.label ?: "한번만", !keptUnregistered && selectedSeconds == interval?.seconds,
+                    SourceAlertEditorSheetTags.repeatOption(i)) {
+                    menu = false
+                    if (enabled) onInput(input.copy(repeat = change))
+                })
             }
         }
-        if (remaining != null && remaining <= 3) {
-            Text(
-                if (remaining <= 0) "알림을 더 추가할 수 없습니다" else "${remaining}개 더 추가할 수 있습니다",
-                color = if (remaining <= 0) NegativeColor else SecondaryText,
-                fontSize = 12.sp,
-                modifier = Modifier.testTag(SourceAlertEditorSheetTags.REMAINING)
-            )
-        }
-    }
-}
-
-@Composable
-private fun SourceRepeatOption(label: String, selected: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Primary.copy(alpha = 0.15f) else InputBackground)
-            .testTag(tag)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = PrimaryText, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        SourceAlertRepeatCard(
+            description = texts.description,
+            label = texts.label,
+            buttonTag = SourceAlertEditorSheetTags.REPEAT_BUTTON,
+            items = items,
+            expanded = menu,
+            enabled = enabled,
+            onExpand = { menu = true },
+            onDismiss = { menu = false }
+        )
+        SourceAlertInfoBanner(
+            repeatLine = texts.banner,
+            repeatTag = SourceAlertEditorSheetTags.BANNER_REPEAT,
+            repeats = texts.repeats,
+            remaining = remaining,
+            remainingTag = SourceAlertEditorSheetTags.REMAINING
+        )
     }
 }
 

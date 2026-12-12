@@ -39,14 +39,18 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * The −/＋ steps of the bank and tether threshold inputs, ported from iOS `ThresholdStepPolicy` (2026-07-11). Every value is
- * a whole number of 1/[scale] units, so no float drift reaches the field. The whole won is the [coarse] step in both.
+ * The −/＋ steps of the threshold inputs — bank, tether, kimchi and comparison — ported from iOS `ThresholdStepPolicy`
+ * (2026-07-11). Every value is a whole number of 1/[scale] units, so no float drift reaches the field. The whole won is the
+ * [coarse] step in each.
  */
 internal enum class ThresholdStepPolicy(val scale: Long, val fine: Long, val coarse: Long, val snap: Long?) {
     /** Bank rates: 0.01 input; a tap snaps a second decimal to the 0.1 boundary, else moves 0.1. */
     BANK(scale = 100, fine = 10, coarse = 100, snap = 10),
 
-    /** Tether prices: the whole won, one at a time, faster the longer it is held. */
+    /** iOS `.fx`: the kimchi spread in its default range and an FX comparison, on the 0.1 grid with no snap (polish r2 U6). */
+    FX(scale = 10, fine = 1, coarse = 10, snap = null),
+
+    /** Tether prices, tether comparisons and the wide kimchi range: the whole won, one at a time, faster the longer it is held. */
     INTEGER(scale = 1, fine = 1, coarse = 1, snap = null);
 
     internal companion object {
@@ -109,6 +113,19 @@ internal class ThresholdStepEngine(
             return Step(clamp(scaled + dir * policy.coarse), coarseDelay())
         }
         return arrive(scaled + dir * policy.fine)
+    }
+
+    /**
+     * A hold's first tick made by the caller rather than [next] — a kimchi or comparison value stored off this grid, set onto
+     * it: the hold goes on from [value] as if a fine move had just ended there (on a whole won it pauses and turns coarse; on
+     * the integer grid it waits the first coarse interval).
+     */
+    fun landed(value: Double): Step {
+        if (!value.isFinite() || abs(value) >= ThresholdStepPolicy.MAX_MAGNITUDE) return Step(value, 100L)
+        val scaled = scaledUnits(value)
+        snapped = true
+        if (policy.fine == policy.coarse) return Step(clamp(scaled), coarseDelay())
+        return arrive(scaled)
     }
 
     /** A fine move's result: on a whole won it pauses there and turns coarse, else it waits the fine interval. */

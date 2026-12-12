@@ -7,7 +7,7 @@
 | closure_app_classes.txt | dc02fbc8f56f7c597b43dd051207e154053802137398018323f09a44eecb19d5 |
 | closure_uses.txt | 71197a937eb7dc61fe4bbdaf14b62cbdd93b47874844e61557fa438717a9bea8 |
 | closure_callbacks.txt | 716cfe2fc8857337f370d68555d021aed134a68851a648706856c5dc2f0f6d12 |
-| closure_sources.txt | c628e32fb4cd45eb123d9ba32163e23b26341bc00e0836b8948758fc5f0a67d6 |
+| closure_sources.txt | 89429242aee6f3897d2f42ecaef3d017fe53224f5cb976097d01605bba345bff |
 | closure_versions.txt | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
 
 이 목록은 참조 트리(`s7e5d-ref`)의 바이트에서 나왔다. land 트리의 독립 구현 바이트는 다르다. 그러므로 land 단계에서 그 바이트로 목록을 다시 만들고, 이 기록과 같은 항목으로 다시 검토해 봉인한다. PostS6 원장 재결속과 같은 단계다. 참조 봉인을 land 통과의 근거로 쓰지 않는다.
@@ -147,3 +147,10 @@
 | 목록 | SHA-256 |
 | --- | --- |
 | closure_uses.release.txt | 851ff70bc2d7738ba482f21312e03af15f0d67c0f56ee5b0843b42a598a41197 |
+
+## 개정 8 (2026-12-12 KST)
+
+- 근거: S10-25 S6 범위 결정 `R4c/S10/s10_9/release_review/decision_s1025_s6_scope.r1.md`. UI 다듬기 r2의 U6에서 김프·비교 알림의 −/＋를 iOS `.fx`·`.integer` 일정으로 바꾸며, 스테퍼 파일 `ThresholdStep.kt`의 순수 계산에 둘을 더했다: 정책 `ThresholdStepPolicy.FX`(0.1 격자, snap 없음)와, 격자 밖 값을 맞춘 뒤 길게 누름을 이어 가는 `ThresholdStepEngine.landed`. 스테퍼 composable(`ThresholdStepButton`·`ThresholdStepperBox`)과 BANK·INTEGER의 값은 바뀌지 않았다. 최종 소스 SHA-256: stepper a240371dffe67a506eeeeb097df7c1f1b5ebc28b3090cc779bb0eacd55cb2c4f.
+- 재생성 결과(debug `R4c/polish_r2/seal_r2a/debug/`, ciMinified `R4c/polish_r2/seal_r2a/ciMinified/`)를 본 뒤 봉인했다. 풀리지 않은 것과 초기화 밖 static 쓰기는 0이고, `FORBIDDEN_APP`에 걸리는 class도 0이다.
+  - 다섯 목록 중 `closure_sources.txt`의 stepper 줄 하나만 바뀌었다. app class 88·library 사용 385(release 계열 목록 포함)·함수값 호출 지점 25·버전 목록은 바이트가 같다. 새 메서드는 class 단위로 이 closure에 들어오지만, 은행 preview가 쓰는 정책은 BANK뿐이라 FX와 `landed`는 이 경로에서 실행되지 않는다. `landed`가 쓰는 멤버(`isFinite`·`abs`·자기 class의 계산)는 이미 목록에 있었다.
+- 위 표의 `closure_sources.txt` 해시 하나를 갱신했다. ciMinified unit 시험에서 같은 바이트를 확인했고, benchmark·s5Benchmark는 CI에서 확인한다.

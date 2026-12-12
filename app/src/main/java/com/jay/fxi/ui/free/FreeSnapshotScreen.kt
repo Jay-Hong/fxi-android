@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.CompositionLocalProvider
+import com.jay.fxi.R
 import com.jay.fxi.ui.rates.view.RateBarRow
 import com.jay.fxi.ui.rates.view.RateRowCustomizeSheet
 import com.jay.fxi.ui.rates.view.CloseCircleButton
@@ -44,7 +45,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -302,8 +303,10 @@ private fun ColumnScope.FreeSnapshotTabs(
             }
         }
         // P-75: settings at the end of the tab row, as iOS puts it, so no account header stands above the tab's content.
+        // Polish r2 U7: iOS `SettingsButton`'s own image in its own colours, drawn at 20dp inside the 48dp touch target.
         IconButton(onClick = onOpenSettings, modifier = Modifier.testTag(FreeSnapshotTags.SETTINGS)) {
-            Icon(Icons.Default.Settings, contentDescription = "설정")
+            Icon(painterResource(R.drawable.ic_settings), contentDescription = "설정", tint = Color.Unspecified,
+                modifier = Modifier.size(20.dp))
         }
     }
     // P-1: the subscribe button floats over every page, 뉴스 included, as iOS floats it over its pager. Each page leaves
@@ -583,32 +586,48 @@ private fun FreeSnapshotHeader(tab: FreeTab, state: FreeSnapshotUiState) {
     val time = state.headerTimeLabel
     val expired = state.expiredLabel
     when {
-        time != null -> Row(Modifier.fillMaxWidth().testTag(FreeSnapshotTags.HEADER), verticalAlignment = Alignment.Top) {
+        // Polish r2 U1: iOS `HStack(alignment: .firstTextBaseline)` — the time and the first line on the right share a baseline,
+        // and every text sets its own line height and tracking (footnote 13/18, caption 12/16, caption2 11/13) rather than
+        // inheriting bodyLarge's 24sp line and 0.5sp tracking, which spread the two lines far apart.
+        time != null -> Row(Modifier.fillMaxWidth().testTag(FreeSnapshotTags.HEADER)) {
             FlowRow(
-                Modifier.weight(1f),
+                Modifier.weight(1f).alignByBaseline(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(time, color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(
+                    time,
+                    modifier = Modifier.alignByBaseline(),
+                    color = PrimaryText,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    letterSpacing = 0.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
                 if (state.tableDelayed) {
                     Text(
                         "업데이트 지연",
-                        modifier = Modifier.clip(RoundedCornerShape(percent = 50)).background(Amber.copy(alpha = 0.18f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.alignByBaseline().clip(RoundedCornerShape(percent = 50))
+                            .background(Amber.copy(alpha = 0.18f)).padding(horizontal = 6.dp, vertical = 2.dp),
                         color = Amber,
                         fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        letterSpacing = 0.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1
                     )
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("- 매시 30분 갱신", color = SecondaryText, fontSize = 12.sp)
+            Column(Modifier.alignByBaseline(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("- 매시 30분 갱신", color = SecondaryText, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp)
                 Text(
                     if (tab == FreeTab.TETHER) "- 실시간 시세와 알림은 구독 시 제공" else "- 실시간 환율과 알림은 구독 시 제공",
                     color = SecondaryText,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    letterSpacing = 0.sp
                 )
             }
         }

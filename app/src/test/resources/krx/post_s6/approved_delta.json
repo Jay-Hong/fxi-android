@@ -1714,6 +1714,72 @@
         }
       },
       "added": {}
+    },
+    {
+      "id": "S10-25",
+      "source_parent": "a25cbd4f464d54555ae1a5b8b9feb114ed2e4bb7",
+      "approval_record_sha256": "5fdde5a0011b8d1fb44ebc2650cfc5f83707343d3559cf985134d47775f64f20",
+      "changed": {
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertDraftRules.kt": {
+          "from": "2a61e8830192b77e699d9d0688150154795e3a53fdadf69fbf6e18c23b01c823",
+          "to": "f40709c8f1d0c54bc7d80900fe88a35e0aae3726b7890bc8878f839ffffb265c"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertEditorSheet.kt": {
+          "from": "5b6ef95fc7e15e41ac846d579a14770c9d592ba01dbdaf2e5df792bb9368c510",
+          "to": "d4d936a5c4121d3dc445f9ed872bd63c7ca9d2cffecd78a21c5dbf219dd8f4d7"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ThresholdStep.kt": {
+          "from": "273d112611445c0551e3668630eb0e5a612750b47fc9bbb4853bd560889fec5f",
+          "to": "a240371dffe67a506eeeeb097df7c1f1b5ebc28b3090cc779bb0eacd55cb2c4f"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotScreen.kt": {
+          "from": "e3aefff9596f5ad468bf655bc3176e2e0a35f1aacc1979672428c3e8ba6d2280",
+          "to": "f539935da982fd00366a39db95ab218fc859cc618b6fcb16bea1aeac0142b546"
+        },
+        "src/main/java/com/jay/fxi/ui/graph/GraphToggleRow.kt": {
+          "from": "53eac8a98153c68f5e9c081dec52cd8466208b0b253a3ef70e3fac5088091a3b",
+          "to": "3615ad2570d5c3add5d09be2df50ad957ae631aef597ebfeb186064c53356953"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicScreen.kt": {
+          "from": "7654bc0d60adfa61ec0354271ab3dcdccb88fd03afda5a3a4d8e17dcc649214f",
+          "to": "0fa8be18ad1d0c1bae84e8b9b2f12dbc26085e0720b189c13dc1dd2c88aea9ac"
+        }
+      },
+      "added": {}
+    },
+    {
+      "id": "S10-26",
+      "source_parent": "2fc351fa3711e22a28cff70fc0e824e928f80933",
+      "approval_record_sha256": "304d0d507821968c4e515fc037ee748aa1b40452ebe6b856f1fb2868095d96cc",
+      "changed": {
+        "src/main/java/com/jay/fxi/domain/model/Exchange.kt": {
+          "from": "b901ed65f20853650b4e9a6146396770de1fd9316219143674c6af7150fce5a7",
+          "to": "edb9e67ec44b32c9c0e7b28b24d4a6619befb5aa9c5f235c5c72ec140b85444b"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertDraftRules.kt": {
+          "from": "8cb6045a7b08ff8f389d533ad97eab0867c844b77c66749d2c07296238ac7df3",
+          "to": "fa5baa1e6c74ff7ccfc20b598d873b98504d23e1a66da06108b2046fd0f88fe6"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertEditor.kt": {
+          "from": "81f724fd23856dd6d84ac67ff0dc845782621ab554771e388c1dabb888cf1400",
+          "to": "5a607829e5e16bc423b42f90feb2ac93f7630d4f775f7d64a1bb58a5063faf09"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertEditorSheet.kt": {
+          "from": "1ccce0ac4c4b0625f91fda7782f7d3cb74b52ff655026bfe57c45b40acd04b3f",
+          "to": "6f773e07a186d5572b875597a6799af53496c264fc1330badd0c859fcb067eb8"
+        },
+        "src/main/java/com/jay/fxi/ui/components/SourceIcon.kt": {
+          "from": "d78e088388acdd96149d45a81907b9fedc0f8824042e838c0c762c4702075470",
+          "to": "31ab20a88244cb389fdf4282ac2167ab18ac10621e0abe6ac8919f514e7d60b8"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSourceAlertPreviewSheet.kt": {
+          "from": "81b6490b07102c1020a7c3e6f33ddf73f60d4b37548081e1972525fe5c029189",
+          "to": "d9665475fbcd509bb0ff9e538604858420744fe060452079ac8b59830b7cb5a2"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertFields.kt": "21123c98a3831ebab093cf71b550377de5d828f2c230d8a1ad652549197c3154"
+      }
     }
   ]
 }

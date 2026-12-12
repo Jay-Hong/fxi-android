@@ -10,18 +10,19 @@ The roots are the classes of these sources:
 - `ui/free/FreeSourceAlertPreviewSection.kt`
 - `ui/free/FreeSourceAlertPreviewSheet.kt`
 - `ui/alert/SourceAlertDraftRules.kt`
+- `ui/alert/SourceAlertFields.kt` (from Revision 4)
 - `ui/components/SubscribeCTA.kt`
 
 ## Files and variants
 
 | file | variants | sha256 |
 |---|---|---|
-| closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 2b9ec8db495dac6dc3df438497e02955016f262956c4c5d6f358a0e0e3a77ae3 |
-| closure_callbacks.txt | all four (identical) | b1afd55f920c46c5bd5a3045db12d8b39bb6faabe46b7e20da7743a74982c814 |
-| closure_sources.txt | all four (identical) | 263728516e9bd6dab3a07fa0b380ff87d9a13e6f9cdba6fc0be87927cba48c8f |
+| closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 6cca83731d96463c83555bd2e8c95498bd7fe957558b69ff0edc85846f91f1e1 |
+| closure_callbacks.txt | all four (identical) | 823a36d976ba55ec155d0a92d0b289358f130cd7acc8ce71b8e4d809302a8cef |
+| closure_sources.txt | all four (identical) | b703ec2e10ce50d00e5e8f57be33438bb10cd34777d435a278eaa0609d3a5d80 |
 | closure_versions.txt | all four (identical) | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
-| closure_uses.txt | debug | df2bb59c51435b21f1afc30bd3026dca0c08f19c1f4f6163d1ad9a1100c919f8 |
-| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | ab936ff2ad5cb61281b28382baf9786df74eed3c5078861f481bee11a0b4b9bd |
+| closure_uses.txt | debug | e5f29fcd6829a022ecfa107c04799d40f8870548262a81770e0667307d137c19 |
+| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | e755f12de13c67f1ef2746fbe13f58486bb3c2eb78632bfc4fe50e9a70f3a6a8 |
 
 The two uses lists differ in three members only. All three differences are library versions, not new capabilities:
 
@@ -37,7 +38,7 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
 - **Unresolved, and static writes outside a class initialiser:** zero in the debug and ciMinified reports
   (`unresolved_and_writes.txt` contains one LF byte in each). The table gives the shared expected digests for benchmark and
   s5Benchmark; CI checks those variants.
-- **App classes reached (77).** All of them are these:
+- **App classes reached (84).** All of them are these:
   - the tether preview's own classes: session, state, signal, host lambdas, `requestHide`, the sheet and its
     `ComposableSingletons`, the section, the quotes and the tags;
   - the shared `SourceAlertDraftRules` and the value type `SourceAlertEditorInput`;
@@ -51,6 +52,8 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
   - from Revision 2, the threshold stepper: `ThresholdStepKt` with the four lambda and coroutine classes of its press gesture,
     and the pure `ThresholdStepPolicy` (with its companion) and `ThresholdStepEngine` (with `Step`);
   - from Revision 2, `SourceIconKt`, the exchange logo;
+  - from Revision 4, the sheet fields shared with the premium sheet: `SourceAlertFieldsKt` with its four lambda classes, and
+    its value types `SourceAlertCell`, `SourceAlertHelperLine` and `SourceAlertRepeatItem`;
   - the theme colours.
 
   A few classes arrive because the analyzer follows a whole class at a time:
@@ -62,14 +65,20 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
 - **Not reached:** `SourceAlertEditor` (the premium object, with its submit and result types), `SourceAlertEditorSheet`,
   `SourceAlertSection*`, `SourceAlertSettingsOwner`, `SourceHistory*` and `LastSelectedSourceMemory`. `C02` keeps all of them out
   whether or not they appear in these lists.
-- **Sources (25).** From Revision 2 the list also names `ui/alert/ThresholdStep.kt` and `ui/components/SourceIcon.kt`. The
+- **Sources (26).** From Revision 2 the list also names `ui/alert/ThresholdStep.kt` and `ui/components/SourceIcon.kt`, and
+  from Revision 4 `ui/alert/SourceAlertFields.kt`. The
   list names `ui/alert/SourceAlertEditor.kt` because the value type `SourceAlertEditorInput` is declared in that file. Its other
   classes are not reached. The list names `ui/free/FreeAlertPreviewSession.kt` because `PreviewHostContext`
   and `PreviewSignalOrigin` are declared there.
 - **Library members.** They are Compose UI, Material 3 sheet, kotlinx serialization (from the reached serializers), kotlinx
   datetime, collections, `BigDecimal`, `NumberFormat` and `R$drawable`. From Revision 2 they also include the stepper's pointer
   input, semantics, `Add`/`Remove` icons and coroutine `delay`/`isActive`, and the logo's `Image`, `painterResource` and saturation
-  `ColorMatrix` with ten exchange drawables. There is no saving, notification manager, system service,
+  `ColorMatrix` with ten exchange drawables. From Revision 4 they also include the fields' repeat menu (`DropdownMenu`,
+  `DropdownMenuItem` and the `selected` semantics), the `Repeat`, `UnfoldMore`, `Numbers` and `CurrencyBitcoin` icons, the
+  picker's `BoxWithConstraints`, `VerticalDivider` and logo scale animation, the picker's whole-pixel cell widths
+  (`getConstraints`, `Constraints.getMaxWidth`, `LocalDensity` read through `Composer.consume`, `roundToPx`, `toDp` and
+  `coerceAtLeast`), and the `Cyan`, `Yellow` and `Gray` colours.
+  There is no saving, notification manager, system service,
   `Context`, SharedPreferences, reflection, Firebase or Hilt member. `C02` checks this with `FORBIDDEN_USE`.
 - **Callbacks (23).** Rows 1–7 of `closure_callbacks.txt` belong to the threshold stepper's SourceFile (`ThresholdStep.kt`),
   rows 8–18 to the session/host SourceFile, rows 19–23 to the sheet's. Mapped by owner, descriptor and the source
@@ -87,7 +96,11 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
   - row 16: `content(opener)`;
   - row 17: `finish` passing the signal on;
   - row 18: the `shown` report;
-  - rows 19–23: the sheet's threshold text, stepper step, condition, repeat and source inputs, each through `onInput`.
+  - rows 19–23: the sheet's threshold text, condition, repeat choice (which also closes the menu), source and stepper step
+    inputs, each through `onInput`.
+
+  From Revision 4 `SourceAlertFields.kt` hands these lambdas to Compose components without invoking any of them, so it has no
+  callback site; `C02` would reject one there.
 
   The screen supplies its own `onSubscribe` and uses the default seams (the `FreeSourceAlertPreviewHost(…)` call in
   `FreeSnapshotScreen.kt`). No other class invokes a function value. `C02` also rejects any callback site outside these three
@@ -143,3 +156,52 @@ copying it automatically.
 - The release uses list differs from debug in the members listed above. Its change from the sealed release list is the debug
   change, except that the new `selectable` comes in its release form. The ciMinified unit tests matched it; benchmark and
   s5Benchmark are checked in CI (their lists have so far been identical). The table above names the new hashes.
+
+## Revision 3 (2026-12-12 KST)
+
+- Reason: the S10-25 S6 scope decision `R4c/S10/s10_9/release_review/decision_s1025_s6_scope.r1.md`. UI polish r2 (U6) moved
+  the kimchi and comparison −/＋ onto iOS's `.fx` and `.integer` schedules and added two pure pieces to the stepper file
+  `ui/alert/ThresholdStep.kt`: the policy `ThresholdStepPolicy.FX` (the 0.1 grid, no snap) and `ThresholdStepEngine.landed`,
+  which carries a hold on after a value stored off the grid is set onto it. The stepper composables and the BANK and INTEGER
+  values did not change. Final stepper SHA-256 a240371dffe67a506eeeeb097df7c1f1b5ebc28b3090cc779bb0eacd55cb2c4f.
+- The debug and ciMinified reports (`R4c/polish_r2/seal_r2a/`) were reviewed before sealing. There are no unresolved
+  references or static writes outside a class's own initialiser, and `C02` passes in both variants.
+  - Of the files, only the stepper line of `closure_sources.txt` changed. App classes (77), uses (both lists), callbacks (23,
+    so `STEPPER_CALLBACK_SITES` is unchanged) and versions are byte-identical. The new members come in at class granularity;
+    the tether preview steps with INTEGER alone, so FX and `landed` do not run on this path, and the members `landed` uses
+    were already listed.
+- The table above names the new hash for `closure_sources.txt`. The ciMinified unit tests matched it; benchmark and
+  s5Benchmark are checked in CI.
+
+## Revision 4 (2026-12-12 KST)
+
+- Reason: the S10-26 S6 scope decision `R4c/S10/s10_9/release_review/decision_s1026_s6_scope.r1.md`. UI polish r2 (U3–U5)
+  gave the tether alert sheets iOS's layout. The premium sheet and this free preview now draw their bodies from the new
+  `ui/alert/SourceAlertFields.kt`: the header, a one-row logo picker, the threshold section with the stepper, a repeat card
+  whose intervals open in a menu, and the info banner. `ui/alert/SourceAlertDraftRules.kt` gained `addRepeatBanner` for the
+  banner's repeat line, `domain/model/Exchange.kt` gained `selectionColorHex` for the picker's selection tint, and the logo
+  label `SourceCardLabel` was deleted from `ui/components/SourceIcon.kt`. `SourceAlertFields.kt` is a root because the free
+  sheet's composition now runs through it. Final source SHA-256: fields
+  21123c98a3831ebab093cf71b550377de5d828f2c230d8a1ad652549197c3154, sheet
+  d9665475fbcd509bb0ff9e538604858420744fe060452079ac8b59830b7cb5a2, draft rules
+  fa5baa1e6c74ff7ccfc20b598d873b98504d23e1a66da06108b2046fd0f88fe6, exchange
+  edb9e67ec44b32c9c0e7b28b24d4a6619befb5aa9c5f235c5c72ec140b85444b, logo
+  31ab20a88244cb389fdf4282ac2167ab18ac10621e0abe6ac8919f514e7d60b8, editor
+  5a607829e5e16bc423b42f90feb2ac93f7630d4f775f7d64a1bb58a5063faf09.
+- The debug and ciMinified reports (`R4c/polish_r2/seal_r2b2/`) were reviewed before sealing. A later comment-only change to
+  the fields and exchange files (the iOS names in one KDoc line each) changed only those two sources lines
+  (`R4c/polish_r2/seal_r2b3/`; every other S87 report file is byte-identical). There are no unresolved
+  references or static writes outside a class's own initialiser, and `C02` passes in both variants. Versions are unchanged.
+  - App classes 77→84: the fields' file class, its four lambda classes and its three value types joined. The sheet lambda
+    that held the stepper's field left; the field is now in the fields' threshold section.
+  - Uses 385→411 (+31, −5): the members described above, and `Collection.isEmpty`, `listOfNotNull`, `throwIndexOverflow`,
+    `Arrangement.getSpaceBetween`, `Alignment$Companion.getTopStart`, `fillMaxSize`, `CircleShape`, `Boolean.booleanValue`
+    and `Number.floatValue`. `TextOverflow.Companion`, `TextOverflow$Companion.getEllipsis` and `RowScope.weight` with its
+    `fill` argument left with `SourceCardLabel`; `chunked` and `Color$Companion.getTransparent` left with the old
+    three-column grid. There is still no saving, notification manager, system service, `Context`, SharedPreferences,
+    reflection, Firebase or Hilt member.
+  - Callbacks 23→23: rows 1–18 are byte-identical. The sheet's five were renamed and reordered (rows 19–23 above).
+  - Sources 25→26: `SourceAlertFields.kt` was added, and the sheet, `SourceAlertDraftRules`, `SourceAlertEditor`, `Exchange`
+    and `SourceIcon` lines changed.
+- The release uses list's change from the sealed release list is the debug change line for line. The two lists still differ
+  in the three members named above. The table above names the new hashes for every file except `closure_versions.txt`.

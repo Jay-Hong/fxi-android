@@ -84,11 +84,21 @@ class S87PreviewStructureTest {
             Triple("the permission helper", SHEET, "private val s87P: NotificationPermissionEnvironment? = null"),
             Triple("KRX in a string", QUOTES, "private val s87K = \"krx\""),
             Triple("a third rules caller", SECTION, "private val s87R = com.jay.fxi.ui.alert.SourceAlertDraftRules.formatThreshold(1.0)"),
-            Triple("a premium seed that skips the rules", EDITOR, "private val s87E = 1")
+            Triple("a premium seed that skips the rules", EDITOR, "private val s87E = 1"),
+            Triple("the editor in the shared fields", FIELDS, "private val s87F = com.jay.fxi.ui.alert.SourceAlertEditor.formatThreshold(1.0)")
         )) {
             val tree = if (path == EDITOR) code + (EDITOR to code.getValue(EDITOR).replace("SourceAlertDraftRules.seed(sources, quotes, remembered)", "s87Seed()"))
                 else code + (path to code.getValue(path) + "\n" + PostS6ApprovedDelta.codeAndStrings(line) + "\n")
             if (ruleProblems(tree).isEmpty()) throw AssertionError("mutation($label) 미검출")
+        }
+        // S10-26: both sheets take their banner's first line from the shared rules, not from a copy of its words.
+        for ((label, path, old) in listOf(
+            listOf("the free banner written out", SHEET, "SourceAlertDraftRules.addRepeatBanner(chosen)"),
+            listOf("the premium banner written out", EDITOR, "SourceAlertDraftRules.addRepeatBanner(interval)")
+        )) {
+            val text = code.getValue(path)
+            if (Regex.escape(old).toRegex().findAll(text).count() != 1) throw AssertionError("mutation premise: '$old' 한 곳")
+            if (ruleProblems(code + (path to text.replace(old, "\"\""))).isEmpty()) throw AssertionError("mutation($label) 미검출")
         }
         if (ruleProblems(code).isNotEmpty()) throw AssertionError("공유 규칙과 무료 진입 경계")
     }
@@ -102,8 +112,9 @@ class S87PreviewStructureTest {
         val SESSION = BASE + "ui/free/FreeSourceAlertPreviewSession.kt"
         val SECTION = BASE + "ui/free/FreeSourceAlertPreviewSection.kt"
         val SHEET = BASE + "ui/free/FreeSourceAlertPreviewSheet.kt"
+        val FIELDS = BASE + "ui/alert/SourceAlertFields.kt"
         val BANK_SHEET = BASE + "ui/free/FreeBankAlertPreviewSheet.kt"
-        val FREE_FILES = listOf(RULES, QUOTES, SESSION, SECTION, SHEET)
+        val FREE_FILES = listOf(RULES, QUOTES, SESSION, SECTION, SHEET, FIELDS)
         const val TETHER_GUARD = "tab == FreeTab.TETHER && isSelectedPage"
 
         /** What the free tether preview never names, from comment-free code with its strings kept. */
@@ -140,12 +151,15 @@ class S87PreviewStructureTest {
                 "private fun usableQuote(quote: Double?): Double? = SourceAlertDraftRules.usableQuote(quote)",
                 "fun normalize(text: String): Double? = SourceAlertDraftRules.normalize(text)",
                 "SourceAlertDraftRules.addRepeatDescription(null)",
-                "SourceAlertDraftRules.addRepeatDescription(interval)"
+                "SourceAlertDraftRules.addRepeatDescription(interval)",
+                "SourceAlertDraftRules.addRepeatBanner(null)",
+                "SourceAlertDraftRules.addRepeatBanner(interval)"
             )) if (editor.split(line).size != 2) v += "editor delegation '$line'"
             if (squash(tree.getValue(SESSION)).split("SourceAlertDraftRules.seed(SOURCES, frozen, null)").size != 2) v += "free seed"
             if (squash(tree.getValue(SHEET)).split("SourceAlertDraftRules.pick(input, code, quotes)").size != 2) v += "free pick"
             val sheet = squash(tree.getValue(SHEET))
-            for (call in listOf("SourceAlertDraftRules.addRepeatDescription(chosen)", "SourceAlertDraftRules.range(quote)",
+            for (call in listOf("SourceAlertDraftRules.addRepeatDescription(chosen)", "SourceAlertDraftRules.addRepeatBanner(chosen)",
+                "SourceAlertDraftRules.range(quote)",
                 "SourceAlertDraftRules.formatThreshold(it)", "SourceAlertDraftRules.formatThreshold(it.start)",
                 "SourceAlertDraftRules.formatThreshold(it.endInclusive)", "SourceAlertRowPolicy.EXCHANGES.sources(SourceAlertRowPolicy.SETTINGS_ASSET)"))
                 if (sheet.split(call).size != 2) v += "sheet delegation '$call'"

@@ -102,6 +102,43 @@ class ThresholdStepEngineTest {
     }
 
     @Test
+    fun `an fx tap moves a tenth with no snap, and an fx hold goes a tenth to the whole won, pauses, then a won`() {
+        val range = -100.0..100.0
+        val e = engine(ThresholdStepPolicy.FX, range)
+        close(4.9, e.tap(4.8, 1))
+        close(4.7, e.tap(4.8, -1))
+        close(5.1, e.tap(5.0, 1), "a tap on a whole won keeps the tenth")
+        close(-3.6, e.tap(-3.5, -1))
+        val up = hold(engine(ThresholdStepPolicy.FX, range), 4.8, 1, 4)
+        assertEquals(listOf(4.9, 5.0, 6.0, 7.0), up.map { it.value })
+        assertEquals(listOf(110L, 500L, 300L, 300L), up.map { it.delayMs })
+        val down = hold(engine(ThresholdStepPolicy.FX, range), -9.8, -1, 3)
+        assertEquals(listOf(-9.9, -10.0, -11.0), down.map { it.value })
+        assertEquals(listOf(110L, 500L, 300L), down.map { it.delayMs })
+        assertEquals(listOf(6.0, 7.0), hold(engine(ThresholdStepPolicy.FX, range), 5.0, 1, 2).map { it.value })
+        close(100.0, hold(engine(ThresholdStepPolicy.FX, range), 99.8, 1, 4).last().value)
+    }
+
+    @Test
+    fun `a landed value goes on as if a fine move had just ended there`() {
+        val fx = engine(ThresholdStepPolicy.FX, 0.0..999.0)
+        val first = fx.landed(4.9)
+        close(4.9, first.value); assertEquals(110L, first.delayMs)
+        val toWhole = fx.next(4.9, 1)
+        close(5.0, toWhole.value); assertEquals(500L, toWhole.delayMs)
+        val whole = engine(ThresholdStepPolicy.FX, 0.0..999.0)
+        assertEquals(500L, whole.landed(5.0).delayMs)
+        val coarse = whole.next(5.0, 1)
+        close(6.0, coarse.value); assertEquals(300L, coarse.delayMs)
+        val integer = engine(ThresholdStepPolicy.INTEGER, 0.0..999.0)
+        val landed = integer.landed(4.0)
+        close(4.0, landed.value); assertEquals(300L, landed.delayMs)
+        assertEquals(List(4) { 300L } + 180L, hold(integer, 4.0, 1, 5).map { it.delayMs })
+        close(999.0, engine(ThresholdStepPolicy.INTEGER, 0.0..999.0).landed(1500.0).value)
+        assertTrue(engine(ThresholdStepPolicy.FX, null).landed(Double.NaN).value.isNaN())
+    }
+
+    @Test
     fun `a negative half rounds away from zero, as Swift rounds`() {
         // Math.round(-0.5) is 0, Swift's (-0.5).rounded() is -1: one step up then lands on 0 on iOS, not 1.
         close(0.0, engine(ThresholdStepPolicy.INTEGER).tap(-0.5, 1))

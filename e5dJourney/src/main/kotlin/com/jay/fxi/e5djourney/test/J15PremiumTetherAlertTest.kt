@@ -84,20 +84,25 @@ class J15PremiumTetherAlertTest {
             }
             val editor = stage("J15 추가 시트 열림") { await { editorOrNull() } }
             stage("PREMISE J15 빗썸 시세와 활성 입력") {
-                tap(field(editor, By.text("빗썸")))
-                field(editor, By.text("현재 시세 1392원"))
+                // The cell shows only the logo, read by the exchange's name.
+                tap(field(editor, By.desc("빗썸")))
+                field(editor, By.text("현재 빗썸 시세: 1392원"))
                 check(field(editor, EDIT).isEnabled)
             }
             val saveButton = stage("J15 저장 직전 빗썸·이상·1450·한번만") {
-                tap(field(editor, By.text("▽ 이하")))
+                tap(field(editor, By.text("이하")))
                 field(editor, EDIT).text = "1450"
                 if (Regex("""\bmInputShown=true\b""").containsMatchIn(shell("dumpsys input_method"))) {
                     run.device.pressBack()
                     run.device.waitForIdle()
                 }
+                // The button shows the current choice and opens the menu; the menu's own "한번만" picks it and closes the menu.
                 tap(field(editor, By.text("한번만")))
+                tap(await { menuItemOrNull("한번만") })
+                await { true.takeIf { menuItemOrNull("한번만") == null } }
                 field(editor, By.text("조건 충족 시 1회만 발송"))
-                field(editor, By.text("△ 이상"))
+                field(editor, By.text("△"))
+                field(editor, By.text("이상"))
                 check(field(editor, EDIT).text == "1450")
                 button(field(editor, By.text("저장")))
             }
@@ -272,6 +277,10 @@ class J15PremiumTetherAlertTest {
             it.hasObject(By.text("알림 추가")) && it.hasObject(By.text("취소"))
         }.singleOrNull()
     }
+
+    /** The open repeat menu's item [label]: in its own popup window, which holds no save button; null while the menu is closed. */
+    private fun menuItemOrNull(label: String): UiObject2? =
+        run.onScreen(By.text(label)).filter { !rootOf(it).hasObject(By.text("저장")) }.singleOrNull()
 
     private fun field(editor: UiObject2, selector: BySelector): UiObject2 =
         run.reveal(selector, selector.toString(), scope = { editorOrNull() ?: editor })
