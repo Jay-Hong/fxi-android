@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "ae54371f3015dbbe1aa0f2eccd6aaa34963e766432427e530ac3c08b4159cd9b"
+    const val APPROVED_SHA256 = "0c211bf792212e9ea848c2f63d8dc0685a53682cd9399fc4e42c78d01f7aa076"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,13 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-25 predecessors at [S1025_PARENT] (main after the PR #10 merge), comment-free text with no KRX reference:
+     * - 2a61e883… ui/alert/ComparisonAlertDraftRules.kt (its last link), no KRX references.
+     * - 5b6ef95f… ui/alert/ComparisonAlertEditorSheet.kt (its last link), no KRX references.
+     * - 273d1126… ui/alert/ThresholdStep.kt (its last link), no KRX references.
+     * - e3aefff9… ui/free/FreeSnapshotScreen.kt (its last link), no KRX references.
+     * - 53eac8a9… ui/graph/GraphToggleRow.kt (its last link), no KRX references.
+     * - 7654bc0d… ui/premium/view/PremiumTopicScreen.kt (its last link), no KRX references.
      * S10-24 predecessors at [S1024_PARENT] (polish-r1 after the S10-23 commit), comment-free text with no KRX reference:
      * - 3c6bf44b… ui/settings/SettingsScreen.kt (its last link), no KRX references.
      * - 22a3e1e2… ui/subscription/PaywallScreen.kt (its last link), no KRX references.
@@ -214,6 +221,12 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "2a61e8830192b77e699d9d0688150154795e3a53fdadf69fbf6e18c23b01c823", // S10-25: ComparisonAlertDraftRules.kt
+        "5b6ef95fc7e15e41ac846d579a14770c9d592ba01dbdaf2e5df792bb9368c510", // S10-25: ComparisonAlertEditorSheet.kt
+        "273d112611445c0551e3668630eb0e5a612750b47fc9bbb4853bd560889fec5f", // S10-25: ThresholdStep.kt
+        "e3aefff9596f5ad468bf655bc3176e2e0a35f1aacc1979672428c3e8ba6d2280", // S10-25: FreeSnapshotScreen.kt
+        "53eac8a98153c68f5e9c081dec52cd8466208b0b253a3ef70e3fac5088091a3b", // S10-25: GraphToggleRow.kt
+        "7654bc0d60adfa61ec0354271ab3dcdccb88fd03afda5a3a4d8e17dcc649214f", // S10-25: PremiumTopicScreen.kt
         "3c6bf44b0fb1b4b57449389a21e282229d4a92f5dcb978f71eaa9c6edbc67627", // S10-24: SettingsScreen.kt
         "22a3e1e2226400e87b4b5e3d399f76ba2f7149c83477579f9b12c8d6b398a63d", // S10-24: PaywallScreen.kt
         "171e9ec8645ea15297a32476a588291b01554d6908ff7887d13e6658363f864a", // S10-23: PeriodTabBar.kt
@@ -556,6 +569,11 @@ internal object PostS6ApprovedDelta {
     // bytes whose comment-free text names no KRX; its 0 additions lie outside it and name no KRX outside comments.
     internal const val S1024_PARENT = "913b31df921c5e408b88838261e26e437baa4226"
     internal const val S1024_DECISION = "aa8839e24e1f23d39bfa6a01f4ec774b31c7be795b1bee81b515021d2d5d00f7"
+    // S10-25 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1025_s6_scope.r1.md). UI polish r2, first commit:
+    // 0 changes to forbidden S6 surfaces. Its 6 changes lie outside the forbidden scope and start from reviewed
+    // bytes whose comment-free text names no KRX; its 0 additions lie outside it and name no KRX outside comments.
+    internal const val S1025_PARENT = "a25cbd4f464d54555ae1a5b8b9feb114ed2e4bb7"
+    internal const val S1025_DECISION = "5fdde5a0011b8d1fb44ebc2650cfc5f83707343d3559cf985134d47775f64f20"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

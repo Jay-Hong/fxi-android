@@ -44,8 +44,10 @@ internal fun SourceToggleChip(label: String, color: Color, selected: Boolean, mo
             .then(modifier)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        // iOS `.caption2`.
-        Text(label, color = if (selected) PrimaryText else SecondaryText, fontSize = 11.sp, maxLines = 1)
+        // iOS `.caption2`: 11pt on a 13pt line with no tracking. Polish r2 U2: without its own line height and tracking the name
+        // inherited bodyLarge's 24sp line and 0.5sp tracking, so the switch stood tall and wide around it.
+        Text(label, color = if (selected) PrimaryText else SecondaryText, fontSize = 11.sp, lineHeight = 13.sp,
+            letterSpacing = 0.sp, maxLines = 1)
     }
 }
 

@@ -18,7 +18,7 @@ The roots are the classes of these sources:
 |---|---|---|
 | closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 2b9ec8db495dac6dc3df438497e02955016f262956c4c5d6f358a0e0e3a77ae3 |
 | closure_callbacks.txt | all four (identical) | b1afd55f920c46c5bd5a3045db12d8b39bb6faabe46b7e20da7743a74982c814 |
-| closure_sources.txt | all four (identical) | 263728516e9bd6dab3a07fa0b380ff87d9a13e6f9cdba6fc0be87927cba48c8f |
+| closure_sources.txt | all four (identical) | b5dafd5382538d61cfecc01642d593619169bedcdfe769f0d52acb5c6a91b7f0 |
 | closure_versions.txt | all four (identical) | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
 | closure_uses.txt | debug | df2bb59c51435b21f1afc30bd3026dca0c08f19c1f4f6163d1ad9a1100c919f8 |
 | closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | ab936ff2ad5cb61281b28382baf9786df74eed3c5078861f481bee11a0b4b9bd |
@@ -143,3 +143,19 @@ copying it automatically.
 - The release uses list differs from debug in the members listed above. Its change from the sealed release list is the debug
   change, except that the new `selectable` comes in its release form. The ciMinified unit tests matched it; benchmark and
   s5Benchmark are checked in CI (their lists have so far been identical). The table above names the new hashes.
+
+## Revision 3 (2026-12-12 KST)
+
+- Reason: the S10-25 S6 scope decision `R4c/S10/s10_9/release_review/decision_s1025_s6_scope.r1.md`. UI polish r2 (U6) moved
+  the kimchi and comparison −/＋ onto iOS's `.fx` and `.integer` schedules and added two pure pieces to the stepper file
+  `ui/alert/ThresholdStep.kt`: the policy `ThresholdStepPolicy.FX` (the 0.1 grid, no snap) and `ThresholdStepEngine.landed`,
+  which carries a hold on after a value stored off the grid is set onto it. The stepper composables and the BANK and INTEGER
+  values did not change. Final stepper SHA-256 a240371dffe67a506eeeeb097df7c1f1b5ebc28b3090cc779bb0eacd55cb2c4f.
+- The debug and ciMinified reports (`R4c/polish_r2/seal_r2a/`) were reviewed before sealing. There are no unresolved
+  references or static writes outside a class's own initialiser, and `C02` passes in both variants.
+  - Of the files, only the stepper line of `closure_sources.txt` changed. App classes (77), uses (both lists), callbacks (23,
+    so `STEPPER_CALLBACK_SITES` is unchanged) and versions are byte-identical. The new members come in at class granularity;
+    the tether preview steps with INTEGER alone, so FX and `landed` do not run on this path, and the members `landed` uses
+    were already listed.
+- The table above names the new hash for `closure_sources.txt`. The ciMinified unit tests matched it; benchmark and
+  s5Benchmark are checked in CI.

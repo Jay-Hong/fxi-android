@@ -439,7 +439,29 @@ class S96PreviewDeviceTest {
                 button.performTouchInput { down(center) }
                 compose.mainClock.advanceTimeBy(1550)
                 button.performTouchInput { up() }
-                check("길게 누름",field().toDouble() > before.toDouble() + (if (page == FreeTab.TETHER) 10 else 1))
+                // Polish r2 U6: iOS's hold — the whole won on tether (ticks at 160, 460, 760, 1060 and 1360ms, so exactly five),
+                // and on the 0.1 grid a tenth at a time to the whole won, then the won.
+                val held = field().toBigDecimal()
+                if (page == FreeTab.TETHER) check("길게 누름: 1원씩 다섯 번", held.compareTo(before + "5".toBigDecimal()) == 0)
+                else check("길게 누름: 소수점을 0으로 맞춘 뒤 1원 단위", held.remainder("1".toBigDecimal()).signum() == 0 && held > before)
+                // The button-leave check of `ComparisonAlertEditorRouteTest.UI02`, which cannot reach it while its start fails
+                // (R4c/polish_r2/route_failures_classification.r2a.r2.md): a hold that slides off the button stops there and adds
+                // no tap on release. It slides down, the way the sheet can scroll back after bringing the button into view. The
+                // sheet staying put is checked too, but this slide left it in place when either the down consume or the move
+                // consume was removed individually, so that check does not stand in for UI02's scroll check (same record).
+                val valueTop = sheetNode("comparison-value","값").positionInRoot.y
+                val minus = compose.onNode(inSheet("comparison-step-−"),true)
+                minus.performTouchInput { down(center) }
+                compose.mainClock.advanceTimeBy(500)
+                minus.performTouchInput { moveTo(Offset(center.x, height + 10f)) }
+                compose.mainClock.advanceTimeBy(16)
+                val left = field()
+                compose.mainClock.advanceTimeBy(800)
+                minus.performTouchInput { up() }
+                compose.waitForIdle()
+                check("버튼을 벗어나기 전 감소 ($left)", left.toBigDecimal() < held)
+                check("버튼을 벗어나면 멈추고 손을 떼도 탭이 없다 ($left ${field()})", field() == left)
+                check("시트가 제자리에 있다", sheetNode("comparison-value","값").positionInRoot.y == valueTop)
                 val options = listOf("한번만") + com.jay.fxi.domain.model.RepeatInterval.entries.map { it.label }
                 var current = "한번만"
                 for (next in options.drop(1) + "한번만") {

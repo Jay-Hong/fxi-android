@@ -131,7 +131,9 @@ internal fun ComparisonAlertEditorFields(fields: ComparisonFields, quotes: Compa
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).background(InputBackground, RoundedCornerShape(12.dp)).padding(10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            ComparisonStepButton("−", enabled) { n -> change { state, _ -> state.step(-1, n) } }
+            // A widening during a hold changes the grid and the range together (only widening changes either), and a press's
+            // engine was made for the old ones: the press ends with them.
+            key(fields.stepPolicy) { ComparisonStepButton("−", enabled, -1, change) }
             val inputColor = when (fields.thresholdTone(fields.threshold)) {
                 ComparisonTone.Up -> StatusOnline
                 ComparisonTone.Down -> StatusError
@@ -140,7 +142,7 @@ internal fun ComparisonAlertEditorFields(fields: ComparisonFields, quotes: Compa
             Text(fields.fieldText, Modifier.weight(1f).testTag("comparison-value"), color = inputColor,
                 fontSize = 24.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace,
                 textAlign = TextAlign.Center, maxLines = 1, softWrap = false)
-            ComparisonStepButton("＋", enabled) { n -> change { state, _ -> state.step(1, n) } }
+            key(fields.stepPolicy) { ComparisonStepButton("＋", enabled, 1, change) }
         }
         val conditionColor = when (fields.conditionLabel) {
             ComparisonCondition.Above -> PositiveColor
@@ -216,24 +218,43 @@ private fun ComparisonCurrent(fields: ComparisonFields, quotes: ComparisonQuotes
     }
 }
 
+/**
+ * A kimchi or comparison −/＋. Polish r2 U6: a tap is [ComparisonFields.step]; a press held [COMPARISON_HOLD_START_MS] runs
+ * [ComparisonFields.holdStep] on one [ComparisonFields.stepEngine] until the finger lifts or leaves the button, as iOS
+ * `PrecisionHoldStepperButton` does — a decimal moves 0.1 to the whole won, pauses there, then moves 1원 at shortening
+ * intervals. The gesture is kept: the down is taken in the initial pass so the sheet never scrolls under it, leaving the
+ * button stops the hold at once, and a hold adds no tap.
+ */
 @Composable
-private fun ComparisonStepButton(label: String, enabled: Boolean, step: (Int) -> Unit) {
-    val current by rememberUpdatedState(step)
+private fun ComparisonStepButton(label: String, enabled: Boolean, direction: Int,
+    change: ((ComparisonFields, ComparisonQuotes) -> ComparisonFields) -> Unit) {
+    val apply by rememberUpdatedState(change)
+    val tap = { apply { state, _ -> state.step(direction) } }
     Box(Modifier.size(48.dp).testTag("comparison-step-$label").semantics {
         contentDescription = label
         role = Role.Button
-        if (enabled) onClick { current(1); true } else disabled()
+        if (enabled) onClick { tap(); true } else disabled()
     }.pointerInput(enabled) {
         if (enabled) coroutineScope {
             val gestureScope = this
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
                 down.consume()
-                var count = 0
+                var held = false
                 val repeat = gestureScope.launch {
+                    delay(COMPARISON_HOLD_START_MS)
+                    held = true
+                    var engine: ThresholdStepEngine? = null
                     while (true) {
-                        delay(ComparisonStepRepeat.nextDelay(count))
-                        current(++count)
+                        // The owner applies a change at once or not at all (a closing or replaced sheet): no tick, no hold.
+                        var wait: Long? = null
+                        apply { state, _ ->
+                            val ticker = engine ?: state.stepEngine().also { engine = it }
+                            val (next, delayMs) = state.holdStep(ticker, direction)
+                            wait = delayMs
+                            next
+                        }
+                        delay(maxOf(wait ?: break, 1L))
                     }
                 }
                 var inside = true
@@ -248,7 +269,7 @@ private fun ComparisonStepButton(label: String, enabled: Boolean, step: (Int) ->
                         }
                         pointer.consume()
                         if (!pointer.pressed) {
-                            if (inside && count == 0) current(1)
+                            if (inside && !held) tap()
                             break
                         }
                     } while (true)
@@ -259,3 +280,6 @@ private fun ComparisonStepButton(label: String, enabled: Boolean, step: (Int) ->
         }
     }, contentAlignment = Alignment.Center) { Text(label) }
 }
+
+/** A hold begins after this long down (iOS `minimumPressDuration` 0.16, the bank and tether steppers' start). */
+private const val COMPARISON_HOLD_START_MS = 160L

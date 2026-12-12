@@ -16,6 +16,14 @@ import kotlin.math.floor
 internal typealias ComparisonLeg = Pair<String, String>
 internal typealias ComparisonQuotes = Map<TopicQuoteKey, Double>
 
+/**
+ * How far from a grid point, in grid units, a stored threshold still counts as on it: 2^-39, one ulp of 10000.0, which covers
+ * the largest grid index the ranges reach (999 on the 0.1 grid is 9990). In the measured sample of tenth-unit pairs with both
+ * operands and their mathematical sum within ±999.9, the largest grid-unit error was 2^-40.
+ * The stored values 0.09999991 and 4.99999999 both exceed the tolerance.
+ */
+private const val GRID_TOLERANCE = 1.8189894035458565E-12
+
 internal fun ComparisonAlertSetting.originalPair() =
     ComparisonAlertPair(tab, diffType, leftSource to leftAsset, rightSource to rightAsset)
 
@@ -34,14 +42,6 @@ private fun general(value: Double, signed: Boolean = false): String {
 
 internal fun ComparisonQuotes.price(leg: ComparisonLeg) =
     get(TopicQuoteKey(leg.first, leg.second))?.takeIf { it.isFinite() && it > 0.0 }
-
-internal object ComparisonStepRepeat {
-    const val delayMs = 400L
-    const val intervalMs = 100L
-    fun nextDelay(fired: Int) = if (fired == 0) delayMs else intervalMs
-    fun count(elapsed: Long) = if (elapsed < delayMs) 0 else (1 + (elapsed - delayMs) / intervalMs).toInt()
-    fun steps(repetition: Int) = if (repetition >= 11) 10 else 1
-}
 
 internal enum class ComparisonTone { Up, Down, Neutral }
 internal enum class ComparisonCondition(val label: String) {
@@ -182,18 +182,41 @@ internal data class ComparisonFields(
         return next.copy(threshold = next.nearest(target.coerceIn(next.low, next.high)))
     }
 
-    fun step(direction: Int, repetition: Int = 1): ComparisonFields {
-        val target = when {
-            !threshold.isFinite() -> if (threshold > 0.0) high else low
-            threshold !in low..high -> threshold.coerceIn(low, high)
-            else -> {
-                val scaled = threshold * scale
-                val steps = ComparisonStepRepeat.steps(repetition)
-                (if (direction > 0) floor(scaled) + steps else ceil(scaled) - steps) / scale
-            }
+    /**
+     * Polish r2 U6 (iOS `PrecisionHoldStepperButton`): the 0.1 grid steps as iOS `.fx`, the whole-won grid as `.integer`, inside
+     * this range. A fresh [ThresholdStepEngine] serves one press.
+     */
+    val stepPolicy get() = if (scale == 10) ThresholdStepPolicy.FX else ThresholdStepPolicy.INTEGER
+    fun stepEngine() = ThresholdStepEngine(stepPolicy, low..high)
+
+    /**
+     * The first move of a press on a value the engine cannot step as it is: one stored off this grid lands on the nearest grid
+     * point in the pressed direction (50.55 → ＋ 50.6, − 50.5; 3.2 on the whole won → − 3), one outside the range on its nearer
+     * end, and a value that is not a number on the end of its sign (NaN on the low end). Null for a value on the grid inside
+     * the range; that one the engine steps. The grid test allows float noise, so 0.1 + 0.2 (3.0000000000000004 tenths) is on it,
+     * but zero only when exact: the kimchi field shows a tiny value beside it as it is. A landing on zero is a plain zero.
+     */
+    private fun landing(direction: Int): Double? = when {
+        !threshold.isFinite() -> if (threshold > 0.0) high else low
+        threshold !in low..high -> threshold.coerceIn(low, high)
+        else -> {
+            val scaled = threshold * scale
+            val nearest = Math.rint(scaled)
+            if (scaled == nearest || (nearest != 0.0 && abs(scaled - nearest) <= GRID_TOLERANCE)) null
+            else (if (direction > 0) ceil(scaled) else floor(scaled)) / scale + 0.0
         }
-        return copy(threshold = target.coerceIn(low, high), manual = true)
     }
+
+    /** A tap: the landing if there is one, else one engine tap. */
+    fun step(direction: Int): ComparisonFields = stepped(landing(direction) ?: stepEngine().tap(threshold, direction))
+
+    /** One tick of a hold on [engine] (made by [stepEngine] at the press): the new fields and the delay before the next tick. */
+    fun holdStep(engine: ThresholdStepEngine, direction: Int): Pair<ComparisonFields, Long> {
+        val step = landing(direction)?.let(engine::landed) ?: engine.next(threshold, direction)
+        return stepped(step.value) to step.delayMs
+    }
+
+    private fun stepped(value: Double) = copy(threshold = value.coerceIn(low, high), manual = true)
 
     fun draft(): ComparisonAlertDraft? {
         val target = pair ?: return null

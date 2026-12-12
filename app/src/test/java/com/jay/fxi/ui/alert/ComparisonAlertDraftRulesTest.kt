@@ -146,17 +146,50 @@ class ComparisonAlertDraftRulesTest {
         val off = restore(50.55, comparisonFixture(tab="usd"))
         assertEquals(50.6,off.step(1).threshold,0.0)
         assertEquals(50.5,off.step(-1).threshold,0.0)
-        for ((ms,n) in listOf(399L to 0,400L to 1,1300L to 10,1400L to 11)) {
-            assertEquals(n,ComparisonStepRepeat.count(ms))
-            val end = (1..n).fold(f) { state, rep -> state.step(1,rep) }
-            assertEquals(if (n == 11) 20.0 else n.toDouble(),end.threshold,0.0)
+        // Polish r2 U6: iOS's engine — `.fx` on the 0.1 grid, `.integer` on the whole won — after a first move that sets a
+        // value stored off the grid onto it in the pressed direction, and one out of range onto its nearer end.
+        val usdRow = comparisonFixture(tab = "usd")
+        assertEquals(ThresholdStepPolicy.FX, restore(4.8, usdRow).stepPolicy)
+        assertEquals(ThresholdStepPolicy.FX, restore(-3.5, signed).stepPolicy)
+        assertEquals(ThresholdStepPolicy.INTEGER, f.stepPolicy)
+        assertEquals(ThresholdStepPolicy.INTEGER, restore(1500.0, signed).stepPolicy)
+        // 0.1 + 0.2 is 3.0000000000000004 tenths: the old ceil-then-subtract left it where it was.
+        assertEquals(0.2, restore(0.1 + 0.2, usdRow).step(-1).threshold, 0.0)
+        assertEquals(0.4, restore(0.1 + 0.2, usdRow).step(1).threshold, 0.0)
+        assertEquals(4.0, restore(3.2).step(1).threshold, 0.0)
+        assertEquals(3.0, restore(3.2).step(-1).threshold, 0.0)
+        assertEquals(-3.5, restore(-3.55, signed).step(1).threshold, 0.0)
+        assertEquals(-3.6, restore(-3.55, signed).step(-1).threshold, 0.0)
+        assertEquals(999.0, restore(10000.001).step(1).threshold, 0.0)
+        assertEquals(0.0, restore(Double.NaN).step(1).threshold, 0.0)
+        fun held(start: ComparisonFields, direction: Int, ticks: Int): List<Pair<Double, Long>> {
+            val engine = start.stepEngine()
+            var state = start
+            return List(ticks) { state.holdStep(engine, direction).let { (next, wait) -> state = next; next.threshold to wait } }
         }
-        var elapsed = 0L
-        for (fired in 0 until 11) {
-            elapsed += ComparisonStepRepeat.nextDelay(fired)
-            assertEquals(fired, ComparisonStepRepeat.count(elapsed - 1))
-            assertEquals(fired + 1, ComparisonStepRepeat.count(elapsed))
-        }
+        assertEquals(listOf(4.9 to 110L, 5.0 to 500L, 6.0 to 300L, 7.0 to 300L), held(restore(4.8, usdRow), 1, 4))
+        assertEquals(listOf(4.9 to 110L, 5.0 to 500L, 6.0 to 300L), held(restore(4.85, usdRow), 1, 3))
+        assertEquals(listOf(4.8 to 110L, 4.7 to 110L), held(restore(4.85, usdRow), -1, 2))
+        assertEquals(listOf(5.0 to 500L, 6.0 to 300L), held(restore(4.95, usdRow), 1, 2))
+        assertEquals(listOf(6.0 to 300L, 7.0 to 300L), held(restore(5.0, usdRow), 1, 2))
+        assertEquals(listOf(-3.5 to 110L), held(restore(-3.55, signed), 1, 1))
+        assertEquals(listOf(-3.6 to 110L), held(restore(-3.55, signed), -1, 1))
+        assertEquals(listOf(50.6 to 110L), held(off, 1, 1))
+        assertEquals(listOf(0.2 to 110L), held(restore(0.1 + 0.2, usdRow), -1, 1))
+        // The kimchi field shows 0.09999991 as +0.0999999 and the edit screen shows
+        // 4.99999999 as it is, so both land first. Zero is on the grid only when exact, and a landing on it is a plain zero.
+        assertEquals(0.1, restore(0.09999991, signed).step(1).threshold, 0.0)
+        assertEquals(listOf(5.0 to 500L, 6.0 to 300L), held(restore(4.99999999, usdRow), 1, 2))
+        val nearZero = restore(0.3 - 0.1 - 0.2, signed)
+        assertEquals("0.0", nearZero.step(1).threshold.toString())
+        assertEquals(-0.1, nearZero.step(-1).threshold, 0.0)
+        assertEquals(listOf(1.0 to 300L), held(restore(0.0, signed), 1, 1))
+        assertEquals(List(5) { (it + 1).toDouble() to 300L } + (6.0 to 180L), held(f, 1, 6))
+        assertEquals(listOf(4.0 to 300L, 5.0 to 300L), held(restore(3.2), 1, 2))
+        assertEquals(listOf(1000.0 to 300L, 999.0 to 300L), held(restore(1500.0, signed), -1, 2))
+        assertEquals(listOf(1000.0 to 300L, 1000.0 to 300L), held(restore(1500.0, signed), 1, 2))
+        assertEquals(listOf(999.0 to 500L, 999.0 to 300L), held(restore(998.9, usdRow), 1, 2))
+        assertTrue(restore(4.8, usdRow).let { it.holdStep(it.stepEngine(), 1).first.manual })
     }
 
     @Test fun D03_duplicateUsesOriginalPairAndEpsilon() {
