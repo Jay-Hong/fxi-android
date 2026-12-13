@@ -1856,6 +1856,54 @@
       "added": {
         "src/main/java/com/jay/fxi/ui/components/OneLineFitText.kt": "9df3b28d4d3c5ba3260de96701fbc915fe8b2b2f14f34a5fb40c98401c7c1845"
       }
+    },
+    {
+      "id": "S10-29",
+      "source_parent": "7f19cb33e6e48e99a744774d06312f71c835eb6b",
+      "approval_record_sha256": "9b09ee87d2b9f06dd778050088cc9ad3474e2fa47a2c32b312303407ba213979",
+      "changed": {
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertEditorSheet.kt": {
+          "from": "d4d936a5c4121d3dc445f9ed872bd63c7ca9d2cffecd78a21c5dbf219dd8f4d7",
+          "to": "db8809cb95866a78c67f1b6a073a43953eb7860652b48730ddb899208e3749d3"
+        },
+        "src/main/java/com/jay/fxi/ui/components/OneLineFitText.kt": {
+          "from": "9df3b28d4d3c5ba3260de96701fbc915fe8b2b2f14f34a5fb40c98401c7c1845",
+          "to": "2d7881858a056cc3c8be4ea3c7c07414298fe80d6382be0ca0bf2613462c6867"
+        },
+        "src/main/java/com/jay/fxi/ui/components/SubscribeCTA.kt": {
+          "from": "b02f26a37d539d474cbbd6412145e98ec510f85bb74f87ddf8b8a2ec2a152dfb",
+          "to": "021037d2ec6e904c780b85698202a5ebcdb0e185dc5f0a86748f587e4970d1e2"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeBankAlertPreviewSection.kt": {
+          "from": "7a9945fd453d226c1ad872544ba0884958e4ad2d2cccacde632383e9c39036c3",
+          "to": "97889e9f6a6ab00a90f09ad39714c49aa98384eb026ca284a374cd4dca409757"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeBankAlertPreviewSheet.kt": {
+          "from": "274241827957ae292253c326f6c303c5e6d60f046f622afea4060b701f691fa1",
+          "to": "37c606ccf6b5744a91db8fe047a205094f1c3aca6585d5ea15939d6931dc56ef"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeComparisonAlertPreviewSection.kt": {
+          "from": "42c1d4104b1ee68ab016398174c34c4f55ebc724f687f1b662c880365bfc3d08",
+          "to": "c3714a668ab91c13a966ca6fcf9c8f4a8891411f6f92463686eed3b356d03cd9"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeComparisonAlertPreviewSheet.kt": {
+          "from": "4ead13bde9dd321fc5555c4c3ec910945e57267be81fca6f42997c8265eeeb5c",
+          "to": "5e584d92dcfbb028c9a8ec2ef53f416d4fd5a5b4346ae9a1a96c8ec5d0d27161"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSourceAlertPreviewSection.kt": {
+          "from": "a17618878308af0ea8cf55cc064cb2d74fe951bd526f8922c25ae0256b7cdb99",
+          "to": "51435e2c486d0951b35e0181faf6639dd7a1e9549e5aa9db97bab6dc6c355d0b"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSourceAlertPreviewSheet.kt": {
+          "from": "d9665475fbcd509bb0ff9e538604858420744fe060452079ac8b59830b7cb5a2",
+          "to": "b454aedcb659271dd421a4637aa45226d3c29894141b45dacb6515126a1c0997"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonSourceGrid.kt": "326349b5a2ad8c0d9678c1aac412c61ccb4ff40104fbba1db3a52d2d3bbc26b5",
+        "src/main/java/com/jay/fxi/ui/components/OneLineHeight.kt": "88e5d8453d35ea9ae12459f3fe69338c4dc3e204682df53f9d4f23fa5b527c08",
+        "src/main/java/com/jay/fxi/ui/free/FreePreviewText.kt": "53a6d5052ed74d144c48ecea871fdae460f99383d199483bef0ed46936065d1a"
+      }
     }
   ]
 }

@@ -275,7 +275,11 @@ class S7E5DStructureTest {
         val HOOKS_DEFAULT = "src/e5dHooksDefault/java/com/jay/fxi/ui/free/PreviewHostHooksDefault.kt"
         /** P-37: the threshold stepper the fields draw — scanned like the preview's own files, not waved through as a neighbour. */
         val STEPPER = BASE + "ui/alert/ThresholdStep.kt"
-        val PREVIEW_FILES = listOf(SESSION, SHEET, SECTION, CTA, FIELDS, HOOKS_DEFAULT, STEPPER)
+        /** S10-29: the one-line height the section and the CTA lay their text out with, scanned like the stepper (P-37). */
+        val ONE_LINE_HEIGHT = BASE + "ui/components/OneLineHeight.kt"
+        /** S10-29: the teaser text styles the section draws, scanned like the stepper (P-37). */
+        val PREVIEW_TEXT = BASE + "ui/free/FreePreviewText.kt"
+        val PREVIEW_FILES = listOf(SESSION, SHEET, SECTION, CTA, FIELDS, HOOKS_DEFAULT, STEPPER, ONE_LINE_HEIGHT, PREVIEW_TEXT)
         /** The stepper's hold loop: what it may import beyond the preview's own allowance, in that file only. */
         val STEPPER_IMPORTS = setOf(
             "kotlinx.coroutines.coroutineScope",
@@ -293,7 +297,8 @@ class S7E5DStructureTest {
             "com.jay.fxi.ui.alert.BankAlertEditorMode",
             "com.jay.fxi.ui.alert.BankAlertSheetDragHandle",
             "com.jay.fxi.ui.components.SubscribeCTA",
-            "com.jay.fxi.ui.components.BankIcon"
+            "com.jay.fxi.ui.components.BankIcon",
+            "com.jay.fxi.ui.components.oneLineHeight"
         )
         /**
          * G14: everything else the preview may name, from any package — imported or written out in full. The Compose UI

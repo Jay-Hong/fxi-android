@@ -50,12 +50,14 @@ com/jay/fxi/ui/alert/ThresholdStepKt$ThresholdStepButton$2$1$1$1
 com/jay/fxi/ui/alert/ThresholdStepKt$ThresholdStepButton$2$1$1$1$hold$1
 com/jay/fxi/ui/alert/ThresholdStepPolicy
 com/jay/fxi/ui/alert/ThresholdStepPolicy$Companion
+com/jay/fxi/ui/components/OneLineHeightKt
 com/jay/fxi/ui/components/SourceIconKt
 com/jay/fxi/ui/components/SubscribeCTAKt
 com/jay/fxi/ui/components/SubscribeCTATags
 com/jay/fxi/ui/free/ComposableSingletons$FreeSourceAlertPreviewSheetKt
 com/jay/fxi/ui/free/ComposableSingletons$FreeSourceAlertPreviewSheetKt$lambda-1$1
 com/jay/fxi/ui/free/ComposableSingletons$FreeSourceAlertPreviewSheetKt$lambda-2$1
+com/jay/fxi/ui/free/FreePreviewText
 com/jay/fxi/ui/free/FreeSourceAlertPreviewOpener
 com/jay/fxi/ui/free/FreeSourceAlertPreviewQuotesKt
 com/jay/fxi/ui/free/FreeSourceAlertPreviewSectionKt

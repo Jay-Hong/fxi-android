@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -29,13 +30,27 @@ fun OneLineFitText(
     fontSize: TextUnit,
     fontWeight: FontWeight,
     modifier: Modifier = Modifier
+) = OneLineFitText(text, LocalTextStyle.current.merge(TextStyle(color = color, fontSize = fontSize, fontWeight = fontWeight)), modifier)
+
+/**
+ * The same fit for a caller that names the whole [style], its size included (S10-29: the comparison grid's captions and the
+ * comparison threshold). [modifier] sizes the room the line is fitted to, [textModifier] goes on the line itself and
+ * [contentAlignment] places the line in the room.
+ */
+@Composable
+fun OneLineFitText(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    textModifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart
 ) {
-    BoxWithConstraints(modifier) {
-        val style = LocalTextStyle.current.merge(TextStyle(color = color, fontSize = fontSize, fontWeight = fontWeight))
+    BoxWithConstraints(modifier, contentAlignment = contentAlignment) {
         val measurer = rememberTextMeasurer()
         val scale = RateFigureFit.scale(constraints.maxWidth.toFloat()) { s ->
-            measurer.measure(text, style.copy(fontSize = fontSize * s), maxLines = 1, softWrap = false).size.width.toFloat()
+            measurer.measure(text, style.copy(fontSize = style.fontSize * s), maxLines = 1, softWrap = false).size.width.toFloat()
         }
-        Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = style.copy(fontSize = fontSize * scale))
+        Text(text, textModifier, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            style = style.copy(fontSize = style.fontSize * scale))
     }
 }

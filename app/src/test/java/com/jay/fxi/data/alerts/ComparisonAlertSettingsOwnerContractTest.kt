@@ -658,8 +658,10 @@ class ComparisonAlertSettingsOwnerContractTest {
                     !ui.contains("historyWiring.create(context),scope,requests,") ||
                     Regex("""(?<![.\w])open\s*\(""").containsMatchIn(sectionSource) ||
                     !ui.contains("session=freshfresh.open(listen)")) add("surface")
-                val modal = tree.getValue(sheet).filterNot(Char::isWhitespace)
-                if (listOf("TextButton(onClick=dismiss)", "TextButton(onClick=save,enabled=canSave,").any {
+                val sheetSource = tree.getValue(sheet)
+                val modal = sheetSource.filterNot(Char::isWhitespace)
+                if (Regex("""\bTextButton\s*[({]""").findAll(sheetSource).count() != 2 ||
+                    listOf("TextButton(onClick=dismiss)", "TextButton(onClick=save,enabled=canSave&&!pending,").any {
                         Regex(Regex.escape(it)).findAll(modal).count() != 1 }) add("surface")
                 for ((name, args) in listOf("add" to "identity,draft", "edit" to "identity,oldId,originPair,draft",
                         "setEnabled" to "identity,id,enabled", "delete" to "identity,id")) {

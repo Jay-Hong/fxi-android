@@ -54,6 +54,7 @@ com/jay/fxi/ui/alert/ThresholdStepPolicy
 com/jay/fxi/ui/alert/ThresholdStepPolicy$Companion
 com/jay/fxi/ui/components/BankIconKt
 com/jay/fxi/ui/components/BankIconKt$WhenMappings
+com/jay/fxi/ui/components/OneLineHeightKt
 com/jay/fxi/ui/components/SubscribeCTAKt
 com/jay/fxi/ui/components/SubscribeCTATags
 com/jay/fxi/ui/free/ComposableSingletons$FreeBankAlertPreviewSheetKt
@@ -79,6 +80,7 @@ com/jay/fxi/ui/free/FreeAlertPreviewTags
 com/jay/fxi/ui/free/FreeBankAlertPreviewSectionKt
 com/jay/fxi/ui/free/FreeBankAlertPreviewSheetKt
 com/jay/fxi/ui/free/FreeBankAlertPreviewSheetKt$FreeBankAlertPreviewSheet$1
+com/jay/fxi/ui/free/FreePreviewText
 com/jay/fxi/ui/free/PreviewHostContext
 com/jay/fxi/ui/free/PreviewSignalOrigin
 com/jay/fxi/ui/theme/ColorKt

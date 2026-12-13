@@ -46,6 +46,7 @@ indy-sam com/jay/fxi/ui/free/FreeAlertPreviewOpener#open.
 indy-sam kotlin/jvm/functions/Function0#invoke. 
 indy-sam kotlin/jvm/functions/Function1#invoke. 
 indy-sam kotlin/jvm/functions/Function2#invoke. 
+indy-sam kotlin/jvm/functions/Function3#invoke. 
 invokeinterface androidx/compose/foundation/layout/BoxWithConstraintsScope.getMaxWidth-D9Ej5fM ()F
 invokeinterface androidx/compose/runtime/Composer.apply (Ljava/lang/Object;Lkotlin/jvm/functions/Function2;)V
 invokeinterface androidx/compose/runtime/Composer.changed (F)Z
@@ -81,6 +82,8 @@ invokeinterface androidx/compose/runtime/State.getValue ()Ljava/lang/Object;
 invokeinterface androidx/compose/ui/Modifier.then (Landroidx/compose/ui/Modifier;)Landroidx/compose/ui/Modifier;
 invokeinterface androidx/compose/ui/input/pointer/AwaitPointerEventScope.awaitPointerEvent (Landroidx/compose/ui/input/pointer/PointerEventPass;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 invokeinterface androidx/compose/ui/input/pointer/AwaitPointerEventScope.toPx-0680j_4 (F)F
+invokeinterface androidx/compose/ui/layout/Measurable.measure-BRTryo0 (J)Landroidx/compose/ui/layout/Placeable;
+invokeinterface androidx/compose/ui/layout/MeasureScope.roundToPx--R2X_6o (J)I
 invokeinterface java/lang/CharSequence.charAt (I)C
 invokeinterface java/lang/CharSequence.length ()I
 invokeinterface java/lang/Iterable.iterator ()Ljava/util/Iterator;
@@ -189,6 +192,7 @@ invokestatic androidx/compose/material3/IconKt.Icon-ww6aTOc (Landroidx/compose/u
 invokestatic androidx/compose/material3/ModalBottomSheetKt.ModalBottomSheet-dYc4hso (Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;Landroidx/compose/material3/SheetState;FLandroidx/compose/ui/graphics/Shape;JJFJLkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Landroidx/compose/material3/ModalBottomSheetProperties;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;III)V
 invokestatic androidx/compose/material3/ModalBottomSheetKt.rememberModalBottomSheetState (ZLkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;II)Landroidx/compose/material3/SheetState;
 invokestatic androidx/compose/material3/TextKt.Text--4IGK_g (Ljava/lang/String;Landroidx/compose/ui/Modifier;JJLandroidx/compose/ui/text/font/FontStyle;Landroidx/compose/ui/text/font/FontWeight;Landroidx/compose/ui/text/font/FontFamily;JLandroidx/compose/ui/text/style/TextDecoration;Landroidx/compose/ui/text/style/TextAlign;JIZIILkotlin/jvm/functions/Function1;Landroidx/compose/ui/text/TextStyle;Landroidx/compose/runtime/Composer;III)V
+invokestatic androidx/compose/material3/TextKt.getLocalTextStyle ()Landroidx/compose/runtime/ProvidableCompositionLocal;
 invokestatic androidx/compose/runtime/ComposablesKt.getCurrentCompositeKeyHashCode (Landroidx/compose/runtime/Composer;I)J
 invokestatic androidx/compose/runtime/ComposablesKt.invalidApplier ()V
 invokestatic androidx/compose/runtime/ComposerKt.isTraceInProgress ()Z
@@ -220,6 +224,10 @@ invokestatic androidx/compose/ui/graphics/ColorMatrix.constructor-impl$default (
 invokestatic androidx/compose/ui/graphics/ColorMatrix.setToSaturation-impl ([FF)V
 invokestatic androidx/compose/ui/input/pointer/PointerId.equals-impl0 (JJ)Z
 invokestatic androidx/compose/ui/input/pointer/SuspendingPointerInputFilterKt.pointerInput (Landroidx/compose/ui/Modifier;Ljava/lang/Object;Ljava/lang/Object;Landroidx/compose/ui/input/pointer/PointerInputEventHandler;)Landroidx/compose/ui/Modifier;
+invokestatic androidx/compose/ui/layout/AlignmentLineKt.getFirstBaseline ()Landroidx/compose/ui/layout/HorizontalAlignmentLine;
+invokestatic androidx/compose/ui/layout/LayoutModifierKt.layout (Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function3;)Landroidx/compose/ui/Modifier;
+invokestatic androidx/compose/ui/layout/MeasureScope.layout$default (Landroidx/compose/ui/layout/MeasureScope;IILjava/util/Map;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Landroidx/compose/ui/layout/MeasureResult;
+invokestatic androidx/compose/ui/layout/Placeable$PlacementScope.place$default (Landroidx/compose/ui/layout/Placeable$PlacementScope;Landroidx/compose/ui/layout/Placeable;IIFILjava/lang/Object;)V
 invokestatic androidx/compose/ui/platform/TestTagKt.testTag (Landroidx/compose/ui/Modifier;Ljava/lang/String;)Landroidx/compose/ui/Modifier;
 invokestatic androidx/compose/ui/res/PainterResources_androidKt.painterResource (ILandroidx/compose/runtime/Composer;I)Landroidx/compose/ui/graphics/painter/Painter;
 invokestatic androidx/compose/ui/semantics/SemanticsModifierKt.semantics$default (Landroidx/compose/ui/Modifier;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Landroidx/compose/ui/Modifier;
@@ -228,6 +236,8 @@ invokestatic androidx/compose/ui/semantics/SemanticsPropertiesKt.onClick$default
 invokestatic androidx/compose/ui/semantics/SemanticsPropertiesKt.setContentDescription (Landroidx/compose/ui/semantics/SemanticsPropertyReceiver;Ljava/lang/String;)V
 invokestatic androidx/compose/ui/semantics/SemanticsPropertiesKt.setRole-kuIjeqM (Landroidx/compose/ui/semantics/SemanticsPropertyReceiver;I)V
 invokestatic androidx/compose/ui/text/style/TextAlign.box-impl (I)Landroidx/compose/ui/text/style/TextAlign;
+invokestatic androidx/compose/ui/unit/Constraints.copy-Zbe2FdA$default (JIIIIILjava/lang/Object;)J
+invokestatic androidx/compose/ui/unit/ConstraintsKt.constrainHeight-K40F9xA (JI)I
 invokestatic androidx/compose/ui/unit/Dp.compareTo-0680j_4 (FF)I
 invokestatic androidx/compose/ui/unit/Dp.constructor-impl (F)F
 invokestatic androidx/compose/ui/unit/Dp.equals-impl0 (FF)Z
@@ -324,19 +334,27 @@ invokevirtual androidx/compose/ui/input/pointer/PointerInputChange.getPosition-F
 invokevirtual androidx/compose/ui/input/pointer/PointerInputChange.getPressed ()Z
 invokevirtual androidx/compose/ui/input/pointer/PointerInputChange.isConsumed ()Z
 invokevirtual androidx/compose/ui/layout/ContentScale$Companion.getFit ()Landroidx/compose/ui/layout/ContentScale;
+invokevirtual androidx/compose/ui/layout/Placeable.get (Landroidx/compose/ui/layout/AlignmentLine;)I
+invokevirtual androidx/compose/ui/layout/Placeable.getHeight ()I
+invokevirtual androidx/compose/ui/layout/Placeable.getWidth ()I
 invokevirtual androidx/compose/ui/node/ComposeUiNode$Companion.getConstructor ()Lkotlin/jvm/functions/Function0;
 invokevirtual androidx/compose/ui/node/ComposeUiNode$Companion.getSetCompositeKeyHash ()Lkotlin/jvm/functions/Function2;
 invokevirtual androidx/compose/ui/node/ComposeUiNode$Companion.getSetMeasurePolicy ()Lkotlin/jvm/functions/Function2;
 invokevirtual androidx/compose/ui/node/ComposeUiNode$Companion.getSetModifier ()Lkotlin/jvm/functions/Function2;
 invokevirtual androidx/compose/ui/node/ComposeUiNode$Companion.getSetResolvedCompositionLocals ()Lkotlin/jvm/functions/Function2;
 invokevirtual androidx/compose/ui/semantics/Role$Companion.getButton-o7Vup1c ()I
+invokevirtual androidx/compose/ui/text/TextStyle.getLineHeight-XSAIIZE ()J
+invokevirtual androidx/compose/ui/text/TextStyle.merge (Landroidx/compose/ui/text/TextStyle;)Landroidx/compose/ui/text/TextStyle;
 invokevirtual androidx/compose/ui/text/font/FontFamily$Companion.getMonospace ()Landroidx/compose/ui/text/font/GenericFontFamily;
 invokevirtual androidx/compose/ui/text/font/FontWeight$Companion.getBlack ()Landroidx/compose/ui/text/font/FontWeight;
 invokevirtual androidx/compose/ui/text/font/FontWeight$Companion.getBold ()Landroidx/compose/ui/text/font/FontWeight;
 invokevirtual androidx/compose/ui/text/font/FontWeight$Companion.getMedium ()Landroidx/compose/ui/text/font/FontWeight;
+invokevirtual androidx/compose/ui/text/font/FontWeight$Companion.getNormal ()Landroidx/compose/ui/text/font/FontWeight;
 invokevirtual androidx/compose/ui/text/font/FontWeight$Companion.getSemiBold ()Landroidx/compose/ui/text/font/FontWeight;
 invokevirtual androidx/compose/ui/text/input/KeyboardType$Companion.getDecimal-PjHm6EE ()I
 invokevirtual androidx/compose/ui/text/style/TextAlign$Companion.getCenter-e0LSkKk ()I
+invokevirtual androidx/compose/ui/unit/Constraints.unbox-impl ()J
+invokevirtual androidx/compose/ui/unit/TextUnit.unbox-impl ()J
 invokevirtual java/lang/Boolean.booleanValue ()Z
 invokevirtual java/lang/Double.doubleValue ()D
 invokevirtual java/lang/Integer.intValue ()I

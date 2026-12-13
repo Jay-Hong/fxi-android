@@ -32,6 +32,7 @@ internal object FreeAlertPreviewTags {
     const val SECTION = "free-alert-preview-section"
     const val SECTION_TOGGLE = "free-alert-preview-toggle"
     const val OPEN = "free-alert-preview-open"
+    const val BADGE = "free-alert-preview-badge"
     const val SHEET = "free-alert-preview-sheet"
     const val CLOSE = "free-alert-preview-close"
     const val TITLE = "free-alert-preview-title"

@@ -17,12 +17,12 @@ The roots are the classes of these sources:
 
 | file | variants | sha256 |
 |---|---|---|
-| closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 6cca83731d96463c83555bd2e8c95498bd7fe957558b69ff0edc85846f91f1e1 |
+| closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 71de6a9ff1544f0ca5c8464b5f8c54bfa39b8e2db6067c6fedf71f408a6296d0 |
 | closure_callbacks.txt | all four (identical) | 823a36d976ba55ec155d0a92d0b289358f130cd7acc8ce71b8e4d809302a8cef |
-| closure_sources.txt | all four (identical) | 96728f73c8810857b5219f9bf9e6c7ba44bac0aa8b71587c825299a60f850a37 |
+| closure_sources.txt | all four (identical) | 5dfd138bc1bc0fe8c7bb3f65eff38142ee027324b8bfc0c80e04853ad6aee1b4 |
 | closure_versions.txt | all four (identical) | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
-| closure_uses.txt | debug | e5f29fcd6829a022ecfa107c04799d40f8870548262a81770e0667307d137c19 |
-| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | e755f12de13c67f1ef2746fbe13f58486bb3c2eb78632bfc4fe50e9a70f3a6a8 |
+| closure_uses.txt | debug | ca063bd1e854df6f87f5ab063dc1c70e0e565ccff4e9960a965f7878a8f41bb4 |
+| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | 581cdd02d4b7c06772bc792b1b9caebf48e4182720157ca3813dc22bc284d2b2 |
 
 The two uses lists differ in three members only. All three differences are library versions, not new capabilities:
 
@@ -38,7 +38,7 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
 - **Unresolved, and static writes outside a class initialiser:** zero in the debug and ciMinified reports
   (`unresolved_and_writes.txt` contains one LF byte in each). The table gives the shared expected digests for benchmark and
   s5Benchmark; CI checks those variants.
-- **App classes reached (84).** All of them are these:
+- **App classes reached (86).** All of them are these:
   - the tether preview's own classes: session, state, signal, host lambdas, `requestHide`, the sheet and its
     `ComposableSingletons`, the section, the quotes and the tags;
   - the shared `SourceAlertDraftRules` and the value type `SourceAlertEditorInput`;
@@ -54,6 +54,8 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
   - from Revision 2, `SourceIconKt`, the exchange logo;
   - from Revision 4, the sheet fields shared with the premium sheet: `SourceAlertFieldsKt` with its four lambda classes, and
     its value types `SourceAlertCell`, `SourceAlertHelperLine` and `SourceAlertRepeatItem`;
+  - from Revision 6, `OneLineHeightKt`, the layout that sets a one-line text to a named line height, and `FreePreviewText`,
+    the free teasers' three text styles;
   - the theme colours.
 
   A few classes arrive because the analyzer follows a whole class at a time:
@@ -65,8 +67,9 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
 - **Not reached:** `SourceAlertEditor` (the premium object, with its submit and result types), `SourceAlertEditorSheet`,
   `SourceAlertSection*`, `SourceAlertSettingsOwner`, `SourceHistory*` and `LastSelectedSourceMemory`. `C02` keeps all of them out
   whether or not they appear in these lists.
-- **Sources (26).** From Revision 2 the list also names `ui/alert/ThresholdStep.kt` and `ui/components/SourceIcon.kt`, and
-  from Revision 4 `ui/alert/SourceAlertFields.kt`. The
+- **Sources (28).** From Revision 2 the list also names `ui/alert/ThresholdStep.kt` and `ui/components/SourceIcon.kt`, and
+  from Revision 4 `ui/alert/SourceAlertFields.kt`, and from Revision 6 `ui/components/OneLineHeight.kt` and
+  `ui/free/FreePreviewText.kt`. The
   list names `ui/alert/SourceAlertEditor.kt` because the value type `SourceAlertEditorInput` is declared in that file. Its other
   classes are not reached. The list names `ui/free/FreeAlertPreviewSession.kt` because `PreviewHostContext`
   and `PreviewSignalOrigin` are declared there.
@@ -78,6 +81,9 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
   picker's `BoxWithConstraints`, `VerticalDivider` and logo scale animation, the picker's whole-pixel cell widths
   (`getConstraints`, `Constraints.getMaxWidth`, `LocalDensity` read through `Composer.consume`, `roundToPx`, `toDp` and
   `coerceAtLeast`), and the `Cyan`, `Yellow` and `Gray` colours.
+  From Revision 6 they also include the one-line height's layout modifier (`layout` with its measure lambda,
+  `Measurable.measure`, the `Placeable`'s width, height, first baseline and `place`, `Constraints.copy`, `constrainHeight`
+  and `roundToPx`) and the teaser text's `LocalTextStyle`, `TextStyle.merge` and `getLineHeight`.
   There is no saving, notification manager, system service,
   `Context`, SharedPreferences, reflection, Firebase or Hilt member. `C02` checks this with `FORBIDDEN_USE`.
 - **Callbacks (23).** Rows 1–7 of `closure_callbacks.txt` belong to the threshold stepper's SourceFile (`ThresholdStep.kt`),
@@ -220,3 +226,25 @@ copying it automatically.
     preview reaches the new name as data, and reaches the new logos as the same drawable fields.
 - The table above names the new hash for `closure_sources.txt`. The ciMinified unit tests matched it; benchmark and
   s5Benchmark are checked in CI.
+
+## Revision 6 (2026-12-13 KST)
+
+- Reason: the S10-29 S6 scope decision `R4c/S10/s10_9/release_review/decision_s1029_s6_scope.r1.md`. UI polish r4 set the
+  free teasers' badge, notice and add button to iOS's sizes (the new `ui/free/FreePreviewText.kt`), and made the badge, the
+  add button and the subscription footer one line as tall as its line height (the new `ui/components/OneLineHeight.kt`). The
+  tether section and `SubscribeCTA` use them, and the sheet gained one badge tag constant. Final source SHA-256: section
+  51435e2c486d0951b35e0181faf6639dd7a1e9549e5aa9db97bab6dc6c355d0b, sheet
+  b454aedcb659271dd421a4637aa45226d3c29894141b45dacb6515126a1c0997, CTA
+  021037d2ec6e904c780b85698202a5ebcdb0e185dc5f0a86748f587e4970d1e2, text styles
+  53a6d5052ed74d144c48ecea871fdae460f99383d199483bef0ed46936065d1a, line height
+  88e5d8453d35ea9ae12459f3fe69338c4dc3e204682df53f9d4f23fa5b527c08.
+- The debug and ciMinified reports (`R4c/polish_r4/seal_r4b/`) were reviewed before sealing. There are no unresolved
+  references or static writes outside a class's own initialiser, and `C02` passes in both variants. Callbacks (23) and
+  versions are byte-identical.
+  - App classes 84→86: `OneLineHeightKt` and `FreePreviewText` joined. None left.
+  - Uses 411→428 (+17, −0): the Revision 6 members named above. There is still no saving, notification manager, system
+    service, `Context`, SharedPreferences, reflection, Firebase or Hilt member.
+  - Sources 26→28: the two new files joined, and the section, sheet and CTA lines changed.
+- The release uses list's change from the sealed release list is the debug change line for line. The two lists still differ
+  in the three members named above. The table above names the new hashes for every file except `closure_callbacks.txt` and
+  `closure_versions.txt`.

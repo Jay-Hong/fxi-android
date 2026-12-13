@@ -55,6 +55,7 @@ internal object FreeSourcePreviewTags {
     const val SECTION = "free-source-preview-section"
     const val TOGGLE = "free-source-preview-toggle"
     const val OPEN = "free-source-preview-open"
+    const val BADGE = "free-source-preview-badge"
     const val SHEET = "free-source-preview-sheet"
     const val TITLE = "free-source-preview-title"
     const val CLOSE = "free-source-preview-close"

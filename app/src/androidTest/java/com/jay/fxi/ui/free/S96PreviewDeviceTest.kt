@@ -422,9 +422,10 @@ class S96PreviewDeviceTest {
                     check("메뉴 닫힌 뒤 시트", sheetOpen())
                 }
                 for ((index,above) in listOf(true,false,true).withIndex()) {
-                    val label = if (above) "△ 이상" else "▽ 이하"
-                    check("단일 조건",labels("comparison-condition") == listOf(label) && sheetNode("comparison-condition","조건").config[SemanticsProperties.Role] == androidx.compose.ui.semantics.Role.Button)
-                    color(label,if (above) PositiveColor else NegativeColor)
+                    // S10-29: the symbol and the word side by side in one control (iOS `conditionToggleButton`).
+                    val label = (if (above) "△ 이상" else "▽ 이하").split(" ")
+                    check("단일 조건",labels("comparison-condition") == label && sheetNode("comparison-condition","조건").config[SemanticsProperties.Role] == androidx.compose.ui.semantics.Role.Button)
+                    for (part in label) color(part,if (above) PositiveColor else NegativeColor,"comparison-condition")
                     if (index < 2) press("condition")
                 }
                 val before = field().toBigDecimal()
@@ -495,7 +496,7 @@ class S96PreviewDeviceTest {
         color("-0.71%",StatusError.copy(alpha = 0.65f),"comparison-current")
         press("step-＋")
         fun observation() = listOf(field()) + current() +
-            labels("comparison-pick-bithumb") + labels("comparison-pick-investing")
+            labels("comparison-caption-bithumb") + labels("comparison-caption-investing")
         val t1 = observation()
         color(field(),StatusError)
         reference = 1410.0
@@ -518,8 +519,8 @@ class S96PreviewDeviceTest {
             update { state.value = stateFor(FreeTab.TETHER) }
             openTrial()
             val words = current()
-            check("편측 캡션",labels("comparison-pick-bithumb").size == if (left == null) 1 else 2)
-            check("참조 캡션",labels("comparison-pick-investing").size == if (right == null) 1 else 2)
+            check("편측 캡션",labels("comparison-caption-bithumb").size == if (left == null) 1 else 2)
+            check("참조 캡션",labels("comparison-caption-investing").size == if (right == null) 1 else 2)
             if (left == null || right == null) check("빈 현재 줄",words.isEmpty())
             else {
                 val amount = if (left == right) "+0.0원" else "+2.0원"

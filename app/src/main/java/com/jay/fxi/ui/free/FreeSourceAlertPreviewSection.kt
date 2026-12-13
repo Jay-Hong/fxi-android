@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -26,8 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jay.fxi.ui.components.oneLineHeight
 import com.jay.fxi.ui.theme.CardBackground
 import com.jay.fxi.ui.theme.InputBackground
 import com.jay.fxi.ui.theme.Primary
@@ -63,10 +66,11 @@ internal fun FreeSourceAlertPreviewSection(expanded: Boolean, onToggle: () -> Un
             Spacer(Modifier.width(8.dp))
             Text(
                 "미리보기",
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(InputBackground).padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.testTag(FreeSourcePreviewTags.BADGE)
+                    .clip(RoundedCornerShape(50)).background(InputBackground)
+                    .padding(horizontal = 6.dp, vertical = 2.dp).oneLineHeight(FreePreviewText.Badge.lineHeight),
                 color = SecondaryText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
+                style = LocalTextStyle.current.merge(FreePreviewText.Badge)
             )
             Spacer(Modifier.weight(1f))
             Icon(
@@ -83,7 +87,13 @@ internal fun FreeSourceAlertPreviewSection(expanded: Boolean, onToggle: () -> Un
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = SecondaryText.copy(alpha = 0.6f))
-                Text("구독하면 거래소별 목표 시세 알림을 받을 수 있어요", color = SecondaryText, fontSize = 12.sp)
+                Text(
+                    "구독하면 거래소별 목표 시세 알림을 받을 수 있어요",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    color = SecondaryText,
+                    style = LocalTextStyle.current.merge(FreePreviewText.Notice),
+                    textAlign = TextAlign.Center
+                )
             }
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp).padding(top = 4.dp).fillMaxWidth()
@@ -97,7 +107,12 @@ internal fun FreeSourceAlertPreviewSection(expanded: Boolean, onToggle: () -> Un
             ) {
                 Icon(Icons.Default.AddCircle, contentDescription = null, tint = Primary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("알림 추가 (미리보기)", color = Primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "알림 추가 (미리보기)",
+                    Modifier.oneLineHeight(FreePreviewText.AddButton.lineHeight),
+                    color = Primary,
+                    style = LocalTextStyle.current.merge(FreePreviewText.AddButton)
+                )
             }
         }
     }

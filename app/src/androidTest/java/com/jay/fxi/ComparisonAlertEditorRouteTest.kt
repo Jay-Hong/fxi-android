@@ -186,7 +186,7 @@ class ComparisonAlertEditorRouteTest {
         text("기준"); text("비교"); text("+0")
         pick("bithumb")
         rule.onNodeWithTag("comparison-pick-bithumb",true).assertIsSelected()
-        assertEquals(0,rule.onAllNodes(hasAnyAncestor(hasTestTag("comparison-pick-bithumb")) and hasText("0"),true).fetchSemanticsNodes().size)
+        assertEquals(0,rule.onAllNodes(hasAnyAncestor(hasTestTag("comparison-caption-bithumb")) and hasText("0"),true).fetchSemanticsNodes().size)
         fun publishQuotes(left: Boolean, right: Boolean) {
             val at = old.createdAt
             val quotes = listOfNotNull(if (left) TopicQuote("bithumb","usdt-krw",1386.0,at) else null,
@@ -216,10 +216,14 @@ class ComparisonAlertEditorRouteTest {
         val cells=listOf("investing","kb","hana","shinhan","woori","ibk","nh","sc","bs").map { name ->
             val found=tags("comparison-pick-$name"); assertEquals(1,found.size); found.single().positionInRoot
         }
-        assertEquals(1,cells.take(5).map { it.y }.distinct().size)
-        assertEquals(1,cells.drop(5).map { it.y }.distinct().size)
-        assertTrue(cells[0].y < cells[5].y)
-        assertTrue(cells.take(5).zipWithNext().all { (a,b) -> a.x < b.x })
+        // S10-29: past COMPARISON_GRID_WIDE_DP the nine sit in one row; otherwise 5+4.
+        val gridWidthDp = with(rule.density) { box("left").width.toDp().value }
+        val rows = cells.chunked(if (gridWidthDp > 500f) 9 else 5)
+        for (row in rows) {
+            assertEquals(1,row.map { it.y }.distinct().size)
+            assertTrue(row.zipWithNext().all { (a,b) -> a.x < b.x })
+        }
+        assertTrue(rows.zipWithNext().all { (a,b) -> a.first().y < b.first().y })
         rule.onNodeWithTag("comparison-save",true).assertIsNotEnabled()
         button("취소"); edit(53); text("비교 알림 수정")
         pick("woori")
@@ -574,10 +578,13 @@ class ComparisonAlertEditorRouteTest {
     }
 
     private fun condition(above: Boolean) {
-        val label = if (above) "△ 이상" else "▽ 이하"
-        style(label, if (above) PositiveColor else NegativeColor, 15, FontWeight.SemiBold)
-        editorCount(if (above) "▽ 이하" else "△ 이상", 0)
-        val node = hasTestTag("comparison-condition") and inEditor and hasText(label) and hasClickAction()
+        // S10-29: iOS's `.title2` symbol beside the semibold word, one control.
+        val (symbol, word) = (if (above) "△ 이상" else "▽ 이하").split(" ")
+        val color = if (above) PositiveColor else NegativeColor
+        style(symbol, color, 22, FontWeight.Normal)
+        style(word, color, 15, FontWeight.SemiBold)
+        for (other in (if (above) "▽ 이하" else "△ 이상").split(" ")) editorCount(other, 0)
+        val node = hasTestTag("comparison-condition") and inEditor and hasText(symbol) and hasText(word) and hasClickAction()
         assertEquals(1, rule.onAllNodes(node).fetchSemanticsNodes().size)
     }
 
@@ -614,7 +621,7 @@ class ComparisonAlertEditorRouteTest {
         val labels = listOf("한번만", "1분", "5분", "10분", "30분", "1시간", "2시간", "4시간", "6시간", "12시간", "1일")
         style("반복", PrimaryText, 15, FontWeight.SemiBold)
         for ((current, next) in listOf("한번만" to "5분", "5분" to "한번만")) {
-            style(current, Primary, 15, FontWeight.SemiBold)
+            style(current, Primary, 17, FontWeight.SemiBold)
             assertTrue(bounds(hasText("반복")).right <= box("repeat").left)
             near(box("repeat").right, box("repeat-row").right)
             val withinRow = hasAnyAncestor(hasTestTag("comparison-repeat-row"))
@@ -683,8 +690,8 @@ class ComparisonAlertEditorRouteTest {
         val hint = "비정상 급등락 감지용 넓은 범위(±1000)입니다. 시트를 닫으면 기본(±100)으로 돌아갑니다."
         style("김프 기준", SecondaryText, 15, FontWeight.Medium)
         style(badge, Primary, 11, FontWeight.Normal)
-        style("⋮", SecondaryText, 18, FontWeight.Normal)
-        style(hint, SecondaryText, 12, FontWeight.Normal)
+        style("⋮", SecondaryText, 16, FontWeight.SemiBold)
+        style(hint, SecondaryText, 11, FontWeight.Normal)
         assertTrue(bounds(hasText("김프 기준")).right <= bounds(hasText(badge)).left)
         assertTrue(bounds(hasText(badge)).right <= box("wide").left)
         near(box("wide").right, box("heading-row").right)
@@ -768,7 +775,7 @@ class ComparisonAlertEditorRouteTest {
             rates(*prices.toTypedArray())
         }
         fun caption(leg: String, value: String, expected: Int) = observe(expected) {
-            rule.onAllNodes(inEditor and hasAnyAncestor(hasTestTag("comparison-pick-$leg")) and hasText(value), true)
+            rule.onAllNodes(inEditor and hasAnyAncestor(hasTestTag("comparison-caption-$leg")) and hasText(value), true)
                 .fetchSemanticsNodes().size
         }
         fun slotHeight(): Float {
