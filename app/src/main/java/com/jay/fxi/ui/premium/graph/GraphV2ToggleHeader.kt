@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import com.jay.fxi.ui.graph.GraphSeriesStyles
 import com.jay.fxi.ui.graph.GraphToggleGroups
 import com.jay.fxi.ui.graph.GraphToggleRow
 import com.jay.fxi.ui.graph.SourceToggleChip
@@ -97,7 +98,7 @@ private fun GraphV2Toggle(
         else -> ToggleableState.Off
     }
     SourceToggleChip(
-        label = toggle.style.label,
+        label = GraphSeriesStyles.toggleLabelOf(toggle.seriesId, toggle.style.label),
         color = Color(toggle.style.colorHex),
         selected = selected,
         modifier = Modifier
@@ -106,5 +107,6 @@ private fun GraphV2Toggle(
                 if (enabled) onToggle(token, toggle.seriesId)
             }
             .semantics { if (!confirmed) stateDescription = "설정 확인 중" },
+        spokenLabel = toggle.style.label,
     )
 }

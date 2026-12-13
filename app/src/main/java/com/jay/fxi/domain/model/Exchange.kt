@@ -16,13 +16,21 @@ import com.jay.fxi.R
  * a dark chart, which is a drawing problem and not a different identity.
  *
  * [iconRes] and [iconResLarge] are iOS's own logo files copied byte for byte, the way the banks'
- * are: the 65px one for bars and lists, the 200px one for pickers and history (iOS `SourceIconView`).
+ * are, except 디지털엑스's (below): the 65px one for bars and lists, the 200px one for pickers and history (iOS `SourceIconView`).
  *
  * [outlinedBar] marks the brands whose fill is too dark to see against the app's black background;
  * their bar gets a faint grey edge when it is not the reference (iOS `SourceRateBarView`).
  *
  * [selectionColorHex] tints the chosen cell of the tether alert's exchange grid (iOS `RateSourceDefinition.selectionColor`): the brand
  * colour, except where it is too dark to read on black, where iOS keeps a lighter one.
+ *
+ * [graphToggleName] is what a graph's series switch shows, where five names share a narrow row; everywhere else — rate rows,
+ * pickers, alerts, history, the chart's spoken description — reads [displayName]. Only 디지털엑스 differs: the switch shows 엑스
+ * and is still announced as 디지털엑스.
+ *
+ * 디지털엑스 (`korbit`, renamed from 코빗 when the exchange changed its name): the server code and the resource names stay, only
+ * what is shown changes. Its two logo files are the exchange's new PNGs as supplied, not yet iOS's; when iOS replaces its own
+ * it uses the same files, byte for byte.
  */
 enum class Exchange(
     val code: String,
@@ -31,12 +39,13 @@ enum class Exchange(
     val iconRes: Int,
     val iconResLarge: Int,
     val outlinedBar: Boolean,
-    val selectionColorHex: Long = colorHex
+    val selectionColorHex: Long = colorHex,
+    val graphToggleName: String = displayName
 ) {
     UPBIT("upbit", "업비트", 0xFF093687, R.drawable.ic_exchange_upbit, R.drawable.ic_exchange_upbit_large, true, 0xFF3F8AE0),
     BITHUMB("bithumb", "빗썸", 0xFFFF6D00, R.drawable.ic_exchange_bithumb, R.drawable.ic_exchange_bithumb_large, false),
     COINONE("coinone", "코인원", 0xFF004CE4, R.drawable.ic_exchange_coinone, R.drawable.ic_exchange_coinone_large, false),
-    KORBIT("korbit", "코빗", 0xFF000000, R.drawable.ic_exchange_korbit, R.drawable.ic_exchange_korbit_large, true, 0xFFD6D6D6),
+    KORBIT("korbit", "디지털엑스", 0xFF000000, R.drawable.ic_exchange_korbit, R.drawable.ic_exchange_korbit_large, true, 0xFFD6D6D6, "엑스"),
     GOPAX("gopax", "고팍스", 0xFF2C2B2A, R.drawable.ic_exchange_gopax, R.drawable.ic_exchange_gopax_large, true, 0xFFFFB832);
 
     companion object {

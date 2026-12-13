@@ -14,6 +14,7 @@ import com.jay.fxi.data.alerts.SourceAlertDraft
 import com.jay.fxi.data.alerts.SourceAlertEdit
 import com.jay.fxi.data.local.LastSelectedSourceMemory
 import com.jay.fxi.data.local.SourceSelectionSnapshot
+import com.jay.fxi.ui.components.OneLineFitText
 import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.theme.StatusError
 import androidx.compose.animation.AnimatedVisibility
@@ -57,7 +58,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.data.alerts.AlertLoadFailure
@@ -870,13 +870,12 @@ private fun SourceAlertRow(setting: SourceAlertSetting, onEdit: () -> Unit, onTo
                 Modifier.size(18.dp), decorative = true)
             Spacer(Modifier.width(4.dp))
             Column(Modifier.width(74.dp)) {
-                Text(
-                    Exchange.fromCode(setting.source)?.displayName ?: setting.source,
+                // S10-28: shrunk to fit — at 1.1× `디지털엑스` is wider than the column and used to end as `디지털…`.
+                OneLineFitText(
+                    text = Exchange.fromCode(setting.source)?.displayName ?: setting.source,
                     color = PrimaryText,
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(if (setting.isEnabled) "켜짐" else "꺼짐", color = SecondaryText, fontSize = 11.sp)
                 if (setting.triggered) Text("알림 발송됨", color = StatusConnecting, fontSize = 11.sp)

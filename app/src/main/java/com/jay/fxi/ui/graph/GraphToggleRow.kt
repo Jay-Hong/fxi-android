@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.ui.theme.InputBackground
@@ -32,9 +35,18 @@ import com.jay.fxi.ui.theme.SecondaryText
  * colour inside a 50% edge and the name is in the primary colour; not chosen, it is the input colour with no edge and the name
  * is secondary. The caller's [modifier] carries the interaction and its semantics, so the free and the paid chart can each say
  * what a switch means without two looks.
+ *
+ * [spokenLabel] is the name a screen reader says when the switch shows a shortened one (엑스 for 디지털엑스): the shown name's
+ * own text is replaced by it, so the switch is announced once, by its full name. Unshortened, the name is left as it was.
  */
 @Composable
-internal fun SourceToggleChip(label: String, color: Color, selected: Boolean, modifier: Modifier = Modifier) {
+internal fun SourceToggleChip(
+    label: String,
+    color: Color,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    spokenLabel: String = label,
+) {
     val shape = RoundedCornerShape(4.dp)
     Box(
         Modifier
@@ -48,7 +60,8 @@ internal fun SourceToggleChip(label: String, color: Color, selected: Boolean, mo
         // 8 by 4) as the user asked. Polish r2 U2: without its own line height and tracking the name inherited bodyLarge's 24sp
         // line and 0.5sp tracking, so the switch stood tall and wide around it.
         Text(label, color = if (selected) PrimaryText else SecondaryText, fontSize = 10.sp, lineHeight = 12.sp,
-            letterSpacing = 0.sp, maxLines = 1)
+            letterSpacing = 0.sp, maxLines = 1,
+            modifier = if (spokenLabel == label) Modifier else Modifier.clearAndSetSemantics { text = AnnotatedString(spokenLabel) })
     }
 }
 

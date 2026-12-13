@@ -1,0 +1,162 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/domain/model/Exchange.kt": [
+   [
+    47,
+    48,
+    [
+     "    KORBIT(\"korbit\", \"코빗\", 0xFF000000, R.drawable.ic_exchange_korbit, R.drawable.ic_exchange_korbit_large, true, 0xFFD6D6D6),"
+    ]
+   ],
+   [
+    41,
+    43,
+    [
+     "    val selectionColorHex: Long = colorHex"
+    ]
+   ],
+   [
+    25,
+    33,
+    []
+   ],
+   [
+    18,
+    19,
+    [
+     " * are: the 65px one for bars and lists, the 200px one for pickers and history (iOS `SourceIconView`)."
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertSection.kt": [
+   [
+    877,
+    878,
+    [
+     "                    fontWeight = FontWeight.SemiBold,",
+     "                    maxLines = 1,",
+     "                    overflow = TextOverflow.Ellipsis"
+    ]
+   ],
+   [
+    872,
+    875,
+    [
+     "                Text(",
+     "                    Exchange.fromCode(setting.source)?.displayName ?: setting.source,"
+    ]
+   ],
+   [
+    60,
+    60,
+    [
+     "import androidx.compose.ui.text.style.TextOverflow"
+    ]
+   ],
+   [
+    16,
+    17,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSnapshotScreen.kt": [
+   [
+    734,
+    736,
+    [
+     "            modifier = Modifier.toggleable(value = series.visible, role = Role.Checkbox) { onToggle(series.seriesId) }"
+    ]
+   ],
+   [
+    731,
+    732,
+    [
+     "            label = series.label,"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/graph/GraphSeriesStyle.kt": [
+   [
+    77,
+    85,
+    []
+   ],
+   [
+    16,
+    17,
+    [
+     " *   코빗 and 고팍스 each have a line-only override, and so does the futures index — which would"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/graph/GraphToggleRow.kt": [
+   [
+    62,
+    64,
+    [
+     "            letterSpacing = 0.sp, maxLines = 1)"
+    ]
+   ],
+   [
+    42,
+    49,
+    [
+     "internal fun SourceToggleChip(label: String, color: Color, selected: Boolean, modifier: Modifier = Modifier) {"
+    ]
+   ],
+   [
+    37,
+    40,
+    []
+   ],
+   [
+    23,
+    26,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2ToggleHeader.kt": [
+   [
+    109,
+    110,
+    []
+   ],
+   [
+    100,
+    101,
+    [
+     "        label = toggle.style.label,"
+    ]
+   ],
+   [
+    14,
+    15,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/rates/view/RateBarRow.kt": [
+   [
+    229,
+    230,
+    [
+     "                        fontWeight = FontWeight.Medium,",
+     "                        maxLines = 1"
+    ]
+   ],
+   [
+    223,
+    226,
+    [
+     "                    row.isReference -> Text("
+    ]
+   ],
+   [
+    46,
+    47,
+    []
+   ]
+  ]
+ },
+ "parent": "3c6f2589b8649ec56efe4eac0f0f595399c8d898",
+ "schema": 1
+}

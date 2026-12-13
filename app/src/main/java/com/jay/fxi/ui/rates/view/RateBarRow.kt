@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.domain.model.Bank
 import com.jay.fxi.domain.model.Exchange
+import com.jay.fxi.ui.components.OneLineFitText
 import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.rates.RateBarAnimation
 import com.jay.fxi.ui.rates.RateCue
@@ -220,12 +221,13 @@ fun RateBarRow(
                 // One of the three is composed, never two stacked at zero alpha: a hidden layer
                 // stays in the accessibility tree and the row gets read out twice.
                 when {
-                    row.isReference -> Text(
+                    // S10-28: shrunk to fit, not cut — on the longest bar the column is at its minimum, too narrow at 1.1× for
+                    // `디지털엑스`, whose last character the line breaker used to drop.
+                    row.isReference -> OneLineFitText(
                         text = row.label,
                         color = SecondaryText,
                         fontSize = metrics.referenceLabelFontSize,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1
+                        fontWeight = FontWeight.Medium
                     )
                     direction != null -> Text(
                         text = if (direction == RateDirection.UP) "▲" else "▼",

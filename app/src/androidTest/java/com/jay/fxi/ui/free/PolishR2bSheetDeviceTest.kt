@@ -56,7 +56,7 @@ class PolishR2bSheetDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val sources = listOf("upbit", "bithumb", "coinone", "korbit", "gopax")
-    private val names = listOf("업비트", "빗썸", "코인원", "코빗", "고팍스")
+    private val names = listOf("업비트", "빗썸", "코인원", "디지털엑스", "고팍스")
     private val quotes = mapOf("upbit" to 1432.5, "bithumb" to 1431.0, "korbit" to 1433.4)
 
     private sealed interface Scene {

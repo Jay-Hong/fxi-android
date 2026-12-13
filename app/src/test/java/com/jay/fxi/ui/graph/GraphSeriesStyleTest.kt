@@ -75,6 +75,31 @@ class GraphSeriesStyleTest {
         assertEquals("무언가", GraphSeriesStyles.labelOf("unknown.thing", "무언가"))
     }
 
+    /**
+     * 코빗 is now 디지털엑스. The chart and every other surface read the full name whichever the server still sends; only the
+     * series switch shows 엑스, and every other switch shows exactly what the chart reads.
+     */
+    @Test
+    fun digitalXIsShortenedOnTheSwitchAlone() {
+        listOf("코빗", "디지털엑스", "Korbit").forEach { server ->
+            val full = GraphSeriesStyles.labelOf("korbit.usdt-krw", server)
+            assertEquals("디지털엑스", full)
+            assertEquals("디지털엑스", GraphSeriesStyles.of("korbit.usdt-krw", server).label)
+            assertEquals("엑스", GraphSeriesStyles.toggleLabelOf("korbit.usdt-krw", full))
+        }
+        val others = mapOf(
+            "upbit.usdt-krw" to "Upbit", "bithumb.usdt-krw" to "Bithumb", "coinone.usdt-krw" to "Coinone",
+            "gopax.usdt-krw" to "Gopax", "krx.usd-krw-futures" to "KRX 미국달러선물", "investing.usd" to "인베스팅",
+            "kb.usd" to "KB국민은행", "hana.usd" to "하나은행", "dxy" to "달러지수", "dxy_futures" to "선물지수",
+            "unknown.thing" to "무언가"
+        )
+        others.forEach { (id, server) ->
+            val full = GraphSeriesStyles.labelOf(id, server)
+            assertEquals(id, full, GraphSeriesStyles.toggleLabelOf(id, full))
+        }
+        assertEquals("코인원", GraphSeriesStyles.toggleLabelOf("coinone.usdt-krw", "코인원"))
+    }
+
     /** 인베스팅 is the reference rate, drawn slightly heavier — as on the paid graph. */
     @Test
     fun theReferenceRateIsDrawnHeavier() {

@@ -3,6 +3,11 @@ package com.jay.fxi
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import com.jay.fxi.ui.theme.FXiTheme
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -228,17 +233,24 @@ class SourceAlertSectionRouteTest {
         return opened
     }
 
+    /** S10-28: the density the route is drawn at, under the app's theme (which caps the text at 1.1×); null keeps the rule's. */
+    private var drawnAt by mutableStateOf<Density?>(null)
+
     private fun show(newsItems: List<NewsItem> = emptyList()) {
         val vm = NewsViewModel(NoNews(newsItems))
         rule.setContent {
             CompositionLocalProvider(LocalNotificationPermissionEnvironment provides permissionEnv) {
                 if (mounted) {
-                    PremiumTopicRoute(consumer = consumer, identity = a1, isActive = active, newsViewModel = vm,
-                        userInfo = UserInfo("A", null, null, null, AuthProvider.entries.first()), onSignOut = {},
-                        settingsContent = { _, _, _, _ -> settingsShown += 1 }, graphHost = host, bankHistoryWiring = history,
-                        bankAlertSectionSourceFactory = bank, sourceAlertSectionSourceFactory = sources,
-                        sourceHistoryWiring = sourceHistory,
-                        comparisonAlertSectionSourceFactory = comparisonTestFactory(consumer))
+                    val route: @Composable () -> Unit = {
+                        PremiumTopicRoute(consumer = consumer, identity = a1, isActive = active, newsViewModel = vm,
+                            userInfo = UserInfo("A", null, null, null, AuthProvider.entries.first()), onSignOut = {},
+                            settingsContent = { _, _, _, _ -> settingsShown += 1 }, graphHost = host, bankHistoryWiring = history,
+                            bankAlertSectionSourceFactory = bank, sourceAlertSectionSourceFactory = sources,
+                            sourceHistoryWiring = sourceHistory,
+                            comparisonAlertSectionSourceFactory = comparisonTestFactory(consumer))
+                    }
+                    val at = drawnAt
+                    if (at == null) route() else CompositionLocalProvider(LocalDensity provides at) { FXiTheme { route() } }
                 }
             }
         }
@@ -668,6 +680,44 @@ class SourceAlertSectionRouteTest {
         assertEquals("the confirm sends the one id", listOf(3), sources.deletes.toList())
         assertEquals("no add or edit reached the owner", 0, sources.adds.size + sources.edits.size)
         assertEquals("drawing asked one ensure and nothing else", listOf(1, 0, 0), demands())
+    }
+
+    /**
+     * S10-28: the row's name column is 74dp, and `디지털엑스` at 15sp is wider than that at the app's 1.1× — the user's phone, 360dp
+     * at the system's 1.15× — where it used to end as `디지털…`. It is one line, whole to its fifth character, inside the column,
+     * at `0.80..1.00` of 15sp: below 15sp there and at 2.75 with 1.1×, at 15sp at 1.0× where it fitted before. `업비트` beside
+     * it keeps 15sp throughout.
+     */
+    @Test fun s1028_n01_digitalXsNameIsWholeInItsColumn() {
+        drawnAt = Density(3f, 1f)
+        sources.settings.value = ready(row(1, "korbit"), row(2, "upbit"))
+        show()
+        assertShown("premise")
+        await("premise: two rows are drawn") { tags(SourceAlertSectionTags.ROW) == 2 }
+        for ((density, scale) in listOf(3f to 1f, 3f to 1.15f, 2.75f to 1.1f)) {
+            rule.runOnUiThread { drawnAt = Density(density, scale) }
+            rule.waitForIdle()
+            for (code in listOf("korbit", "upbit")) {
+                val name = checkNotNull(Exchange.fromCode(code)).displayName
+                val at = "$name ${density}× 글자 ${scale}×"
+                val nodes = rule.onAllNodes(hasText(name) and hasAnyAncestor(hasTestTag(SourceAlertSectionTags.ROW)),
+                    useUnmergedTree = true).fetchSemanticsNodes()
+                assertEquals("premise: $at 이름 하나", 1, nodes.size)
+                val results = mutableListOf<TextLayoutResult>()
+                assertTrue("premise: $at 글자 배치",
+                    nodes.single().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results) == true)
+                val l = results.single()
+                assertTrue("한 줄 ($at) ${l.lineCount}", l.lineCount == 1 && !l.multiParagraph.didExceedMaxLines)
+                assertTrue("말줄임 없음 ($at)", !l.isLineEllipsized(0))
+                assertEquals("끝 글자까지 ($at)", name.length, l.getLineEnd(0, visibleEnd = true))
+                assertTrue("칸 안에 ($at) ${l.getLineRight(0)} > ${nodes.single().size.width}",
+                    l.getLineRight(0) <= nodes.single().size.width)
+                val fit = l.layoutInput.style.fontSize.value / 15f
+                assertTrue("배율 0.80..1.00 ($at) $fit", fit >= 0.8f - 1e-4f && fit <= 1f + 1e-4f)
+                if (code == "korbit" && scale > 1f) assertTrue("1.1×에서 줄어든다 ($at) $fit", fit < 1f - 1e-4f)
+                else assertEquals("제 크기 ($at)", 1f, fit, 1e-4f)
+            }
+        }
     }
 
     // ---- S8-5b D3: a kept write in the same Main runnable as an overlay's entry ----------------------------------------

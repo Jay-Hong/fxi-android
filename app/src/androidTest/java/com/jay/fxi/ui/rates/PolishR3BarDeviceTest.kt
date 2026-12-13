@@ -43,7 +43,11 @@ import org.junit.Test
  *       the same figure on the longest bar keeps its size. A five-digit `10325.24` makes the room certainly too small: a
  *       four-digit one is within a pixel of the room on some windows, so whether it shrinks there depends on the font;
  * B04 — the reference's name is two below the difference (compact 11 and 13, phone 13 and 15), whether the reference is the
- *       longest bar or the shortest.
+ *       longest bar or the shortest;
+ * B05 — a reference name too wide for the difference column, `디지털엑스` (S10-28), stays one line and whole to its fifth
+ *       character, inside the column, at `0.80..1.00` of the name's size: below it on the user's phone when it is the longest
+ *       bar, where the column is at its minimum and the line breaker used to cut it to `디지털엑`, and at its size when it is
+ *       the shortest. B04's `인베스팅` keeps its size.
  */
 class PolishR3BarDeviceTest {
     @get:Rule val compose = createComposeRule()
@@ -100,6 +104,10 @@ class PolishR3BarDeviceTest {
 
     /** The reference shortest and `1325.24` on the longest. */
     private val shortestReference = quotes("investing" to 1300.0, "hana" to 1312.4, "kb" to 1325.24)
+
+    /** B05: `디지털엑스` the reference on the longest bar, and then on the shortest. */
+    private val digitalXLongest = quotes("korbit" to 1340.0, "hana" to 1331.1, "kb" to 1325.24)
+    private val digitalXShortest = quotes("korbit" to 1300.0, "hana" to 1312.4, "kb" to 1325.24)
 
     /** B03: `10325.24` on the shortest bar, and then on the longest. */
     private val wideOnShortest = quotes("investing" to 10340.0, "hana" to 10331.1, "kb" to 10325.24)
@@ -211,7 +219,30 @@ class PolishR3BarDeviceTest {
         }
     }
 
+    @Test fun B05_aLongReferenceNameShrinksToStayWhole() {
+        val name = LABELS.getValue("korbit")
+        val inDiff = hasAnyAncestor(hasTestTag(RATE_DIFF_TAG))
+        val narrow = Triple(320f, 3.0f, 1.15f)
+        for (window in listOf(narrow) + windows + listOf(Triple(411.4f, 2.625f, 1.1f))) {
+            for (set in listOf(digitalXLongest, digitalXShortest)) {
+                val (s, m) = showAndCheck(window, set)
+                val at = "$s $name"
+                val node = node(hasText(name) and inDiff, "기준 이름 ($s)")
+                val l = layout(node)
+                check("한 줄 ($at) ${l.lineCount}", l.lineCount == 1 && !l.multiParagraph.didExceedMaxLines)
+                check("말줄임 없음 ($at)", !l.isLineEllipsized(0))
+                check("다섯째 글자까지 ($at) ${l.getLineEnd(0, visibleEnd = true)}",
+                    l.getLineEnd(0, visibleEnd = true) == name.length)
+                check("칸 안에 ($at) 줄 끝 ${l.getLineRight(0)} 칸 ${node.size.width}", l.getLineRight(0) <= node.size.width)
+                val scale = l.layoutInput.style.fontSize.value / m.referenceLabelFontSize.value
+                check("배율 0.80..1.00 ($at) $scale", scale >= RateFigureFit.MIN_SCALE - 1e-4f && scale <= 1f + 1e-4f)
+                if (set === digitalXShortest) check("가장 짧은 막대에서는 제 크기 ($at) $scale", abs(scale - 1f) <= 1e-4f)
+                else if (window == phone || window == narrow) check("가장 긴 막대에서 줄어든다 ($at) $scale", scale < 1f - 1e-4f)
+            }
+        }
+    }
+
     private companion object {
-        val LABELS = mapOf("investing" to "인베스팅", "kb" to "국민은행", "hana" to "하나은행")
+        val LABELS = mapOf("investing" to "인베스팅", "kb" to "국민은행", "hana" to "하나은행", "korbit" to "디지털엑스")
     }
 }

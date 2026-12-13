@@ -409,7 +409,7 @@ class S87PreviewDeviceTest {
         closeKeyboard()
         // Every word the closed sheet shows or reads, by how many times: the chosen exchange is the header's name and the first
         // cell's accessibility name; the other cells are read only by their names.
-        val fixed = mapOf("테더 알림 추가 (미리보기)" to 1, "닫기" to 1, "업비트" to 2, "빗썸" to 1, "코인원" to 1, "코빗" to 1, "고팍스" to 1,
+        val fixed = mapOf("테더 알림 추가 (미리보기)" to 1, "닫기" to 1, "업비트" to 2, "빗썸" to 1, "코인원" to 1, "디지털엑스" to 1, "고팍스" to 1,
             "테더" to 1, "(USDT/KRW)" to 1, "알림 받을 시세" to 1, "99999999" to 1, "원" to 1, "내리기" to 1, "올리기" to 1, "▽" to 1,
             "이하" to 1, "현재 업비트 시세: 1433원" to 1, "설정 가능: 720 ~ 2150원" to 1, "반복 발송" to 1,
             "거래소 테더(USDT/KRW) 시세 알림입니다" to 1, "구독 혜택 보기" to 1, "알림 저장과 발송은 구독 후 사용할 수 있어요" to 1)
@@ -430,7 +430,7 @@ class S87PreviewDeviceTest {
             check(message, menuClosed())
             // Each word in its role: the header names the chosen exchange, each cell is read by its own name and shows no word.
             check(message, sheetText(FreeSourcePreviewTags.HEADER, message) == "업비트" &&
-                pickers.zip(listOf("업비트", "빗썸", "코인원", "코빗", "고팍스")).all { (tag, name) ->
+                pickers.zip(listOf("업비트", "빗썸", "코인원", "디지털엑스", "고팍스")).all { (tag, name) ->
                     sheetNames(tag, message) == listOf(name) && sheetLabels(tag, message).isEmpty() } &&
                 sheetText(FreeSourcePreviewTags.REPEAT_BUTTON, message) == label &&
                 sheetText(FreeSourcePreviewTags.BANNER_REPEAT, message) == banner)
@@ -491,7 +491,7 @@ class S87PreviewDeviceTest {
         }
         val present = pickers()
         check(message, present)
-        val names = listOf("업비트", "빗썸", "코인원", "코빗", "고팍스")
+        val names = listOf("업비트", "빗썸", "코인원", "디지털엑스", "고팍스")
         check(message, codes.zip(names).all { (code, name) ->
             sheetNames(FreeSourcePreviewTags.source(code), message) == listOf(name) && sheetLabels(FreeSourcePreviewTags.source(code), message).isEmpty() })
         // One row, left to right in policy order.
@@ -509,7 +509,7 @@ class S87PreviewDeviceTest {
         val coinone = price() == "1431" && quote() == "현재 시세를 확인할 수 없습니다" && count(FreeSourcePreviewTags.RANGE) == 0 &&
             header() == "코인원" && only("coinone")
         pressInSheet(FreeSourcePreviewTags.source("korbit"), message)
-        val korbit = price() == "1433" && header() == "코빗" && only("korbit")
+        val korbit = price() == "1433" && header() == "디지털엑스" && only("korbit")
         pressInSheet(FreeSourcePreviewTags.source("gopax"), message)
         val gopax = quote() == "현재 시세를 확인할 수 없습니다" && count(FreeSourcePreviewTags.RANGE) == 0 && header() == "고팍스" && only("gopax")
         pressInSheet(FreeSourcePreviewTags.source("upbit"), message)

@@ -14,7 +14,7 @@ data class GraphSeriesStyle(val colorHex: Long, val label: String, val lineWidth
  *
  * - **A graph line is not a bar.** Several sources are drawn in a lighter colour here than in the
  *   rate list, because a 1dp line on a dark ground disappears at the brand colour. 업비트, 코인원,
- *   코빗 and 고팍스 each have a line-only override, and so does the futures index — which would
+ *   디지털엑스 and 고팍스 each have a line-only override, and so does the futures index — which would
  *   otherwise be indistinguishable from the spot index beside it.
  * - **Some sources have two colours already.** `GraphSource.HANA` and `Bank.HANA` disagree, as do
  *   the two 인베스팅 entries. iOS resolves to the *graph* one, so the same source is the same
@@ -74,6 +74,14 @@ object GraphSeriesStyles {
         Bank.fromCode(source)?.let { return it.displayName }
         return serverLabel
     }
+
+    /**
+     * What a series switch shows: an exchange's [Exchange.graphToggleName], otherwise [fullLabel] — the [labelOf] the switch
+     * already carries. Only the switch is shortened; the chart's description and every other surface keep [labelOf], and a
+     * shortened switch is still announced by [fullLabel].
+     */
+    internal fun toggleLabelOf(seriesId: String, fullLabel: String): String =
+        Exchange.fromCode(sourceOf(seriesId))?.graphToggleName ?: fullLabel
 
     /** `investing.usd` and `bithumb.usdt-krw` both key on what precedes the first dot. */
     internal fun sourceOf(seriesId: String): String = seriesId.substringBefore('.')

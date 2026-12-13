@@ -729,10 +729,11 @@ private fun FreeGraphToggleHeader(state: FreeSnapshotUiState, onToggle: (String)
         trailing = trailing
     ) { series ->
         SourceToggleChip(
-            label = series.label,
+            label = GraphSeriesStyles.toggleLabelOf(series.seriesId, series.label),
             color = Color(GraphSeriesStyles.of(series.seriesId, series.label).colorHex),
             selected = series.visible,
-            modifier = Modifier.toggleable(value = series.visible, role = Role.Checkbox) { onToggle(series.seriesId) }
+            modifier = Modifier.toggleable(value = series.visible, role = Role.Checkbox) { onToggle(series.seriesId) },
+            spokenLabel = series.label
         )
     }
 }

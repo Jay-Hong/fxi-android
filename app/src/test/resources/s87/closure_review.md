@@ -19,7 +19,7 @@ The roots are the classes of these sources:
 |---|---|---|
 | closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 6cca83731d96463c83555bd2e8c95498bd7fe957558b69ff0edc85846f91f1e1 |
 | closure_callbacks.txt | all four (identical) | 823a36d976ba55ec155d0a92d0b289358f130cd7acc8ce71b8e4d809302a8cef |
-| closure_sources.txt | all four (identical) | b703ec2e10ce50d00e5e8f57be33438bb10cd34777d435a278eaa0609d3a5d80 |
+| closure_sources.txt | all four (identical) | 96728f73c8810857b5219f9bf9e6c7ba44bac0aa8b71587c825299a60f850a37 |
 | closure_versions.txt | all four (identical) | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
 | closure_uses.txt | debug | e5f29fcd6829a022ecfa107c04799d40f8870548262a81770e0667307d137c19 |
 | closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | e755f12de13c67f1ef2746fbe13f58486bb3c2eb78632bfc4fe50e9a70f3a6a8 |
@@ -205,3 +205,18 @@ copying it automatically.
     and `SourceIcon` lines changed.
 - The release uses list's change from the sealed release list is the debug change line for line. The two lists still differ
   in the three members named above. The table above names the new hashes for every file except `closure_versions.txt`.
+
+## Revision 5 (2026-12-13 KST)
+
+- Reason: the S10-28 S6 scope decision `R4c/S10/s10_9/release_review/decision_s1028_s6_scope.r1.md`. The exchange 코빗
+  changed its name to 디지털엑스. `domain/model/Exchange.kt` gives `KORBIT` the name `디지털엑스` and a new field
+  `graphToggleName` (`엑스` for it, the display name for the others), which only the graph's series switch reads, and its KDoc
+  says the two logo files are the exchange's new PNGs. The code `korbit` and the resource names stay. Final source SHA-256
+  f2abae853266c8b13d07ef308fbc1142d1212dcdfd7fb8559572e72262787ee8.
+- The debug and ciMinified reports (`R4c/digitalx/seal_dx2/`) were reviewed before sealing. There are no unresolved
+  references or static writes outside a class's own initialiser, and `C02` passes in both variants.
+  - Of the files, only the exchange line of `closure_sources.txt` changed. App classes (84), uses (both lists), callbacks (23)
+    and versions are byte-identical. The new field is read only by the graph's switch, which is not in this closure. The
+    preview reaches the new name as data, and reaches the new logos as the same drawable fields.
+- The table above names the new hash for `closure_sources.txt`. The ciMinified unit tests matched it; benchmark and
+  s5Benchmark are checked in CI.

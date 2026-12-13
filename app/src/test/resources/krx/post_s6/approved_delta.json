@@ -1818,6 +1818,44 @@
       "added": {
         "src/main/java/com/jay/fxi/ui/rates/RateFigureFit.kt": "26cd6464d6fa2ec362579f972f74fe3e15e3bcb263edd34ce349a512f8980680"
       }
+    },
+    {
+      "id": "S10-28",
+      "source_parent": "3c6f2589b8649ec56efe4eac0f0f595399c8d898",
+      "approval_record_sha256": "6a9c81f63a315e05f5e96ef0dc2284044ba94e45f7682b97c2e6a3a8bbd4a2e8",
+      "changed": {
+        "src/main/java/com/jay/fxi/domain/model/Exchange.kt": {
+          "from": "edb9e67ec44b32c9c0e7b28b24d4a6619befb5aa9c5f235c5c72ec140b85444b",
+          "to": "f2abae853266c8b13d07ef308fbc1142d1212dcdfd7fb8559572e72262787ee8"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertSection.kt": {
+          "from": "9233a7446b158944afb156aa599c789f923bbbbccf01569615507b532d07b42a",
+          "to": "32393861d185004aba6585c292b3b5cc62d2bb7bb5982fc01c4dd6dd8c3d3cfb"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotScreen.kt": {
+          "from": "6b5663ed231839f86c3d1749041c5c4879388664d5d66e4624fe89276dd27c48",
+          "to": "13efd7803137afc6e951c620363b451b832dcbf0cce33861101e8337b8079496"
+        },
+        "src/main/java/com/jay/fxi/ui/graph/GraphSeriesStyle.kt": {
+          "from": "6d17b704939a48cecfdbef7f5e3deacdf6b3a65062e2f4703be2571ae2cf17dc",
+          "to": "728459d6b57f85c6ba31b4f1a59b356036d033e0bf1db233d5672b1a84c91eb7"
+        },
+        "src/main/java/com/jay/fxi/ui/graph/GraphToggleRow.kt": {
+          "from": "ae95c959be9f6c8cf030a3fcb0712c164452bfe740553d606bcda37c032d5b59",
+          "to": "9f1de998a979c63176d111dae8f160777f5e19a0089b8eaf52efbeb4685e4f19"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2ToggleHeader.kt": {
+          "from": "7a23c2017baed828cb0c5c971387396575a65004af2d8bb825bb59b3851cf329",
+          "to": "a45d763c7e12d8a4d75f63bc3f668f88b7dadf584f5b12b709173cd8f272fa1a"
+        },
+        "src/main/java/com/jay/fxi/ui/rates/view/RateBarRow.kt": {
+          "from": "b2186e6c8d613358340fef00d26b84f7ba322b5cacd8ead6d24b592e35f9e69a",
+          "to": "6c74a4954978c3e36cb352770c3038c54a29e3ffc6209fb049e98211d3c320f0"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/ui/components/OneLineFitText.kt": "9df3b28d4d3c5ba3260de96701fbc915fe8b2b2f14f34a5fb40c98401c7c1845"
+      }
     }
   ]
 }
