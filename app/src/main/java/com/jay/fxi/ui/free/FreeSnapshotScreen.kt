@@ -291,7 +291,8 @@ private fun ColumnScope.FreeSnapshotTabs(
             ) {
                 Text(
                     text = tab.title,
-                    fontSize = 14.sp,
+                    // Polish r3: 13sp (was 14), the whole screen a step smaller as the user asked.
+                    fontSize = 13.sp,
                     color = if (isSelected) PrimaryText else SecondaryText,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                 )

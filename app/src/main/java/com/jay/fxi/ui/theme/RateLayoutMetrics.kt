@@ -56,8 +56,11 @@ data class RateLayoutMetrics(
     val alertConditionSymbolFontSize: TextUnit,
     val alertConditionToggleFontSize: TextUnit
 ) {
+    /** 기준 은행 이름: iOS `diffSection`처럼 차잇값보다 2 작은 크기(Polish r3). */
+    val referenceLabelFontSize: TextUnit get() = (diffFontSize.value - 2f).sp
+
     companion object {
-        /** Phone 메트릭스 (< 600dp) - iOS regular/large 기준 */
+        /** Phone 메트릭스 (375dp 이상 600dp 미만) - iOS regular/large 기준 */
         val Phone = RateLayoutMetrics(
             // Graph
             graphHeight = 190.dp,
@@ -135,6 +138,28 @@ data class RateLayoutMetrics(
             alertConditionToggleFontSize = 14.sp
         )
 
+        /**
+         * Compact 메트릭스 (375dp 미만) - iOS `LayoutMetrics` compact 기준(Polish r3).
+         *
+         * 360dp 폰(예: density 480의 1080px 폭)은 iOS가 Display Zoom 폭에 주는 compact 값을 받는다. 바뀌는 것은 환율 막대
+         * 행의 크기·글자, 막대와 시각 사이 간격, 알림 섹션 제목이다. 나머지 간격·여백은 Phone 값을 따른다 — 무료 목록은 행 간격을 직접 쓰고 유료 목록만 [rowSpacing]을
+         * 쓰므로, 여기서 간격을 줄이면 한쪽 화면만 조밀해진다.
+         */
+        val Compact = Phone.copy(
+            barHeight = 38.dp,
+            bankIconSize = 28.dp,
+            rateValueFontSize = 16.sp,
+            diffFontSize = 13.sp,
+            directionFontSize = 11.sp,
+            timestampFontSize = 10.sp,
+            timestampWidth = 42.dp,
+            barTimestampSpacing = 4.dp,
+            sectionTitleFontSize = 15.sp
+        )
+
+        /** Compact 기준점 (375dp, iOS `LayoutMetrics.sizeCategory`) */
+        private val COMPACT_BREAKPOINT = 375.dp
+
         /** Tablet 기준점 (600dp) */
         private val TABLET_BREAKPOINT = 600.dp
 
@@ -142,7 +167,11 @@ data class RateLayoutMetrics(
          * 실제 윈도우 크기 기준으로 메트릭스 선택 (split-screen 대응)
          */
         fun fromWindow(width: Dp, height: Dp): RateLayoutMetrics {
-            val base = if (width >= TABLET_BREAKPOINT) Tablet else Phone
+            val base = when {
+                width >= TABLET_BREAKPOINT -> Tablet
+                width < COMPACT_BREAKPOINT -> Compact
+                else -> Phone
+            }
             val heightMultiplier = when {
                 width >= TABLET_BREAKPOINT -> 1f
                 height < 700.dp -> 0.92f

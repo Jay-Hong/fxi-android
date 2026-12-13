@@ -275,12 +275,13 @@ class PolishR2HeaderDeviceTest {
             val chips = shownSwitches.map { (id, label) ->
                 val chip = node(hasText(label) and toggleable, "$label 스위치 ($at)", merged = true)
                 val name = node(hasText(label) and hasAnyAncestor(toggleable), "$label 이름 ($at)")
-                check("$label: 좌우 8dp씩 ($at) ${chip.size.width} ${name.size.width}",
-                    abs(chip.size.width - name.size.width - px(16f)) <= 1f)
-                check("$label: 위아래 4dp씩 ($at) ${chip.size.height} ${name.size.height}",
-                    abs(chip.size.height - name.size.height - px(8f)) <= 1f)
+                // Polish r3: 10sp inside 6 by 3dp (was 11sp inside 8 by 4), smaller and closer to its edge as the user asked.
+                check("$label: 좌우 6dp씩 ($at) ${chip.size.width} ${name.size.width}",
+                    abs(chip.size.width - name.size.width - px(12f)) <= 1f)
+                check("$label: 위아래 3dp씩 ($at) ${chip.size.height} ${name.size.height}",
+                    abs(chip.size.height - name.size.height - px(6f)) <= 1f)
                 check("$label: 이름이 제 글꼴 높이를 넘지 않는다 ($at) ${name.size.height}",
-                    name.size.height <= ownLine(11f, scale))
+                    name.size.height <= ownLine(10f, scale))
                 id to chip
             }
             // The two leftmost of the first row: each chart orders its switches its own way (the paid one by priority).

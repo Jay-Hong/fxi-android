@@ -1780,6 +1780,44 @@
       "added": {
         "src/main/java/com/jay/fxi/ui/alert/SourceAlertFields.kt": "21123c98a3831ebab093cf71b550377de5d828f2c230d8a1ad652549197c3154"
       }
+    },
+    {
+      "id": "S10-27",
+      "source_parent": "ec4ffc25414a88302852de27ab220c920f5e0f5e",
+      "approval_record_sha256": "dca10c9d02a9346d98e68684473303a830e4ff0c30160ab758835eefda236533",
+      "changed": {
+        "src/main/java/com/jay/fxi/ui/components/PeriodTabBar.kt": {
+          "from": "d40039c1058e82dddceb332acb15fc64517a292155d53a0800e5c31ac910059c",
+          "to": "cc6a0f24d9220b5f8d5f38a1771ee2cbe492c97d7e43c6361e3aac0a7fee766f"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotScreen.kt": {
+          "from": "f539935da982fd00366a39db95ab218fc859cc618b6fcb16bea1aeac0142b546",
+          "to": "6b5663ed231839f86c3d1749041c5c4879388664d5d66e4624fe89276dd27c48"
+        },
+        "src/main/java/com/jay/fxi/ui/graph/GraphToggleRow.kt": {
+          "from": "3615ad2570d5c3add5d09be2df50ad957ae631aef597ebfeb186064c53356953",
+          "to": "ae95c959be9f6c8cf030a3fcb0712c164452bfe740553d606bcda37c032d5b59"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicScreen.kt": {
+          "from": "0fa8be18ad1d0c1bae84e8b9b2f12dbc26085e0720b189c13dc1dd2c88aea9ac",
+          "to": "905a200d081e123c1324e79d4598ac5027b53fd8d175b4c5e287b3a237a2e878"
+        },
+        "src/main/java/com/jay/fxi/ui/rates/view/RateBarRow.kt": {
+          "from": "2cd0304a21afe415ad8c720d89812dd5869f940cec4b6b6899d32f2a9ae03edd",
+          "to": "b2186e6c8d613358340fef00d26b84f7ba322b5cacd8ead6d24b592e35f9e69a"
+        },
+        "src/main/java/com/jay/fxi/ui/rates/view/RateTableHeader.kt": {
+          "from": "00009265e25f5cccfeb97a895a58c4a0c009323e4af95fb1c39e33b4ca3d9646",
+          "to": "7cd2f19fba06bbe2a0e9ad7a1889ad2fa8216c420b1de12ed3d2ba4e9cadce82"
+        },
+        "src/main/java/com/jay/fxi/ui/theme/RateLayoutMetrics.kt": {
+          "from": "0f2e76ebf54abad2043a4281f4d94813c87d5f5eb09877e46f4c8f21aff651f3",
+          "to": "38c9a1c5ea36244561905cacdcae27c7a3e87bb0958560ef4db188ba3a40872d"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/ui/rates/RateFigureFit.kt": "26cd6464d6fa2ec362579f972f74fe3e15e3bcb263edd34ce349a512f8980680"
+      }
     }
   ]
 }

@@ -234,8 +234,10 @@ invokestatic androidx/compose/ui/unit/Dp.equals-impl0 (FF)Z
 invokestatic androidx/compose/ui/unit/Dp.hashCode-impl (F)I
 invokestatic androidx/compose/ui/unit/Dp.toString-impl (F)Ljava/lang/String;
 invokestatic androidx/compose/ui/unit/TextUnit.equals-impl0 (JJ)Z
+invokestatic androidx/compose/ui/unit/TextUnit.getValue-impl (J)F
 invokestatic androidx/compose/ui/unit/TextUnit.hashCode-impl (J)I
 invokestatic androidx/compose/ui/unit/TextUnit.toString-impl (J)Ljava/lang/String;
+invokestatic androidx/compose/ui/unit/TextUnitKt.getSp (F)J
 invokestatic androidx/compose/ui/unit/TextUnitKt.getSp (I)J
 invokestatic java/lang/Boolean.hashCode (Z)I
 invokestatic java/lang/Boolean.valueOf (Z)Ljava/lang/Boolean;

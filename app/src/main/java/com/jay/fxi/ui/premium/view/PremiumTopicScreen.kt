@@ -263,7 +263,8 @@ private fun PremiumTopicOwnedScreen(
                                 .padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(tab.title, fontSize = 14.sp, color = if (isSelected) PrimaryText else SecondaryText,
+                            // Polish r3: 13sp (was 14), the whole screen a step smaller as the user asked.
+                            Text(tab.title, fontSize = 13.sp, color = if (isSelected) PrimaryText else SecondaryText,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal)
                             Spacer(Modifier.height(4.dp))
                             Box(Modifier.fillMaxWidth().height(2.dp).background(if (isSelected) Primary else Color.Transparent))

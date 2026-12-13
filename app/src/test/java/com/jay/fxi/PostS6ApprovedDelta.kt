@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "7ac727a43aa9b46d936156fc3831fad402df3e2185563429c65787c77a8ac368"
+    const val APPROVED_SHA256 = "bf963aa60c1bf5fcdb867ebf4d5759336c65a4ef522ae9df3975deb805a1100c"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,14 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-27 predecessors at [S1027_PARENT] (main after the PR #11 merge), comment-free text with no KRX reference:
+     * - d40039c1… ui/components/PeriodTabBar.kt (its last link), no KRX references.
+     * - f539935d… ui/free/FreeSnapshotScreen.kt (its last link), no KRX references.
+     * - 3615ad25… ui/graph/GraphToggleRow.kt (its last link), no KRX references.
+     * - 0fa8be18… ui/premium/view/PremiumTopicScreen.kt (its last link), no KRX references.
+     * - 2cd0304a… ui/rates/view/RateBarRow.kt (its last link), no KRX references.
+     * - 00009265… ui/rates/view/RateTableHeader.kt (its last link), no KRX references.
+     * - 0f2e76eb… ui/theme/RateLayoutMetrics.kt (the S64b product base; this unit is its first change), no KRX references.
      * S10-26 predecessors at [S1026_PARENT] (polish-r2 after the S10-25 commit), comment-free text with no KRX reference:
      * - b901ed65… domain/model/Exchange.kt (its last link), no KRX references.
      * - 8cb6045a… ui/alert/SourceAlertDraftRules.kt (its last link), no KRX references.
@@ -228,6 +236,13 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "d40039c1058e82dddceb332acb15fc64517a292155d53a0800e5c31ac910059c", // S10-27: PeriodTabBar.kt
+        "f539935da982fd00366a39db95ab218fc859cc618b6fcb16bea1aeac0142b546", // S10-27: FreeSnapshotScreen.kt
+        "3615ad2570d5c3add5d09be2df50ad957ae631aef597ebfeb186064c53356953", // S10-27: GraphToggleRow.kt
+        "0fa8be18ad1d0c1bae84e8b9b2f12dbc26085e0720b189c13dc1dd2c88aea9ac", // S10-27: PremiumTopicScreen.kt
+        "2cd0304a21afe415ad8c720d89812dd5869f940cec4b6b6899d32f2a9ae03edd", // S10-27: RateBarRow.kt
+        "00009265e25f5cccfeb97a895a58c4a0c009323e4af95fb1c39e33b4ca3d9646", // S10-27: RateTableHeader.kt
+        "0f2e76ebf54abad2043a4281f4d94813c87d5f5eb09877e46f4c8f21aff651f3", // S10-27: RateLayoutMetrics.kt
         "b901ed65f20853650b4e9a6146396770de1fd9316219143674c6af7150fce5a7", // S10-26: Exchange.kt
         "8cb6045a7b08ff8f389d533ad97eab0867c844b77c66749d2c07296238ac7df3", // S10-26: SourceAlertDraftRules.kt
         "81f724fd23856dd6d84ac67ff0dc845782621ab554771e388c1dabb888cf1400", // S10-26: SourceAlertEditor.kt
@@ -592,6 +607,11 @@ internal object PostS6ApprovedDelta {
     // bytes whose comment-free text names no KRX; its 1 additions lie outside it and name no KRX outside comments.
     internal const val S1026_PARENT = "2fc351fa3711e22a28cff70fc0e824e928f80933"
     internal const val S1026_DECISION = "304d0d507821968c4e515fc037ee748aa1b40452ebe6b856f1fb2868095d96cc"
+    // S10-27 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1027_s6_scope.r1.md). UI polish r3:
+    // 0 changes to forbidden S6 surfaces. Its 7 changes lie outside the forbidden scope and start from reviewed
+    // bytes whose comment-free text names no KRX; its 1 additions lie outside it and name no KRX outside comments.
+    internal const val S1027_PARENT = "ec4ffc25414a88302852de27ab220c920f5e0f5e"
+    internal const val S1027_DECISION = "dca10c9d02a9346d98e68684473303a830e4ff0c30160ab758835eefda236533"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

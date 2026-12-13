@@ -5,9 +5,9 @@
 | 목록 | SHA-256 |
 | --- | --- |
 | closure_app_classes.txt | dc02fbc8f56f7c597b43dd051207e154053802137398018323f09a44eecb19d5 |
-| closure_uses.txt | 71197a937eb7dc61fe4bbdaf14b62cbdd93b47874844e61557fa438717a9bea8 |
+| closure_uses.txt | eb88588689e5cae5b11369c5382f759ffcfcba46a17910f7895d59040c0447aa |
 | closure_callbacks.txt | 716cfe2fc8857337f370d68555d021aed134a68851a648706856c5dc2f0f6d12 |
-| closure_sources.txt | 89429242aee6f3897d2f42ecaef3d017fe53224f5cb976097d01605bba345bff |
+| closure_sources.txt | edcc9f31fb9e55c915086cca7612f8f80b4890b50fe6d1d1c00531ef38b3ba52 |
 | closure_versions.txt | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
 
 이 목록은 참조 트리(`s7e5d-ref`)의 바이트에서 나왔다. land 트리의 독립 구현 바이트는 다르다. 그러므로 land 단계에서 그 바이트로 목록을 다시 만들고, 이 기록과 같은 항목으로 다시 검토해 봉인한다. PostS6 원장 재결속과 같은 단계다. 참조 봉인을 land 통과의 근거로 쓰지 않는다.
@@ -29,15 +29,15 @@
 - host의 test seam이 받는 읽기 전용 값 class 둘: `PreviewHostContext`(host·session의 불투명 식별자와 그 session이 적용한 binding)·`PreviewSignalOrigin`(signal이 발행된 session·binding·token). 개정 3.
 - D26이 0으로 두는 capability class는 0이다. 시험의 `FORBIDDEN_APP`이 이를 강제한다.
 
-## library 사용 (385개, 종류·owner·member·descriptor)
+## library 사용 (387개, 종류·owner·member·descriptor)
 
 모두 읽었다. 묶음별 판단은 다음과 같다.
 
-- Compose ui·runtime·foundation·material·material3·animation(201): layout·text·shape·graphics·painterResource·testTag·icon·ModalBottomSheet·SheetState·DropdownMenu·Button·Divider·Text·Icon, 스테퍼의 pointer input(누르기·길게 누르기)·semantics(역할·설명·비활성·onClick)·material icon(`Add`·`Remove`)·`rememberUpdatedState`, composer·effect(DisposableEffect·LaunchedEffect의 `createCompositionCoroutineScope`)·state·CompositionLocal 읽기다. saveable·`LocalContext`·`LocalUriHandler`·clipboard·focus·haptic·window·lifecycle 사용은 0이다.
+- Compose ui·runtime·foundation·material·material3·animation(203): layout·text·shape·graphics·painterResource·testTag·icon·ModalBottomSheet·SheetState·DropdownMenu·Button·Divider·Text·Icon, 스테퍼의 pointer input(누르기·길게 누르기)·semantics(역할·설명·비활성·onClick)·material icon(`Add`·`Remove`)·`rememberUpdatedState`, composer·effect(DisposableEffect·LaunchedEffect의 `createCompositionCoroutineScope`)·state·CompositionLocal 읽기다. saveable·`LocalContext`·`LocalUriHandler`·clipboard·focus·haptic·window·lifecycle 사용은 0이다.
 - JDK(63): `Object`·`String`·`StringBuilder`·박싱·`Math.abs/floor/max/min/round`·`Long/Number.longValue`·`ArrayList`·`Double` 판정·`Enum.valueOf/clone`(enum의 표준 생성 코드)·`LinkedHashMap` 복사·`CharSequence`·`Iterable/Iterator/Collection/List/Map/Set`·`NumberFormat`·`Locale.KOREA`·예외 생성자. 입출력·network·thread·reflection은 0이다.
 - Kotlin 표준(53): collections·ranges·text·Pair·Lazy·enum entries·intrinsics·coroutine intrinsics·`SuspendLambda`·`RestrictedSuspendLambda`(제스처 본문)·`Ref$BooleanRef`·함수 interface.
 - kotlinx.coroutines: `launch`·`ensureActive`, 스테퍼의 `coroutineScope`·`isActive`·`delay`·`Job.cancel` 여섯. kotlinx.datetime: `Instant`의 parse·toString·hashCode. kotlinx.serialization(37): domain model serializer의 생성 코드이며 encode·decode뿐이다.
-- 나머지: kotlinx.coroutines 6, kotlinx.datetime 4, kotlinx.serialization 37, app의 SAM 1, resource 20. 합 385.
+- 나머지: kotlinx.coroutines 6, kotlinx.datetime 4, kotlinx.serialization 37, app의 SAM 1, resource 20. 합 387.
 - invokedynamic: `LambdaMetafactory`(lambda, SAM은 `FunctionN#invoke`와 `FreeAlertPreviewOpener#open`)와 `StringConcatFactory` 둘만 있다. 다른 bootstrap과 `CONSTANT_Dynamic`은 0이다(있으면 해석기가 풀리지 않은 것으로 보고한다).
 - resource: `R$drawable`의 은행 아이콘 20개(BankIcon).
 
@@ -154,3 +154,16 @@
 - 재생성 결과(debug `R4c/polish_r2/seal_r2a/debug/`, ciMinified `R4c/polish_r2/seal_r2a/ciMinified/`)를 본 뒤 봉인했다. 풀리지 않은 것과 초기화 밖 static 쓰기는 0이고, `FORBIDDEN_APP`에 걸리는 class도 0이다.
   - 다섯 목록 중 `closure_sources.txt`의 stepper 줄 하나만 바뀌었다. app class 88·library 사용 385(release 계열 목록 포함)·함수값 호출 지점 25·버전 목록은 바이트가 같다. 새 메서드는 class 단위로 이 closure에 들어오지만, 은행 preview가 쓰는 정책은 BANK뿐이라 FX와 `landed`는 이 경로에서 실행되지 않는다. `landed`가 쓰는 멤버(`isFinite`·`abs`·자기 class의 계산)는 이미 목록에 있었다.
 - 위 표의 `closure_sources.txt` 해시 하나를 갱신했다. ciMinified unit 시험에서 같은 바이트를 확인했고, benchmark·s5Benchmark는 CI에서 확인한다.
+
+## 개정 9 (2026-12-13 KST)
+
+- 근거: S10-27 S6 범위 결정 `R4c/S10/s10_9/release_review/decision_s1027_s6_scope.r1.md`. UI 다듬기 r3에서 `RateLayoutMetrics.kt`에 iOS compact 구간(`Compact`, 폭 375dp 미만에서 `fromWindow`가 고른다)과 기준 은행 이름 크기 `referenceLabelFontSize`(getter, `diffFontSize` − 2)를 더했다. Phone·Tablet의 값은 바뀌지 않았다. 최종 소스 SHA-256 38c9a1c5ea36244561905cacdcae27c7a3e87bb0958560ef4db188ba3a40872d.
+- 재생성 결과(debug `R4c/polish_r3/seal_r3/debug/`, ciMinified `R4c/polish_r3/seal_r3/ciMinified/`)를 본 뒤 봉인했다. 풀리지 않은 것과 초기화 밖 static 쓰기는 0이고, `FORBIDDEN_APP`에 걸리는 class도 0이다.
+  - app class 88·함수값 호출 지점 25·버전 목록은 바이트가 같다. `Compact`는 `RateLayoutMetrics` companion의 값이라 새 class가 없다.
+  - library 사용 385→387(+2, −0): `referenceLabelFontSize` getter의 `TextUnit.getValue-impl (J)F`와 `TextUnitKt.getSp (F)J`다. preview 경로는 이 getter를 부르지 않지만, class 단위 closure라 그 본문의 사용이 들어온다. release 계열 목록에도 같은 두 줄이 더해졌다.
+  - `closure_sources.txt`: `RateLayoutMetrics.kt` 줄 하나만 바뀌었다.
+- 위 표의 `closure_uses.txt`·`closure_sources.txt` 해시와 library 사용 절의 개수를 갱신했다. 아래 표가 개정 7의 표를 대신한다. ciMinified unit 시험에서 이 바이트와 같음을 확인했다.
+
+| 목록 | SHA-256 |
+| --- | --- |
+| closure_uses.release.txt | b8ff6a575405575ef5adc991e4bcaa48f0af623f2c100bd128317cbf889b8156 |

@@ -59,7 +59,8 @@ internal fun RateTableHeader(
                 title,
                 modifier = titleModifier.weight(1f, fill = false),
                 color = PrimaryText,
-                fontSize = 16.sp,
+                // Polish r3: 15sp (was 16), iOS compact's section title, a step smaller as the user asked.
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

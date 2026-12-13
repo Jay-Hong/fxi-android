@@ -11,8 +11,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -60,8 +63,11 @@ class GraphToggleRowWidthTest {
         val button = bounds("button")
         references.forEach {
             val chip = bounds("chip:$it")
-            // A reference chip is 16dp of padding around four characters; squeezed it would be a sliver or nothing.
-            assertTrue("$it has its width: ${chip.width}", chip.width >= 50f)
+            val label = rule.onNodeWithText(it, useUnmergedTree = true).fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            assertTrue(label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts) == true)
+            val nameWidth = kotlin.math.ceil(layouts.single().multiParagraph.maxIntrinsicWidth)
+            assertEquals("$it has its natural width and padding", nameWidth + 12f, chip.width, 0f)
             assertTrue("$it stays inside the row", chip.left >= row.left && chip.right <= row.right + 1f)
             assertFalse("$it overlaps the button", chip.overlaps(button))
         }

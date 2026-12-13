@@ -33,8 +33,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,6 +51,7 @@ import com.jay.fxi.ui.rates.RateCueTracker
 import com.jay.fxi.ui.rates.RateBarWidth
 import com.jay.fxi.ui.rates.RateDirection
 import com.jay.fxi.ui.rates.RateDisplay
+import com.jay.fxi.ui.rates.RateFigureFit
 import com.jay.fxi.ui.rates.RateRow
 import com.jay.fxi.ui.theme.LocalRateLayoutMetrics
 import com.jay.fxi.ui.theme.NegativeColor
@@ -173,18 +177,37 @@ fun RateBarRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SourceIcon(row.id, row.label, Modifier.size(metrics.bankIconSize), decorative = row.isReference)
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = RateDisplay.format(shown.value),
-                    color = Color.White,
-                    fontSize = metrics.rateValueFontSize,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f, fill = false).padding(end = metrics.barInnerEndPadding),
-                    textAlign = TextAlign.End,
-                    style = LocalTextStyle.current.copy(
+                Spacer(Modifier.width(FIGURE_GAP))
+                // Polish r3: the figure takes all the bar has left and stands at its right end, and shrinks to fit as iOS's
+                // `minimumScaleFactor(0.8)` does. It used to sit next to the logo, and on the shortest bar of a 360dp phone at
+                // 1.1× the line breaker cut its last digit off. Measured here, before it is drawn, with the style it is drawn in
+                // — not shrunk after a layout, which would show one frame cut. No tracking, as iOS draws it.
+                val figure = RateDisplay.format(shown.value)
+                val figureStyle = LocalTextStyle.current.merge(
+                    TextStyle(
+                        color = Color.White,
+                        fontSize = metrics.rateValueFontSize,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.sp,
+                        textAlign = TextAlign.End,
                         shadow = Shadow(Color.Black.copy(alpha = 0.8f), Offset(0f, 1.5f), 2f)
                     )
+                )
+                val measurer = rememberTextMeasurer()
+                val room = with(LocalDensity.current) {
+                    barWidth.roundToPx() - metrics.barInnerStartPadding.roundToPx() - metrics.bankIconSize.roundToPx() -
+                        FIGURE_GAP.roundToPx() - metrics.barInnerEndPadding.roundToPx()
+                }
+                val scale = RateFigureFit.scale(room.toFloat()) { s ->
+                    measurer.measure(figure, figureStyle.copy(fontSize = metrics.rateValueFontSize * s), maxLines = 1,
+                        softWrap = false).size.width.toFloat()
+                }
+                Text(
+                    text = figure,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.weight(1f).padding(end = metrics.barInnerEndPadding),
+                    style = figureStyle.copy(fontSize = metrics.rateValueFontSize * scale)
                 )
             }
 
@@ -200,7 +223,7 @@ fun RateBarRow(
                     row.isReference -> Text(
                         text = row.label,
                         color = SecondaryText,
-                        fontSize = metrics.diffFontSize,
+                        fontSize = metrics.referenceLabelFontSize,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1
                     )
@@ -238,6 +261,9 @@ private fun Timestamp(row: RateRow, metrics: RateLayoutMetrics, modifier: Modifi
         Text(time, color = SecondaryText, fontSize = metrics.timestampFontSize, lineHeight = 14.sp)
     }
 }
+
+/** Between the logo and the figure: iOS's `Spacer(minLength: 4)`. */
+private val FIGURE_GAP = 4.dp
 
 /** iOS `Color.gray.opacity(0.4)` — the edge of a non-reference bar whose brand fill is near black. */
 private val DarkBrandBarEdge = Color(0xFF8E8E93).copy(alpha = 0.4f)

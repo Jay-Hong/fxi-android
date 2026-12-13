@@ -17,5 +17,5 @@ dd53db2426b72b7a5affa37d5e0301eb883157e7b552c28e87daa0478f55f3af  com/jay/fxi/ui
 7a9945fd453d226c1ad872544ba0884958e4ad2d2cccacde632383e9c39036c3  com/jay/fxi/ui/free/FreeBankAlertPreviewSection.kt
 274241827957ae292253c326f6c303c5e6d60f046f622afea4060b701f691fa1  com/jay/fxi/ui/free/FreeBankAlertPreviewSheet.kt
 32f08629704d7528627311f836245273489251802b730980cf4e9c110e020fe3  com/jay/fxi/ui/theme/Color.kt
-0f2e76ebf54abad2043a4281f4d94813c87d5f5eb09877e46f4c8f21aff651f3  com/jay/fxi/ui/theme/RateLayoutMetrics.kt
+38c9a1c5ea36244561905cacdcae27c7a3e87bb0958560ef4db188ba3a40872d  com/jay/fxi/ui/theme/RateLayoutMetrics.kt
 33afc21a21c4136902f25468b4938d45c93825dd617441198bb467ee133237d7  com/jay/fxi/util/InstantSerializer.kt

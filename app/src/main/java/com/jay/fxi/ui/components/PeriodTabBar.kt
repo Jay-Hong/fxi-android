@@ -67,8 +67,9 @@ fun PeriodTabBar(
             Text(
                 text = period.displayName,
                 color = textColor,
-                // P-29: iOS `.subheadline` (15pt) in a capsule padded 8 above and below.
-                fontSize = 15.sp,
+                // P-29: iOS `.subheadline` (15pt) in a capsule padded 8 above and below. Polish r3: 14sp, a step smaller as the
+                // user asked; the capsule keeps 8dp of vertical padding on each side.
+                fontSize = 14.sp,
                 fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
