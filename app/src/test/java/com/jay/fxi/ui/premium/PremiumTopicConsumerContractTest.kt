@@ -173,6 +173,24 @@ class PremiumTopicConsumerContractTest {
         h.scope.cancel()
     }
 
+    /** S10-30: a reset answered during the restore is replayed as a reset — it forgets the restored choice instead of merging into it. */
+    @Test fun `C3c1-04b a reset during the restore is replayed as a reset over the restored preferences`() = runTest {
+        val h = Harness(this)
+        h.consumer.start(); runCurrent()
+        h.consumer.applyRowPreference(o1, FreeTab.USD, RateRowList.FX_BANKS, seeded = listOf("kb", "hana"),
+            order = listOf("kb", "hana"), hidden = emptySet(), reset = true)
+        runCurrent()
+        assertEquals("C3c1-04b shown at once", listOf("kb", "hana"), h.rowIds())
+        assertTrue("C3c1-04b not saved before the restore", h.store.writes.isEmpty())
+        h.store.reads[0].second.complete(mapOf(
+            RateRowList.FX_BANKS to RateRowPreference(order = listOf("hana", "sc", "kb"), hidden = setOf("sc", "kb"))))
+        runCurrent()
+        assertEquals("C3c1-04b replayed as a reset and saved",
+            listOf(Triple("A", RateRowList.FX_BANKS, RateRowPreference(null, null))), h.store.writes)
+        assertEquals("C3c1-04b the defaults are shown", listOf("kb", "hana"), h.rowIds())
+        h.scope.cancel()
+    }
+
     @Test fun `C3c1-05 saves run one at a time in order, a failure keeps the change, and stale or cancelled work does nothing`() = runTest {
         val h = Harness(this)
         h.consumer.start(); runCurrent()

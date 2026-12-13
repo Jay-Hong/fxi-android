@@ -88,27 +88,18 @@ internal object PremiumTopicPresenter {
         )
     }
 
-    /** The next preference for [list] after the sheet answered with [order] and [hidden] over what it [seeded]. */
+    /**
+     * The next preference for [list] after the sheet answered with [order] and [hidden] over what it [seeded] — or, with
+     * [reset], over the default order it reset to. The rule is [RateRowRoster.answer], shared with the free surface.
+     */
     fun nextRowPreference(
         list: RateRowList,
         stored: RateRowPreference?,
         seeded: List<String>,
         order: List<String>,
-        hidden: Set<String>
-    ): RateRowPreference {
-        // Only the sheet's submitted codes are its scope; a later roster cannot change that scope.
-        val arrived = order.toSet()
-        val mergedOrder = stored?.order?.let { previous ->
-            val pouring = ArrayDeque(order)
-            previous.map { if (it in arrived) pouring.removeFirstOrNull() else it }
-                .filterNotNull() + pouring
-        } ?: order
-        val mergedHidden = RateRowRoster.hidden(list, stored).filterNot { it in arrived }.toSet() + hidden
-        return RateRowPreference(
-            order = if (order == seeded) stored?.order else mergedOrder,
-            hidden = mergedHidden
-        )
-    }
+        hidden: Set<String>,
+        reset: Boolean = false
+    ): RateRowPreference = RateRowRoster.answer(list, stored, seeded, order, hidden, reset)
 
     /** Built from every arrived quote so a hidden row can still be turned back on. */
     private fun editors(
@@ -124,7 +115,7 @@ internal object PremiumTopicPresenter {
         val entries = RateRowRoster.arrangement(list, codes, preference).mapNotNull { code ->
             byCode[code]?.let { RateRowEditEntry(code, it.label, code !in hidden, code == projected) }
         }
-        RateRowEditor(list, list.editorTitle, entries)
+        RateRowEditor(list, list.editorTitle, entries, RateRowEditor.defaultsFor(list, quotes))
     }
 
     private val RateRowList.editorTitle: String

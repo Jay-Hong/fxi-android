@@ -56,10 +56,10 @@ data class RateRowSelection(
 object RateRowRoster {
 
     /**
-     * Codes a fresh install does not show. Everything else on the wire is shown.
+     * Default hidden codes among the sources supplied to this roster.
      *
      * FX hides Citi (`ANDROID_V2_PLAN.md §7 S1.5`); tether hides investing and kb. These are
-     * defaults, not bans: the editing sheet can turn any arrived source back on.
+     * roster defaults. Free FX excludes Citi before building the editable list.
      */
     fun hiddenByDefault(list: RateRowList): Set<String> = when (list) {
         RateRowList.FX_BANKS -> setOf("citi")
@@ -120,4 +120,55 @@ object RateRowRoster {
     /** What this user hides on this list — their own set when they have one, the defaults otherwise. */
     fun hidden(list: RateRowList, preference: RateRowPreference? = null): Set<String> =
         preference?.hidden ?: hiddenByDefault(list)
+
+    /**
+     * What to store after the editing sheet answered [order] and [hidden] over what it was opened on.
+     *
+     * The free surface and the paid one both store through here, so a rule cannot drift between them.
+     *
+     * **Only the submitted codes are the sheet's to speak for** — [order] is every code it showed. A code that did not arrive
+     * keeps its seat in a stored order and its stored visibility: opening the sheet on a thin day and pressing 완료 must not
+     * forget the choices about a source that happened to be absent. An axis the user did not touch stays as it was: an order
+     * equal to [seeded] is not written down, because recording the arrival order would freeze the list and send every source
+     * the server adds later to the end. A hidden set, once there is one, is stored as given — an empty set included, which
+     * says "show everything", unlike an absent one.
+     *
+     * [reset] is 기본값으로 초기화 followed by 완료 (iOS `BankCustomizeSheet`/`SourceCustomizeSheet`). [seeded] is then the
+     * default order the sheet reset to, and the stored preference is not consulted: an order equal to the default and a
+     * hidden set equal to the defaults are stored as absent, so the list follows the defaults again — new sources included.
+     * Codes the sheet did not show are reset with it. iOS differs for exactly one code: its sheets keep a KRX they did not
+     * show where it was stored (`BankCustomizeSheet.swift:102`, `SourceCustomizeSheet.swift:63`). Android draws no KRX row
+     * yet, so its sheets never show one and cannot newly store one, but a KRX already in a stored preference is reset with
+     * the rest. Keeping that seat is left to the change that wires KRX rows (`KrxS6DormancyContractTest.Z03`), and
+     * `RateRowRosterAnswerTest` pins the reset it replaces.
+     */
+    fun answer(
+        list: RateRowList,
+        stored: RateRowPreference?,
+        seeded: List<String>,
+        order: List<String>,
+        hidden: Set<String>,
+        reset: Boolean = false
+    ): RateRowPreference {
+        val submitted = order.toSet()
+        if (reset) {
+            val defaults = hiddenByDefault(list)
+            return RateRowPreference(
+                order = order.takeIf { it != seeded },
+                hidden = (defaults.filterNot { it in submitted }.toSet() + hidden).takeIf { it != defaults }
+            )
+        }
+        // A code that did not arrive keeps its seat; the sheet's answer is poured into the rest, in the order the user gave.
+        // Everything the sheet showed — codes the stored order has never seen included — fills the seats left over, and
+        // whatever does not fit follows at the end, so a new source dragged to the front stays there.
+        val mergedOrder = stored?.order?.let { previous ->
+            val pouring = ArrayDeque(order)
+            previous.map { if (it in submitted) pouring.removeFirstOrNull() else it }
+                .filterNotNull() + pouring
+        } ?: order
+        return RateRowPreference(
+            order = if (order == seeded) stored?.order else mergedOrder,
+            hidden = hidden(list, stored).filterNot { it in submitted }.toSet() + hidden
+        )
+    }
 }

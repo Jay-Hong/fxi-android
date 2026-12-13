@@ -235,7 +235,10 @@ fun FreeSnapshotRoute(
             onOpenSettings = { gate.open(activeNow, uid, userInfoNow) },
             // Settings are closed before any paywall is handed over.
             onSubscribe = gate.closingBefore(onSubscribe),
-            trialDuration = trialDuration
+            trialDuration = trialDuration,
+            onResetRowPreference = { list, defaults, order, hidden ->
+                viewModel.applyRowPreference(list, defaults, order, hidden, reset = true)
+            }
         )
         val opened = gate.session
         if (opened != null && isActive && ownUserInfo != null) {

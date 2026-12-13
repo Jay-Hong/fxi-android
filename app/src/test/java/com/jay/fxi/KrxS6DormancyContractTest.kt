@@ -124,13 +124,21 @@ class KrxS6DormancyContractTest {
         }
     }
 
-    /** Z03: the projection has no caller. Catches MZ-02 (replacing `PremiumTopicPresenter.kt:38`). */
+    /**
+     * Z03: the projection has no caller. Catches MZ-02 (replacing `PremiumTopicPresenter.kt:38`).
+     *
+     * S10-30: wiring KRX rows is also when 기본값으로 초기화 must learn about KRX — see [Z03_WIRING_NOTE].
+     */
     @Test fun Z03_projectionHasNoCaller() {
         for (name in listOf("premiumDisplayFor", "premiumEditableRostersFor", "KrxRowGate", "KRX_ROW_LABEL")) {
             // Positive control: the declaring file itself is found.
-            assertEquals("\\b$name\\b", setOf(PROJECTION), files(Regex("""\b$name\b""")))
+            assertEquals("\\b$name\\b — $Z03_WIRING_NOTE", setOf(PROJECTION), files(Regex("""\b$name\b""")))
         }
     }
+
+    private val Z03_WIRING_NOTE = "KRX rows are being wired. In the same change, make 기본값으로 초기화 keep the stored seat and " +
+        "visibility of a KRX the sheet did not show, on both FX and tether, and reset a KRX it did show (iOS " +
+        "BankCustomizeSheet.swift:102, SourceCustomizeSheet.swift:63); then replace the reset tripwire in RateRowRosterAnswerTest (S10-30)."
 
     /** Z04: D17 is not wired. Catches MZ-03 (a production flip calling it). */
     @Test fun Z04_d17IsNotWired() {

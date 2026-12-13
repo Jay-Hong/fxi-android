@@ -235,51 +235,20 @@ class FreeSnapshotViewModel internal constructor(
     /**
      * Adopt what the sheet came back with, for one list.
      *
-     * **Only the codes that arrived are the sheet's to speak for.** A payload that carried three
-     * banks says nothing about the seventh, so the seventh's stored place and visibility are kept
-     * rather than dropped — otherwise opening the sheet on a thin day and pressing 완료 would
-     * quietly forget every choice the user made about a source that happened to be absent.
-     *
-     * An axis the user has not touched stays absent. Recording the arrival order as though it were
-     * chosen would freeze the list and send every source the server adds later to the end.
+     * The rule — which codes the sheet speaks for, which axis is written down, what a reset stores — is
+     * [RateRowRoster.answer], shared with the paid surface. [reset] is 기본값으로 초기화 followed by 완료, and [seeded] is then
+     * the default order the sheet reset to.
      */
     fun applyRowPreference(
         list: RateRowList,
         seeded: List<String>,
         order: List<String>,
-        hidden: Set<String>
+        hidden: Set<String>,
+        reset: Boolean = false
     ) {
         val owner = identity ?: return
         if (!rowWriter.accepts(owner)) return
-        val arrived = order.toSet()
-        val stored = storedRows[list]
-        val defaults = RateRowRoster.hiddenByDefault(list)
-
-        // A code that did not arrive keeps its seat; the sheet's answer is poured into the rest.
-        //
-        // Seats are held by position, so a source that is off the air today comes back where its
-        // neighbours remember it. Everything the sheet showed — codes the stored order has never
-        // seen included — is poured into the seats left over, in the order the user arranged, and
-        // whatever does not fit follows at the end. An earlier version poured only the codes that
-        // already had a seat and appended the rest, which sent a new source the user had just
-        // dragged to the front straight back to the end. Found by review.
-        //
-        // Either way the codes that were on screen keep the order the user gave them.
-        val mergedOrder = stored?.order?.let { previous ->
-            val pouring = ArrayDeque(order)
-            previous.map { if (it in arrived) pouring.removeFirstOrNull() else it }
-                .filterNotNull() + pouring
-        } ?: order
-
-        val mergedHidden = (stored?.hidden ?: defaults).filterNot { it in arrived }.toSet() + hidden
-
-        val next = RateRowPreference(
-            // An order the user did not give is not recorded. Writing the arrival order down
-            // because they happened to hide something would freeze the list, and every source the
-            // server adds afterwards would land at the end for good.
-            order = if (order == seeded) stored?.order else mergedOrder,
-            hidden = mergedHidden
-        )
+        val next = RateRowRoster.answer(list, storedRows[list], seeded, order, hidden, reset)
         storedRows = storedRows + (list to next)
         publish()
         viewModelScope.launch {

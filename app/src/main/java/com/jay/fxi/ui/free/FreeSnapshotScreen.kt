@@ -120,7 +120,8 @@ fun FreeSnapshotScreen(
     onSubscribe: () -> Unit,
     @Suppress("UNUSED_PARAMETER") userInfo: UserInfo? = null,
     modifier: Modifier = Modifier,
-    trialDuration: String? = null
+    trialDuration: String? = null,
+    onResetRowPreference: ((RateRowList, List<String>, List<String>, Set<String>) -> Unit)? = null
 ) {
     // Edge-to-edge is on for the whole app, so a surface that insets nowhere is drawn under the
     // clock and under the navigation bar. The premium topic surface also pads the status bar;
@@ -187,6 +188,7 @@ fun FreeSnapshotScreen(
             tab = selectedTab,
             state = state,
             onApplyRowPreference = onApplyRowPreference,
+            onResetRowPreference = onResetRowPreference,
             onClose = { ratesFullscreen = false }
         )
         return@Surface
@@ -214,7 +216,7 @@ fun FreeSnapshotScreen(
             FreeSourceAlertPreviewHost(uid = state.uid, activeTab = selected, onSubscribe = onSubscribe) { openSourcePreview ->
                 FreeComparisonAlertPreviewHost(uid = state.uid, activeTab = selected, onSubscribe = onSubscribe) { openComparisonPreview ->
                     FreeSnapshotTabs(selected, state, pageState, onSelectTab, onSelectPeriod, onToggleSeries,
-                        onApplyRowPreference, onExpand = { fullscreen = true },
+                        onApplyRowPreference, onResetRowPreference, onExpand = { fullscreen = true },
                         onExpandRates = { ratesFullscreen = true }, onOpenSettings = onOpenSettings,
                         onSubscribe = onSubscribe, trialDuration = trialDuration,
                         onOpenComparisonPreview = openComparisonPreview,
@@ -238,6 +240,7 @@ private fun ColumnScope.FreeSnapshotTabs(
     onSelectPeriod: (GraphPeriod) -> Unit,
     onToggleSeries: (String) -> Unit,
     onApplyRowPreference: (RateRowList, List<String>, List<String>, Set<String>) -> Unit,
+    onResetRowPreference: ((RateRowList, List<String>, List<String>, Set<String>) -> Unit)?,
     onExpand: () -> Unit,
     onExpandRates: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -330,6 +333,7 @@ private fun ColumnScope.FreeSnapshotTabs(
                 onSelectPeriod = onSelectPeriod,
                 onToggleSeries = onToggleSeries,
                 onApplyRowPreference = onApplyRowPreference,
+                onResetRowPreference = onResetRowPreference,
                 onExpand = onExpand,
                 onExpandRates = onExpandRates,
                 onOpenComparisonPreview = { kind -> if (tab == selected) onOpenComparisonPreview.open(tab, kind, state.comparisonPreviewQuotes, state.comparisonPreviewAsOf) },
@@ -403,6 +407,7 @@ private fun FreeSnapshotTabContent(
     onSelectPeriod: (GraphPeriod) -> Unit,
     onToggleSeries: (String) -> Unit,
     onApplyRowPreference: (RateRowList, List<String>, List<String>, Set<String>) -> Unit,
+    onResetRowPreference: ((RateRowList, List<String>, List<String>, Set<String>) -> Unit)?,
     onExpand: () -> Unit,
     onExpandRates: () -> Unit,
     onOpenComparisonPreview: (String) -> Unit,
@@ -444,6 +449,12 @@ private fun FreeSnapshotTabContent(
             onApply = { seeded, order, hidden ->
                 onApplyRowPreference(editor.list, seeded, order, hidden)
                 editing = null
+            },
+            onApplyReset = onResetRowPreference?.let { reset ->
+                { defaults: List<String>, order: List<String>, hidden: Set<String> ->
+                    reset(editor.list, defaults, order, hidden)
+                    editing = null
+                }
             }
         )
     }
@@ -881,6 +892,7 @@ private fun FreeRatesFullscreen(
     tab: FreeTab,
     state: FreeSnapshotUiState,
     onApplyRowPreference: (RateRowList, List<String>, List<String>, Set<String>) -> Unit,
+    onResetRowPreference: ((RateRowList, List<String>, List<String>, Set<String>) -> Unit)?,
     onClose: () -> Unit
 ) {
     BackHandler(onBack = onClose)
@@ -892,6 +904,12 @@ private fun FreeRatesFullscreen(
             onApply = { seeded, order, hidden ->
                 onApplyRowPreference(editor.list, seeded, order, hidden)
                 editing = null
+            },
+            onApplyReset = onResetRowPreference?.let { reset ->
+                { defaults: List<String>, order: List<String>, hidden: Set<String> ->
+                    reset(editor.list, defaults, order, hidden)
+                    editing = null
+                }
             }
         )
     }
@@ -919,20 +937,28 @@ private fun FreeRatesFullscreen(
                     }
                     return@Column
                 }
-                LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // S10-30 (iOS `fullscreenRatesView`): the first list's header stays at the top, and the rest is centred in the
+                // height under it at the list's own 16dp — the spacing the table has before it is expanded. A list too tall to
+                // fit scrolls under the header, which keeps the way out in sight.
+                @Composable
+                fun header(index: Int, section: FreeSnapshotRateSection) = RateTableHeader(
+                    title = section.title,
+                    timeText = state.tableTimeLabel.takeIf { index == 0 },
+                    expanded = true,
+                    onCustomize = state.rowEditors.firstOrNull { it.list == section.list }
+                        ?.let { editor -> { editing = editor.list } },
+                    onExpand = onClose.takeIf { index == 0 },
+                    modifier = Modifier.fillMaxWidth(),
+                    expandModifier = Modifier.testTag(FreeSnapshotTags.RATES_CLOSE)
+                )
+                header(0, state.rateSections.first())
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+                ) {
                     state.rateSections.forEachIndexed { index, section ->
-                        item {
-                            RateTableHeader(
-                                title = section.title,
-                                timeText = state.tableTimeLabel.takeIf { index == 0 },
-                                expanded = true,
-                                onCustomize = state.rowEditors.firstOrNull { it.list == section.list }
-                                    ?.let { editor -> { editing = editor.list } },
-                                onExpand = onClose.takeIf { index == 0 },
-                                modifier = Modifier.fillMaxWidth(),
-                                expandModifier = Modifier.testTag(FreeSnapshotTags.RATES_CLOSE)
-                            )
-                        }
+                        if (index > 0) item { header(index, section) }
                         if (index == 0 && tab == FreeTab.JPY) {
                             item { Text(JPY_UNIT_CAPTION, color = SecondaryText, fontSize = 11.sp) }
                         }

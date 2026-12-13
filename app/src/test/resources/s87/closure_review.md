@@ -19,7 +19,7 @@ The roots are the classes of these sources:
 |---|---|---|
 | closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 71de6a9ff1544f0ca5c8464b5f8c54bfa39b8e2db6067c6fedf71f408a6296d0 |
 | closure_callbacks.txt | all four (identical) | 823a36d976ba55ec155d0a92d0b289358f130cd7acc8ce71b8e4d809302a8cef |
-| closure_sources.txt | all four (identical) | 5dfd138bc1bc0fe8c7bb3f65eff38142ee027324b8bfc0c80e04853ad6aee1b4 |
+| closure_sources.txt | all four (identical) | 97217d7936459483493053b299edcab1e769c468bfac5a386fee1bccb393bb8d |
 | closure_versions.txt | all four (identical) | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
 | closure_uses.txt | debug | ca063bd1e854df6f87f5ab063dc1c70e0e565ccff4e9960a965f7878a8f41bb4 |
 | closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | 581cdd02d4b7c06772bc792b1b9caebf48e4182720157ca3813dc22bc284d2b2 |
@@ -248,3 +248,16 @@ copying it automatically.
 - The release uses list's change from the sealed release list is the debug change line for line. The two lists still differ
   in the three members named above. The table above names the new hashes for every file except `closure_callbacks.txt` and
   `closure_versions.txt`.
+
+## Revision 7 (2026-12-14 KST)
+
+- Reason: the S10-30 S6 scope decision `R4c/S10/s10_9/release_review/decision_s1030_s6_scope.r1.md`. iOS's tether alert sheet
+  writes no 원 after the threshold, so `ui/alert/SourceAlertFields.kt` no longer draws the `Text("원")` beside the threshold
+  input. The premium sheet and this preview share that body. Final source SHA-256
+  b5fba2ed1a5d958bf54d655b060f05133e9c9d60635354994ebc265b6755ff86.
+- The debug and ciMinified reports (`R4c/polish_r5/seal_r5a/`) were reviewed before sealing. There are no unresolved
+  references or static writes outside a class's own initialiser, and `C02` passes in both variants.
+  - Of the files, only the fields line of `closure_sources.txt` changed. App classes (86), uses (both lists), callbacks (23)
+    and versions are byte-identical: the removed text was one more call of `Text`, which the fields still use.
+- The table above names the new hash for `closure_sources.txt`. The ciMinified unit tests matched it; benchmark and
+  s5Benchmark are checked in CI.

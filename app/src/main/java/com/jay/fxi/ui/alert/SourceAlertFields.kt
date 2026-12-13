@@ -164,7 +164,6 @@ internal fun SourceAlertThresholdSection(
                     singleLine = true,
                     cursorBrush = SolidColor(Primary)
                 )
-                Text("원", color = SecondaryText, fontSize = 16.sp, modifier = Modifier.padding(start = 4.dp))
             }
             val color = if (condition == AlertCondition.ABOVE) PositiveColor else NegativeColor
             Row(

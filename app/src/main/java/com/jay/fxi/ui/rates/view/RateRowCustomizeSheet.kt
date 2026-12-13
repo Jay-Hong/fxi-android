@@ -1,20 +1,27 @@
 package com.jay.fxi.ui.rates.view
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,15 +42,21 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.jay.fxi.domain.model.RateRowList
 import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.free.RateRowEditEntry
 import com.jay.fxi.ui.free.RateRowEditor
+import com.jay.fxi.ui.theme.ReferenceBorder
 import com.jay.fxi.ui.theme.SecondaryText
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /** The list being edited, so a test can find it without guessing at row text. */
 const val RATE_ROW_SHEET_TAG = "rate-row-sheet"
+
+/** The ⋮ beside the hint, which holds 기본값으로 초기화. */
+const val RATE_ROW_SHEET_MORE_TAG = "rate-row-sheet-more"
 
 /**
  * Where the user says which sources they want and in what order.
@@ -62,18 +75,29 @@ const val RATE_ROW_SHEET_TAG = "rate-row-sheet"
  * against what they were shown, and it decides whether an order is stored at all — recording the
  * arrival order because somebody hid one bank would freeze the list, and every source the server
  * added afterwards would land at the end for good.
+ *
+ * S10-30 (iOS `BankCustomizeSheet`/`SourceCustomizeSheet`): under the header a hint names what the first row is for, and the
+ * ⋮ beside it holds 기본값으로 초기화 — the arrived codes in arrival order with the default visibility
+ * ([RateRowEditor.defaults]). Like every other edit it only changes the draft. 완료 after a reset answers through
+ * [onApplyReset] instead of [onApply], with the default order in place of the seed — also when the draft was edited again
+ * after the reset. iOS needs no such flag because it stores the whole list as given; here an absent preference is what
+ * "the defaults" means, and only a reset may forget a stored one. A host that passes no [onApplyReset] gets no ⋮, rather
+ * than a reset that would be stored like an ordinary edit.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RateRowCustomizeSheet(
     editor: RateRowEditor,
     onDismiss: () -> Unit,
-    onApply: (seeded: List<String>, order: List<String>, hidden: Set<String>) -> Unit
+    onApply: (seeded: List<String>, order: List<String>, hidden: Set<String>) -> Unit,
+    onApplyReset: ((defaultOrder: List<String>, order: List<String>, hidden: Set<String>) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    // Seeded once, by the list this sheet was opened for.
+    // Seeded once, by the list this sheet was opened for — and the defaults with it, for the same reason.
     val seeded = remember(editor.list) { editor.entries }
+    val defaults = remember(editor.list) { editor.defaults }
     var draft by remember(editor.list) { mutableStateOf(seeded) }
+    var reset by remember(editor.list) { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
@@ -95,21 +119,53 @@ fun RateRowCustomizeSheet(
                 )
                 TextButton(
                     onClick = {
-                        onApply(
-                            seeded.map { it.code },
-                            draft.map { it.code },
-                            draft.filterNot { it.visible }.map { it.code }.toSet()
-                        )
+                        val order = draft.map { it.code }
+                        val hidden = draft.filterNot { it.visible }.map { it.code }.toSet()
+                        val answerReset = onApplyReset?.takeIf { reset }
+                        if (answerReset != null) answerReset(defaults.map { it.code }, order, hidden)
+                        else onApply(seeded.map { it.code }, order, hidden)
                     }
                 ) { Text("완료", fontWeight = FontWeight.SemiBold) }
             }
 
-            Text(
-                text = "맨 위의 소스가 기준이 됩니다.",
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = SecondaryText
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, top = 10.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Info, contentDescription = null, tint = ReferenceBorder, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = editor.list.referenceHint,
+                    modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+                    color = SecondaryText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                if (onApplyReset != null) {
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        // iOS draws 16pt dots; the touch target stays Android's 48dp.
+                        IconButton(onClick = { menu = true }, modifier = Modifier.testTag(RATE_ROW_SHEET_MORE_TAG)) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "더보기",
+                                tint = SecondaryText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("기본값으로 초기화") },
+                                onClick = {
+                                    draft = defaults
+                                    reset = true
+                                    menu = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
 
             LazyColumn(
                 state = listState,
@@ -137,14 +193,16 @@ fun RateRowCustomizeSheet(
                     }
                 }
             }
-
-            TextButton(
-                onClick = { draft = seeded },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            ) { Text("되돌리기", color = SecondaryText) }
         }
     }
 }
+
+/** iOS's hint over each sheet (`BankCustomizeSheet.swift`, `SourceCustomizeSheet.swift`). */
+private val RateRowList.referenceHint: String
+    get() = when (this) {
+        RateRowList.FX_BANKS -> "가장 위의 은행이 기준 환율이 됩니다"
+        RateRowList.TETHER_EXCHANGES -> "가장 위의 소스가 기준 환율이 됩니다"
+    }
 
 /**
  * One source in the sheet.

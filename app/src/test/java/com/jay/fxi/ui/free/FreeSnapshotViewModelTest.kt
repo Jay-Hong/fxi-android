@@ -548,14 +548,14 @@ class FreeSnapshotViewModelTest {
     }
 
     /**
-     * Citi does not reach the screen on a fresh install, and everything else does.
+     * Citi reaches neither the rows nor the editing sheet, whatever is stored.
      *
-     * `ANDROID_V2_PLAN.md §7 S1.5` — "Citi는 신규 표시 기본에서 제외". The sanitizer admits Citi on
-     * purpose, so this is a default and not a ban; what it must not be is silent, which is why the
-     * assertion is here at the screen state rather than only in the projection's own tests.
+     * S10-30 (iOS `Bank.displayCases`): the sanitizer still admits Citi — the last-known store keeps it — but the free list
+     * draws and edits the same banks as the paid one. A stored set that shows every bank, written back when Citi could still
+     * be turned on, must not bring it back, which is why the second half binds with exactly that.
      */
     @Test
-    fun citiIsNotShownOnAFreshInstall() = withViewModel(FakeTabStore("u1" to FreeTab.USD)) { vm, reads ->
+    fun citiIsNeverShownOrEdited() = withViewModel(FakeTabStore("u1" to FreeTab.USD)) { vm, reads ->
         val usd = FreeSnapshotKey("usd", FreeSnapshotUiState.DEFAULT_PERIOD)
         val withCiti = snapshot(usd).copy(
             rate = FreeRate.Flat(
@@ -573,6 +573,29 @@ class FreeSnapshotViewModelTest {
         assertEquals(listOf("investing", "kb"), rows.map { it.id })
         // …and the hidden row is gone from the scale too, not merely from the list.
         assertTrue("씨티가 도메인에 남아 있다", vm.uiState.value.rateSections.single().domain!!.endInclusive < 1401.0)
+        assertEquals(listOf("investing", "kb"), vm.uiState.value.rowEditors.single().entries.map { it.code })
+    }
+
+    /** A stored "show everything" from before S10-30 does not put Citi back on the list or in the sheet. */
+    @Test
+    fun aStoredChoiceToShowCitiNoLongerShowsIt() {
+        val rows = FakeRowStore(
+            mutableMapOf(RateRowList.FX_BANKS to RateRowPreference(order = listOf("citi", "investing", "kb"), hidden = emptySet()))
+        )
+        withViewModel(FakeTabStore("u1" to FreeTab.USD), rowStore = rows) { vm, reads ->
+            reads.value = readState(
+                snapshot = fxSnapshot(
+                    listOf(
+                        ExchangeRate("usd-krw", "investing", 1398.8, basis),
+                        ExchangeRate("usd-krw", "kb", 1399.0, basis),
+                        ExchangeRate("usd-krw", "citi", 1401.6, basis)
+                    )
+                )
+            )
+            vm.bind("u1")
+            assertEquals(listOf("investing", "kb"), vm.uiState.value.rateSections.single().rows.map { it.id })
+            assertEquals(listOf("investing", "kb"), vm.uiState.value.rowEditors.single().entries.map { it.code })
+        }
     }
 
     /**
@@ -696,6 +719,41 @@ class FreeSnapshotViewModelTest {
     }
 
     /**
+     * 기본값으로 초기화 then 완료 forgets what was stored, on both axes (S10-30, iOS `BankCustomizeSheet`).
+     *
+     * The editor carries the defaults the sheet resets to — the arrival order with the default visibility — and the answer that
+     * keeps them stores absent axes, so the list follows the defaults again rather than a frozen copy of today's. The stored
+     * seat of a source that did not arrive is forgotten with the rest, unlike an ordinary 완료.
+     */
+    @Test
+    fun aResetToTheDefaultsForgetsTheStoredChoices() {
+        val rows = FakeRowStore(
+            mutableMapOf(
+                RateRowList.FX_BANKS to RateRowPreference(
+                    order = listOf("sc", "hana", "bs", "kb", "investing"),
+                    hidden = setOf("bs", "kb")
+                )
+            )
+        )
+        withViewModel(FakeTabStore("u1" to FreeTab.USD), rowStore = rows) { vm, reads ->
+            reads.value = readState(snapshot = fxSnapshot())
+            vm.bind("u1")
+            val editor = vm.uiState.value.rowEditors.single()
+            assertEquals(listOf("hana", "kb", "investing"), editor.entries.map { it.code })
+            assertEquals(listOf("investing", "kb", "hana"), editor.defaults.map { it.code })
+            assertTrue("기본값에 숨김이 있다", editor.defaults.all { it.visible })
+
+            val defaults = editor.defaults.map { it.code }
+            vm.applyRowPreference(RateRowList.FX_BANKS, defaults, defaults, emptySet(), reset = true)
+            testScheduler.runCurrent()
+
+            assertEquals(RateRowPreference(null, null), rows.writes.single().second)
+            assertEquals(listOf("investing", "kb", "hana"), vm.uiState.value.rateSections.single().rows.map { it.id })
+            assertEquals(listOf("investing", "kb", "hana"), vm.uiState.value.rowEditors.single().entries.map { it.code })
+        }
+    }
+
+    /**
      * Hiding everything still draws one row, and the sheet says that row is only borrowed.
      *
      * D18: the projection must not change what is stored. The store still says all three are
@@ -727,20 +785,41 @@ class FreeSnapshotViewModelTest {
      * The heading survives an empty list, because it is where the way back lives.
      *
      * Everything hidden leaves one projected row here, so the emptier case is the section being
-     * dropped entirely — which would take the 조정 button with it.
+     * dropped entirely — which would take the 조정 button with it. Tether's investing and kb alone reach it: both are hidden
+     * by default and neither is a rescue candidate. (FX reached it with Citi alone until S10-30 took Citi off the list.)
      */
     @Test
     fun anEditableHeadingSurvivesWithNothingToDraw() {
-        withViewModel(FakeTabStore("u1" to FreeTab.USD)) { vm, reads ->
-            // Citi alone: hidden by default, and not a rescue candidate either.
+        withViewModel(FakeTabStore("u1" to FreeTab.TETHER)) { vm, reads ->
+            val tether = FreeSnapshotKey("tether", FreeSnapshotUiState.DEFAULT_PERIOD)
             reads.value = readState(
-                snapshot = fxSnapshot(listOf(ExchangeRate("usd-krw", "citi", 1401.6, basis)))
+                snapshot = snapshot(tether).copy(
+                    rate = FreeRate.Grouped(
+                        primaryAsset = "usdt-krw",
+                        usdtKrw = emptyList(),
+                        usdKrwBanks = listOf(ExchangeRate("usd-krw", "kb", 1399.0, basis)),
+                        usdKrwReference = ExchangeRate("usd-krw", "investing", 1398.8, basis)
+                    )
+                )
             )
             vm.bind("u1")
             val section = vm.uiState.value.rateSections.single()
             assertTrue("행이 남아 있다", section.rows.isEmpty())
-            assertEquals(RateRowList.FX_BANKS, section.list)
-            assertEquals(1, vm.uiState.value.rowEditors.size)
+            assertEquals(RateRowList.TETHER_EXCHANGES, section.list)
+            assertEquals(listOf("investing", "kb"), vm.uiState.value.rowEditors.single().entries.map { it.code })
+        }
+    }
+
+    /** Citi alone is nothing to draw and nothing to edit: no heading, no sheet, the table's empty line instead. */
+    @Test
+    fun citiAloneLeavesNoListAndNoEditor() {
+        withViewModel(FakeTabStore("u1" to FreeTab.USD)) { vm, reads ->
+            reads.value = readState(
+                snapshot = fxSnapshot(listOf(ExchangeRate("usd-krw", "citi", 1401.6, basis)))
+            )
+            vm.bind("u1")
+            assertTrue("씨티만 왔는데 섹션이 있다", vm.uiState.value.rateSections.isEmpty())
+            assertTrue("씨티만 왔는데 편집기가 있다", vm.uiState.value.rowEditors.isEmpty())
         }
     }
 

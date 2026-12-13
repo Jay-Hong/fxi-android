@@ -171,14 +171,15 @@ internal class PremiumTopicConsumer(
         list: RateRowList,
         seeded: List<String>,
         order: List<String>,
-        hidden: Set<String>
+        hidden: Set<String>,
+        reset: Boolean = false
     ) {
         val screen = refresh()
         // A sheet can answer after its owner/grant or accepted tab changed.
         if (screen.ui.owner != owner || screen.ui.selectedTab != tab) return
         val bound = preferences as Bound // refresh bound this screen's identity.
         if (!rowWriter.accepts(bound.fence)) return
-        val applied = PreferenceApplication(list, seeded.toList(), order.toList(), hidden.toSet())
+        val applied = PreferenceApplication(list, seeded.toList(), order.toList(), hidden.toSet(), reset)
         val next = applied.over(bound.values[list])
         val values = bound.values + (list to next)
         when (bound) {
@@ -360,10 +361,12 @@ internal class PremiumTopicConsumer(
         val list: RateRowList,
         val seeded: List<String>,
         val order: List<String>,
-        val hidden: Set<String>
+        val hidden: Set<String>,
+        /** 기본값으로 초기화 then 완료: replayed over the restored map as a reset too. */
+        val reset: Boolean = false
     ) {
         fun over(stored: RateRowPreference?): RateRowPreference =
-            PremiumTopicPresenter.nextRowPreference(list, stored, seeded, order, hidden)
+            PremiumTopicPresenter.nextRowPreference(list, stored, seeded, order, hidden, reset)
     }
     private data class PreferenceWrite(
         val fence: AuthIdentityFence,

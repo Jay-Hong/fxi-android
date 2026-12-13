@@ -177,6 +177,11 @@ internal fun PremiumTopicRoute(
                             consumer.applyRowPreference(capturedOwner, tab, list, seeded, order, hidden)
                         }
                     },
+                    onResetRows = { capturedOwner, tab, list, defaults, order, hidden ->
+                        if (allowed() && capturedOwner == owner) {
+                            consumer.applyRowPreference(capturedOwner, tab, list, defaults, order, hidden, reset = true)
+                        }
+                    },
                     onOpenSettings = {
                         if (allowed() && !settingsOpen) {
                             tetherEpoch++

@@ -410,7 +410,7 @@ class S87PreviewDeviceTest {
         // Every word the closed sheet shows or reads, by how many times: the chosen exchange is the header's name and the first
         // cell's accessibility name; the other cells are read only by their names.
         val fixed = mapOf("테더 알림 추가 (미리보기)" to 1, "닫기" to 1, "업비트" to 2, "빗썸" to 1, "코인원" to 1, "디지털엑스" to 1, "고팍스" to 1,
-            "테더" to 1, "(USDT/KRW)" to 1, "알림 받을 시세" to 1, "99999999" to 1, "원" to 1, "내리기" to 1, "올리기" to 1, "▽" to 1,
+            "테더" to 1, "(USDT/KRW)" to 1, "알림 받을 시세" to 1, "99999999" to 1, "내리기" to 1, "올리기" to 1, "▽" to 1,
             "이하" to 1, "현재 업비트 시세: 1433원" to 1, "설정 가능: 720 ~ 2150원" to 1, "반복 발송" to 1,
             "거래소 테더(USDT/KRW) 시세 알림입니다" to 1, "구독 혜택 보기" to 1, "알림 저장과 발송은 구독 후 사용할 수 있어요" to 1)
         val forbiddenWords = listOf("저장", "중복", "최대", "추가할 수", "범위를 벗어", "발송됨", "기록", "KRX", "달러선물", "거래소 선택", "알림 방식")

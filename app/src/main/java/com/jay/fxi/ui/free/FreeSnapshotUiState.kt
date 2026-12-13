@@ -15,6 +15,7 @@ import com.jay.fxi.ui.graph.PreparedGraph
 import com.jay.fxi.domain.model.RateRowList
 import com.jay.fxi.domain.model.RateRowPreference
 import com.jay.fxi.domain.model.RateRowRoster
+import com.jay.fxi.ui.rates.RateQuote
 import com.jay.fxi.ui.rates.RateRowPresenter
 import com.jay.fxi.ui.rates.editableRosters
 import com.jay.fxi.ui.rates.RateRowsView
@@ -63,8 +64,24 @@ data class RateRowEditEntry(
 data class RateRowEditor(
     val list: RateRowList,
     val title: String,
-    val entries: List<RateRowEditEntry>
-)
+    val entries: List<RateRowEditEntry>,
+    /**
+     * The same rows as a fresh install would show them — arrival order, the default visibility, the rescue worked out over
+     * the defaults. What 기본값으로 초기화 puts in the sheet; [entries] is already in the user's order, so it cannot be
+     * recovered from them.
+     */
+    val defaults: List<RateRowEditEntry> = entries
+) {
+    companion object {
+        /** [defaults] for [quotes] as they arrived, before any preference. */
+        fun defaultsFor(list: RateRowList, quotes: List<RateQuote>): List<RateRowEditEntry> {
+            val codes = quotes.map { it.id }
+            val hidden = RateRowRoster.hiddenByDefault(list)
+            val projected = RateRowRoster.effective(list, codes).projected
+            return quotes.map { RateRowEditEntry(it.id, it.label, it.id !in hidden, it.id == projected) }
+        }
+    }
+}
 
 /**
  * One entry of the graph's series switch. Absent from the snapshot means absent from the row. [axisGroup] is the series' own,
@@ -304,7 +321,7 @@ data class FreeSnapshotUiState(
                         RateRowEditEntry(code, it.label, code !in hidden, code == projected)
                     }
                 }
-            RateRowEditor(list, list.editorTitle, entries)
+            RateRowEditor(list, list.editorTitle, entries, RateRowEditor.defaultsFor(list, quotes))
         }
 
         /** What the sheet is called. The heading it edits, not the type's name. */

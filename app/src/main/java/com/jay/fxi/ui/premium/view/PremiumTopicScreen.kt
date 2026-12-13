@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBars
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.R
@@ -77,6 +79,7 @@ import com.jay.fxi.ui.premium.PremiumTopicUiState
 import com.jay.fxi.ui.premium.graph.GraphV2Fullscreen
 import com.jay.fxi.ui.premium.graph.GraphV2Section
 import com.jay.fxi.ui.rates.RateDisplay
+import com.jay.fxi.ui.rates.RateRowsView
 import com.jay.fxi.ui.rates.view.RateBarRow
 import com.jay.fxi.ui.rates.view.RateRowCustomizeSheet
 import com.jay.fxi.ui.rates.view.RateTableHeader
@@ -105,7 +108,9 @@ internal fun PremiumTopicScreen(
     modifier: Modifier = Modifier,
     graphSlot: PremiumFxGraphSlot? = null,
     /** S8-5b: the slot gets the tab and a check, read at the moment of a click, that neither fullscreen is shown. */
-    belowRates: (@Composable (FreeTab, () -> Boolean) -> Unit)? = null
+    belowRates: (@Composable (FreeTab, () -> Boolean) -> Unit)? = null,
+    /** S10-30: 기본값으로 초기화 followed by 완료 in the row sheet, with the default order in place of the seed. Null hides the menu. */
+    onResetRows: ((TopicDisplayOwner, FreeTab, RateRowList, List<String>, List<String>, Set<String>) -> Unit)? = null
 ) {
     val owner = state.ui.owner
     val selectedTab = state.ui.selectedTab
@@ -128,7 +133,7 @@ internal fun PremiumTopicScreen(
             // The provider starts a fresh composition per owner key, so nothing remembered crosses owners.
             ownerState.SaveableStateProvider(ownerKey) {
                 PremiumTopicOwnedScreen(state, owner, selectedTab, onUserTabSelected, onRetryConnection,
-                    onRetryTopics, onApplyRows, onOpenSettings, newsContent, graphSlot, belowRates)
+                    onRetryTopics, onApplyRows, onOpenSettings, newsContent, graphSlot, belowRates, onResetRows)
             }
         }
     }
@@ -149,7 +154,8 @@ private fun PremiumTopicOwnedScreen(
     onOpenSettings: () -> Unit,
     newsContent: @Composable (Boolean) -> Unit,
     graphSlot: PremiumFxGraphSlot?,
-    belowRates: (@Composable (FreeTab, () -> Boolean) -> Unit)?
+    belowRates: (@Composable (FreeTab, () -> Boolean) -> Unit)?,
+    onResetRows: ((TopicDisplayOwner, FreeTab, RateRowList, List<String>, List<String>, Set<String>) -> Unit)?
 ) {
     val tabs = FreeTab.entries
     val pager = rememberPagerState(initialPage = selectedTab.ordinal) { tabs.size }
@@ -346,6 +352,12 @@ private fun PremiumTopicOwnedScreen(
                     onApply = { seeded, order, hidden ->
                         editing = null
                         onApplyRows(edit.owner, edit.tab, edit.editor.list, seeded, order, hidden)
+                    },
+                    onApplyReset = onResetRows?.let { reset ->
+                        { defaults: List<String>, order: List<String>, hidden: Set<String> ->
+                            editing = null
+                            reset(edit.owner, edit.tab, edit.editor.list, defaults, order, hidden)
+                        }
                     })
             }
         }
@@ -370,20 +382,56 @@ private fun PremiumTopicRates(
     val metrics = LocalRateLayoutMetrics.current
     // With anything above or below the rates, the whole page scrolls as one; otherwise the rates scroll on their own.
     val pageScrolls = graphContent != null || belowRates != null
+    // S10-30 (iOS `fullscreenRatesView`): the fullscreen keeps the first list's header at the top and centres the rest in the
+    // height under it, at the page's own row spacing. A list too tall to fit scrolls under the header and its close button.
+    val pinned = fullscreen && ui.rateSections.isNotEmpty()
+
+    /** U5 (iOS `ratesSection` header): the title with its customize button, then — on the first list only — the table's time and the fullscreen button. */
+    @Composable
+    fun header(index: Int, section: RateRowsView, modifier: Modifier = Modifier) {
+        val editor = ui.rowEditors.firstOrNull { it.list == section.list }
+        val first = index == 0 && !fullscreen
+        RateTableHeader(
+            title = section.title,
+            timeText = timeText.takeIf { index == 0 },
+            expanded = fullscreen,
+            onCustomize = editor?.let { { onOpenEditor(it) } },
+            onExpand = onToggleFullscreen.takeIf { index == 0 },
+            modifier = modifier.fillMaxWidth(),
+            titleModifier = if (first) Modifier.testTag(PremiumTopicTags.HEADING) else Modifier,
+            customizeModifier = editor?.let { Modifier.testTag(PremiumTopicTags.customize(it.list)) } ?: Modifier,
+            timeModifier = if (first) Modifier.testTag(PremiumTopicTags.TABLE_TIME) else Modifier,
+            expandModifier = Modifier.testTag(
+                if (fullscreen) PremiumTopicTags.FULLSCREEN_CLOSE else PremiumTopicTags.FULLSCREEN)
+        )
+    }
+
     Column(modifier.fillMaxSize()
         .then(if (pageScrolls && !fullscreen) Modifier.testTag(PremiumTopicTags.PAGE_SCROLL) else Modifier)
         .then(if (pageScrolls) Modifier.verticalScroll(scroll) else Modifier)) {
         graphContent?.invoke()
-        Column(
-            Modifier.fillMaxWidth().then(if (!pageScrolls) Modifier.weight(1f) else Modifier)
+        if (pinned) {
+            key(ui.rateSections.first().asset, ui.rateSections.first().list) {
+                // The side insets the rates below take for themselves: in landscape the navigation bar can sit by the close button.
+                header(0, ui.rateSections.first(),
+                    Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+                        .padding(horizontal = metrics.horizontalPadding).padding(top = 8.dp))
+            }
+        }
+        /** The rates, with [minHeight] the height a pinned fullscreen centres them in. */
+        @Composable
+        fun rates(minHeight: Dp?, outer: Modifier) = Column(
+            outer.fillMaxWidth()
                 .then(if (fullscreen) Modifier else Modifier.testTag(PremiumTopicTags.RATES)
                     .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onToggleFullscreen() }) })
                 .then(if (!pageScrolls) Modifier.verticalScroll(scroll) else Modifier)
+                .then(if (minHeight != null) Modifier.heightIn(min = minHeight) else Modifier)
                 // S7-c: with a slot below, the bottom navigation inset goes after the slot, the end of the scroll flow.
                 .windowInsetsPadding(if (belowRates != null) WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
                     else WindowInsets.navigationBars)
                 .padding(horizontal = metrics.horizontalPadding, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(metrics.rowSpacing)
+            verticalArrangement = if (minHeight != null) Arrangement.spacedBy(metrics.rowSpacing, Alignment.CenterVertically)
+                else Arrangement.spacedBy(metrics.rowSpacing)
         ) {
             if (ui.rateSections.isEmpty()) {
                 // The fullscreen keeps its way out when there is nothing to draw.
@@ -394,23 +442,7 @@ private fun PremiumTopicRates(
             }
             ui.rateSections.forEachIndexed { index, section ->
                 key(section.asset, section.list) {
-                    // U5 (iOS `ratesSection` header): the title with its customize button, then — on the first list only — the
-                    // table's time and the fullscreen button.
-                    val editor = ui.rowEditors.firstOrNull { it.list == section.list }
-                    val first = index == 0 && !fullscreen
-                    RateTableHeader(
-                        title = section.title,
-                        timeText = timeText.takeIf { index == 0 },
-                        expanded = fullscreen,
-                        onCustomize = editor?.let { { onOpenEditor(it) } },
-                        onExpand = onToggleFullscreen.takeIf { index == 0 },
-                        modifier = Modifier.fillMaxWidth(),
-                        titleModifier = if (first) Modifier.testTag(PremiumTopicTags.HEADING) else Modifier,
-                        customizeModifier = editor?.let { Modifier.testTag(PremiumTopicTags.customize(it.list)) } ?: Modifier,
-                        timeModifier = if (first) Modifier.testTag(PremiumTopicTags.TABLE_TIME) else Modifier,
-                        expandModifier = Modifier.testTag(
-                            if (fullscreen) PremiumTopicTags.FULLSCREEN_CLOSE else PremiumTopicTags.FULLSCREEN)
-                    )
+                    if (!(pinned && index == 0)) header(index, section)
                     if (index == 0 && ui.selectedTab == FreeTab.JPY) Text(JPY_UNIT_CAPTION, color = SecondaryText, fontSize = 11.sp)
                     if (section.rows.isEmpty()) Text("모두 숨겨져 있습니다. 조정에서 다시 켤 수 있습니다.")
                     section.rows.forEach { row ->
@@ -422,6 +454,11 @@ private fun PremiumTopicRates(
                 Text("달러 인덱스 (DXY) · ${RateDisplay.format(dxy.rate)}", Modifier.testTag(PremiumTopicTags.DXY),
                     style = MaterialTheme.typography.bodyMedium)
             }
+        }
+        if (pinned) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) { rates(maxHeight, Modifier) }
+        } else {
+            rates(null, if (!pageScrolls) Modifier.weight(1f) else Modifier)
         }
         belowRates?.let { content ->
             Box(Modifier.fillMaxWidth().testTag(PremiumTopicTags.BELOW_RATES).windowInsetsPadding(WindowInsets.navigationBars)) { content() }

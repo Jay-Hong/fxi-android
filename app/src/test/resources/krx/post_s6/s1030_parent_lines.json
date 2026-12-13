@@ -1,0 +1,526 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/domain/model/RateRowRoster.kt": [
+   [
+    122,
+    173,
+    []
+   ],
+   [
+    61,
+    62,
+    [
+     "     * defaults, not bans: the editing sheet can turn any arrived source back on."
+    ]
+   ],
+   [
+    58,
+    59,
+    [
+     "     * Codes a fresh install does not show. Everything else on the wire is shown."
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertFields.kt": [
+   [
+    166,
+    166,
+    [
+     "                Text(\"원\", color = SecondaryText, fontSize = 16.sp, modifier = Modifier.padding(start = 4.dp))"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSnapshotRoute.kt": [
+   [
+    237,
+    241,
+    [
+     "            trialDuration = trialDuration"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSnapshotScreen.kt": [
+   [
+    960,
+    961,
+    [
+     "                        item {",
+     "                            RateTableHeader(",
+     "                                title = section.title,",
+     "                                timeText = state.tableTimeLabel.takeIf { index == 0 },",
+     "                                expanded = true,",
+     "                                onCustomize = state.rowEditors.firstOrNull { it.list == section.list }",
+     "                                    ?.let { editor -> { editing = editor.list } },",
+     "                                onExpand = onClose.takeIf { index == 0 },",
+     "                                modifier = Modifier.fillMaxWidth(),",
+     "                                expandModifier = Modifier.testTag(FreeSnapshotTags.RATES_CLOSE)",
+     "                            )",
+     "                        }"
+    ]
+   ],
+   [
+    939,
+    959,
+    [
+     "                LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {"
+    ]
+   ],
+   [
+    906,
+    912,
+    []
+   ],
+   [
+    894,
+    895,
+    []
+   ],
+   [
+    451,
+    457,
+    []
+   ],
+   [
+    409,
+    410,
+    []
+   ],
+   [
+    335,
+    336,
+    []
+   ],
+   [
+    242,
+    243,
+    []
+   ],
+   [
+    218,
+    219,
+    [
+     "                        onApplyRowPreference, onExpand = { fullscreen = true },"
+    ]
+   ],
+   [
+    190,
+    191,
+    []
+   ],
+   [
+    122,
+    124,
+    [
+     "    trialDuration: String? = null"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSnapshotUiState.kt": [
+   [
+    323,
+    324,
+    [
+     "            RateRowEditor(list, list.editorTitle, entries)"
+    ]
+   ],
+   [
+    66,
+    84,
+    [
+     "    val entries: List<RateRowEditEntry>",
+     ")"
+    ]
+   ],
+   [
+    17,
+    18,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSnapshotViewModel.kt": [
+   [
+    250,
+    251,
+    [
+     "        val arrived = order.toSet()",
+     "        val stored = storedRows[list]",
+     "        val defaults = RateRowRoster.hiddenByDefault(list)",
+     "",
+     "        // A code that did not arrive keeps its seat; the sheet's answer is poured into the rest.",
+     "        //",
+     "        // Seats are held by position, so a source that is off the air today comes back where its",
+     "        // neighbours remember it. Everything the sheet showed — codes the stored order has never",
+     "        // seen included — is poured into the seats left over, in the order the user arranged, and",
+     "        // whatever does not fit follows at the end. An earlier version poured only the codes that",
+     "        // already had a seat and appended the rest, which sent a new source the user had just",
+     "        // dragged to the front straight back to the end. Found by review.",
+     "        //",
+     "        // Either way the codes that were on screen keep the order the user gave them.",
+     "        val mergedOrder = stored?.order?.let { previous ->",
+     "            val pouring = ArrayDeque(order)",
+     "            previous.map { if (it in arrived) pouring.removeFirstOrNull() else it }",
+     "                .filterNotNull() + pouring",
+     "        } ?: order",
+     "",
+     "        val mergedHidden = (stored?.hidden ?: defaults).filterNot { it in arrived }.toSet() + hidden",
+     "",
+     "        val next = RateRowPreference(",
+     "            // An order the user did not give is not recorded. Writing the arrival order down",
+     "            // because they happened to hide something would freeze the list, and every source the",
+     "            // server adds afterwards would land at the end for good.",
+     "            order = if (order == seeded) stored?.order else mergedOrder,",
+     "            hidden = mergedHidden",
+     "        )"
+    ]
+   ],
+   [
+    245,
+    247,
+    [
+     "        hidden: Set<String>"
+    ]
+   ],
+   [
+    237,
+    240,
+    [
+     "     * **Only the codes that arrived are the sheet's to speak for.** A payload that carried three",
+     "     * banks says nothing about the seventh, so the seventh's stored place and visibility are kept",
+     "     * rather than dropped — otherwise opening the sheet on a thin day and pressing 완료 would",
+     "     * quietly forget every choice the user made about a source that happened to be absent.",
+     "     *",
+     "     * An axis the user has not touched stays absent. Recording the arrival order as though it were",
+     "     * chosen would freeze the list and send every source the server adds later to the end."
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicConsumer.kt": [
+   [
+    368,
+    369,
+    [
+     "            PremiumTopicPresenter.nextRowPreference(list, stored, seeded, order, hidden)"
+    ]
+   ],
+   [
+    363,
+    366,
+    [
+     "        val hidden: Set<String>"
+    ]
+   ],
+   [
+    181,
+    182,
+    [
+     "        val applied = PreferenceApplication(list, seeded.toList(), order.toList(), hidden.toSet())"
+    ]
+   ],
+   [
+    173,
+    175,
+    [
+     "        hidden: Set<String>"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicPresenter.kt": [
+   [
+    117,
+    118,
+    [
+     "        RateRowEditor(list, list.editorTitle, entries)"
+    ]
+   ],
+   [
+    99,
+    102,
+    [
+     "        hidden: Set<String>",
+     "    ): RateRowPreference {",
+     "        // Only the sheet's submitted codes are its scope; a later roster cannot change that scope.",
+     "        val arrived = order.toSet()",
+     "        val mergedOrder = stored?.order?.let { previous ->",
+     "            val pouring = ArrayDeque(order)",
+     "            previous.map { if (it in arrived) pouring.removeFirstOrNull() else it }",
+     "                .filterNotNull() + pouring",
+     "        } ?: order",
+     "        val mergedHidden = RateRowRoster.hidden(list, stored).filterNot { it in arrived }.toSet() + hidden",
+     "        return RateRowPreference(",
+     "            order = if (order == seeded) stored?.order else mergedOrder,",
+     "            hidden = mergedHidden",
+     "        )",
+     "    }"
+    ]
+   ],
+   [
+    90,
+    94,
+    [
+     "    /** The next preference for [list] after the sheet answered with [order] and [hidden] over what it [seeded]. */"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicRoute.kt": [
+   [
+    179,
+    184,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicScreen.kt": [
+   [
+    456,
+    461,
+    []
+   ],
+   [
+    444,
+    445,
+    [
+     "                    // U5 (iOS `ratesSection` header): the title with its customize button, then — on the first list only — the",
+     "                    // table's time and the fullscreen button.",
+     "                    val editor = ui.rowEditors.firstOrNull { it.list == section.list }",
+     "                    val first = index == 0 && !fullscreen",
+     "                    RateTableHeader(",
+     "                        title = section.title,",
+     "                        timeText = timeText.takeIf { index == 0 },",
+     "                        expanded = fullscreen,",
+     "                        onCustomize = editor?.let { { onOpenEditor(it) } },",
+     "                        onExpand = onToggleFullscreen.takeIf { index == 0 },",
+     "                        modifier = Modifier.fillMaxWidth(),",
+     "                        titleModifier = if (first) Modifier.testTag(PremiumTopicTags.HEADING) else Modifier,",
+     "                        customizeModifier = editor?.let { Modifier.testTag(PremiumTopicTags.customize(it.list)) } ?: Modifier,",
+     "                        timeModifier = if (first) Modifier.testTag(PremiumTopicTags.TABLE_TIME) else Modifier,",
+     "                        expandModifier = Modifier.testTag(",
+     "                            if (fullscreen) PremiumTopicTags.FULLSCREEN_CLOSE else PremiumTopicTags.FULLSCREEN)",
+     "                    )"
+    ]
+   ],
+   [
+    432,
+    434,
+    [
+     "            verticalArrangement = Arrangement.spacedBy(metrics.rowSpacing)"
+    ]
+   ],
+   [
+    427,
+    428,
+    []
+   ],
+   [
+    412,
+    424,
+    [
+     "        Column(",
+     "            Modifier.fillMaxWidth().then(if (!pageScrolls) Modifier.weight(1f) else Modifier)"
+    ]
+   ],
+   [
+    384,
+    408,
+    []
+   ],
+   [
+    354,
+    360,
+    []
+   ],
+   [
+    156,
+    158,
+    [
+     "    belowRates: (@Composable (FreeTab, () -> Boolean) -> Unit)?"
+    ]
+   ],
+   [
+    135,
+    136,
+    [
+     "                    onRetryTopics, onApplyRows, onOpenSettings, newsContent, graphSlot, belowRates)"
+    ]
+   ],
+   [
+    110,
+    113,
+    [
+     "    belowRates: (@Composable (FreeTab, () -> Boolean) -> Unit)? = null"
+    ]
+   ],
+   [
+    81,
+    82,
+    []
+   ],
+   [
+    66,
+    67,
+    []
+   ],
+   [
+    19,
+    20,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/rates/RateRowSources.kt": [
+   [
+    137,
+    144,
+    []
+   ],
+   [
+    134,
+    135,
+    [
+     "    is FreeRate.Flat -> mapOf(RateRowList.FX_BANKS to entries.map { it.quote() })"
+    ]
+   ],
+   [
+    88,
+    89,
+    [
+     "    is FreeRate.Flat -> listOf(entries.asRateScale(\"은행별 환율\", asset, preferences))"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/rates/view/RateRowCustomizeSheet.kt": [
+   [
+    198,
+    205,
+    []
+   ],
+   [
+    195,
+    195,
+    [
+     "",
+     "            TextButton(",
+     "                onClick = { draft = seeded },",
+     "                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)",
+     "            ) { Text(\"되돌리기\", color = SecondaryText) }"
+    ]
+   ],
+   [
+    130,
+    168,
+    [
+     "            Text(",
+     "                text = \"맨 위의 소스가 기준이 됩니다.\",",
+     "                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),",
+     "                style = MaterialTheme.typography.bodySmall,",
+     "                color = SecondaryText",
+     "            )"
+    ]
+   ],
+   [
+    121,
+    126,
+    [
+     "                        onApply(",
+     "                            seeded.map { it.code },",
+     "                            draft.map { it.code },",
+     "                            draft.filterNot { it.visible }.map { it.code }.toSet()",
+     "                        )"
+    ]
+   ],
+   [
+    99,
+    100,
+    []
+   ],
+   [
+    97,
+    98,
+    []
+   ],
+   [
+    95,
+    96,
+    [
+     "    // Seeded once, by the list this sheet was opened for."
+    ]
+   ],
+   [
+    91,
+    93,
+    [
+     "    onApply: (seeded: List<String>, order: List<String>, hidden: Set<String>) -> Unit"
+    ]
+   ],
+   [
+    77,
+    85,
+    []
+   ],
+   [
+    56,
+    59,
+    []
+   ],
+   [
+    49,
+    50,
+    []
+   ],
+   [
+    44,
+    46,
+    []
+   ],
+   [
+    21,
+    24,
+    []
+   ],
+   [
+    18,
+    19,
+    []
+   ],
+   [
+    12,
+    13,
+    []
+   ],
+   [
+    6,
+    7,
+    []
+   ],
+   [
+    3,
+    4,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/settings/SettingsScreen.kt": [
+   [
+    674,
+    675,
+    [
+     "                                text = \"$APP_INFO_BANKS\\n$APP_INFO_FREE_CITI_NOTE\","
+    ]
+   ],
+   [
+    519,
+    519,
+    [
+     "internal const val APP_INFO_FREE_CITI_NOTE = \"무료 화면에서는 씨티 시세가 제공되면 ‘은행 순서 설정’에서 켤 수 있습니다.\""
+    ]
+   ],
+   [
+    514,
+    517,
+    [
+     " * P-58 (iOS `AppInfoView`): the eight banks every rate list shows, in iOS's words. The paid lists never carry Citi",
+     " * (`RateSourceSets.PREMIUM_FX_SOURCES`); the free list accepts it when the snapshot has it but hides it on a fresh install",
+     " * (`RateRowRoster.hiddenByDefault`), and the editing sheet named here can turn it on — so the note says so."
+    ]
+   ]
+  ]
+ },
+ "parent": "1a5794e7fc8cb0ea2f824c48d1948e55ea9e6839",
+ "schema": 1
+}

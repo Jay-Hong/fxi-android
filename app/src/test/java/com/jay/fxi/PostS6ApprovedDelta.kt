@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "06f3446e6ab0efae5f7b998507ca6fb9a3ef7f2bddf1eaf9173c75df926a05fa"
+    const val APPROVED_SHA256 = "9de3969fe546046bb4649639f5976fdc4f82a1a44a0db0bd626c18af48645e0d"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,20 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-30 predecessors at [S1030_PARENT] (main after the PR #14 merge), comment-free text with no KRX reference:
+     * - ce32b452… domain/model/RateRowRoster.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - 21123c98… ui/alert/SourceAlertFields.kt (its last link), no KRX references.
+     * - 296eea13… ui/free/FreeSnapshotRoute.kt (its last link), no KRX references.
+     * - 13efd780… ui/free/FreeSnapshotScreen.kt (its last link), no KRX references.
+     * - 9d007d3c… ui/free/FreeSnapshotUiState.kt (its last link), KRX only in comments.
+     * - dd687cb0… ui/free/FreeSnapshotViewModel.kt (its last link), no KRX references.
+     * - 79e4bdfb… ui/premium/PremiumTopicConsumer.kt (its last link), no KRX references.
+     * - f86730a1… ui/premium/PremiumTopicPresenter.kt (its last link), no KRX references.
+     * - c262599a… ui/premium/view/PremiumTopicRoute.kt (its last link), no KRX references.
+     * - 905a200d… ui/premium/view/PremiumTopicScreen.kt (its last link), no KRX references.
+     * - 99438178… ui/rates/RateRowSources.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - a26df17d… ui/rates/view/RateRowCustomizeSheet.kt (its last link), no KRX references.
+     * - 71a7004a… ui/settings/SettingsScreen.kt (its last link), no KRX references.
      * S10-29 predecessors at [S1029_PARENT] (main after the PR #13 merge), comment-free text with no KRX reference:
      * - d4d936a5… ui/alert/ComparisonAlertEditorSheet.kt (its last link), no KRX references.
      * - 9df3b28d… ui/components/OneLineFitText.kt (its last link), no KRX references.
@@ -254,6 +268,19 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "ce32b452e71b7074aafa7c03279959f5191d4d23ff31249d66e39b29e36d4a9c", // S10-30: RateRowRoster.kt
+        "21123c98a3831ebab093cf71b550377de5d828f2c230d8a1ad652549197c3154", // S10-30: SourceAlertFields.kt
+        "296eea13245bead6497602a3085282058776d8e86d0a4a028238ea6fd09903cf", // S10-30: FreeSnapshotRoute.kt
+        "13efd7803137afc6e951c620363b451b832dcbf0cce33861101e8337b8079496", // S10-30: FreeSnapshotScreen.kt
+        "9d007d3c888f0e80097fa87be62dfe22badaa5ad3fee6a4e7641fbc58442f8e1", // S10-30: FreeSnapshotUiState.kt
+        "dd687cb0b25fd5500502ea882f1f2e64754cfcc9d7242de3d0be6039b37ef711", // S10-30: FreeSnapshotViewModel.kt
+        "79e4bdfbb383da56e36f3a363a537e03cfa30d333b2c948a4b1cf2053455d2e8", // S10-30: PremiumTopicConsumer.kt
+        "f86730a10541d2dac388056e95b1402a465f379ea2013fc46ad9688ebddb044d", // S10-30: PremiumTopicPresenter.kt
+        "c262599a18ba3de7a04360ef645741ea09b0a7d46dd4090c52a600711cad1558", // S10-30: PremiumTopicRoute.kt
+        "905a200d081e123c1324e79d4598ac5027b53fd8d175b4c5e287b3a237a2e878", // S10-30: PremiumTopicScreen.kt
+        "994381785ee84aa5755bb08dfe8575d0493b57ae3a4f349f21ba4507ce6a63c0", // S10-30: RateRowSources.kt
+        "a26df17dcb69e88ec1e3e7fe14657496f663e1e0ff6cf87fbb7a8999d3bd4316", // S10-30: RateRowCustomizeSheet.kt
+        "71a7004a1085906213ceba837cda27331446ece2d1445c9bd1aacb0b0acdf0b1", // S10-30: SettingsScreen.kt
         "d4d936a5c4121d3dc445f9ed872bd63c7ca9d2cffecd78a21c5dbf219dd8f4d7", // S10-29: ComparisonAlertEditorSheet.kt
         "9df3b28d4d3c5ba3260de96701fbc915fe8b2b2f14f34a5fb40c98401c7c1845", // S10-29: OneLineFitText.kt
         "b02f26a37d539d474cbbd6412145e98ec510f85bb74f87ddf8b8a2ec2a152dfb", // S10-29: SubscribeCTA.kt
@@ -656,6 +683,11 @@ internal object PostS6ApprovedDelta {
     // bytes whose comment-free text names no KRX; its 3 additions lie outside it and name no KRX outside comments.
     internal const val S1029_PARENT = "7f19cb33e6e48e99a744774d06312f71c835eb6b"
     internal const val S1029_DECISION = "9b09ee87d2b9f06dd778050088cc9ad3474e2fa47a2c32b312303407ba213979"
+    // S10-30 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1030_s6_scope.r1.md). UI polish r5:
+    // 0 changes to forbidden S6 surfaces. Its 13 changes lie outside the forbidden scope and start from reviewed
+    // bytes whose comment-free text names no KRX; its 0 additions lie outside it and name no KRX outside comments.
+    internal const val S1030_PARENT = "1a5794e7fc8cb0ea2f824c48d1948e55ea9e6839"
+    internal const val S1030_DECISION = "cc901ab5ec07cf7518634f6336bf9fd40abd4609d1b7303a6f4677936a8c9f40"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

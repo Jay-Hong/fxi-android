@@ -1904,6 +1904,66 @@
         "src/main/java/com/jay/fxi/ui/components/OneLineHeight.kt": "88e5d8453d35ea9ae12459f3fe69338c4dc3e204682df53f9d4f23fa5b527c08",
         "src/main/java/com/jay/fxi/ui/free/FreePreviewText.kt": "53a6d5052ed74d144c48ecea871fdae460f99383d199483bef0ed46936065d1a"
       }
+    },
+    {
+      "id": "S10-30",
+      "source_parent": "1a5794e7fc8cb0ea2f824c48d1948e55ea9e6839",
+      "approval_record_sha256": "cc901ab5ec07cf7518634f6336bf9fd40abd4609d1b7303a6f4677936a8c9f40",
+      "changed": {
+        "src/main/java/com/jay/fxi/domain/model/RateRowRoster.kt": {
+          "from": "ce32b452e71b7074aafa7c03279959f5191d4d23ff31249d66e39b29e36d4a9c",
+          "to": "0b6ac169232990f5f0727870198bdf919262731ae7489ac634ed9c7989c3c7ca"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertFields.kt": {
+          "from": "21123c98a3831ebab093cf71b550377de5d828f2c230d8a1ad652549197c3154",
+          "to": "b5fba2ed1a5d958bf54d655b060f05133e9c9d60635354994ebc265b6755ff86"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotRoute.kt": {
+          "from": "296eea13245bead6497602a3085282058776d8e86d0a4a028238ea6fd09903cf",
+          "to": "8d9b6098930e797200e31e2a0c7c632a72e02cf3fb4afea4fa460b4c655d828a"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotScreen.kt": {
+          "from": "13efd7803137afc6e951c620363b451b832dcbf0cce33861101e8337b8079496",
+          "to": "3c4e64436a8dc4baaf564130abdba4c782215df195ee8a102d2f6f0514f4a49f"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotUiState.kt": {
+          "from": "9d007d3c888f0e80097fa87be62dfe22badaa5ad3fee6a4e7641fbc58442f8e1",
+          "to": "b2c1239316a0feb0fb106c4869b678c5535c5c78c49e3c496d6a9315aee33338"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSnapshotViewModel.kt": {
+          "from": "dd687cb0b25fd5500502ea882f1f2e64754cfcc9d7242de3d0be6039b37ef711",
+          "to": "9a1ee1ed59c31a9ae66ba16a2ac04e9059c954ae9bdff49bdda7eae58e24a11e"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicConsumer.kt": {
+          "from": "79e4bdfbb383da56e36f3a363a537e03cfa30d333b2c948a4b1cf2053455d2e8",
+          "to": "6ade4553675a693548ae5d00a496e95f27e7d5120ded418e6fe61a832cbcdfaf"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicPresenter.kt": {
+          "from": "f86730a10541d2dac388056e95b1402a465f379ea2013fc46ad9688ebddb044d",
+          "to": "a383cfe69f287743632906df404362fd5b2496a29844ffcdce3143391dd84554"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicRoute.kt": {
+          "from": "c262599a18ba3de7a04360ef645741ea09b0a7d46dd4090c52a600711cad1558",
+          "to": "639b5b2d9815986693b1de22c4fa71a9c4f112aa219b49c799fa6fe2d2e2d2a5"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicScreen.kt": {
+          "from": "905a200d081e123c1324e79d4598ac5027b53fd8d175b4c5e287b3a237a2e878",
+          "to": "05d7113ebd7a459cb0bd7606679e4b926f2f168cbe0eee49c14f6da47b60e569"
+        },
+        "src/main/java/com/jay/fxi/ui/rates/RateRowSources.kt": {
+          "from": "994381785ee84aa5755bb08dfe8575d0493b57ae3a4f349f21ba4507ce6a63c0",
+          "to": "5f307ed9a783743850eab083360289961419e79cd00096feba544ab94f486daf"
+        },
+        "src/main/java/com/jay/fxi/ui/rates/view/RateRowCustomizeSheet.kt": {
+          "from": "a26df17dcb69e88ec1e3e7fe14657496f663e1e0ff6cf87fbb7a8999d3bd4316",
+          "to": "ec0e1ae1993a5aad482a5a24d4189efc640c5cb500cdd54436be7c72c0d8e3d0"
+        },
+        "src/main/java/com/jay/fxi/ui/settings/SettingsScreen.kt": {
+          "from": "71a7004a1085906213ceba837cda27331446ece2d1445c9bd1aacb0b0acdf0b1",
+          "to": "a86eb5d415ac4b493c98d4563c77fdea098bf050a9e5191f161dcf30494c5764"
+        }
+      },
+      "added": {}
     }
   ]
 }

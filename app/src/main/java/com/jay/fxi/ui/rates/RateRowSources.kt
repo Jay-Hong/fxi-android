@@ -86,7 +86,7 @@ private inline fun <T> List<T>.shownBy(
 fun FreeRate.asRateScales(
     preferences: Map<RateRowList, RateRowPreference>? = null
 ): List<RateScale> = when (this) {
-    is FreeRate.Flat -> listOf(entries.asRateScale("은행별 환율", asset, preferences))
+    is FreeRate.Flat -> listOf(drawnEntries().asRateScale("은행별 환율", asset, preferences))
 
     is FreeRate.Grouped -> {
         val quotes = tetherQuotes().shownBy(RateRowList.TETHER_EXCHANGES, preferences) { it.id }
@@ -132,9 +132,16 @@ private fun FreeRate.Grouped.tetherQuotes(): List<RateQuote> {
  * quotes share the same editor and stored roster key.
  */
 fun FreeRate.editableRosters(): Map<RateRowList, List<RateQuote>> = when (this) {
-    is FreeRate.Flat -> mapOf(RateRowList.FX_BANKS to entries.map { it.quote() })
+    is FreeRate.Flat -> mapOf(RateRowList.FX_BANKS to drawnEntries().map { it.quote() })
     is FreeRate.Grouped -> mapOf(RateRowList.TETHER_EXCHANGES to tetherQuotes())
 }
+
+/**
+ * The banks a flat list draws and edits: everything that arrived except Citi, on either surface (iOS `Bank.displayCases`).
+ * A free snapshot can still carry Citi — the sanitizer keeps it for the last-known store — but no row, sheet entry or
+ * stored choice brings it back on screen. Only Citi: a code this app has not been taught about keeps its row.
+ */
+private fun FreeRate.Flat.drawnEntries(): List<ExchangeRate> = entries.filterNot { it.bank == Bank.CITI.code }
 
 /**
  * An unknown code keeps its own name.

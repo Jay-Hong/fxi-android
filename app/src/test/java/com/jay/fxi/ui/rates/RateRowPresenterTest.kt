@@ -3,7 +3,7 @@ package com.jay.fxi.ui.rates
 import com.jay.fxi.domain.model.ExchangeRate
 import com.jay.fxi.domain.model.FreeRate
 import com.jay.fxi.domain.model.RateRowList
-import com.jay.fxi.domain.model.RateRowRoster
+import com.jay.fxi.domain.model.RateRowPreference
 import com.jay.fxi.domain.model.ScalePolicyCalculator
 import com.jay.fxi.domain.model.SourceRate
 import kotlinx.datetime.Instant
@@ -221,6 +221,20 @@ class RateRowPresenterTest {
     }
 
     /**
+     * Citi is the one code a flat list leaves out — drawn and edited alike, whatever the user once stored (S10-30, iOS
+     * `Bank.displayCases`). A stored "show everything" brings it back neither to the rows nor to the sheet, and a code this app
+     * has not been taught about still keeps its row beside it.
+     */
+    @Test
+    fun citiIsLeftOutOfAFlatListEvenWhenStoredAsShown() {
+        val flat = FreeRate.Flat("usd-krw", listOf(bank("kb", 1399.0), bank("citi", 1398.0), bank("nonghyup2", 1400.0)))
+        val showEverything = mapOf(RateRowList.FX_BANKS to RateRowPreference(hidden = emptySet()))
+        val rows = RateRowPresenter.present(flat.asRateScales(showEverything).single()).single().rows
+        assertEquals(listOf("kb", "nonghyup2"), rows.map { it.id })
+        assertEquals(listOf("kb", "nonghyup2"), flat.editableRosters().getValue(RateRowList.FX_BANKS).map { it.id })
+    }
+
+    /**
      * Two rows with one code is refused, not silently merged.
      *
      * The roster speaks about codes, so mapping its answer back onto rows picks one row for both
@@ -262,19 +276,20 @@ class RateRowPresenterTest {
     }
 
     /**
-     * Citi is absent because the roster hides it, not because the projection lost it.
+     * S10-30 (iOS `Bank.displayCases`): the flat projection leaves Citi out — of the rows and of the sheet's roster.
      *
-     * Naming the reason matters: the sanitizer admits Citi on purpose
-     * (`FreeSnapshotSanitizer.kt:178`), so if it ever vanishes for some other reason this test says
-     * which layer to look at. Turning it back on is the sheet's job when the sheet exists.
+     * Naming the layer matters: the sanitizer admits Citi on purpose (`RateSourceSets.FX_RATE_SOURCES`, kept for the
+     * last-known store), so if it ever comes back on screen this test says which layer let it. A stored choice to show it is
+     * [citiIsLeftOutOfAFlatListEvenWhenStoredAsShown].
      */
     @Test
-    fun citiIsHiddenByTheRosterRatherThanDroppedByTheProjection() {
+    fun flatProjectionExcludesCitiAndKeepsTheOtherBanksInArrivalOrder() {
         val fx = RateRowPresenter.present(freeFx.asRateScales().single()).single()
         assertTrue("씨티가 보인다", fx.rows.none { it.id == "citi" })
-        assertTrue(
-            "명부가 씨티를 숨기는 주체가 아니다",
-            "citi" in RateRowRoster.hiddenByDefault(RateRowList.FX_BANKS)
+        assertEquals(
+            "순서 설정 명단이 막대와 다르다",
+            fx.rows.map { it.id },
+            freeFx.editableRosters().getValue(RateRowList.FX_BANKS).map { it.id }
         )
         // Everything else the payload carried is still there, in the order it arrived.
         assertEquals(
