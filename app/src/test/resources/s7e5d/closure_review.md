@@ -4,10 +4,10 @@
 
 | 목록 | SHA-256 |
 | --- | --- |
-| closure_app_classes.txt | a3ed68b951da3019ddd7b846615dcbd16c4e20c54a33244dafae8511521f1c9a |
-| closure_uses.txt | 375dd1b6ff2bde8471b0406c5c5023698d9cbbc9babdbbaeb77e3bee47db4716 |
-| closure_callbacks.txt | 716cfe2fc8857337f370d68555d021aed134a68851a648706856c5dc2f0f6d12 |
-| closure_sources.txt | 6b2d95e78ea13b139afcc5eb27447d0dca79caa54a4eb63cda8ca3da5c1868b5 |
+| closure_app_classes.txt | 5b72ea3e7d801265c572189e68184454c06a69cb690d9d3dcc5be7cd863a1dbd |
+| closure_uses.txt | d9caa169238fc9e2a0db2161a7cf98af0a2d57d02ef8aa2d70f562233bda09e1 |
+| closure_callbacks.txt | b7ab9cf3a787bb14d2c6e1c1929cee65355e69db3f6445ba5d658cdf6929136f |
+| closure_sources.txt | 6573f9ad62caae301ab8a406636902b5892d36a7388c52848061943867607935 |
 | closure_versions.txt | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
 
 이 목록은 참조 트리(`s7e5d-ref`)의 바이트에서 나왔다. land 트리의 독립 구현 바이트는 다르다. 그러므로 land 단계에서 그 바이트로 목록을 다시 만들고, 이 기록과 같은 항목으로 다시 검토해 봉인한다. PostS6 원장 재결속과 같은 단계다. 참조 봉인을 land 통과의 근거로 쓰지 않는다.
@@ -18,7 +18,7 @@
 - 루트는 preview 소스 다섯에서 나온 class다. 같은 package에서 `SourceFile`이 그 소스인 class와, 이름으로 그 안에 중첩된 class(`Outer$…`) 전부다. inline 함수가 만든 객체(`…$$inlined$onDispose$1`)는 inline 함수의 `SourceFile`(`Effects.kt`)을 지니므로, 중첩 이름으로 잡고 바깥 class의 소스로 대응시킨다. 소스가 없는 대응은 `no-source`로 남아 봉인과 어긋난다. 이번 목록에는 없다.
 - G12 Screen 배선 범위는 bytecode 루트에 넣지 않았다. 그 범위는 소스 수준 배선 검사(`S7E5DStructureTest` G12)가 데이터·제어 의존까지 본다. Screen class 전체를 루트로 하면 무료 화면 전부가 closure에 들어온다.
 
-## app class (93개)
+## app class (95개)
 
 - preview 다섯 소스의 class: session·host·sheet·section·CTA·fields와 그 lambda, Compose 합성 class, coroutine 본문 class.
 - 순수 editor model: `BankAlertEditor`·`BankAlertEditorInput`·`BankAlertEditorCheck`·`BankAlertEditorMode`·`BankAlertSubmit`·`BankAlertRepeatTexts`·`BankAlertThresholdTone`·`AlertConditionExtensionsKt`, 그리고 tag 객체 `AlertAddSheetTags`(소스 `AlertAddSheet.kt`).
@@ -29,17 +29,18 @@
 - host의 test seam이 받는 읽기 전용 값 class 둘: `PreviewHostContext`(host·session의 불투명 식별자와 그 session이 적용한 binding)·`PreviewSignalOrigin`(signal이 발행된 session·binding·token). 개정 3.
 - 한 줄 높이(개정 10): `OneLineHeightKt`(한 줄 `Text`를 지정한 줄 높이로 배치하는 layout modifier)와 `FreePreviewText`(무료 섹션의 배지·안내·추가 버튼 `TextStyle` 세 값을 가진 object).
 - 시트 제목 막대(개정 11): `PreviewSheetTitleBarKt`와 그 측정 정책 `PreviewSheetTitleBar$2$1`, 닫기 버튼 글자의 `ComposableSingletons$PreviewSheetTitleBarKt`와 그 lambda. 시트 소스에 있던 같은 글자의 `ComposableSingletons$FreeBankAlertPreviewSheetKt$lambda-2$1`은 이 파일로 옮겨져 빠졌다.
+- 공용 반복 카드·안내 행(개정 12): `AlertSheetSharedPartsKt`와 그 반복 메뉴의 lambda 둘(`…$SourceAlertRepeatCard$1$2$2`·`…$1$2$2$1$2`), 메뉴 항목 값 class `SourceAlertRepeatItem`. 은행 fields의 옛 메뉴 lambda 둘(`BankAlertEditorFieldsKt$RepeatSection$1$4`·`…$1$4$1$1`)은 빠졌다. 테더 fields의 `SourceAlertFieldsKt`(테더 격자·임계값)는 은행 closure에 닿지 않는다.
 - D26이 0으로 두는 capability class는 0이다. 시험의 `FORBIDDEN_APP`이 이를 강제한다.
 
-## library 사용 (416개, 종류·owner·member·descriptor)
+## library 사용 (419개, 종류·owner·member·descriptor)
 
 모두 읽었다. 묶음별 판단은 다음과 같다.
 
-- Compose ui·runtime·foundation·material·material3·animation(228): layout·text·shape·graphics·painterResource·testTag·icon·ModalBottomSheet·SheetState·DropdownMenu·Button·Divider·Text·Icon, 스테퍼의 pointer input(누르기·길게 누르기)·semantics(역할·설명·비활성·onClick)·material icon(`Add`·`Remove`)·`rememberUpdatedState`, 한 줄 높이의 layout modifier(`layout`·`Measurable.measure`·`Placeable`의 폭·높이·첫 기준선·`place`·`Constraints.copy`·`constrainHeight`·`roundToPx`)와 무료 글자 스타일의 `LocalTextStyle`·`TextStyle.merge`·`getLineHeight`·`FontWeight.Normal`(개정 10), 시트 제목 막대의 `Layout`(`MeasurePolicy`·`Constraints`의 최소·최대 높이와 최대 폭·`Constraints(…)`·`placeRelative`)과 `TextOverflow.Ellipsis`(개정 11), composer·effect(DisposableEffect·LaunchedEffect의 `createCompositionCoroutineScope`)·state·CompositionLocal 읽기다. saveable·`LocalContext`·`LocalUriHandler`·clipboard·focus·haptic·window·lifecycle 사용은 0이다.
-- JDK(64): `Object`·`String`·`StringBuilder`·박싱·`Math.abs/floor/max/min/round`·`Long/Number.longValue`·`ArrayList`·`Double` 판정·`Enum.valueOf/clone`(enum의 표준 생성 코드)·`LinkedHashMap` 복사·`CharSequence`·`Iterable/Iterator/Collection/List/Map/Set`·`NumberFormat`·`Locale.KOREA`·예외 생성자. 입출력·network·thread·reflection은 0이다.
-- Kotlin 표준(56): collections·ranges·text·Pair·Lazy·enum entries·intrinsics·coroutine intrinsics·`SuspendLambda`·`RestrictedSuspendLambda`(제스처 본문)·`Ref$BooleanRef`·함수 interface(개정 10의 layout lambda `Function3` 포함), 개정 11의 int `coerceIn`·`coerceAtLeast`.
+- Compose ui·runtime·foundation·material·material3·animation(229): layout·text·shape·graphics·painterResource·testTag·icon·ModalBottomSheet·SheetState·DropdownMenu·Button·Divider·Text·Icon, 스테퍼의 pointer input(누르기·길게 누르기)·semantics(역할·설명·비활성·onClick)·material icon(`Add`·`Remove`)·`rememberUpdatedState`, 한 줄 높이의 layout modifier(`layout`·`Measurable.measure`·`Placeable`의 폭·높이·첫 기준선·`place`·`Constraints.copy`·`constrainHeight`·`roundToPx`)와 무료 글자 스타일의 `LocalTextStyle`·`TextStyle.merge`·`getLineHeight`·`FontWeight.Normal`(개정 10), 시트 제목 막대의 `Layout`(`MeasurePolicy`·`Constraints`의 최소·최대 높이와 최대 폭·`Constraints(…)`·`placeRelative`)과 `TextOverflow.Ellipsis`(개정 11), 공용 반복 카드의 `UnfoldMore` 아이콘과 메뉴 항목의 `selected` semantics(개정 12), composer·effect(DisposableEffect·LaunchedEffect의 `createCompositionCoroutineScope`)·state·CompositionLocal 읽기다. saveable·`LocalContext`·`LocalUriHandler`·clipboard·focus·haptic·window·lifecycle 사용은 0이다.
+- JDK(65): `Object`·`String`·`StringBuilder`·박싱·`Math.abs/floor/max/min/round`·`Long/Number.longValue`·`ArrayList`·`Double` 판정·`Enum.valueOf/clone`(enum의 표준 생성 코드)·`LinkedHashMap` 복사·`CharSequence`·`Iterable/Iterator/Collection/List/Map/Set`·`NumberFormat`·`Locale.KOREA`·예외 생성자. 입출력·network·thread·reflection은 0이다.
+- Kotlin 표준(57): collections·ranges·text·Pair·Lazy·enum entries·intrinsics·coroutine intrinsics·`SuspendLambda`·`RestrictedSuspendLambda`(제스처 본문)·`Ref$BooleanRef`·함수 interface(개정 10의 layout lambda `Function3` 포함), 개정 11의 int `coerceIn`·`coerceAtLeast`, 개정 12의 `collectionSizeOrDefault`(반복 항목의 `mapIndexed`).
 - kotlinx.coroutines: `launch`·`ensureActive`, 스테퍼의 `coroutineScope`·`isActive`·`delay`·`Job.cancel` 여섯. kotlinx.datetime: `Instant`의 parse·toString·hashCode. kotlinx.serialization(37): domain model serializer의 생성 코드이며 encode·decode뿐이다.
-- 나머지: kotlinx.coroutines 6, kotlinx.datetime 4, kotlinx.serialization 37, app의 SAM 1, resource 20. 합 416.
+- 나머지: kotlinx.coroutines 6, kotlinx.datetime 4, kotlinx.serialization 37, app의 SAM 1, resource 20. 합 419.
 - invokedynamic: `LambdaMetafactory`(lambda, SAM은 `FunctionN#invoke`와 `FreeAlertPreviewOpener#open`)와 `StringConcatFactory` 둘만 있다. 다른 bootstrap과 `CONSTANT_Dynamic`은 0이다(있으면 해석기가 풀리지 않은 것으로 보고한다).
 - resource: `R$drawable`의 은행 아이콘 20개(BankIcon).
 
@@ -52,7 +53,7 @@
 | `BankAlertEditorFieldsKt.BankAlertEditorFields$lambda$12…` 다섯 | `onInput`(은행 선택·임계값 입력·스테퍼 한 칸·조건·반복). preview에서는 host의 `session.edit(token, …)`이다. |
 | `ThresholdStepKt…` 일곱 | 스테퍼가 받은 함수값: 입력 상자의 `content`(입력란), 한 번 누르기의 `current` 읽기와 `onStep` 쓰기, 접근성 `onClick`과 제스처 안의 같은 누르기, 길게 누르기(`hold`)의 `current`·`onStep`. `onStep`은 위 스테퍼 한 칸으로 이어진다(개정 7). |
 | `BankAlertEditorFieldsKt$SegmentedBankGrid$1…` | 은행 칸의 `onBankSelected` → 위 은행 선택 |
-| `BankAlertEditorFieldsKt$RepeatSection$1$4…` | 반복 메뉴의 `onRepeatSelected` → 위 반복 |
+| `BankAlertEditorFieldsKt.RepeatSection$lambda$38…`(개정 12) | 반복 항목의 `onSelect`가 메뉴를 닫고 `onRepeatSelected` → 위 반복 |
 | `FreeAlertPreviewSessionKt.FreeAlertPreviewHost(…)` Function4 | host의 `content(opener)`. Screen이 넘긴 composable이며 G12가 본다. |
 | `FreeAlertPreviewHost$1$1` Function1 | `hide` seam의 기본값 `{ it() }`이 실제 hide를 부른다. |
 | `FreeAlertPreviewHost$10$1` Function0·Function1·Function2 | 전달 effect의 `onSubscribe`(Root, 제거 뒤 유효할 때만), `onEvent("delivered …")`, `beforeDeliver` seam(개정 3부터 signal의 origin을 받으므로 Function2) |
@@ -195,3 +196,18 @@
 | 목록 | SHA-256 |
 | --- | --- |
 | closure_uses.release.txt | fd638d2dd232f71aa785d1bb04a161156a074fb3dcc93698de1a179241bf530d |
+
+## 개정 12 (2026-12-14 KST)
+
+- 근거: S10-32 S6 범위 결정 `R4c/S10/s10_9/release_review/decision_s1032_s6_scope.r3.md`. UI 다듬기 r7에서 은행 알림 시트의 반복 카드와 안내 행을 테더·비교·김프 시트와 iOS처럼 그리도록, 그 둘을 새 파일 `ui/alert/AlertSheetSharedParts.kt`(`SourceAlertRepeatCard`·`SourceAlertRepeatItem`·`AlertBannerRow`)로 옮기고 은행 fields가 그것을 쓴다. 알약만 메뉴를 열고, 현재 항목이 선택·굵게 표시되며, 안내 아이콘은 24dp 상자 안에서 글자의 세로 가운데에 오고, 남은 개수 아이콘은 공용 고리다. 최종 소스 SHA-256: 공용 419caed6e6049402597bfe170b970da08c56d13d5547f96480a0f198e619b65c, fields b006eb6a6310cbe79fb6604e0eadb426ed8c78544ffb2c0e44c8422b7935d90c.
+- 재생성 결과(debug `R4c/polish_r7/seal_r7a/debug/`, ciMinified `R4c/polish_r7/seal_r7a/ciMinified/`, 증감 `R4c/polish_r7/seal_r7a/delta.r1.txt`)를 본 뒤 봉인했다. 풀리지 않은 것과 초기화 밖 static 쓰기는 0이고, `FORBIDDEN_APP`에 걸리는 class도 0이다. 버전 목록은 바이트가 같다. 공용 파일은 받은 함수값을 `clickable`·`DropdownMenu`·`DropdownMenuItem`에 넘길 뿐 부르지 않는다.
+  - app class 93→95(−2 +4): 위 '공용 반복 카드·안내 행' 항목 그대로다.
+  - library 사용 416→419(+4, −1): 더해진 것은 Compose 2(`UnfoldMore` 아이콘, `SemanticsPropertiesKt.setSelected`), JDK 1(`Collection.add`), Kotlin 표준 1(`collectionSizeOrDefault`) — 뒤 둘은 반복 항목 목록을 만드는 `mapIndexed`의 inline 본문이다. 빠진 것은 옛 안내 행의 `Modifier.then` 1이다. 입출력·network·thread·reflection·saveable·`LocalContext`·haptic은 여전히 0이다.
+  - 함수값 호출 지점 25→25(−1 +1): 반복 선택의 `onRepeatSelected` 호출 지점이 옛 메뉴 lambda class에서 fields 파일의 static lambda로 옮겨졌다. descriptor `(ZLkotlin/jvm/functions/Function1;Lcom/jay/fxi/data/remote/dto/RepeatIntervalChange;Landroidx/compose/runtime/MutableState;)Lkotlin/Unit;`와 부르는 함수(`Function1`)는 같다.
+  - `closure_sources.txt` 24→25(−1 +2): 공용 파일 줄이 더해지고 fields 줄이 바뀌었다.
+  - 봉인 뒤 두 파일의 iOS 설명 주석만 고쳐(줄 수 같음) 보고서를 `R4c/polish_r7/seal_r7b/{debug,ciMinified}/`로 다시 만들었다. `R4c/polish_r7/seal_r7b/delta.r1.txt`대로 바뀐 것은 `closure_sources.txt`의 두 소스 줄뿐이고 나머지 목록은 바이트가 같다.
+- 위 표의 해시 넷(app class·uses·callbacks·sources)과 app class·library 사용 절의 개수·묶음 서술, 함수값 호출 지점 표의 반복 행을 갱신했다. release 계열 사용 목록의 증감은 debug와 같다(두 목록의 차이는 개정 11 그대로 `clickable`의 mangled 이름과 release에만 있는 `getCurrentCompositeKeyHash`다). 아래 표가 개정 11의 표를 대신한다. ciMinified unit 시험에서 이 바이트와 같음을 확인했고, benchmark·s5Benchmark는 CI에서 확인한다.
+
+| 목록 | SHA-256 |
+| --- | --- |
+| closure_uses.release.txt | ab14b283c019976f00541a43987152868e51984c4710c6310b84e2475b1e03bf |

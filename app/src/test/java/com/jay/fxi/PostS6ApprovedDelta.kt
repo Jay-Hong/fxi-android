@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "cf1093bec238fbd82f0cb6750a202320e4fa4dbddaded362a2398b8c8dc0d7e0"
+    const val APPROVED_SHA256 = "24bc4eb5d895aef2686238998d74521cb9d469778985da4e275313633e994bb5"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,9 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-32 predecessors at [S1032_PARENT] (main after the PR #16 merge), comment-free text with no KRX reference:
+     * - 2fe249a1… ui/alert/BankAlertEditorFields.kt (its last link), no KRX references.
+     * - f2f5234d… ui/alert/SourceAlertFields.kt (its last link), no KRX references.
      * S10-31 predecessors at [S1031_PARENT] (main after the PR #15 merge), comment-free text with no KRX reference:
      * - b6e57dc5… ui/alert/BankAlertEditorFields.kt (its last link), no KRX references.
      * - f40709c8… ui/alert/ComparisonAlertDraftRules.kt (its last link), no KRX references.
@@ -285,6 +288,8 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "2fe249a100ea1fbbbc62c2d580de1aa3a31fc24ab630302cf36f3299fbcc89e6", // S10-32: BankAlertEditorFields.kt
+        "f2f5234d0b00558f3b6d25dc6ff944efac9b81edf6d9a1359e7208c2944607e7", // S10-32: SourceAlertFields.kt
         "b6e57dc5d699e76e4b5d80bffe6db66cbd3f8e3608767b9f6577655d394fe82a", // S10-31: BankAlertEditorFields.kt
         "f40709c8f1d0c54bc7d80900fe88a35e0aae3726b7890bc8878f839ffffb265c", // S10-31: ComparisonAlertDraftRules.kt
         "ee3c7aeff7214a8d85eb8dbdfd4a4241d1fcd5f4a87dcfd77837209afbfc07e7", // S10-31: ComparisonAlertEditor.kt
@@ -730,6 +735,11 @@ internal object PostS6ApprovedDelta {
     // whose comment-free text names no KRX; its 1 additions lie outside it and name no KRX outside comments.
     internal const val S1031_PARENT = "8f83ed243ded10f0f3ac1d4d247877dd1bc6f0dd"
     internal const val S1031_DECISION = "5ff8599cece1e1c0cc270c359f6456f3c75c238e40769516a7f2bd50de6cc6cf"
+    // S10-32 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1032_s6_scope.r3.md). UI polish r7:
+    // 0 changes to forbidden S6 surfaces. Its 2 changes lie outside the forbidden scope and start from reviewed
+    // bytes whose comment-free text names no KRX; its 1 additions lie outside it and name no KRX outside comments.
+    internal const val S1032_PARENT = "e420fab4334568f85575c31a5db4678566b226e2"
+    internal const val S1032_DECISION = "1986010eed2473f40ca7da2b88133d90497c93df9d80a2a91c606134d2bfa431"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].

@@ -118,10 +118,12 @@ class S87PreviewStructureTest {
         val SECTION = BASE + "ui/free/FreeSourceAlertPreviewSection.kt"
         val SHEET = BASE + "ui/free/FreeSourceAlertPreviewSheet.kt"
         val FIELDS = BASE + "ui/alert/SourceAlertFields.kt"
+        /** S10-32: the repeat card and the note row, moved out of [FIELDS] and shared with the bank sheet. */
+        val SHARED = BASE + "ui/alert/AlertSheetSharedParts.kt"
         val BANK_SHEET = BASE + "ui/free/FreeBankAlertPreviewSheet.kt"
         /** S10-31: the comparison rules, which borrow the tether editor's two repeat lines. */
         val COMPARISON_RULES = BASE + "ui/alert/ComparisonAlertDraftRules.kt"
-        val FREE_FILES = listOf(RULES, QUOTES, SESSION, SECTION, SHEET, FIELDS)
+        val FREE_FILES = listOf(RULES, QUOTES, SESSION, SECTION, SHEET, FIELDS, SHARED)
         const val TETHER_GUARD = "tab == FreeTab.TETHER && isSelectedPage"
 
         /** What the free tether preview never names, from comment-free code with its strings kept. */

@@ -1,0 +1,328 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/ui/alert/BankAlertEditorFields.kt": [
+   [
+    437,
+    437,
+    [
+     "    }",
+     "}",
+     "",
+     "@Composable",
+     "private fun InfoItem(",
+     "    icon: ImageVector,",
+     "    iconTint: Color,",
+     "    text: String,",
+     "    textColor: Color = SecondaryText,",
+     "    textModifier: Modifier = Modifier,",
+     "    iconModifier: Modifier = Modifier,",
+     "    circle: Boolean = false",
+     ") {",
+     "    Row(verticalAlignment = Alignment.Top) {",
+     "        Icon(",
+     "            imageVector = icon,",
+     "            contentDescription = null,",
+     "            tint = iconTint,",
+     "            modifier = iconModifier.size(18.dp).then(",
+     "                if (circle) Modifier.border(1.dp, iconTint, CircleShape).padding(2.dp) else Modifier",
+     "            )",
+     "        )",
+     "        Spacer(Modifier.width(12.dp))",
+     "        // S10-31: the tether banner's 13sp (`SourceAlertInfoBanner`).",
+     "        Text(text, modifier = textModifier, color = textColor, fontSize = 13.sp, lineHeight = 17.sp)"
+    ]
+   ],
+   [
+    434,
+    435,
+    [
+     "                textModifier = Modifier.testTag(AlertAddSheetTags.REMAINING),",
+     "                iconModifier = Modifier.testTag(AlertAddSheetTags.REMAINING_ICON),",
+     "                circle = true"
+    ]
+   ],
+   [
+    427,
+    433,
+    [
+     "            InfoItem(",
+     "                icon = Icons.Default.Numbers,",
+     "                iconTint = if (atLimit) StatusError else Color.Yellow,",
+     "                text = if (atLimit) \"알림을 더 추가할 수 없습니다\" else \"알림 ${remaining}개 더 추가 가능\","
+    ]
+   ],
+   [
+    423,
+    424,
+    [
+     "        InfoItem(",
+     "            icon = Icons.Default.Schedule,",
+     "            iconTint = Color(0xFFF39C12),",
+     "            text = \"평일 아침 8:30 경 첫 고시 환율은 환전이 되지 않습니다\"",
+     "        )"
+    ]
+   ],
+   [
+    421,
+    422,
+    [
+     "        InfoItem(",
+     "            icon = Icons.AutoMirrored.Filled.TrendingUp,",
+     "            iconTint = Color.Cyan,",
+     "            text = \"환율 변동으로 목표에 도달하면 알림을 보내드립니다\"",
+     "        )"
+    ]
+   ],
+   [
+    418,
+    420,
+    [
+     "        InfoItem(",
+     "            icon = if (texts.repeats) Icons.Default.Repeat else Icons.Default.Notifications,",
+     "            iconTint = Primary,",
+     "            text = texts.banner,",
+     "            textModifier = Modifier.testTag(AlertAddSheetTags.BANNER_REPEAT)",
+     "        )"
+    ]
+   ],
+   [
+    407,
+    408,
+    []
+   ],
+   [
+    386,
+    405,
+    [
+     "    Box {",
+     "        Row(",
+     "            modifier = Modifier.fillMaxWidth()",
+     "                .clip(RoundedCornerShape(12.dp))",
+     "                .background(CardBackground)",
+     "                .testTag(AlertAddSheetTags.REPEAT)",
+     "                .clickable(enabled = enabled) { expanded = true }",
+     "                .padding(16.dp),",
+     "            verticalAlignment = Alignment.CenterVertically,",
+     "            horizontalArrangement = Arrangement.spacedBy(8.dp)",
+     "        ) {",
+     "            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {",
+     "                Text(\"반복 발송\", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)",
+     "                Text(",
+     "                    texts.description,",
+     "                    modifier = Modifier.testTag(AlertAddSheetTags.REPEAT_DESCRIPTION),",
+     "                    color = SecondaryText, fontSize = 12.sp, lineHeight = 15.sp",
+     "                )",
+     "            }",
+     "            Text(",
+     "                texts.label,",
+     "                modifier = Modifier.testTag(AlertAddSheetTags.REPEAT_LABEL)",
+     "                    .clip(RoundedCornerShape(10.dp))",
+     "                    .background(Primary.copy(alpha = 0.12f))",
+     "                    .padding(horizontal = 14.dp, vertical = 10.dp),",
+     "                color = Primary,",
+     "                fontWeight = FontWeight.SemiBold",
+     "            )",
+     "        }",
+     "        DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {",
+     "            choices.forEachIndexed { index, interval ->",
+     "                val choice = if (interval == null) RepeatIntervalChange.Once else RepeatIntervalChange.Every(interval)",
+     "                DropdownMenuItem(",
+     "                    text = { Text(BankAlertEditor.repeatTexts(mode, choice).label) },",
+     "                    onClick = {",
+     "                        expanded = false",
+     "                        if (enabled) onRepeatSelected(choice)",
+     "                    },",
+     "                    enabled = enabled,",
+     "                    modifier = Modifier.testTag(AlertAddSheetTags.repeatOption(index))",
+     "                )",
+     "            }",
+     "        }",
+     "    }"
+    ]
+   ],
+   [
+    383,
+    385,
+    []
+   ],
+   [
+    43,
+    43,
+    [
+     "import androidx.compose.ui.graphics.vector.ImageVector"
+    ]
+   ],
+   [
+    30,
+    30,
+    [
+     "import androidx.compose.material3.Icon"
+    ]
+   ],
+   [
+    29,
+    29,
+    [
+     "import androidx.compose.material3.DropdownMenu",
+     "import androidx.compose.material3.DropdownMenuItem"
+    ]
+   ],
+   [
+    19,
+    19,
+    [
+     "import androidx.compose.foundation.shape.CircleShape"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertFields.kt": [
+   [
+    213,
+    213,
+    [
+     "/**",
+     " * One banner row: a 24dp box holding the mark, 12dp, the text. The mark is chosen by value, not passed as a composable, so",
+     " * nothing here calls back into a caller's lambda. iOS `bitcoinsign.circle` / `number.circle` have no circled Material form,",
+     " * so [circled] draws an 18dp ring around an 11dp glyph; otherwise the glyph is 18dp.",
+     " */",
+     "@Composable",
+     "private fun BannerRow(text: String, tag: String?, glyph: ImageVector, color: Color, circled: Boolean) {",
+     "    Row(verticalAlignment = Alignment.CenterVertically) {",
+     "        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {",
+     "            if (circled) {",
+     "                Box(Modifier.size(18.dp).border(1.5.dp, color, CircleShape), contentAlignment = Alignment.Center) {",
+     "                    Icon(glyph, null, Modifier.size(11.dp), tint = color)",
+     "                }",
+     "            } else {",
+     "                Icon(glyph, null, Modifier.size(18.dp), tint = color)",
+     "            }",
+     "        }",
+     "        Spacer(Modifier.width(12.dp))",
+     "        // S10-31: 13sp, smaller than iOS's 15pt subheadline by the dp-to-point ratio and the user's \"더 줄이자\".",
+     "        Text(text, if (tag != null) Modifier.testTag(tag) else Modifier, color = SecondaryText, fontSize = 13.sp, lineHeight = 17.sp,",
+     "            letterSpacing = 0.sp)",
+     "    }",
+     "}",
+     ""
+    ]
+   ],
+   [
+    207,
+    208,
+    [
+     "            BannerRow(if (atLimit) \"알림을 더 추가할 수 없습니다\" else \"알림 ${remaining}개 더 추가 가능\", remainingTag, Icons.Default.Numbers,"
+    ]
+   ],
+   [
+    203,
+    204,
+    [
+     "        BannerRow(scopeLine, null, scopeGlyph, Color.Cyan, circled = true)"
+    ]
+   ],
+   [
+    201,
+    202,
+    [
+     "        BannerRow(repeatLine, repeatTag, if (repeats) Icons.Default.Repeat else Icons.Default.Notifications, Primary, circled = false)"
+    ]
+   ],
+   [
+    180,
+    180,
+    [
+     "/** \"반복 발송\" and its line on the left; the pill on the right is the only control and the menu's anchor (iOS `Menu`). */",
+     "@Composable",
+     "internal fun SourceAlertRepeatCard(",
+     "    description: String,",
+     "    label: String,",
+     "    buttonTag: String,",
+     "    items: List<SourceAlertRepeatItem>,",
+     "    expanded: Boolean,",
+     "    enabled: Boolean,",
+     "    onExpand: () -> Unit,",
+     "    onDismiss: () -> Unit,",
+     "    modifier: Modifier = Modifier",
+     ") {",
+     "    Row(",
+     "        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBackground).padding(16.dp),",
+     "        verticalAlignment = Alignment.CenterVertically,",
+     "        horizontalArrangement = Arrangement.spacedBy(8.dp)",
+     "    ) {",
+     "        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {",
+     "            Text(\"반복 발송\", color = PrimaryText, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium)",
+     "            Text(description, color = SecondaryText, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp)",
+     "        }",
+     "        Box {",
+     "            Row(",
+     "                Modifier.clip(RoundedCornerShape(10.dp)).background(Primary.copy(alpha = 0.12f)).testTag(buttonTag)",
+     "                    .clickable(enabled = enabled, onClick = onExpand).padding(horizontal = 14.dp, vertical = 10.dp),",
+     "                verticalAlignment = Alignment.CenterVertically,",
+     "                horizontalArrangement = Arrangement.spacedBy(4.dp)",
+     "            ) {",
+     "                Text(label, color = Primary, fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)",
+     "                Icon(Icons.Default.UnfoldMore, contentDescription = null, tint = Primary, modifier = Modifier.size(12.dp))",
+     "            }",
+     "            DropdownMenu(expanded = expanded && enabled, onDismissRequest = onDismiss) {",
+     "                items.forEach { item ->",
+     "                    DropdownMenuItem(",
+     "                        text = { Text(item.label, fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Normal) },",
+     "                        onClick = item.onSelect,",
+     "                        enabled = enabled && item.enabled,",
+     "                        modifier = Modifier.testTag(item.tag).semantics { selected = item.selected }",
+     "                    )",
+     "                }",
+     "            }",
+     "        }",
+     "    }",
+     "}",
+     ""
+    ]
+   ],
+   [
+    71,
+    71,
+    [
+     "",
+     "/** One repeat choice in the open menu: [onSelect] is bound by the sheet, which also closes the menu. */",
+     "internal class SourceAlertRepeatItem(val label: String, val selected: Boolean, val tag: String,",
+     "    /** False for a shown but unpickable item (the comparison editor's kept, uncatalogued interval). */",
+     "    val enabled: Boolean = true, val onSelect: () -> Unit)"
+    ]
+   ],
+   [
+    41,
+    41,
+    [
+     "import androidx.compose.ui.semantics.selected",
+     "import androidx.compose.ui.semantics.semantics"
+    ]
+   ],
+   [
+    29,
+    29,
+    [
+     "import androidx.compose.material3.Icon"
+    ]
+   ],
+   [
+    28,
+    28,
+    [
+     "import androidx.compose.material.icons.filled.UnfoldMore",
+     "import androidx.compose.material3.DropdownMenu",
+     "import androidx.compose.material3.DropdownMenuItem"
+    ]
+   ],
+   [
+    20,
+    20,
+    [
+     "import androidx.compose.foundation.shape.CircleShape"
+    ]
+   ]
+  ]
+ },
+ "parent": "e420fab4334568f85575c31a5db4678566b226e2",
+ "schema": 1
+}

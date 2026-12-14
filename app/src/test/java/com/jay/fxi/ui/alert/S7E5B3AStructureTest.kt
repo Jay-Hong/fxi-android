@@ -26,6 +26,8 @@ class S7E5B3AStructureTest {
         val SHEET = BASE + "ui/alert/AlertAddSheet.kt"
         val EDITOR = BASE + "ui/alert/BankAlertEditor.kt"
         val FIELDS = BASE + "ui/alert/BankAlertEditorFields.kt"
+        /** S10-32: the repeat card and the note row the fields draw. */
+        val SHARED = BASE + "ui/alert/AlertSheetSharedParts.kt"
 
         /** Comment-free with every literal kept (the shared reader of the other structure locks). */
         fun code(path: String): String = PostS6ApprovedDelta.codeAndStrings(File(path).readText())
@@ -108,7 +110,7 @@ class S7E5B3AStructureTest {
         }
     }
 
-    private val sheet by lazy { code(SHEET) + "\n" + code(FIELDS) }
+    private val sheet by lazy { code(SHEET) + "\n" + code(FIELDS) + "\n" + code(SHARED) }
     private val editor by lazy { code(EDITOR) }
 
     @Test fun S7E5B3A_X01_theSheetTakesEveryDisplayedDecisionFromTheEditor() {

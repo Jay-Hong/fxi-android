@@ -17,9 +17,9 @@ The roots are the classes of these sources:
 
 | file | variants | sha256 |
 |---|---|---|
-| closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | b6d0ebd1c6c049355e7dda2095f4d6753b8ca9ac659bee8500166182a9490654 |
+| closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 08fc6c5d12dbcef2baff1e0970e21349b325779d047bd3eea73570b1b695af28 |
 | closure_callbacks.txt | all four (identical) | 81c1003e11b184262c8996586786a8ce66cf4b0d8ff1e8719cc91504dd41b349 |
-| closure_sources.txt | all four (identical) | 8248207fd149f34299f7a9ea46905486a346c03492ead030d2b43584b89f1d2d |
+| closure_sources.txt | all four (identical) | 6e99ce1a2064a34571bca7b4ebc68c65ee893079d2871001a28306277e2115aa |
 | closure_versions.txt | all four (identical) | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
 | closure_uses.txt | debug | 0640bb5c57979f54fff6fbc0f18615c320527e7800bb659fc5a360264ba18625 |
 | closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | 250363d53bb73275277a314b6dd116ad407f27cc85984f294b9d42d1819786ab |
@@ -40,7 +40,7 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
 - **Unresolved, and static writes outside a class initialiser:** zero in the debug and ciMinified reports
   (`unresolved_and_writes.txt` contains one LF byte in each). The table gives the shared expected digests for benchmark and
   s5Benchmark; CI checks those variants.
-- **App classes reached (89).** All of them are these:
+- **App classes reached (90).** All of them are these:
   - the tether preview's own classes: session, state, signal, host lambdas, `requestHide`, the sheet and its
     `ComposableSingletons`, the section, the quotes and the tags;
   - the shared `SourceAlertDraftRules` and the value type `SourceAlertEditorInput`;
@@ -60,6 +60,9 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
     the free teasers' three text styles;
   - from Revision 8, the sheet title bar: `PreviewSheetTitleBarKt` with its measure policy, and the close button's text in
     `ComposableSingletons$PreviewSheetTitleBarKt` and its lambda (the sheet's own `…lambda-2$1` for that text left);
+  - from Revision 9, the repeat card and note row every alert sheet shares: `AlertSheetSharedPartsKt` with the repeat menu's
+    two lambda classes, which left `SourceAlertFieldsKt` (it keeps the other two); the value type `SourceAlertRepeatItem`
+    keeps its name and is now declared in that file;
   - the theme colours.
 
   A few classes arrive because the analyzer follows a whole class at a time:
@@ -71,9 +74,10 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
 - **Not reached:** `SourceAlertEditor` (the premium object, with its submit and result types), `SourceAlertEditorSheet`,
   `SourceAlertSection*`, `SourceAlertSettingsOwner`, `SourceHistory*` and `LastSelectedSourceMemory`. `C02` keeps all of them out
   whether or not they appear in these lists.
-- **Sources (29).** From Revision 2 the list also names `ui/alert/ThresholdStep.kt` and `ui/components/SourceIcon.kt`, and
+- **Sources (30).** From Revision 2 the list also names `ui/alert/ThresholdStep.kt` and `ui/components/SourceIcon.kt`, and
   from Revision 4 `ui/alert/SourceAlertFields.kt`, and from Revision 6 `ui/components/OneLineHeight.kt` and
-  `ui/free/FreePreviewText.kt`, and from Revision 8 `ui/free/PreviewSheetTitleBar.kt`. The
+  `ui/free/FreePreviewText.kt`, and from Revision 8 `ui/free/PreviewSheetTitleBar.kt`, and from Revision 9
+  `ui/alert/AlertSheetSharedParts.kt`. The
   list names `ui/alert/SourceAlertEditor.kt` because the value type `SourceAlertEditorInput` is declared in that file. Its other
   classes are not reached. The list names `ui/free/FreeAlertPreviewSession.kt` because `PreviewHostContext`
   and `PreviewSignalOrigin` are declared there.
@@ -112,7 +116,8 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
     inputs, each through `onInput`.
 
   From Revision 4 `SourceAlertFields.kt` hands these lambdas to Compose components without invoking any of them, so it has no
-  callback site; `C02` would reject one there.
+  callback site; `C02` would reject one there. From Revision 9 the repeat card and its menu items are drawn by
+  `AlertSheetSharedParts.kt`, which likewise only hands `onExpand`, `onDismiss` and each item's `onSelect` to Compose.
 
   The screen supplies its own `onSubscribe` and uses the default seams (the `FreeSourceAlertPreviewHost(…)` call in
   `FreeSnapshotScreen.kt`). No other class invokes a function value. `C02` also rejects any callback site outside these three
@@ -293,3 +298,27 @@ copying it automatically.
 - The release uses list's change from the sealed release list is the debug change plus
   `ComposablesKt.getCurrentCompositeKeyHashCode`, which the debug list already had and which resolves in the ciMinified
   report. The table above names the new hashes for every file except `closure_versions.txt`.
+
+## Revision 9 (2026-12-14 KST)
+
+- Reason: the S10-32 S6 scope decision `R4c/S10/s10_9/release_review/decision_s1032_s6_scope.r3.md`. UI polish r7 made the bank alert sheet draw its repeat card and note
+  rows as the tether, comparison and kimchi sheets and iOS do, by moving `SourceAlertRepeatCard`, `SourceAlertRepeatItem`
+  and the note row (now `AlertBannerRow`) out of `SourceAlertFields.kt` into the new `ui/alert/AlertSheetSharedParts.kt`,
+  which the bank fields use too. The tether sheet draws exactly what it drew before. Final source SHA-256:
+  shared parts 419caed6e6049402597bfe170b970da08c56d13d5547f96480a0f198e619b65c,
+  fields 042a5c9c490536a30469cd9afa9b8433c67535f526cdc2b8ad46d9895fd6ddff.
+- The debug and ciMinified reports (`R4c/polish_r7/seal_r7a/`, delta `R4c/polish_r7/seal_r7a/delta.r1.txt`) were reviewed
+  before sealing. There are no unresolved references or static writes outside a class's own initialiser, and the
+  forbidden checks of `C02` pass in both variants.
+  - App classes 89→90 (−2 +3): the repeat menu's two lambda classes moved from `SourceAlertFieldsKt` to
+    `AlertSheetSharedPartsKt`, and that file class joined.
+  - Sources 29→30 (−1 +2): the shared parts joined and the fields line changed.
+  - Uses (both lists), callbacks (23) and versions are byte-identical: the moved code calls the same members.
+  - Roots 35→32 in both variants (`roots.txt`, which is not sealed): the two repeat menu lambda classes and
+    `SourceAlertRepeatItem` are no longer classes of a root source, because they left `SourceAlertFields.kt`. They are
+    still reached, the lambdas under their `AlertSheetSharedPartsKt` names, through the fields' calls into the shared
+    parts. `AlertSheetSharedParts.kt` is not made a root: it hands its callbacks to Compose without calling them.
+  - After sealing, only the iOS comments of the shared parts and the bank fields were corrected (same line count). The
+    reports were made again (`R4c/polish_r7/seal_r7b/{debug,ciMinified}/`); per `R4c/polish_r7/seal_r7b/delta.r1.txt`
+    only the shared parts' line of `closure_sources.txt` changed here.
+- The table above names the new hashes of the two files that changed.

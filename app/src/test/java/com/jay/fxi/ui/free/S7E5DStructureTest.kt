@@ -44,6 +44,8 @@ class S7E5DStructureTest {
             Triple("reflection", appended(SESSION, "private val c = Class.forName(\"x\")"), "P-forbidden reflection"),
             Triple("a same-package neighbour", appended(SHEET, "private val v: FreeSnapshotViewModel? = null"), "P-neighbour"),
             Triple("a neighbour of the fields", appended(FIELDS, "private val h: BankHistoryController? = null"), "P-forbidden history"),
+            // S10-32: the shared parts sit in a file of their own, so the tether fields beside them stay out of reach.
+            Triple("the tether grid from the fields", appended(FIELDS, "private val g = ::SourceAlertGrid"), "P-neighbour SourceAlertFields.kt"),
             Triple("an app import outside the allowlist", withImport(SESSION, "import com.jay.fxi.data.free.FreeSnapshotScheduler"), "P-import"),
             Triple("KRX in a string", appended(CTA, "private val k = \"krx\""), "P-forbidden krx"),
             Triple("a projection that reads the network", appended(UI_STATE, "private val s: com.jay.fxi.data.remote.AuthenticatedApiClient? = null"), "P-forbidden network"),
@@ -81,7 +83,7 @@ class S7E5DStructureTest {
         assertEquals("남은 개수 0", 1, count(sheet, Regex.escape("remaining = null,")))
         assertEquals("CTA 하나", 1, count(sheet, """\bSubscribeCTA\s*\("""))
         assertEquals("시트 하나", 1, count(sheet, """\bModalBottomSheet\s*\("""))
-        for (path in listOf(SHEET, SECTION, CTA, FIELDS, HOOKS_DEFAULT)) assertEquals("$path 가 무엇을 시작한다", 0, count(flat(path), EFFECTS))
+        for (path in listOf(SHEET, SECTION, CTA, FIELDS, SHARED, HOOKS_DEFAULT)) assertEquals("$path 가 무엇을 시작한다", 0, count(flat(path), EFFECTS))
         val reducer = flat(SESSION).substringAfter("internal class FreeAlertPreviewSession {").substringBefore("internal fun interface FreeAlertPreviewOpener")
         assertTrue("premise: reducer 본문을 찾았다", reducer.contains("fun dispose()"))
         assertEquals("reducer 가 무엇을 시작한다", 0, count(reducer, EFFECTS))
@@ -125,6 +127,7 @@ class S7E5DStructureTest {
             Triple("an android API in full", appended(SECTION, "private val s7e5dB = android.os.Build.VERSION.SDK_INT"), "P-qualified android.os.Build.VERSION.SDK_INT"),
             Triple("a neutral wrapper over a full name", appended(SHEET, "private fun s7e5dHelp(x: String) = java.lang.Runtime.getRuntime()"), "P-qualified java.lang.Runtime.getRuntime"),
             Triple("a database", withImport(FIELDS, "import android.database.sqlite.SQLiteDatabase"), "P-import android.database.sqlite.SQLiteDatabase"),
+            Triple("a source icon in the shared parts", withImport(SHARED, "import com.jay.fxi.ui.components.SourceIcon"), "P-import com.jay.fxi.ui.components.SourceIcon"),
             Triple("kotlin io", withImport(CTA, "import kotlin.io.path.Path"), "P-import kotlin.io.path.Path"),
             Triple("kotlin reflection in full", appended(SESSION, "private val s7e5dC = kotlin.reflect.typeOf<String>()"), "P-qualified kotlin.reflect.typeOf"),
             Triple("a platform hook", appended(SHEET, "private val s7e5dD = androidx.compose.ui.platform.LocalUriHandler"), "P-qualified androidx.compose.ui.platform.LocalUriHandler"),
@@ -279,6 +282,8 @@ class S7E5DStructureTest {
         val SECTION = BASE + "ui/free/FreeBankAlertPreviewSection.kt"
         val CTA = BASE + "ui/components/SubscribeCTA.kt"
         val FIELDS = BASE + "ui/alert/BankAlertEditorFields.kt"
+        /** S10-32: the repeat card and the note row the fields now draw, shared with the other alert sheets. */
+        val SHARED = BASE + "ui/alert/AlertSheetSharedParts.kt"
         val PREMIUM_SHEET = BASE + "ui/alert/AlertAddSheet.kt"
         val UI_STATE = BASE + "ui/free/FreeSnapshotUiState.kt"
         val SCREEN = BASE + "ui/free/FreeSnapshotScreen.kt"
@@ -309,7 +314,7 @@ class S7E5DStructureTest {
                 site.findAll(text).singleOrNull()?.groups?.get(1)?.range
             }.toSet()
         }
-        val PREVIEW_FILES = listOf(SESSION, SHEET, SECTION, CTA, FIELDS, HOOKS_DEFAULT, STEPPER, ONE_LINE_HEIGHT, PREVIEW_TEXT,
+        val PREVIEW_FILES = listOf(SESSION, SHEET, SECTION, CTA, FIELDS, SHARED, HOOKS_DEFAULT, STEPPER, ONE_LINE_HEIGHT, PREVIEW_TEXT,
             TITLE_BAR)
         /** The stepper's hold loop: what it may import beyond the preview's own allowance, in that file only. */
         val STEPPER_IMPORTS = setOf(

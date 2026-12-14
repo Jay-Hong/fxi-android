@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,10 +27,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -45,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -386,53 +381,31 @@ private fun RepeatSection(
     enabled: Boolean,
     onRepeatSelected: (RepeatIntervalChange) -> Unit
 ) {
+    // S10-32: the tether, comparison and kimchi sheets' card (`SourceAlertRepeatCard`), as iOS gives the bank sheet's
+    // `repeatIntervalSection` the tether sheet's layout. Only the pill opens the menu; the current item reads bold.
     var expanded by remember(mode) { mutableStateOf(false) }
-    Box {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(CardBackground)
-                .testTag(AlertAddSheetTags.REPEAT)
-                .clickable(enabled = enabled) { expanded = true }
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("반복 발송", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    texts.description,
-                    modifier = Modifier.testTag(AlertAddSheetTags.REPEAT_DESCRIPTION),
-                    color = SecondaryText, fontSize = 12.sp, lineHeight = 15.sp
-                )
-            }
-            Text(
-                texts.label,
-                modifier = Modifier.testTag(AlertAddSheetTags.REPEAT_LABEL)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Primary.copy(alpha = 0.12f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                color = Primary,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-            choices.forEachIndexed { index, interval ->
-                val choice = if (interval == null) RepeatIntervalChange.Once else RepeatIntervalChange.Every(interval)
-                DropdownMenuItem(
-                    text = { Text(BankAlertEditor.repeatTexts(mode, choice).label) },
-                    onClick = {
-                        expanded = false
-                        if (enabled) onRepeatSelected(choice)
-                    },
-                    enabled = enabled,
-                    modifier = Modifier.testTag(AlertAddSheetTags.repeatOption(index))
-                )
-            }
-        }
-    }
+    SourceAlertRepeatCard(
+        description = texts.description,
+        label = texts.label,
+        buttonTag = AlertAddSheetTags.REPEAT,
+        items = choices.mapIndexed { index, interval ->
+            val choice = if (interval == null) RepeatIntervalChange.Once else RepeatIntervalChange.Every(interval)
+            val label = BankAlertEditor.repeatTexts(mode, choice).label
+            SourceAlertRepeatItem(label, label == texts.label, AlertAddSheetTags.repeatOption(index), onSelect = {
+                expanded = false
+                if (enabled) onRepeatSelected(choice)
+            })
+        },
+        expanded = expanded,
+        enabled = enabled,
+        onExpand = { expanded = true },
+        onDismiss = { expanded = false },
+        descriptionTag = AlertAddSheetTags.REPEAT_DESCRIPTION,
+        labelTag = AlertAddSheetTags.REPEAT_LABEL
+    )
 }
 
+/** S10-32: the note rows of the other sheets (`AlertBannerRow`), with the bank sheet's own lines (iOS `AlertAddSheet.infoBanner`). */
 @Composable
 private fun InfoBanner(texts: BankAlertRepeatTexts, remaining: Int?) {
     val dividerColor = SecondaryText.copy(alpha = 0.2f)
@@ -443,62 +416,25 @@ private fun InfoBanner(texts: BankAlertRepeatTexts, remaining: Int?) {
             .border(1.dp, SecondaryText.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
             .padding(14.dp)
     ) {
-        InfoItem(
-            icon = if (texts.repeats) Icons.Default.Repeat else Icons.Default.Notifications,
-            iconTint = Primary,
-            text = texts.banner,
-            textModifier = Modifier.testTag(AlertAddSheetTags.BANNER_REPEAT)
-        )
+        AlertBannerRow(texts.banner, AlertAddSheetTags.BANNER_REPEAT,
+            if (texts.repeats) Icons.Default.Repeat else Icons.Default.Notifications, Primary, circled = false)
         HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = dividerColor)
-        InfoItem(
-            icon = Icons.AutoMirrored.Filled.TrendingUp,
-            iconTint = Color.Cyan,
-            text = "환율 변동으로 목표에 도달하면 알림을 보내드립니다"
-        )
+        AlertBannerRow("환율 변동으로 목표에 도달하면 알림을 보내드립니다", null, Icons.AutoMirrored.Filled.TrendingUp, Color.Cyan, circled = false)
         HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = dividerColor)
-        InfoItem(
-            icon = Icons.Default.Schedule,
-            iconTint = Color(0xFFF39C12),
-            text = "평일 아침 8:30 경 첫 고시 환율은 환전이 되지 않습니다"
-        )
+        AlertBannerRow("평일 아침 8:30 경 첫 고시 환율은 환전이 되지 않습니다", null, Icons.Default.Schedule, Color(0xFFF39C12), circled = false)
         if (remaining != null && remaining <= 3) {
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = dividerColor)
             val atLimit = remaining <= 0
-            InfoItem(
-                icon = Icons.Default.Numbers,
-                iconTint = if (atLimit) StatusError else Color.Yellow,
-                text = if (atLimit) "알림을 더 추가할 수 없습니다" else "알림 ${remaining}개 더 추가 가능",
+            AlertBannerRow(
+                if (atLimit) "알림을 더 추가할 수 없습니다" else "알림 ${remaining}개 더 추가 가능",
+                AlertAddSheetTags.REMAINING,
+                Icons.Default.Numbers,
+                if (atLimit) StatusError else Color.Yellow,
+                circled = true,
                 textColor = if (atLimit) StatusError else SecondaryText,
-                textModifier = Modifier.testTag(AlertAddSheetTags.REMAINING),
-                iconModifier = Modifier.testTag(AlertAddSheetTags.REMAINING_ICON),
-                circle = true
+                glyphTag = AlertAddSheetTags.REMAINING_ICON
             )
         }
-    }
-}
-
-@Composable
-private fun InfoItem(
-    icon: ImageVector,
-    iconTint: Color,
-    text: String,
-    textColor: Color = SecondaryText,
-    textModifier: Modifier = Modifier,
-    iconModifier: Modifier = Modifier,
-    circle: Boolean = false
-) {
-    Row(verticalAlignment = Alignment.Top) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = iconModifier.size(18.dp).then(
-                if (circle) Modifier.border(1.dp, iconTint, CircleShape).padding(2.dp) else Modifier
-            )
-        )
-        Spacer(Modifier.width(12.dp))
-        // S10-31: the tether banner's 13sp (`SourceAlertInfoBanner`).
-        Text(text, modifier = textModifier, color = textColor, fontSize = 13.sp, lineHeight = 17.sp)
     }
 }
 

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,11 +26,7 @@ import androidx.compose.material.icons.filled.CurrencyBitcoin
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -44,8 +39,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -76,11 +69,6 @@ internal class SourceAlertCell(val code: String, val name: String, val selected:
 
 /** One line under the price input. */
 internal class SourceAlertHelperLine(val text: String, val color: Color, val tag: String)
-
-/** One repeat choice in the open menu: [onSelect] is bound by the sheet, which also closes the menu. */
-internal class SourceAlertRepeatItem(val label: String, val selected: Boolean, val tag: String,
-    /** False for a shown but unpickable item (the comparison editor's kept, uncatalogued interval). */
-    val enabled: Boolean = true, val onSelect: () -> Unit)
 
 internal const val SOURCE_ALERT_SECTION_SPACING = 24
 internal const val SOURCE_ALERT_SCOPE_LINE = "거래소 테더(USDT/KRW) 시세 알림입니다"
@@ -190,52 +178,6 @@ internal fun SourceAlertThresholdSection(
     }
 }
 
-/** "반복 발송" and its line on the left; the pill on the right is the only control and the menu's anchor (iOS `Menu`). */
-@Composable
-internal fun SourceAlertRepeatCard(
-    description: String,
-    label: String,
-    buttonTag: String,
-    items: List<SourceAlertRepeatItem>,
-    expanded: Boolean,
-    enabled: Boolean,
-    onExpand: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBackground).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("반복 발송", color = PrimaryText, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium)
-            Text(description, color = SecondaryText, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp)
-        }
-        Box {
-            Row(
-                Modifier.clip(RoundedCornerShape(10.dp)).background(Primary.copy(alpha = 0.12f)).testTag(buttonTag)
-                    .clickable(enabled = enabled, onClick = onExpand).padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(label, color = Primary, fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
-                Icon(Icons.Default.UnfoldMore, contentDescription = null, tint = Primary, modifier = Modifier.size(12.dp))
-            }
-            DropdownMenu(expanded = expanded && enabled, onDismissRequest = onDismiss) {
-                items.forEach { item ->
-                    DropdownMenuItem(
-                        text = { Text(item.label, fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Normal) },
-                        onClick = item.onSelect,
-                        enabled = enabled && item.enabled,
-                        modifier = Modifier.testTag(item.tag).semantics { selected = item.selected }
-                    )
-                }
-            }
-        }
-    }
-}
-
 /**
  * The note under the repeat card (iOS `infoBanner`): the repeat line ([repeats] picks the repeat or the bell mark), the scope line,
  * and for a premium add with at most three left, the remaining count. Rows are split by dividers 12dp above and below. The cyan
@@ -257,38 +199,14 @@ internal fun SourceAlertInfoBanner(
         modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBackground)
             .border(1.dp, SecondaryText.copy(alpha = 0.15f), RoundedCornerShape(12.dp)).padding(14.dp)
     ) {
-        BannerRow(repeatLine, repeatTag, if (repeats) Icons.Default.Repeat else Icons.Default.Notifications, Primary, circled = false)
+        AlertBannerRow(repeatLine, repeatTag, if (repeats) Icons.Default.Repeat else Icons.Default.Notifications, Primary, circled = false)
         HorizontalDivider(Modifier.padding(vertical = 12.dp), color = divider)
-        BannerRow(scopeLine, null, scopeGlyph, Color.Cyan, circled = true)
+        AlertBannerRow(scopeLine, null, scopeGlyph, Color.Cyan, circled = true)
         if (remaining != null && remaining <= 3) {
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = divider)
             val atLimit = remaining <= 0
-            BannerRow(if (atLimit) "알림을 더 추가할 수 없습니다" else "알림 ${remaining}개 더 추가 가능", remainingTag, Icons.Default.Numbers,
+            AlertBannerRow(if (atLimit) "알림을 더 추가할 수 없습니다" else "알림 ${remaining}개 더 추가 가능", remainingTag, Icons.Default.Numbers,
                 if (atLimit) StatusError else Color.Yellow, circled = true)
         }
-    }
-}
-
-/**
- * One banner row: a 24dp box holding the mark, 12dp, the text. The mark is chosen by value, not passed as a composable, so
- * nothing here calls back into a caller's lambda. iOS `bitcoinsign.circle` / `number.circle` have no circled Material form,
- * so [circled] draws an 18dp ring around an 11dp glyph; otherwise the glyph is 18dp.
- */
-@Composable
-private fun BannerRow(text: String, tag: String?, glyph: ImageVector, color: Color, circled: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            if (circled) {
-                Box(Modifier.size(18.dp).border(1.5.dp, color, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(glyph, null, Modifier.size(11.dp), tint = color)
-                }
-            } else {
-                Icon(glyph, null, Modifier.size(18.dp), tint = color)
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        // S10-31: 13sp, smaller than iOS's 15pt subheadline by the dp-to-point ratio and the user's "더 줄이자".
-        Text(text, if (tag != null) Modifier.testTag(tag) else Modifier, color = SecondaryText, fontSize = 13.sp, lineHeight = 17.sp,
-            letterSpacing = 0.sp)
     }
 }
