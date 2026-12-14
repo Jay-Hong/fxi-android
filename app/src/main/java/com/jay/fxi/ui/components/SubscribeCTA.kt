@@ -51,16 +51,18 @@ internal fun SubscribeCTA(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 .background(Primary)
                 .testTag(SubscribeCTATags.BUTTON)
                 .clickable(onClick = onClick)
-                .padding(vertical = 14.dp),
+                // S10-31: 11dp (40dp tall at 1.0), lower than iOS's 14pt by the user's request. Compose's hit test gives a
+                // pointer node under the 48dp minimum the free touches around it, so the touch stays 48dp tall.
+                .padding(vertical = 11.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(8.dp))
             // S10-29: the line height and letter spacing are named, and [oneLineHeight] makes the line that tall — a plain
             // `Text` keeps `bodyLarge`'s 0.5sp spacing and the font's own 1.45em Hangul line, which made the button taller
             // than iOS's.
-            Text("구독 혜택 보기", Modifier.oneLineHeight(20.sp), color = Color.White, fontSize = 15.sp, lineHeight = 20.sp,
+            Text("구독 혜택 보기", Modifier.oneLineHeight(18.sp), color = Color.White, fontSize = 14.sp, lineHeight = 18.sp,
                 letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
         }
         Text(

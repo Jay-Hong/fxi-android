@@ -33,12 +33,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -131,7 +134,12 @@ fun NewsTabContent(
     /** The caller's article admission, the same one its [onDetailOpen] applies; asked before a KB handoff. */
     admitKbArticle: () -> Boolean,
     isRefreshing: Boolean = false,
-    onRefresh: (() -> Unit)? = null,
+    onRefresh: (suspend () -> Unit)? = null,
+    /**
+     * Test seam: handed readers of the pull indicator's distance fraction and of whether it is animating, so a test can see
+     * where the arrow rests and whether it is still on its way there.
+     */
+    pullProbe: ((distance: () -> Float, animating: () -> Boolean) -> Unit)? = null,
     bottomClearance: Dp = 0.dp
 ) {
     val context = LocalContext.current
@@ -281,7 +289,30 @@ fun NewsTabContent(
                 }
                 }
                 if (onRefresh != null) {
-                    PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) { list() }
+                    // S10-31: the M3 box hides its indicator only when isRefreshing changes. A pull that starts no request (the
+                    // cooldown, or a caller that refuses) or one answered within a frame never showed that change, and the arrow
+                    // stayed where the pull left it. As iOS `.refreshable` does, a pull is refreshing until its work returns: the
+                    // pull's own token turns isRefreshing on, the effect keyed to it runs only after the box has seen that, and
+                    // clearing it lets the box hide the indicator itself.
+                    val pullState = rememberPullToRefreshState()
+                    SideEffect { pullProbe?.invoke({ pullState.distanceFraction }, { pullState.isAnimating }) }
+                    var pull by remember { mutableStateOf<Any?>(null) }
+                    val currentRefresh by rememberUpdatedState(onRefresh)
+                    val token = pull
+                    LaunchedEffect(token) {
+                        if (token == null) return@LaunchedEffect
+                        try {
+                            currentRefresh()
+                        } finally {
+                            if (pull === token) pull = null
+                        }
+                    }
+                    PullToRefreshBox(
+                        isRefreshing = isRefreshing || pull != null,
+                        onRefresh = { if (pull == null) pull = Any() },
+                        modifier = Modifier.fillMaxSize(),
+                        state = pullState
+                    ) { list() }
                 } else {
                     list()
                 }

@@ -1964,6 +1964,84 @@
         }
       },
       "added": {}
+    },
+    {
+      "id": "S10-31",
+      "source_parent": "8f83ed243ded10f0f3ac1d4d247877dd1bc6f0dd",
+      "approval_record_sha256": "5ff8599cece1e1c0cc270c359f6456f3c75c238e40769516a7f2bd50de6cc6cf",
+      "changed": {
+        "src/main/java/com/jay/fxi/MainActivity.kt": {
+          "from": "7c5fe6265cb5efc227816d56a9cb7eb048e8c465fdce0285787bd4ebed089fa1",
+          "to": "00942fe7305f0f010d713045d45dc4d89ad951d7c2b9deb5ca1c1b7fd9aa3a96"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/BankAlertEditorFields.kt": {
+          "from": "b6e57dc5d699e76e4b5d80bffe6db66cbd3f8e3608767b9f6577655d394fe82a",
+          "to": "2fe249a100ea1fbbbc62c2d580de1aa3a31fc24ab630302cf36f3299fbcc89e6"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertDraftRules.kt": {
+          "from": "f40709c8f1d0c54bc7d80900fe88a35e0aae3726b7890bc8878f839ffffb265c",
+          "to": "80ac49d02f9354f93af8057abe4b3a085074210c18ecb268f0a84c94fe1e0593"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertEditor.kt": {
+          "from": "ee3c7aeff7214a8d85eb8dbdfd4a4241d1fcd5f4a87dcfd77837209afbfc07e7",
+          "to": "57f40c4e59f43dbee4a1799471a921c97396a490184f72375e2ca5a7160ae914"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertEditorSheet.kt": {
+          "from": "db8809cb95866a78c67f1b6a073a43953eb7860652b48730ddb899208e3749d3",
+          "to": "291c5eb4f8ae89988f095a08bb02f17b050278d46f65d1440ac963b15de1aba2"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertSection.kt": {
+          "from": "7d8c290750dafca78fb7892e015546fc3728bf89c7c2d517742cc232a971cedd",
+          "to": "c18da35c476ff6969abcabb27ad0bd30ba54ab8283eab40b5e72e04b49b5cbbb"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertFields.kt": {
+          "from": "b5fba2ed1a5d958bf54d655b060f05133e9c9d60635354994ebc265b6755ff86",
+          "to": "f2f5234d0b00558f3b6d25dc6ff944efac9b81edf6d9a1359e7208c2944607e7"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ThresholdStep.kt": {
+          "from": "a240371dffe67a506eeeeb097df7c1f1b5ebc28b3090cc779bb0eacd55cb2c4f",
+          "to": "d1aaaf7dede0aebbb5ce72605b33dd201db73047cfbaf6d8a40099bfe9300bb6"
+        },
+        "src/main/java/com/jay/fxi/ui/components/SubscribeCTA.kt": {
+          "from": "021037d2ec6e904c780b85698202a5ebcdb0e185dc5f0a86748f587e4970d1e2",
+          "to": "a8486bb254c76b7d952e817e2a82f087107850f7ed50c83afb63055a3da455b4"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeBankAlertPreviewSheet.kt": {
+          "from": "37c606ccf6b5744a91db8fe047a205094f1c3aca6585d5ea15939d6931dc56ef",
+          "to": "a2b9af061ccf51f73cececbaa2a65484303f89a5b9377eaa7ef01bf0358eae97"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeComparisonAlertPreviewSheet.kt": {
+          "from": "5e584d92dcfbb028c9a8ec2ef53f416d4fd5a5b4346ae9a1a96c8ec5d0d27161",
+          "to": "93305cf4f2b52e9cd18c0ceb8d230a711aef8e4015a669895ef1ccdd1d1ce43f"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeNewsTab.kt": {
+          "from": "372fa21e47e75443d84cc20fb2d90b81a0db23ca4ce87629f9c300448c3f5542",
+          "to": "e6c22fc4d50c18a7dad2a764a31eea56febf2b71f5ef46b158af2449c9274a71"
+        },
+        "src/main/java/com/jay/fxi/ui/free/FreeSourceAlertPreviewSheet.kt": {
+          "from": "b454aedcb659271dd421a4637aa45226d3c29894141b45dacb6515126a1c0997",
+          "to": "c95316451e4de7fd97ed05396d3ad1ff5619009ed7b2579a9e00318f6c4e3533"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicRoute.kt": {
+          "from": "639b5b2d9815986693b1de22c4fa71a9c4f112aa219b49c799fa6fe2d2e2d2a5",
+          "to": "0f87933e979714af1ed894e6aed10fc5dfc410b204c6ba29a1a86f2e0f21f3be"
+        },
+        "src/main/java/com/jay/fxi/ui/screen/NewsTabContent.kt": {
+          "from": "550caa6ce6a08911af60b05d141231242231b0c389a01318ab7a8f6239c45ad0",
+          "to": "197052cd72babc01175f1d0e4bbc3eb3f872871281a0734414f30ebcf45b2d67"
+        },
+        "src/main/java/com/jay/fxi/ui/theme/Theme.kt": {
+          "from": "d331879bcf3b0846d165cebe9a83ebfe34dba3291c1cac1f357ac7810d634a21",
+          "to": "5a87005852e523f6e2ddc1bb599142fd8bcb15eea1f0d0d8946c639e86dcfa9f"
+        },
+        "src/main/java/com/jay/fxi/ui/viewmodel/NewsViewModel.kt": {
+          "from": "80549366a8d37041949f55304bee6dc4b9a83a546c8ec7021cd51e6ea8fef60b",
+          "to": "a421e8e66d5bcd0a0f8fb2095746d8691e8f8bdeb77c997e82d410218a7ec225"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/ui/free/PreviewSheetTitleBar.kt": "14d3e64a231e143e4d6a99aef9bff656d6dcb3a61e38cda244301ac366b3b659"
+      }
     }
   ]
 }

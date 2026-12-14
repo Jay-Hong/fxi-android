@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -199,6 +200,59 @@ class NewsPullRefreshTest {
             main.drain()
             assertFalse(vm.isRefreshing.value)
         }
+
+    // S10-31: the list's pull waits on pullRefresh, and its arrow hides when that returns.
+
+    @Test fun `pullRefresh inside the cooldown returns at once without a request`() = withNews { vm, repo ->
+        repo.gate.complete(Unit)
+        vm.refresh(isPremium = false)
+        testScheduler.runCurrent()
+        assertEquals(1, repo.fetches)
+        val waiter = launch { vm.pullRefresh(isPremium = false) }
+        testScheduler.runCurrent()
+        assertTrue("a pull the cooldown skips returns at once", waiter.isCompleted)
+        assertEquals("and sends nothing", 1, repo.fetches)
+        assertFalse(vm.isRefreshing.value)
+    }
+
+    @Test fun `pullRefresh waits for the request it started and returns when it ends`() = withNews { vm, repo ->
+        val waiter = launch { vm.pullRefresh(isPremium = false) }
+        testScheduler.runCurrent()
+        assertEquals(1, repo.fetches)
+        assertFalse("still waiting while the request runs", waiter.isCompleted)
+        repo.gate.complete(Unit)
+        testScheduler.runCurrent()
+        assertTrue(waiter.isCompleted)
+        assertFalse(vm.isRefreshing.value)
+    }
+
+    @Test fun `pullRefresh during a pull joins it and returns when that pull ends`() = withNews { vm, repo ->
+        vm.refresh(isPremium = false)
+        testScheduler.runCurrent()
+        val waiter = launch { vm.pullRefresh(isPremium = true) }
+        testScheduler.runCurrent()
+        assertEquals("joining adds no request", 1, repo.fetches)
+        assertFalse(waiter.isCompleted)
+        repo.gate.complete(Unit)
+        testScheduler.runCurrent()
+        assertTrue(waiter.isCompleted)
+    }
+
+    @Test fun `pullRefresh waits only on its own pull, not on one started after a reset`() = withNews { vm, repo ->
+        val waiter = launch { vm.pullRefresh(isPremium = false) }
+        testScheduler.runCurrent()
+        assertFalse(waiter.isCompleted)
+        vm.reset()
+        repo.gate = CompletableDeferred()
+        vm.refresh(isPremium = false)
+        testScheduler.runCurrent()
+        assertEquals("the new pull sends its own request", 2, repo.fetches)
+        assertTrue("the waiter's own pull was cancelled, so it returned without waiting on the new one", waiter.isCompleted)
+        assertTrue(vm.isRefreshing.value)
+        repo.gate.complete(Unit)
+        testScheduler.runCurrent()
+        assertFalse(vm.isRefreshing.value)
+    }
 
     @Test fun `a pull whose request answers at once ends its spinner`() = withMainQueue { vm, repo, main ->
         repo.gate.complete(Unit)

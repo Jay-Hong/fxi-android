@@ -46,7 +46,18 @@ class S7E5DStructureTest {
             Triple("a neighbour of the fields", appended(FIELDS, "private val h: BankHistoryController? = null"), "P-forbidden history"),
             Triple("an app import outside the allowlist", withImport(SESSION, "import com.jay.fxi.data.free.FreeSnapshotScheduler"), "P-import"),
             Triple("KRX in a string", appended(CTA, "private val k = \"krx\""), "P-forbidden krx"),
-            Triple("a projection that reads the network", appended(UI_STATE, "private val s: com.jay.fxi.data.remote.AuthenticatedApiClient? = null"), "P-forbidden network")
+            Triple("a projection that reads the network", appended(UI_STATE, "private val s: com.jay.fxi.data.remote.AuthenticatedApiClient? = null"), "P-forbidden network"),
+            Triple("a Room database in the title bar", appended(TITLE_BAR, "private val r: RoomDatabase? = null"), "P-forbidden persistence"),
+            Triple("a spaced Room package in the title bar", appended(TITLE_BAR, "private typealias DbRow = androidx .room.Entity"),
+                "P-forbidden persistence"),
+            Triple("the width argument in a title-bar string", appended(TITLE_BAR, "private const val extra = \"maxWidth = room)\""),
+                "P-forbidden persistence"),
+            Triple("the width declaration in a title-bar string", appended(TITLE_BAR, "private const val extra2 = \"val room = (width - close.width)\""),
+                "P-forbidden persistence"),
+            Triple("a second width declaration in the title bar", appended(TITLE_BAR,
+                "private fun extraRoom(width: Int, close: androidx.compose.ui.layout.Placeable) { val room = (width - close.width) }"),
+                "P-forbidden persistence"),
+            Triple("a Room entity in the projection", withImport(UI_STATE, "import androidx.room.Entity"), "P-forbidden persistence")
         )) {
             assertCaught(label, tag, reach(tree))
         }
@@ -279,7 +290,27 @@ class S7E5DStructureTest {
         val ONE_LINE_HEIGHT = BASE + "ui/components/OneLineHeight.kt"
         /** S10-29: the teaser text styles the section draws, scanned like the stepper (P-37). */
         val PREVIEW_TEXT = BASE + "ui/free/FreePreviewText.kt"
-        val PREVIEW_FILES = listOf(SESSION, SHEET, SECTION, CTA, FIELDS, HOOKS_DEFAULT, STEPPER, ONE_LINE_HEIGHT, PREVIEW_TEXT)
+        /** S10-31: the title bar the preview sheet draws, scanned like the stepper (P-37). */
+        val TITLE_BAR = BASE + "ui/free/PreviewSheetTitleBar.kt"
+        private val TITLE_ROOM_SITES = listOf(
+            Regex("""\bval (room) = \(width - close\.width\)\.coerceAtLeast\(0\)"""),
+            Regex("""\bmeasurables\[1\]\.measure\(Constraints\(maxWidth = (room)\)\)"""),
+            Regex("""\belse close\.width \+ \((room) - text\.width\) / 2\b""")
+        )
+
+        private fun titleRoomRanges(text: String): Set<IntRange> {
+            val codeOnly = PostS6ApprovedDelta.codeWithoutLiterals(text)
+            val body = funBody(codeOnly, "PreviewSheetTitleBar") ?: return emptySet()
+            val title = codeOnly.substring(body)
+            // Each expression must occur in the function's code. Take its token range from the same text FORBIDDEN scans.
+            // If a literal or another function duplicates the whole expression, that range is ambiguous and gets no exemption.
+            return TITLE_ROOM_SITES.mapNotNull { site ->
+                if (!site.containsMatchIn(title)) return@mapNotNull null
+                site.findAll(text).singleOrNull()?.groups?.get(1)?.range
+            }.toSet()
+        }
+        val PREVIEW_FILES = listOf(SESSION, SHEET, SECTION, CTA, FIELDS, HOOKS_DEFAULT, STEPPER, ONE_LINE_HEIGHT, PREVIEW_TEXT,
+            TITLE_BAR)
         /** The stepper's hold loop: what it may import beyond the preview's own allowance, in that file only. */
         val STEPPER_IMPORTS = setOf(
             "kotlinx.coroutines.coroutineScope",
@@ -416,7 +447,11 @@ class S7E5DStructureTest {
             val v = mutableListOf<String>()
             for (path in PREVIEW_FILES + UI_STATE) {
                 val text = code[path] ?: return listOf("P-missing $path")
-                for ((name, pattern) in FORBIDDEN) if (Regex(pattern).containsMatchIn(text)) v += "P-forbidden $name $path"
+                // S10-31: only the remaining-width local in PreviewSheetTitleBar has a persistence exemption.
+                val titleRoom = if (path == TITLE_BAR) titleRoomRanges(text) else emptySet()
+                for ((name, pattern) in FORBIDDEN)
+                    if (Regex(pattern).findAll(text).any { name != "persistence" || it.range !in titleRoom })
+                        v += "P-forbidden $name $path"
             }
             for (path in PREVIEW_FILES) {
                 val text = code.getValue(path)

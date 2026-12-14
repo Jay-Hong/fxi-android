@@ -9,6 +9,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
+import com.jay.fxi.PostS6ApprovedDelta
+import com.jay.fxi.S6Krx3bOffWiringContractTest
+import java.io.File
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ComparisonAlertEditorTest {
@@ -114,6 +117,7 @@ class ComparisonAlertEditorTest {
             assertEquals(n,r.state.value.adopted?.count)
             assertEquals(n < 30,h.addAvailable)
             assertEquals(if (n in 27..29) "(${30-n}개 남음)" else null,h.remaining)
+            assertEquals(maxOf(30-n,0),h.remainingCount)
         }
         h.add()
         assertTrue(r.grants.isEmpty())
@@ -345,5 +349,24 @@ class ComparisonAlertEditorTest {
         h.retire()
         h.delete(confirm)
         assertEquals(1,r.calls.size)
+    }
+
+    /**
+     * Polish r6 (S10-31): the sheet shows the remaining count only while adding — `remaining` is the holder's count for a
+     * new alert and null for an edit, and nothing else passes the count. Each mutation below is caught; the real tree is clean.
+     */
+    @Test fun V08_sheetRemainingOnlyWhileAdding() {
+        val text = PostS6ApprovedDelta.codeAndStrings(File(S6Krx3bOffWiringContractTest.BASE + "ui/alert/ComparisonAlertSection.kt").readText())
+        val wire = "remaining = if (token.original == null) holder.remainingCount else null"
+        fun faults(t: String) = buildList {
+            if (t.split(wire).size != 2) add("wire")
+            if (Regex("""\bremainingCount\b""").findAll(t).count() != 1) add("uses")
+        }
+        assertEquals(emptyList<String>(), faults(text))
+        for (m in listOf("remaining = null", "remaining = holder.remainingCount",
+                "remaining = if (token.original != null) holder.remainingCount else null")) {
+            assertTrue(m, faults(text.replace(wire, m)).isNotEmpty())
+        }
+        assertTrue(faults(text + "\nprivate val r6 = holder.remainingCount").isNotEmpty())
     }
 }

@@ -1,5 +1,6 @@
 extends androidx/compose/runtime/DisposableEffectResult. 
 extends androidx/compose/ui/input/pointer/PointerInputEventHandler. 
+extends androidx/compose/ui/layout/MeasurePolicy. 
 extends java/lang/Enum. 
 extends java/lang/Object. 
 extends kotlin/coroutines/jvm/internal/RestrictedSuspendLambda. 
@@ -30,6 +31,7 @@ getstatic androidx/compose/ui/text/font/FontFamily.Companion Landroidx/compose/u
 getstatic androidx/compose/ui/text/font/FontWeight.Companion Landroidx/compose/ui/text/font/FontWeight$Companion;
 getstatic androidx/compose/ui/text/input/KeyboardType.Companion Landroidx/compose/ui/text/input/KeyboardType$Companion;
 getstatic androidx/compose/ui/text/style/TextAlign.Companion Landroidx/compose/ui/text/style/TextAlign$Companion;
+getstatic androidx/compose/ui/text/style/TextOverflow.Companion Landroidx/compose/ui/text/style/TextOverflow$Companion;
 getstatic java/util/Locale.KOREA Ljava/util/Locale;
 getstatic kotlin/LazyThreadSafetyMode.PUBLICATION Lkotlin/LazyThreadSafetyMode;
 getstatic kotlin/Unit.INSTANCE Lkotlin/Unit;
@@ -228,6 +230,7 @@ invokestatic androidx/compose/ui/layout/AlignmentLineKt.getFirstBaseline ()Landr
 invokestatic androidx/compose/ui/layout/LayoutModifierKt.layout (Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function3;)Landroidx/compose/ui/Modifier;
 invokestatic androidx/compose/ui/layout/MeasureScope.layout$default (Landroidx/compose/ui/layout/MeasureScope;IILjava/util/Map;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Landroidx/compose/ui/layout/MeasureResult;
 invokestatic androidx/compose/ui/layout/Placeable$PlacementScope.place$default (Landroidx/compose/ui/layout/Placeable$PlacementScope;Landroidx/compose/ui/layout/Placeable;IIFILjava/lang/Object;)V
+invokestatic androidx/compose/ui/layout/Placeable$PlacementScope.placeRelative$default (Landroidx/compose/ui/layout/Placeable$PlacementScope;Landroidx/compose/ui/layout/Placeable;IIFILjava/lang/Object;)V
 invokestatic androidx/compose/ui/platform/TestTagKt.testTag (Landroidx/compose/ui/Modifier;Ljava/lang/String;)Landroidx/compose/ui/Modifier;
 invokestatic androidx/compose/ui/res/PainterResources_androidKt.painterResource (ILandroidx/compose/runtime/Composer;I)Landroidx/compose/ui/graphics/painter/Painter;
 invokestatic androidx/compose/ui/semantics/SemanticsModifierKt.semantics$default (Landroidx/compose/ui/Modifier;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Landroidx/compose/ui/Modifier;
@@ -237,6 +240,10 @@ invokestatic androidx/compose/ui/semantics/SemanticsPropertiesKt.setContentDescr
 invokestatic androidx/compose/ui/semantics/SemanticsPropertiesKt.setRole-kuIjeqM (Landroidx/compose/ui/semantics/SemanticsPropertyReceiver;I)V
 invokestatic androidx/compose/ui/text/style/TextAlign.box-impl (I)Landroidx/compose/ui/text/style/TextAlign;
 invokestatic androidx/compose/ui/unit/Constraints.copy-Zbe2FdA$default (JIIIIILjava/lang/Object;)J
+invokestatic androidx/compose/ui/unit/Constraints.getMaxHeight-impl (J)I
+invokestatic androidx/compose/ui/unit/Constraints.getMaxWidth-impl (J)I
+invokestatic androidx/compose/ui/unit/Constraints.getMinHeight-impl (J)I
+invokestatic androidx/compose/ui/unit/ConstraintsKt.Constraints$default (IIIIILjava/lang/Object;)J
 invokestatic androidx/compose/ui/unit/ConstraintsKt.constrainHeight-K40F9xA (JI)I
 invokestatic androidx/compose/ui/unit/Dp.compareTo-0680j_4 (FF)I
 invokestatic androidx/compose/ui/unit/Dp.constructor-impl (F)F
@@ -264,6 +271,7 @@ invokestatic java/lang/Long.valueOf (J)Ljava/lang/Long;
 invokestatic java/lang/Math.abs (D)D
 invokestatic java/lang/Math.floor (D)D
 invokestatic java/lang/Math.max (DD)D
+invokestatic java/lang/Math.max (II)I
 invokestatic java/lang/Math.max (JJ)J
 invokestatic java/lang/Math.min (DD)D
 invokestatic java/lang/Math.min (II)I
@@ -290,7 +298,9 @@ invokestatic kotlin/enums/EnumEntriesKt.enumEntries ([Ljava/lang/Enum;)Lkotlin/e
 invokestatic kotlin/jvm/internal/Intrinsics.areEqual (Ljava/lang/Object;Ljava/lang/Object;)Z
 invokestatic kotlin/jvm/internal/Intrinsics.checkNotNullExpressionValue (Ljava/lang/Object;Ljava/lang/String;)V
 invokestatic kotlin/jvm/internal/Intrinsics.checkNotNullParameter (Ljava/lang/Object;Ljava/lang/String;)V
+invokestatic kotlin/ranges/RangesKt.coerceAtLeast (II)I
 invokestatic kotlin/ranges/RangesKt.coerceAtMost (DD)D
+invokestatic kotlin/ranges/RangesKt.coerceIn (III)I
 invokestatic kotlin/ranges/RangesKt.rangeTo (DD)Lkotlin/ranges/ClosedFloatingPointRange;
 invokestatic kotlin/text/StringsKt.replace$default (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZILjava/lang/Object;)Ljava/lang/String;
 invokestatic kotlin/text/StringsKt.toDoubleOrNull (Ljava/lang/String;)Ljava/lang/Double;
@@ -353,6 +363,7 @@ invokevirtual androidx/compose/ui/text/font/FontWeight$Companion.getNormal ()Lan
 invokevirtual androidx/compose/ui/text/font/FontWeight$Companion.getSemiBold ()Landroidx/compose/ui/text/font/FontWeight;
 invokevirtual androidx/compose/ui/text/input/KeyboardType$Companion.getDecimal-PjHm6EE ()I
 invokevirtual androidx/compose/ui/text/style/TextAlign$Companion.getCenter-e0LSkKk ()I
+invokevirtual androidx/compose/ui/text/style/TextOverflow$Companion.getEllipsis-gIe3tQ8 ()I
 invokevirtual androidx/compose/ui/unit/Constraints.unbox-impl ()J
 invokevirtual androidx/compose/ui/unit/TextUnit.unbox-impl ()J
 invokevirtual java/lang/Boolean.booleanValue ()Z

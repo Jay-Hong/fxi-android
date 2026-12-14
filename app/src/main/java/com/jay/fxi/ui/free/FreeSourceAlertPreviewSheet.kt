@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,20 +15,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.jay.fxi.data.alerts.SourceAlertRowPolicy
 import com.jay.fxi.data.remote.dto.RepeatIntervalChange
 import com.jay.fxi.domain.model.AlertCondition
@@ -102,18 +96,7 @@ internal fun FreeSourceAlertPreviewSheet(
         dragHandle = { PreviewSheetHandle() }
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(horizontal = 16.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onClose, modifier = Modifier.testTag(FreeSourcePreviewTags.CLOSE)) {
-                    Text("닫기", color = SecondaryText)
-                }
-                Text(
-                    text = "테더 알림 추가 (미리보기)",
-                    modifier = Modifier.weight(1f).testTag(FreeSourcePreviewTags.TITLE),
-                    color = PrimaryText,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            PreviewSheetTitleBar("테더 알림 추가 (미리보기)", FreeSourcePreviewTags.TITLE, FreeSourcePreviewTags.CLOSE, onClose)
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(SOURCE_ALERT_SECTION_SPACING.dp)

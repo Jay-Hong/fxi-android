@@ -110,11 +110,25 @@ class NewsViewModel @Inject constructor(
      * 요청이 있으면(앞선 당김이든 진입·재시도·복귀·폴링이든) 그 요청을 기다린다 — 연달아 당겨도 요청은 하나다.
      */
     fun refresh(isPremium: Boolean) {
-        if (pullJob?.isActive == true) return
+        pull(isPremium)
+    }
+
+    /**
+     * S10-31: [refresh], then waits for the pull it started or joined. A pull the cooldown skips returns at once. The list's
+     * indicator hides when this returns — the M3 box hides it only when `isRefreshing` changes, which a skipped pull never does.
+     */
+    suspend fun pullRefresh(isPremium: Boolean) {
+        pull(isPremium)?.join()
+    }
+
+    /** The pull [refresh] started or joined, or null when the cooldown skipped it — the job itself, so a [reset] that clears
+     *  [pullJob] meanwhile cannot change what [pullRefresh] waits on. */
+    private fun pull(isPremium: Boolean): Job? {
+        pullJob?.takeIf { it.isActive }?.let { return it }
         val cooldown = if (isPremium) NewsConfig.SUBSCRIBER_COOLDOWN_MS else NewsConfig.NON_SUBSCRIBER_COOLDOWN_MS
-        if (!hasCooldownPassed(cooldown)) return
+        if (!hasCooldownPassed(cooldown)) return null
         // Lazy, so pullJob names this pull before its body can run: a request that answers without suspending ends it at once.
-        pullJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             _isRefreshing.value = true
             try {
                 fetchShared()
@@ -124,7 +138,9 @@ class NewsViewModel @Inject constructor(
                 if (pullJob === coroutineContext[Job]) _isRefreshing.value = false
             }
         }
-        pullJob?.start()
+        pullJob = job
+        job.start()
+        return job
     }
 
     /**

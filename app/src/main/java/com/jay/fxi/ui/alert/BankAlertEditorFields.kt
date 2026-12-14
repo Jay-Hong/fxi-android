@@ -300,7 +300,7 @@ private fun ThresholdInputSection(
                     modifier = Modifier.weight(1f).testTag(AlertAddSheetTags.THRESHOLD),
                     textStyle = TextStyle(
                         color = thresholdColor,
-                        fontSize = 24.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
                         textAlign = TextAlign.Center
@@ -320,12 +320,12 @@ private fun ConditionToggleButton(condition: AlertCondition, enabled: Boolean, o
     val metrics = LocalRateLayoutMetrics.current
     val conditionColor = if (condition == AlertCondition.ABOVE) PositiveColor else NegativeColor
     Row(
-        modifier = Modifier.clip(RoundedCornerShape(12.dp))
+        modifier = Modifier.height(ALERT_THRESHOLD_ROW_HEIGHT).clip(RoundedCornerShape(12.dp))
             .background(conditionColor.copy(alpha = 0.15f))
             .border(2.dp, conditionColor, RoundedCornerShape(12.dp))
             .testTag(AlertAddSheetTags.CONDITION)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -497,7 +497,8 @@ private fun InfoItem(
             )
         )
         Spacer(Modifier.width(12.dp))
-        Text(text, modifier = textModifier, color = textColor, fontSize = 14.sp, lineHeight = 18.sp)
+        // S10-31: the tether banner's 13sp (`SourceAlertInfoBanner`).
+        Text(text, modifier = textModifier, color = textColor, fontSize = 13.sp, lineHeight = 17.sp)
     }
 }
 

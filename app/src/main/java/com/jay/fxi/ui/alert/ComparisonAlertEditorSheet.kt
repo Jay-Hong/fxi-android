@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,7 +44,7 @@ internal const val comparisonPartialFailure = "새 알림은 생성됐습니다.
 @Composable
 internal fun ComparisonAlertEditorSheet(fields: ComparisonFields, quotes: ComparisonQuotes, pending: Boolean,
     canSave: Boolean, message: String?, change: ((ComparisonFields, ComparisonQuotes) -> ComparisonFields) -> Unit,
-    save: () -> Unit, dismiss: () -> Unit) {
+    save: () -> Unit, dismiss: () -> Unit, remaining: Int? = null) {
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Background,
         dragHandle = { BankAlertSheetDragHandle() }, modifier = Modifier.testTag("comparison-editor")) {
@@ -63,7 +65,7 @@ internal fun ComparisonAlertEditorSheet(fields: ComparisonFields, quotes: Compar
                 }
             }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                ComparisonAlertEditorFields(fields, quotes, !pending, change, message)
+                ComparisonAlertEditorFields(fields, quotes, !pending, change, message, remaining)
             }
         }
     }
@@ -74,13 +76,16 @@ internal const val COMPARISON_SECTION_SPACING = 24
 
 @Composable
 internal fun ComparisonAlertEditorFields(fields: ComparisonFields, quotes: ComparisonQuotes, enabled: Boolean,
-    change: ((ComparisonFields, ComparisonQuotes) -> ComparisonFields) -> Unit, message: String? = null) {
+    change: ((ComparisonFields, ComparisonQuotes) -> ComparisonFields) -> Unit, message: String? = null,
+    /** A premium add's alerts left, for the banner (shown at three or fewer); null in an edit and in the free preview. */
+    remaining: Int? = null) {
     var wideOpen by remember { mutableStateOf(false) }
     var repeatOpen by remember { mutableStateOf(false) }
     val duplicate = message == comparisonDuplicate
     val headlineStyle = LocalTextStyle.current.copy(
         color = if (duplicate) StatusConnecting else PrimaryText,
-        fontSize = 15.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Default, lineHeight = 20.sp
+        // S10-31: 14sp, iOS's 15pt subheadline at the same physical size.
+        fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Default, lineHeight = 19.sp
     )
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -141,7 +146,10 @@ internal fun ComparisonAlertEditorFields(fields: ComparisonFields, quotes: Compa
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).background(InputBackground, RoundedCornerShape(12.dp)).padding(10.dp),
+                // S10-31: the bank and tether box's height (`ThresholdStepperBox`). The 48dp touch squares keep 2dp above and
+                // below, and 8dp at the sides puts their 44dp faces 10dp in, where the other editors' buttons sit.
+                Row(Modifier.weight(1f).height(ALERT_THRESHOLD_ROW_HEIGHT).testTag("comparison-input-box")
+                    .background(InputBackground, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     // A widening during a hold changes the grid and the range together (only widening changes either), and a
                     // press's engine was made for the old ones: the press ends with them.
@@ -152,7 +160,7 @@ internal fun ComparisonAlertEditorFields(fields: ComparisonFields, quotes: Compa
                         ComparisonTone.Neutral -> PrimaryText
                     }
                     // S10-29: shrinks to 0.8 before a sign or a last digit would be cut on a narrow phone (`+1000` at 320dp).
-                    OneLineFitText(fields.fieldText, LocalTextStyle.current.merge(TextStyle(color = inputColor, fontSize = 24.sp,
+                    OneLineFitText(fields.fieldText, LocalTextStyle.current.merge(TextStyle(color = inputColor, fontSize = 22.sp,
                         letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)),
                         modifier = Modifier.weight(1f), textModifier = Modifier.testTag("comparison-value"),
                         contentAlignment = Alignment.Center)
@@ -168,36 +176,39 @@ internal fun ComparisonAlertEditorFields(fields: ComparisonFields, quotes: Compa
                 color = SecondaryText, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Normal,
                 fontFamily = FontFamily.Default)
         }
+        // S10-31: the tether editor's repeat card and note (`SourceAlertRepeatCard`, `SourceAlertInfoBanner`), so the four
+        // editors read alike: "반복 발송" with the line for the pick, and under it the repeat, what fires, and the alerts left.
         val options = listOf("한번만") + RepeatInterval.entries.map { it.label }
         val unknown = fields.repeatLabel !in options
-        Box(Modifier.fillMaxWidth().testTag("comparison-repeat-card").background(CardBackground, RoundedCornerShape(12.dp))) {
-            Row(Modifier.fillMaxWidth().padding(16.dp).testTag("comparison-repeat-row"), verticalAlignment = Alignment.CenterVertically) {
-                Text("반복", color = PrimaryText, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp,
-                    fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Default)
-                Spacer(Modifier.weight(1f))
-                Box {
-                    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Primary.copy(alpha = 0.12f))
-                        .testTag("comparison-repeat").clickable(enabled = enabled, role = Role.Button) { repeatOpen = true }
-                        .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(fields.repeatLabel, color = Primary, fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp,
-                            fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Default)
-                        Icon(Icons.Default.UnfoldMore, contentDescription = null, tint = Primary, modifier = Modifier.size(12.dp))
-                    }
-                    DropdownMenu(expanded = repeatOpen && enabled, onDismissRequest = { repeatOpen = false }) {
-                        val labels = if (unknown) options + fields.repeatLabel else options
-                        labels.forEachIndexed { index, option ->
-                            DropdownMenuItem(text = { Text(option) }, enabled = index < options.size,
-                                modifier = Modifier.semantics { selected = fields.repeatLabel == option },
-                                onClick = {
-                                    repeatOpen = false
-                                    change { state, _ -> state.copy(repeatSeconds = RepeatInterval.entries.getOrNull(index - 1)?.seconds) }
-                                })
-                        }
-                    }
-                }
-            }
+        val labels = if (unknown) options + fields.repeatLabel else options
+        Box(Modifier.fillMaxWidth().testTag("comparison-repeat-card")) {
+            SourceAlertRepeatCard(
+                description = fields.repeatDescription,
+                label = fields.repeatLabel,
+                buttonTag = "comparison-repeat",
+                items = labels.mapIndexed { index, option ->
+                    SourceAlertRepeatItem(option, fields.repeatLabel == option, "comparison-repeat-item-$index", onSelect = {
+                        repeatOpen = false
+                        change { state, _ -> state.copy(repeatSeconds = RepeatInterval.entries.getOrNull(index - 1)?.seconds) }
+                    }, enabled = index < options.size)
+                },
+                expanded = repeatOpen,
+                enabled = enabled,
+                onExpand = { repeatOpen = true },
+                onDismiss = { repeatOpen = false },
+                modifier = Modifier.testTag("comparison-repeat-row")
+            )
         }
+        SourceAlertInfoBanner(
+            repeatLine = fields.repeatBanner,
+            repeatTag = "comparison-banner-repeat",
+            repeats = fields.repeats,
+            remaining = remaining,
+            remainingTag = "comparison-remaining",
+            scopeLine = fields.bannerScope,
+            scopeGlyph = if (fields.signed) Icons.Default.Remove else Icons.Default.SwapHoriz,
+            modifier = Modifier.testTag("comparison-banner")
+        )
     }
 }
 
@@ -221,19 +232,20 @@ private fun ComparisonConditionButton(fields: ComparisonFields, enabled: Boolean
         ComparisonCondition.Below -> NegativeColor
         ComparisonCondition.Unknown -> SecondaryText
     }
-    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.15f))
+    Row(Modifier.height(ALERT_THRESHOLD_ROW_HEIGHT).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.15f))
         .border(2.dp, color, RoundedCornerShape(12.dp)).testTag("comparison-condition")
         .clickable(enabled = enabled, role = Role.Button) {
             change { state, live -> state.condition(nextOperator(state.operator), live) }
-        }.padding(horizontal = 16.dp, vertical = 14.dp),
+        }.padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val word = TextStyle(color = color, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp,
+        // S10-31: the tether button's sizes (`SourceAlertThresholdSection`).
+        val word = TextStyle(color = color, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.sp,
             fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Default)
         when (condition) {
             ComparisonCondition.Unknown -> Text(condition.label, style = LocalTextStyle.current.merge(word))
             else -> {
                 val (symbol, text) = condition.label.split(" ", limit = 2)
-                Text(symbol, style = LocalTextStyle.current.merge(word.copy(fontSize = 22.sp, lineHeight = 26.sp,
+                Text(symbol, style = LocalTextStyle.current.merge(word.copy(fontSize = 20.sp, lineHeight = 24.sp,
                     fontWeight = FontWeight.Normal)))
                 Text(text, style = LocalTextStyle.current.merge(word))
             }
@@ -332,8 +344,9 @@ private fun ComparisonStepButton(label: String, enabled: Boolean, direction: Int
     }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(width = 44.dp, height = 36.dp).clip(RoundedCornerShape(8.dp)).background(Primary.copy(alpha = 0.12f))
             .testTag("comparison-step-face-$label"), contentAlignment = Alignment.Center) {
-            Text(label, color = Primary, fontSize = 16.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Default)
+            // S10-31: the bank and tether buttons' 18dp marks (`ThresholdStepButton`); the parent keeps the label as its description.
+            Icon(if (direction > 0) Icons.Default.Add else Icons.Default.Remove, contentDescription = null,
+                tint = if (enabled) Primary else Primary.copy(alpha = 0.4f), modifier = Modifier.size(18.dp))
         }
     }
 }

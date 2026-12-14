@@ -231,7 +231,7 @@ internal fun PremiumTopicRoute(
                             },
                             admitKbArticle = { visibleNow && allowed() },
                             isRefreshing = pulling,
-                            onRefresh = { if (visibleNow && allowed()) newsViewModel.refresh(isPremium = true) }
+                            onRefresh = { if (visibleNow && allowed()) newsViewModel.pullRefresh(isPremium = true) }
                         )
                     },
                     graphSlot = graphSlot,

@@ -6,7 +6,9 @@ import androidx.lifecycle.lifecycleScope
 import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthTokenProvider
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,6 +27,7 @@ import com.jay.fxi.service.AlertPushRouting
 import com.jay.fxi.service.FXiMessagingService
 import com.jay.fxi.subscription.SubscriptionManager
 import com.jay.fxi.ui.screen.RootScreen
+import com.jay.fxi.ui.theme.FXI_MAX_FONT_SCALE
 import com.jay.fxi.ui.theme.FXiTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +113,20 @@ class MainActivity : ComponentActivity() {
         slotOwner = owner
         if (ReleaseAdmission.isOpen && savedInstanceState == null) {
             parsePendingAlertEvent(intent)
+        }
+    }
+
+    /**
+     * S10-31: a sheet, dialog, menu or popup is a window of its own, and its view makes its density again from this
+     * Context's font scale — [FXiTheme]'s capped [androidx.compose.ui.platform.LocalDensity] does not reach it, so with a large
+     * system font those windows grew past what their layouts hold while the main screen stayed capped. Capping the Context's
+     * own scale gives every window the theme's limit. `Configuration()` leaves every other field unset, so only the font
+     * scale is overridden; a font change recreates this activity (no `configChanges`), which runs this again.
+     */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        if (newBase.resources.configuration.fontScale > FXI_MAX_FONT_SCALE) {
+            applyOverrideConfiguration(Configuration().apply { fontScale = FXI_MAX_FONT_SCALE })
         }
     }
 

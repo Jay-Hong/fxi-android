@@ -1,0 +1,599 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/MainActivity.kt": [
+   [
+    115,
+    129,
+    []
+   ],
+   [
+    29,
+    30,
+    []
+   ],
+   [
+    10,
+    11,
+    []
+   ],
+   [
+    8,
+    9,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/BankAlertEditorFields.kt": [
+   [
+    499,
+    501,
+    [
+     "        Text(text, modifier = textModifier, color = textColor, fontSize = 14.sp, lineHeight = 18.sp)"
+    ]
+   ],
+   [
+    327,
+    328,
+    [
+     "            .padding(horizontal = 16.dp, vertical = 14.dp),"
+    ]
+   ],
+   [
+    322,
+    323,
+    [
+     "        modifier = Modifier.clip(RoundedCornerShape(12.dp))"
+    ]
+   ],
+   [
+    302,
+    303,
+    [
+     "                        fontSize = 24.sp,"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertDraftRules.kt": [
+   [
+    63,
+    76,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertEditor.kt": [
+   [
+    65,
+    67,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertEditorSheet.kt": [
+   [
+    346,
+    349,
+    [
+     "            Text(label, color = Primary, fontSize = 16.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold,",
+     "                fontFamily = FontFamily.Default)"
+    ]
+   ],
+   [
+    247,
+    248,
+    [
+     "                Text(symbol, style = LocalTextStyle.current.merge(word.copy(fontSize = 22.sp, lineHeight = 26.sp,"
+    ]
+   ],
+   [
+    240,
+    242,
+    [
+     "        val word = TextStyle(color = color, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp,"
+    ]
+   ],
+   [
+    238,
+    239,
+    [
+     "        }.padding(horizontal = 16.dp, vertical = 14.dp),"
+    ]
+   ],
+   [
+    234,
+    235,
+    [
+     "    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.15f))"
+    ]
+   ],
+   [
+    201,
+    211,
+    []
+   ],
+   [
+    182,
+    200,
+    [
+     "        Box(Modifier.fillMaxWidth().testTag(\"comparison-repeat-card\").background(CardBackground, RoundedCornerShape(12.dp))) {",
+     "            Row(Modifier.fillMaxWidth().padding(16.dp).testTag(\"comparison-repeat-row\"), verticalAlignment = Alignment.CenterVertically) {",
+     "                Text(\"반복\", color = PrimaryText, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp,",
+     "                    fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Default)",
+     "                Spacer(Modifier.weight(1f))",
+     "                Box {",
+     "                    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Primary.copy(alpha = 0.12f))",
+     "                        .testTag(\"comparison-repeat\").clickable(enabled = enabled, role = Role.Button) { repeatOpen = true }",
+     "                        .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,",
+     "                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {",
+     "                        Text(fields.repeatLabel, color = Primary, fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp,",
+     "                            fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Default)",
+     "                        Icon(Icons.Default.UnfoldMore, contentDescription = null, tint = Primary, modifier = Modifier.size(12.dp))",
+     "                    }",
+     "                    DropdownMenu(expanded = repeatOpen && enabled, onDismissRequest = { repeatOpen = false }) {",
+     "                        val labels = if (unknown) options + fields.repeatLabel else options",
+     "                        labels.forEachIndexed { index, option ->",
+     "                            DropdownMenuItem(text = { Text(option) }, enabled = index < options.size,",
+     "                                modifier = Modifier.semantics { selected = fields.repeatLabel == option },",
+     "                                onClick = {",
+     "                                    repeatOpen = false",
+     "                                    change { state, _ -> state.copy(repeatSeconds = RepeatInterval.entries.getOrNull(index - 1)?.seconds) }",
+     "                                })",
+     "                        }",
+     "                    }",
+     "                }",
+     "            }"
+    ]
+   ],
+   [
+    178,
+    180,
+    []
+   ],
+   [
+    162,
+    163,
+    [
+     "                    OneLineFitText(fields.fieldText, LocalTextStyle.current.merge(TextStyle(color = inputColor, fontSize = 24.sp,"
+    ]
+   ],
+   [
+    148,
+    152,
+    [
+     "                Row(Modifier.weight(1f).background(InputBackground, RoundedCornerShape(12.dp)).padding(10.dp),"
+    ]
+   ],
+   [
+    86,
+    88,
+    [
+     "        fontSize = 15.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Default, lineHeight = 20.sp"
+    ]
+   ],
+   [
+    78,
+    81,
+    [
+     "    change: ((ComparisonFields, ComparisonQuotes) -> ComparisonFields) -> Unit, message: String? = null) {"
+    ]
+   ],
+   [
+    67,
+    68,
+    [
+     "                ComparisonAlertEditorFields(fields, quotes, !pending, change, message)"
+    ]
+   ],
+   [
+    46,
+    47,
+    [
+     "    save: () -> Unit, dismiss: () -> Unit) {"
+    ]
+   ],
+   [
+    12,
+    15,
+    [
+     "import androidx.compose.material.icons.filled.UnfoldMore"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertSection.kt": [
+   [
+    291,
+    293,
+    [
+     "                { update -> holder.change(token, update) }, { holder.save(token) }, { holder.dismiss(token) })"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertFields.kt": [
+   [
+    289,
+    291,
+    [
+     "        Text(text, if (tag != null) Modifier.testTag(tag) else Modifier, color = SecondaryText, fontSize = 15.sp, lineHeight = 20.sp,"
+    ]
+   ],
+   [
+    261,
+    262,
+    [
+     "        BannerRow(SOURCE_ALERT_SCOPE_LINE, null, Icons.Default.CurrencyBitcoin, Color.Cyan, circled = true)"
+    ]
+   ],
+   [
+    256,
+    257,
+    [
+     "        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBackground)"
+    ]
+   ],
+   [
+    244,
+    254,
+    [
+     "internal fun SourceAlertInfoBanner(repeatLine: String, repeatTag: String, repeats: Boolean, remaining: Int?, remainingTag: String?) {"
+    ]
+   ],
+   [
+    229,
+    230,
+    [
+     "                        enabled = enabled,"
+    ]
+   ],
+   [
+    206,
+    207,
+    [
+     "        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBackground).padding(16.dp),"
+    ]
+   ],
+   [
+    202,
+    204,
+    [
+     "    onDismiss: () -> Unit"
+    ]
+   ],
+   [
+    177,
+    179,
+    [
+     "                Text(condition.symbol, color = color, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 0.sp)",
+     "                Text(condition.displayText, color = color, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)"
+    ]
+   ],
+   [
+    171,
+    174,
+    [
+     "                Modifier.clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.15f)).border(2.dp, color, RoundedCornerShape(12.dp))",
+     "                    .testTag(conditionTag).clickable(enabled = enabled, onClick = onToggleCondition).padding(horizontal = 16.dp, vertical = 14.dp),"
+    ]
+   ],
+   [
+    162,
+    163,
+    [
+     "                    textStyle = TextStyle(color = textColor, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,"
+    ]
+   ],
+   [
+    80,
+    83,
+    [
+     "internal class SourceAlertRepeatItem(val label: String, val selected: Boolean, val tag: String, val onSelect: () -> Unit)"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ThresholdStep.kt": [
+   [
+    191,
+    193,
+    [
+     "        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(InputBackground).padding(10.dp),"
+    ]
+   ],
+   [
+    169,
+    175,
+    []
+   ],
+   [
+    163,
+    165,
+    []
+   ],
+   [
+    9,
+    10,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/components/SubscribeCTA.kt": [
+   [
+    64,
+    65,
+    [
+     "            Text(\"구독 혜택 보기\", Modifier.oneLineHeight(20.sp), color = Color.White, fontSize = 15.sp, lineHeight = 20.sp,"
+    ]
+   ],
+   [
+    59,
+    60,
+    [
+     "            Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))"
+    ]
+   ],
+   [
+    53,
+    56,
+    [
+     "                .padding(vertical = 14.dp),"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeBankAlertPreviewSheet.kt": [
+   [
+    59,
+    60,
+    [
+     "            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {",
+     "                TextButton(",
+     "                    onClick = onClose,",
+     "                    modifier = Modifier.testTag(FreeAlertPreviewTags.CLOSE)",
+     "                ) {",
+     "                    Text(\"닫기\", color = SecondaryText)",
+     "                }",
+     "                Text(",
+     "                    text = \"알림 추가 (미리보기)\",",
+     "                    modifier = Modifier.weight(1f).testTag(FreeAlertPreviewTags.TITLE),",
+     "                    color = PrimaryText,",
+     "                    fontSize = 17.sp,",
+     "                    fontWeight = FontWeight.SemiBold",
+     "                )",
+     "            }"
+    ]
+   ],
+   [
+    21,
+    21,
+    [
+     "import com.jay.fxi.ui.theme.PrimaryText",
+     "import com.jay.fxi.ui.theme.SecondaryText"
+    ]
+   ],
+   [
+    13,
+    13,
+    [
+     "import androidx.compose.ui.unit.sp"
+    ]
+   ],
+   [
+    12,
+    12,
+    [
+     "import androidx.compose.ui.text.font.FontWeight"
+    ]
+   ],
+   [
+    10,
+    10,
+    [
+     "import androidx.compose.ui.Alignment"
+    ]
+   ],
+   [
+    9,
+    9,
+    [
+     "import androidx.compose.material3.Text",
+     "import androidx.compose.material3.TextButton"
+    ]
+   ],
+   [
+    3,
+    3,
+    [
+     "import androidx.compose.foundation.layout.Row"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeComparisonAlertPreviewSheet.kt": [
+   [
+    29,
+    31,
+    [
+     "            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {",
+     "                TextButton(onClick = onClose, modifier = Modifier.testTag(comparisonPreviewTag(kind, \"close\"))) {",
+     "                    Text(\"닫기\", color = SecondaryText)",
+     "                }",
+     "                Text(comparisonPreviewTitle(kind) + \" 추가 (미리보기)\", Modifier.weight(1f).testTag(comparisonPreviewTag(kind, \"title\")),",
+     "                    color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)",
+     "            }"
+    ]
+   ],
+   [
+    16,
+    16,
+    [
+     "import com.jay.fxi.ui.theme.PrimaryText",
+     "import com.jay.fxi.ui.theme.SecondaryText"
+    ]
+   ],
+   [
+    10,
+    10,
+    [
+     "import androidx.compose.ui.unit.sp"
+    ]
+   ],
+   [
+    9,
+    9,
+    [
+     "import androidx.compose.ui.text.font.FontWeight"
+    ]
+   ],
+   [
+    7,
+    7,
+    [
+     "import androidx.compose.ui.Alignment"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeNewsTab.kt": [
+   [
+    63,
+    64,
+    [
+     "            onRefresh = { viewModel.refresh(isPremium = false) },"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/free/FreeSourceAlertPreviewSheet.kt": [
+   [
+    98,
+    99,
+    [
+     "            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {",
+     "                TextButton(onClick = onClose, modifier = Modifier.testTag(FreeSourcePreviewTags.CLOSE)) {",
+     "                    Text(\"닫기\", color = SecondaryText)",
+     "                }",
+     "                Text(",
+     "                    text = \"테더 알림 추가 (미리보기)\",",
+     "                    modifier = Modifier.weight(1f).testTag(FreeSourcePreviewTags.TITLE),",
+     "                    color = PrimaryText,",
+     "                    fontSize = 17.sp,",
+     "                    fontWeight = FontWeight.SemiBold",
+     "                )",
+     "            }"
+    ]
+   ],
+   [
+    26,
+    26,
+    [
+     "import androidx.compose.ui.unit.sp"
+    ]
+   ],
+   [
+    25,
+    25,
+    [
+     "import androidx.compose.ui.text.font.FontWeight"
+    ]
+   ],
+   [
+    22,
+    22,
+    [
+     "import androidx.compose.ui.Alignment"
+    ]
+   ],
+   [
+    17,
+    17,
+    [
+     "import androidx.compose.material3.Text",
+     "import androidx.compose.material3.TextButton"
+    ]
+   ],
+   [
+    6,
+    6,
+    [
+     "import androidx.compose.foundation.layout.Row"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicRoute.kt": [
+   [
+    233,
+    234,
+    [
+     "                            onRefresh = { if (visibleNow && allowed()) newsViewModel.refresh(isPremium = true) }"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/screen/NewsTabContent.kt": [
+   [
+    291,
+    315,
+    [
+     "                    PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) { list() }"
+    ]
+   ],
+   [
+    136,
+    142,
+    [
+     "    onRefresh: (() -> Unit)? = null,"
+    ]
+   ],
+   [
+    43,
+    44,
+    []
+   ],
+   [
+    38,
+    39,
+    []
+   ],
+   [
+    35,
+    36,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/theme/Theme.kt": [
+   [
+    63,
+    64,
+    [
+     "        fontScale = density.fontScale.coerceAtMost(1.1f)"
+    ]
+   ],
+   [
+    42,
+    48,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/viewmodel/NewsViewModel.kt": [
+   [
+    140,
+    143,
+    [
+     "        pullJob?.start()"
+    ]
+   ],
+   [
+    130,
+    131,
+    [
+     "        pullJob = viewModelScope.launch(start = CoroutineStart.LAZY) {"
+    ]
+   ],
+   [
+    128,
+    129,
+    [
+     "        if (!hasCooldownPassed(cooldown)) return"
+    ]
+   ],
+   [
+    112,
+    127,
+    [
+     "        if (pullJob?.isActive == true) return"
+    ]
+   ]
+  ]
+ },
+ "parent": "8f83ed243ded10f0f3ac1d4d247877dd1bc6f0dd",
+ "schema": 1
+}

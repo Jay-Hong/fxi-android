@@ -40,6 +40,12 @@ private val FXiDarkColorScheme = darkColorScheme(
 )
 
 /**
+ * 시스템 글꼴 배율 상한. 메인 창은 아래 [FXiTheme]의 [LocalDensity]로, 시트·대화상자·메뉴처럼 창을 따로 여는 것은
+ * `MainActivity.attachBaseContext`가 activity Context의 배율을 덮어서 같은 값을 받는다(S10-31).
+ */
+const val FXI_MAX_FONT_SCALE = 1.1f
+
+/**
  * FXi 앱 테마
  * @param darkTheme 다크 테마 여부 (기본값: 항상 다크)
  * @param content 테마가 적용될 컨텐츠
@@ -55,7 +61,7 @@ fun FXiTheme(
     val density = LocalDensity.current
     val cappedDensity = Density(
         density = density.density,
-        fontScale = density.fontScale.coerceAtMost(1.1f)
+        fontScale = density.fontScale.coerceAtMost(FXI_MAX_FONT_SCALE)
     )
 
     CompositionLocalProvider(LocalDensity provides cappedDensity) {

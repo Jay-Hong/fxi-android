@@ -61,6 +61,19 @@ internal data class ComparisonFields(
     val guidance get() = if (tab == "tether") "비교할 거래소 2곳을 선택해주세요" else "비교할 은행 2곳을 선택해주세요"
     val pair get() = if (selection.size == 2) ComparisonAlertPair(tab, kind, selection[0], selection[1]) else null
     val repeatLabel get() = if (repeatSeconds == null) "한번만" else RepeatInterval.from(repeatSeconds)?.label ?: "기존 반복 간격 유지"
+    /** S10-31: the tether editor's repeat lines (`SourceAlertDraftRules`); a kept interval off the catalogue only says it repeats. */
+    val repeats get() = repeatSeconds != null
+    val repeatDescription get() = when {
+        repeatSeconds == null -> SourceAlertDraftRules.addRepeatDescription(null)
+        else -> RepeatInterval.from(repeatSeconds)?.let(SourceAlertDraftRules::addRepeatDescription) ?: "조건 충족 동안 반복 발송"
+    }
+    val repeatBanner get() = when {
+        repeatSeconds == null -> SourceAlertDraftRules.addRepeatBanner(null)
+        else -> RepeatInterval.from(repeatSeconds)?.let(SourceAlertDraftRules::addRepeatBanner) ?: "조건이 충족되는 동안 반복 발송됩니다"
+    }
+    /** S10-31: the banner's scope line. The kimchi spread is the signed won difference, base minus counter; its percent only annotates. */
+    val bannerScope get() = if (signed) "김프는 테더 시세에서 비교 시세를 뺀 금액(원)입니다"
+        else "두 시세의 차이(원)가 설정 조건을 충족하면 알림을 보내드립니다"
     val fieldText get() = when {
         signed -> general(threshold, true)
         tab == "tether" -> general(threshold)

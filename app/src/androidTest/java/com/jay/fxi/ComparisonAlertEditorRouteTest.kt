@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.domain.model.TopicRates
 import com.jay.fxi.ui.theme.*
@@ -299,7 +300,8 @@ class ComparisonAlertEditorRouteTest {
         }
         refresh(many.take(29))
         val beforeEdit = grants
-        edit(1); sheet(1); button("취소")
+        // S10-31: an edit's note has no alerts-left line; an add's has it at three or fewer, 0 once the list is full.
+        edit(1); sheet(1); count("comparison-remaining", 0); button("취소")
         assertEquals(beforeEdit,grants)
         duringGrant = { rows += many.last(); owner.authoritative() }
         add()
@@ -307,7 +309,9 @@ class ComparisonAlertEditorRouteTest {
         sheet(0)
         refresh(many.take(29))
         add(); sheet(1)
+        count("comparison-remaining", 1); text("알림 1개 더 추가 가능")
         refresh(many)
+        text("알림을 더 추가할 수 없습니다"); text("알림 1개 더 추가 가능", 0)
         rule.onNodeWithTag("comparison-save",true).assertIsNotEnabled()
         button("취소")
         val atCap = calls.size
@@ -581,8 +585,9 @@ class ComparisonAlertEditorRouteTest {
         // S10-29: iOS's `.title2` symbol beside the semibold word, one control.
         val (symbol, word) = (if (above) "△ 이상" else "▽ 이하").split(" ")
         val color = if (above) PositiveColor else NegativeColor
-        style(symbol, color, 22, FontWeight.Normal)
-        style(word, color, 15, FontWeight.SemiBold)
+        // S10-31: the tether editor's sizes.
+        style(symbol, color, 20, FontWeight.Normal)
+        style(word, color, 14, FontWeight.SemiBold)
         for (other in (if (above) "▽ 이하" else "△ 이상").split(" ")) editorCount(other, 0)
         val node = hasTestTag("comparison-condition") and inEditor and hasText(symbol) and hasText(word) and hasClickAction()
         assertEquals(1, rule.onAllNodes(node).fetchSemanticsNodes().size)
@@ -590,7 +595,7 @@ class ComparisonAlertEditorRouteTest {
 
     private fun input(value: String, color: Color) {
         assertEquals(value, field())
-        assertEquals(1, style(value, color, 24, FontWeight.SemiBold, FontFamily.Monospace).lineCount)
+        assertEquals(1, style(value, color, 22, FontWeight.SemiBold, FontFamily.Monospace).lineCount)
         val cells = listOf("step-−", "value", "step-＋", "condition").map(::box)
         for ((a, b) in cells.zipWithNext()) {
             assertTrue(a.right <= b.left + 1f)
@@ -599,8 +604,9 @@ class ComparisonAlertEditorRouteTest {
     }
 
     private fun headline(label: String, color: Color = PrimaryText): TextLayoutResult {
-        val result = style(label, color, 15, FontWeight.Medium)
-        assertEquals(20.sp, result.layoutInput.style.lineHeight)
+        // S10-31: iOS's 15pt subheadline at the same physical size.
+        val result = style(label, color, 14, FontWeight.Medium)
+        assertEquals(19.sp, result.layoutInput.style.lineHeight)
         assertEquals(1f, result.layoutInput.density.fontScale, 0f)
         assertTrue(box("headline").bottom <= box("left").top + 1f)
         assertEquals(box("headline"), bounds(hasText(label)))
@@ -619,11 +625,20 @@ class ComparisonAlertEditorRouteTest {
 
     private fun repeatMenu() {
         val labels = listOf("한번만", "1분", "5분", "10분", "30분", "1시간", "2시간", "4시간", "6시간", "12시간", "1일")
-        style("반복", PrimaryText, 15, FontWeight.SemiBold)
+        // S10-31: the tether editor's card — "반복 발송", the line for the pick under it, the pill 16dp in from the card's end.
+        style("반복 발송", PrimaryText, 15, FontWeight.Medium)
+        val lines = mapOf("한번만" to ("조건 충족 시 1회만 발송" to "알림은 1회 발송 후 자동으로 꺼집니다"),
+            "5분" to ("조건 충족 동안 5분마다 발송" to "조건이 충족되는 동안 5분마다 반복 발송됩니다"))
         for ((current, next) in listOf("한번만" to "5분", "5분" to "한번만")) {
             style(current, Primary, 17, FontWeight.SemiBold)
-            assertTrue(bounds(hasText("반복")).right <= box("repeat").left)
-            near(box("repeat").right, box("repeat-row").right)
+            val (line, note) = lines.getValue(current)
+            style(line, SecondaryText, 12, FontWeight.Normal)
+            assertEquals(1, rule.onAllNodes(hasText(line) and hasAnyAncestor(hasTestTag("comparison-repeat-row")), true)
+                .fetchSemanticsNodes().size)
+            assertEquals(1, rule.onAllNodes(hasText(note) and hasTestTag("comparison-banner-repeat") and
+                hasAnyAncestor(hasTestTag("comparison-banner")), true).fetchSemanticsNodes().size)
+            assertTrue(bounds(hasText("반복 발송")).right <= box("repeat").left)
+            near(box("repeat").right, box("repeat-row").right - with(rule.density) { 16.dp.toPx() })
             val withinRow = hasAnyAncestor(hasTestTag("comparison-repeat-row"))
             assertEquals(1, rule.onAllNodes(withinRow and hasClickAction(), true).fetchSemanticsNodes().size)
             val descendants = rule.onAllNodes(hasAnyAncestor(hasTestTag("comparison-repeat")), true).fetchSemanticsNodes()

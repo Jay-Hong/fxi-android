@@ -4,10 +4,10 @@
 
 | 목록 | SHA-256 |
 | --- | --- |
-| closure_app_classes.txt | 36b21619b65341bd62546772f84b3c186284a016692df2f2889880b7295ac107 |
-| closure_uses.txt | d0e008b05f7950a7f78a9f1f700520393b96094ddd06cb2346b3497666f21d71 |
+| closure_app_classes.txt | a3ed68b951da3019ddd7b846615dcbd16c4e20c54a33244dafae8511521f1c9a |
+| closure_uses.txt | 375dd1b6ff2bde8471b0406c5c5023698d9cbbc9babdbbaeb77e3bee47db4716 |
 | closure_callbacks.txt | 716cfe2fc8857337f370d68555d021aed134a68851a648706856c5dc2f0f6d12 |
-| closure_sources.txt | d4e088cdb924e14c1c05a1bd54192b6983e32439b59fdc37d9167c910fc17736 |
+| closure_sources.txt | 6b2d95e78ea13b139afcc5eb27447d0dca79caa54a4eb63cda8ca3da5c1868b5 |
 | closure_versions.txt | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
 
 이 목록은 참조 트리(`s7e5d-ref`)의 바이트에서 나왔다. land 트리의 독립 구현 바이트는 다르다. 그러므로 land 단계에서 그 바이트로 목록을 다시 만들고, 이 기록과 같은 항목으로 다시 검토해 봉인한다. PostS6 원장 재결속과 같은 단계다. 참조 봉인을 land 통과의 근거로 쓰지 않는다.
@@ -18,7 +18,7 @@
 - 루트는 preview 소스 다섯에서 나온 class다. 같은 package에서 `SourceFile`이 그 소스인 class와, 이름으로 그 안에 중첩된 class(`Outer$…`) 전부다. inline 함수가 만든 객체(`…$$inlined$onDispose$1`)는 inline 함수의 `SourceFile`(`Effects.kt`)을 지니므로, 중첩 이름으로 잡고 바깥 class의 소스로 대응시킨다. 소스가 없는 대응은 `no-source`로 남아 봉인과 어긋난다. 이번 목록에는 없다.
 - G12 Screen 배선 범위는 bytecode 루트에 넣지 않았다. 그 범위는 소스 수준 배선 검사(`S7E5DStructureTest` G12)가 데이터·제어 의존까지 본다. Screen class 전체를 루트로 하면 무료 화면 전부가 closure에 들어온다.
 
-## app class (90개)
+## app class (93개)
 
 - preview 다섯 소스의 class: session·host·sheet·section·CTA·fields와 그 lambda, Compose 합성 class, coroutine 본문 class.
 - 순수 editor model: `BankAlertEditor`·`BankAlertEditorInput`·`BankAlertEditorCheck`·`BankAlertEditorMode`·`BankAlertSubmit`·`BankAlertRepeatTexts`·`BankAlertThresholdTone`·`AlertConditionExtensionsKt`, 그리고 tag 객체 `AlertAddSheetTags`(소스 `AlertAddSheet.kt`).
@@ -28,17 +28,18 @@
 - 임계값 스테퍼(개정 7): `ThresholdStepKt`와 그 누르기 제스처의 lambda·coroutine 본문 class 넷, 순수 계산 `ThresholdStepPolicy`(`Companion`)·`ThresholdStepEngine`(`Step`), 그리고 fields의 `ThresholdInputSection$1$1$1`.
 - host의 test seam이 받는 읽기 전용 값 class 둘: `PreviewHostContext`(host·session의 불투명 식별자와 그 session이 적용한 binding)·`PreviewSignalOrigin`(signal이 발행된 session·binding·token). 개정 3.
 - 한 줄 높이(개정 10): `OneLineHeightKt`(한 줄 `Text`를 지정한 줄 높이로 배치하는 layout modifier)와 `FreePreviewText`(무료 섹션의 배지·안내·추가 버튼 `TextStyle` 세 값을 가진 object).
+- 시트 제목 막대(개정 11): `PreviewSheetTitleBarKt`와 그 측정 정책 `PreviewSheetTitleBar$2$1`, 닫기 버튼 글자의 `ComposableSingletons$PreviewSheetTitleBarKt`와 그 lambda. 시트 소스에 있던 같은 글자의 `ComposableSingletons$FreeBankAlertPreviewSheetKt$lambda-2$1`은 이 파일로 옮겨져 빠졌다.
 - D26이 0으로 두는 capability class는 0이다. 시험의 `FORBIDDEN_APP`이 이를 강제한다.
 
-## library 사용 (405개, 종류·owner·member·descriptor)
+## library 사용 (416개, 종류·owner·member·descriptor)
 
 모두 읽었다. 묶음별 판단은 다음과 같다.
 
-- Compose ui·runtime·foundation·material·material3·animation(220): layout·text·shape·graphics·painterResource·testTag·icon·ModalBottomSheet·SheetState·DropdownMenu·Button·Divider·Text·Icon, 스테퍼의 pointer input(누르기·길게 누르기)·semantics(역할·설명·비활성·onClick)·material icon(`Add`·`Remove`)·`rememberUpdatedState`, 한 줄 높이의 layout modifier(`layout`·`Measurable.measure`·`Placeable`의 폭·높이·첫 기준선·`place`·`Constraints.copy`·`constrainHeight`·`roundToPx`)와 무료 글자 스타일의 `LocalTextStyle`·`TextStyle.merge`·`getLineHeight`·`FontWeight.Normal`(개정 10), composer·effect(DisposableEffect·LaunchedEffect의 `createCompositionCoroutineScope`)·state·CompositionLocal 읽기다. saveable·`LocalContext`·`LocalUriHandler`·clipboard·focus·haptic·window·lifecycle 사용은 0이다.
-- JDK(63): `Object`·`String`·`StringBuilder`·박싱·`Math.abs/floor/max/min/round`·`Long/Number.longValue`·`ArrayList`·`Double` 판정·`Enum.valueOf/clone`(enum의 표준 생성 코드)·`LinkedHashMap` 복사·`CharSequence`·`Iterable/Iterator/Collection/List/Map/Set`·`NumberFormat`·`Locale.KOREA`·예외 생성자. 입출력·network·thread·reflection은 0이다.
-- Kotlin 표준(54): collections·ranges·text·Pair·Lazy·enum entries·intrinsics·coroutine intrinsics·`SuspendLambda`·`RestrictedSuspendLambda`(제스처 본문)·`Ref$BooleanRef`·함수 interface(개정 10의 layout lambda `Function3` 포함).
+- Compose ui·runtime·foundation·material·material3·animation(228): layout·text·shape·graphics·painterResource·testTag·icon·ModalBottomSheet·SheetState·DropdownMenu·Button·Divider·Text·Icon, 스테퍼의 pointer input(누르기·길게 누르기)·semantics(역할·설명·비활성·onClick)·material icon(`Add`·`Remove`)·`rememberUpdatedState`, 한 줄 높이의 layout modifier(`layout`·`Measurable.measure`·`Placeable`의 폭·높이·첫 기준선·`place`·`Constraints.copy`·`constrainHeight`·`roundToPx`)와 무료 글자 스타일의 `LocalTextStyle`·`TextStyle.merge`·`getLineHeight`·`FontWeight.Normal`(개정 10), 시트 제목 막대의 `Layout`(`MeasurePolicy`·`Constraints`의 최소·최대 높이와 최대 폭·`Constraints(…)`·`placeRelative`)과 `TextOverflow.Ellipsis`(개정 11), composer·effect(DisposableEffect·LaunchedEffect의 `createCompositionCoroutineScope`)·state·CompositionLocal 읽기다. saveable·`LocalContext`·`LocalUriHandler`·clipboard·focus·haptic·window·lifecycle 사용은 0이다.
+- JDK(64): `Object`·`String`·`StringBuilder`·박싱·`Math.abs/floor/max/min/round`·`Long/Number.longValue`·`ArrayList`·`Double` 판정·`Enum.valueOf/clone`(enum의 표준 생성 코드)·`LinkedHashMap` 복사·`CharSequence`·`Iterable/Iterator/Collection/List/Map/Set`·`NumberFormat`·`Locale.KOREA`·예외 생성자. 입출력·network·thread·reflection은 0이다.
+- Kotlin 표준(56): collections·ranges·text·Pair·Lazy·enum entries·intrinsics·coroutine intrinsics·`SuspendLambda`·`RestrictedSuspendLambda`(제스처 본문)·`Ref$BooleanRef`·함수 interface(개정 10의 layout lambda `Function3` 포함), 개정 11의 int `coerceIn`·`coerceAtLeast`.
 - kotlinx.coroutines: `launch`·`ensureActive`, 스테퍼의 `coroutineScope`·`isActive`·`delay`·`Job.cancel` 여섯. kotlinx.datetime: `Instant`의 parse·toString·hashCode. kotlinx.serialization(37): domain model serializer의 생성 코드이며 encode·decode뿐이다.
-- 나머지: kotlinx.coroutines 6, kotlinx.datetime 4, kotlinx.serialization 37, app의 SAM 1, resource 20. 합 405.
+- 나머지: kotlinx.coroutines 6, kotlinx.datetime 4, kotlinx.serialization 37, app의 SAM 1, resource 20. 합 416.
 - invokedynamic: `LambdaMetafactory`(lambda, SAM은 `FunctionN#invoke`와 `FreeAlertPreviewOpener#open`)와 `StringConcatFactory` 둘만 있다. 다른 bootstrap과 `CONSTANT_Dynamic`은 0이다(있으면 해석기가 풀리지 않은 것으로 보고한다).
 - resource: `R$drawable`의 은행 아이콘 20개(BankIcon).
 
@@ -181,3 +182,16 @@
 | 목록 | SHA-256 |
 | --- | --- |
 | closure_uses.release.txt | 3b057a9894e3511fc0f8226b0762f1a477dba555da5a426947759b23d6ccea57 |
+
+## 개정 11 (2026-12-14 KST)
+
+- 근거: S10-31 S6 범위 결정 `R4c/S10/s10_9/release_review/decision_s1031_s6_scope.r1.md`. UI 다듬기 r6에서 무료 미리보기 세 시트의 제목을 iOS처럼 막대 가운데에 두는 공용 제목 막대(새 파일 `ui/free/PreviewSheetTitleBar.kt`)를 만들었다. 숫자칸·조건 버튼을 같은 높이로 맞추고 숫자·안내 글자를 줄였으며 (`ThresholdStep.kt`·`BankAlertEditorFields.kt`), 구독 CTA의 높이와 글자를 줄였다(`SubscribeCTA.kt`). 최종 소스 SHA-256: 제목 막대 14d3e64a231e143e4d6a99aef9bff656d6dcb3a61e38cda244301ac366b3b659, sheet a2b9af061ccf51f73cececbaa2a65484303f89a5b9377eaa7ef01bf0358eae97, CTA a8486bb254c76b7d952e817e2a82f087107850f7ed50c83afb63055a3da455b4, 스테퍼 d1aaaf7dede0aebbb5ce72605b33dd201db73047cfbaf6d8a40099bfe9300bb6, fields 2fe249a100ea1fbbbc62c2d580de1aa3a31fc24ab630302cf36f3299fbcc89e6.
+- 재생성 결과(debug `R4c/polish_r6/seal_r6a/debug/`, ciMinified `R4c/polish_r6/seal_r6a/ciMinified/`, 증감 `R4c/polish_r6/seal_r6a/delta.r1.txt`)를 본 뒤 봉인했다. 풀리지 않은 것과 초기화 밖 static 쓰기는 0이고, `FORBIDDEN_APP`에 걸리는 class도 0이다. 함수값 호출 지점 25와 버전 목록은 바이트가 같다. 제목 막대는 닫기 함수를 `TextButton`에 넘길 뿐 부르지 않는다.
+  - app class 90→93(−1 +4): 위 '시트 제목 막대' 항목의 넷이 더해지고, 옮겨진 닫기 글자 lambda 하나가 빠졌다.
+  - library 사용 405→416(+11, −0): Compose 8(`MeasurePolicy`·`Constraints`의 `getMaxHeight`·`getMaxWidth`·`getMinHeight`·`Constraints(…)`·`placeRelative`·`TextOverflow.Companion`과 `getEllipsis`), JDK 1(`Math.max(int,int)`), Kotlin 표준 2(int `coerceIn`·`coerceAtLeast`). 입출력·network·thread·reflection·saveable·`LocalContext`·haptic은 여전히 0이다.
+  - `closure_sources.txt` 23→24(−4 +5): 제목 막대 줄이 더해지고 sheet·CTA·스테퍼·fields 줄이 바뀌었다.
+- 위 표의 해시 셋(app class·uses·sources)과 app class·library 사용 절의 개수·묶음 서술을 갱신했다. release 계열 사용 목록의 증감은 debug의 열한 줄에 `ComposablesKt.getCurrentCompositeKeyHashCode` 한 줄을 더한 것이다. 제목 막대가 inline한 `Layout`이 부르는 것으로 debug 목록에는 이미 있던 줄이며, ciMinified 보고서에서도 풀렸다. 그래서 두 목록의 차이는 이제 `clickable`의 mangled 이름과 release에만 있는 `getCurrentCompositeKeyHash`(Int 판)다. 아래 표가 개정 10의 표를 대신한다. ciMinified unit 시험에서 이 바이트와 같음을 확인했고, benchmark·s5Benchmark는 CI에서 확인한다.
+
+| 목록 | SHA-256 |
+| --- | --- |
+| closure_uses.release.txt | fd638d2dd232f71aa785d1bb04a161156a074fb3dcc93698de1a179241bf530d |

@@ -198,8 +198,8 @@ class PolishR2bSheetDeviceTest {
     }
 
     /**
-     * The input row is the stepper box (its 10dp padding around the taller of a step button and the field) and the condition
-     * button, centred on one line; the repeat card is its 16dp padding around the taller of its title column and its pill; the note
+     * The input row is the stepper box (from S10-31 a fixed `ALERT_THRESHOLD_ROW_HEIGHT` with horizontal padding only, its step
+     * buttons and field centred in it) and the condition button, centred on one line; the repeat card is its 16dp padding around the taller of its title column and its pill; the note
      * starts 14dp above its first row, whose line sits centred against a 24dp mark box.
      */
     @Test fun P02_spacingAtOneScrollPosition() {
@@ -211,7 +211,8 @@ class PolishR2bSheetDeviceTest {
             val cells = node(t.source("upbit"))
             val label = textNode(t.sheet, "알림 받을 시세")
             val condition = node(t.condition)
-            val stepper = maxOf(node(ThresholdStepTags.MINUS).size.height, node(t.threshold).size.height) + px(20.dp)
+            // S10-31: the stepper is a box of its own fixed height (ALERT_THRESHOLD_ROW_HEIGHT), measured as drawn.
+            val stepper = node(ThresholdStepTags.BOX).size.height.toFloat()
             val rowHeight = maxOf(condition.size.height.toFloat(), stepper)
             val rowCentre = (condition.top + condition.bottom) / 2
             val quote = node(t.quote)

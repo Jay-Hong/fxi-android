@@ -17,18 +17,20 @@ The roots are the classes of these sources:
 
 | file | variants | sha256 |
 |---|---|---|
-| closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 71de6a9ff1544f0ca5c8464b5f8c54bfa39b8e2db6067c6fedf71f408a6296d0 |
-| closure_callbacks.txt | all four (identical) | 823a36d976ba55ec155d0a92d0b289358f130cd7acc8ce71b8e4d809302a8cef |
-| closure_sources.txt | all four (identical) | 97217d7936459483493053b299edcab1e769c468bfac5a386fee1bccb393bb8d |
+| closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | b6d0ebd1c6c049355e7dda2095f4d6753b8ca9ac659bee8500166182a9490654 |
+| closure_callbacks.txt | all four (identical) | 81c1003e11b184262c8996586786a8ce66cf4b0d8ff1e8719cc91504dd41b349 |
+| closure_sources.txt | all four (identical) | 8248207fd149f34299f7a9ea46905486a346c03492ead030d2b43584b89f1d2d |
 | closure_versions.txt | all four (identical) | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
-| closure_uses.txt | debug | ca063bd1e854df6f87f5ab063dc1c70e0e565ccff4e9960a965f7878a8f41bb4 |
-| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | 581cdd02d4b7c06772bc792b1b9caebf48e4182720157ca3813dc22bc284d2b2 |
+| closure_uses.txt | debug | 0640bb5c57979f54fff6fbc0f18615c320527e7800bb659fc5a360264ba18625 |
+| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | 250363d53bb73275277a314b6dd116ad407f27cc85984f294b9d42d1819786ab |
 
 The two uses lists differ in three members only. All three differences are library versions, not new capabilities:
 
 - `ClickableKt.clickable-…$default` has a different mangled name and descriptor.
 - `SelectableKt.selectable-…$default` (from Revision 2) differs the same way.
-- `ComposablesKt.getCurrentCompositeKeyHash…` is the `Code`/`Hash` variant.
+- `ComposablesKt.getCurrentCompositeKeyHash` (the `Int` variant) is in the release list only. Until Revision 7 the debug
+  list had the `Code` variant in its place; from Revision 8 the release list has the `Code` variant too, called by the
+  `Layout` that the new sheet title bar inlines.
 
 The reason is the one recorded for the bank preview closure (`s7e5d/closure_review.md` 개정 4): debug compiles against foundation
 1.9.2, and the release variants against 1.7.2.
@@ -38,7 +40,7 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
 - **Unresolved, and static writes outside a class initialiser:** zero in the debug and ciMinified reports
   (`unresolved_and_writes.txt` contains one LF byte in each). The table gives the shared expected digests for benchmark and
   s5Benchmark; CI checks those variants.
-- **App classes reached (86).** All of them are these:
+- **App classes reached (89).** All of them are these:
   - the tether preview's own classes: session, state, signal, host lambdas, `requestHide`, the sheet and its
     `ComposableSingletons`, the section, the quotes and the tags;
   - the shared `SourceAlertDraftRules` and the value type `SourceAlertEditorInput`;
@@ -56,6 +58,8 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
     its value types `SourceAlertCell`, `SourceAlertHelperLine` and `SourceAlertRepeatItem`;
   - from Revision 6, `OneLineHeightKt`, the layout that sets a one-line text to a named line height, and `FreePreviewText`,
     the free teasers' three text styles;
+  - from Revision 8, the sheet title bar: `PreviewSheetTitleBarKt` with its measure policy, and the close button's text in
+    `ComposableSingletons$PreviewSheetTitleBarKt` and its lambda (the sheet's own `…lambda-2$1` for that text left);
   - the theme colours.
 
   A few classes arrive because the analyzer follows a whole class at a time:
@@ -67,9 +71,9 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
 - **Not reached:** `SourceAlertEditor` (the premium object, with its submit and result types), `SourceAlertEditorSheet`,
   `SourceAlertSection*`, `SourceAlertSettingsOwner`, `SourceHistory*` and `LastSelectedSourceMemory`. `C02` keeps all of them out
   whether or not they appear in these lists.
-- **Sources (28).** From Revision 2 the list also names `ui/alert/ThresholdStep.kt` and `ui/components/SourceIcon.kt`, and
+- **Sources (29).** From Revision 2 the list also names `ui/alert/ThresholdStep.kt` and `ui/components/SourceIcon.kt`, and
   from Revision 4 `ui/alert/SourceAlertFields.kt`, and from Revision 6 `ui/components/OneLineHeight.kt` and
-  `ui/free/FreePreviewText.kt`. The
+  `ui/free/FreePreviewText.kt`, and from Revision 8 `ui/free/PreviewSheetTitleBar.kt`. The
   list names `ui/alert/SourceAlertEditor.kt` because the value type `SourceAlertEditorInput` is declared in that file. Its other
   classes are not reached. The list names `ui/free/FreeAlertPreviewSession.kt` because `PreviewHostContext`
   and `PreviewSignalOrigin` are declared there.
@@ -84,6 +88,8 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
   From Revision 6 they also include the one-line height's layout modifier (`layout` with its measure lambda,
   `Measurable.measure`, the `Placeable`'s width, height, first baseline and `place`, `Constraints.copy`, `constrainHeight`
   and `roundToPx`) and the teaser text's `LocalTextStyle`, `TextStyle.merge` and `getLineHeight`.
+  From Revision 8 they also include the title bar's `Layout` (`MeasurePolicy`, the `Constraints` minimum and maximum
+  height, `Constraints(…)` and `placeRelative`), `TextOverflow.Ellipsis`, `Math.max(int, int)` and int `coerceIn`.
   There is no saving, notification manager, system service,
   `Context`, SharedPreferences, reflection, Firebase or Hilt member. `C02` checks this with `FORBIDDEN_USE`.
 - **Callbacks (23).** Rows 1–7 of `closure_callbacks.txt` belong to the threshold stepper's SourceFile (`ThresholdStep.kt`),
@@ -102,7 +108,7 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
   - row 16: `content(opener)`;
   - row 17: `finish` passing the signal on;
   - row 18: the `shown` report;
-  - rows 19–23: the sheet's threshold text, condition, repeat choice (which also closes the menu), source and stepper step
+  - rows 19–23: the sheet's condition, repeat choice (which also closes the menu), source, stepper step and threshold text
     inputs, each through `onInput`.
 
   From Revision 4 `SourceAlertFields.kt` hands these lambdas to Compose components without invoking any of them, so it has no
@@ -261,3 +267,29 @@ copying it automatically.
     and versions are byte-identical: the removed text was one more call of `Text`, which the fields still use.
 - The table above names the new hash for `closure_sources.txt`. The ciMinified unit tests matched it; benchmark and
   s5Benchmark are checked in CI.
+
+## Revision 8 (2026-12-14 KST)
+
+- Reason: the S10-31 S6 scope decision `R4c/S10/s10_9/release_review/decision_s1031_s6_scope.r1.md`. UI polish r6 put the free preview sheets' title in the
+  middle of the bar as iOS does, through a title bar the three sheets share (the new `ui/free/PreviewSheetTitleBar.kt`);
+  made the threshold box and the condition button one height (`ThresholdStep.kt`, `SourceAlertFields.kt`); set the tether
+  fields' number, condition and notice text smaller, toward iOS, and gave the repeat card and notice parameters the comparison
+  sheet also uses (`SourceAlertFields.kt`); and made the subscription footer lower (`SubscribeCTA.kt`). Final source
+  SHA-256: title bar 14d3e64a231e143e4d6a99aef9bff656d6dcb3a61e38cda244301ac366b3b659,
+  sheet c95316451e4de7fd97ed05396d3ad1ff5619009ed7b2579a9e00318f6c4e3533,
+  fields f2f5234d0b00558f3b6d25dc6ff944efac9b81edf6d9a1359e7208c2944607e7,
+  stepper d1aaaf7dede0aebbb5ce72605b33dd201db73047cfbaf6d8a40099bfe9300bb6,
+  CTA a8486bb254c76b7d952e817e2a82f087107850f7ed50c83afb63055a3da455b4.
+- The debug and ciMinified reports (`R4c/polish_r6/seal_r6a/`, delta `R4c/polish_r6/seal_r6a/delta.r1.txt`) were reviewed
+  before sealing. There are no unresolved references or static writes outside a class's own initialiser, and the
+  forbidden checks of `C02` pass in both variants. Versions are byte-identical.
+  - App classes 86→89 (−1 +4): the four title bar classes joined; the sheet's close text lambda moved there.
+  - Uses 428→437 (+9, −0): the Revision 8 members named above. There is still no saving, notification manager, system
+    service, `Context`, SharedPreferences, reflection, Firebase or Hilt member.
+  - Callbacks (23): the sheet's five rows were renumbered (`…$lambda$25$lambda$24…` became `…$lambda$24$lambda$23…`)
+    because the close text left the sheet. Their owners, arities and the inputs they write are unchanged. The title bar
+    hands `onClose` to `TextButton` without invoking it, so it has no callback site.
+  - Sources 28→29 (−4 +5): the title bar joined, and the sheet, fields, stepper and CTA lines changed.
+- The release uses list's change from the sealed release list is the debug change plus
+  `ComposablesKt.getCurrentCompositeKeyHashCode`, which the debug list already had and which resolves in the ciMinified
+  report. The table above names the new hashes for every file except `closure_versions.txt`.

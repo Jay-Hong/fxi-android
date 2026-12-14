@@ -78,7 +78,9 @@ internal class SourceAlertCell(val code: String, val name: String, val selected:
 internal class SourceAlertHelperLine(val text: String, val color: Color, val tag: String)
 
 /** One repeat choice in the open menu: [onSelect] is bound by the sheet, which also closes the menu. */
-internal class SourceAlertRepeatItem(val label: String, val selected: Boolean, val tag: String, val onSelect: () -> Unit)
+internal class SourceAlertRepeatItem(val label: String, val selected: Boolean, val tag: String,
+    /** False for a shown but unpickable item (the comparison editor's kept, uncatalogued interval). */
+    val enabled: Boolean = true, val onSelect: () -> Unit)
 
 internal const val SOURCE_ALERT_SECTION_SPACING = 24
 internal const val SOURCE_ALERT_SCOPE_LINE = "거래소 테더(USDT/KRW) 시세 알림입니다"
@@ -158,7 +160,7 @@ internal fun SourceAlertThresholdSection(
                     onValueChange = onText,
                     enabled = enabled,
                     modifier = Modifier.weight(1f).testTag(textTag),
-                    textStyle = TextStyle(color = textColor, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
+                    textStyle = TextStyle(color = textColor, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -167,13 +169,14 @@ internal fun SourceAlertThresholdSection(
             }
             val color = if (condition == AlertCondition.ABOVE) PositiveColor else NegativeColor
             Row(
-                Modifier.clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.15f)).border(2.dp, color, RoundedCornerShape(12.dp))
-                    .testTag(conditionTag).clickable(enabled = enabled, onClick = onToggleCondition).padding(horizontal = 16.dp, vertical = 14.dp),
+                Modifier.height(ALERT_THRESHOLD_ROW_HEIGHT).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.15f))
+                    .border(2.dp, color, RoundedCornerShape(12.dp)).testTag(conditionTag).clickable(enabled = enabled, onClick = onToggleCondition)
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(condition.symbol, color = color, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 0.sp)
-                Text(condition.displayText, color = color, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
+                Text(condition.symbol, color = color, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = 0.sp)
+                Text(condition.displayText, color = color, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         if (helpers.isNotEmpty()) {
@@ -197,10 +200,11 @@ internal fun SourceAlertRepeatCard(
     expanded: Boolean,
     enabled: Boolean,
     onExpand: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBackground).padding(16.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBackground).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -223,7 +227,7 @@ internal fun SourceAlertRepeatCard(
                     DropdownMenuItem(
                         text = { Text(item.label, fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Normal) },
                         onClick = item.onSelect,
-                        enabled = enabled,
+                        enabled = enabled && item.enabled,
                         modifier = Modifier.testTag(item.tag).semantics { selected = item.selected }
                     )
                 }
@@ -238,15 +242,24 @@ internal fun SourceAlertRepeatCard(
  * and yellow are the bank sheet's, so the two alert sheets mark alike.
  */
 @Composable
-internal fun SourceAlertInfoBanner(repeatLine: String, repeatTag: String, repeats: Boolean, remaining: Int?, remainingTag: String?) {
+internal fun SourceAlertInfoBanner(
+    repeatLine: String,
+    repeatTag: String,
+    repeats: Boolean,
+    remaining: Int?,
+    remainingTag: String?,
+    scopeLine: String = SOURCE_ALERT_SCOPE_LINE,
+    scopeGlyph: ImageVector = Icons.Default.CurrencyBitcoin,
+    modifier: Modifier = Modifier
+) {
     val divider = SecondaryText.copy(alpha = 0.2f)
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBackground)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBackground)
             .border(1.dp, SecondaryText.copy(alpha = 0.15f), RoundedCornerShape(12.dp)).padding(14.dp)
     ) {
         BannerRow(repeatLine, repeatTag, if (repeats) Icons.Default.Repeat else Icons.Default.Notifications, Primary, circled = false)
         HorizontalDivider(Modifier.padding(vertical = 12.dp), color = divider)
-        BannerRow(SOURCE_ALERT_SCOPE_LINE, null, Icons.Default.CurrencyBitcoin, Color.Cyan, circled = true)
+        BannerRow(scopeLine, null, scopeGlyph, Color.Cyan, circled = true)
         if (remaining != null && remaining <= 3) {
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = divider)
             val atLimit = remaining <= 0
@@ -274,7 +287,8 @@ private fun BannerRow(text: String, tag: String?, glyph: ImageVector, color: Col
             }
         }
         Spacer(Modifier.width(12.dp))
-        Text(text, if (tag != null) Modifier.testTag(tag) else Modifier, color = SecondaryText, fontSize = 15.sp, lineHeight = 20.sp,
+        // S10-31: 13sp, smaller than iOS's 15pt subheadline by the dp-to-point ratio and the user's "더 줄이자".
+        Text(text, if (tag != null) Modifier.testTag(tag) else Modifier, color = SecondaryText, fontSize = 13.sp, lineHeight = 17.sp,
             letterSpacing = 0.sp)
     }
 }

@@ -55,8 +55,9 @@ import org.junit.Test
  *       priced or not) beside Hangul names included; `디지털엑스`, chosen or not, is one line, whole, inside its column at every window;
  * C03 — a wrapping grid goes on one row only past 500dp (500 keeps 5+4, 501 is one row); the kimchi counter keeps its five
  *       columns there too;
- * C04 — each −/＋ takes the touch in a 48dp square and shows iOS's 44×36dp face centred in it; the input's value (`+1000`, `-1000`, `999.0`) is one line and whole between them, shrunk
- *       at most to 0.8; the condition shows its symbol at 22sp and its word at 15sp in one control; the repeat value is 17sp;
+ * C04 — each −/＋ takes the touch in a 48dp square and shows iOS's 44×36dp face centred in it; the input's value (`+1000`, `-1000`, `999.0`) is one line and whole between them, 22sp
+ *       shrunk at most to 0.8; the condition shows its symbol at 20sp and its word at 14sp in one control, the tether
+ *       editor's (S10-31); the repeat value is 17sp;
  * C05 — the paid sheet's title keeps its place and the bar its height whether the save is enabled, disabled or running, the
  *       running save showing a progress in the save button's place and no save node; the free sheet's bar is `닫기` and a 17sp
  *       title;
@@ -188,12 +189,11 @@ class PolishR4ComparisonDeviceTest {
     private fun kimchi(threshold: Double = 1000.0004) = ComparisonFields("tether", "signed", true,
         listOf("korbit" to "usdt-krw", "investing" to "usd-krw"), threshold, wide = true)
 
+    /** The threshold row: the input box (S10-31: its own node, 52dp) and the condition button beside it. */
     private fun inputRow(): Rect {
+        val input = box("comparison-input-box")
         val condition = box("comparison-condition")
-        val minus = box("comparison-step-−")
-        val plus = box("comparison-step-＋")
-        return Rect(minus.left - dp(10f), minOf(condition.top, minus.top - dp(10f)), condition.right,
-            maxOf(condition.bottom, plus.bottom + dp(10f)))
+        return Rect(input.left, minOf(input.top, condition.top), condition.right, maxOf(input.bottom, condition.bottom))
     }
 
     @Test fun C01_sectionsStand24Apart() {
@@ -362,13 +362,13 @@ class PolishR4ComparisonDeviceTest {
             check("값 $value", shown.layoutInput.text.text == value)
             oneLine("값 $value", shown)
             val size = shown.layoutInput.style.fontSize.value
-            check("값 $value 크기 $size", size in 24f * 0.8f - 0.01f..24f)
+            check("값 $value 크기 $size", size in 22f * 0.8f - 0.01f..22f)
             check("값이 두 버튼 사이", valueNode.box().left >= minus.right - 0.5f && valueNode.box().right <= plus.left + 0.5f)
             val above = fields.operator == "gte"
             val symbol = layout(node(hasText(if (above) "△" else "▽") and hasAnyAncestor(hasTestTag("comparison-condition")), "조건 기호"))
             val word = layout(node(hasText(if (above) "이상" else "이하") and hasAnyAncestor(hasTestTag("comparison-condition")), "조건 글자"))
-            check("조건 기호 22sp", symbol.layoutInput.style.fontSize.value == 22f)
-            check("조건 글자 15sp SemiBold", word.layoutInput.style.fontSize.value == 15f &&
+            check("조건 기호 20sp", symbol.layoutInput.style.fontSize.value == 20f)
+            check("조건 글자 14sp SemiBold", word.layoutInput.style.fontSize.value == 14f &&
                 word.layoutInput.style.fontWeight == FontWeight.SemiBold)
             check("조건 조작 하나", nodes(hasAnyAncestor(hasTestTag("comparison-condition")) and
                 SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).isEmpty() &&

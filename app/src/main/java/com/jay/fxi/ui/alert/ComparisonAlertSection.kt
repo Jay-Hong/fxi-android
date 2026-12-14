@@ -289,7 +289,8 @@ internal fun ComparisonSectionMountContent(
         }
         holder.editor?.let { token ->
             ComparisonAlertEditorSheet(token.fields, quotes(), token.pending, holder.canSave(token), holder.message(token),
-                { update -> holder.change(token, update) }, { holder.save(token) }, { holder.dismiss(token) })
+                { update -> holder.change(token, update) }, { holder.save(token) }, { holder.dismiss(token) },
+                remaining = if (token.original == null) holder.remainingCount else null)
         }
         holder.confirm?.let { token ->
             AlertDialog(onDismissRequest = { holder.dismiss(token) },

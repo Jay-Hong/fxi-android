@@ -61,7 +61,7 @@ internal fun FreeNewsTab(isVisible: Boolean, modifier: Modifier = Modifier, bott
             // KB articles are subscriber-only and the free list hides them; one that slips through opens nothing.
             admitKbArticle = { false },
             isRefreshing = isRefreshing,
-            onRefresh = { viewModel.refresh(isPremium = false) },
+            onRefresh = { viewModel.pullRefresh(isPremium = false) },
             bottomClearance = bottomClearance
         )
         // A window of its own, as iOS opens an article in a full-screen cover: drawn inside the page it sat under the floating

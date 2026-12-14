@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "9de3969fe546046bb4649639f5976fdc4f82a1a44a0db0bd626c18af48645e0d"
+    const val APPROVED_SHA256 = "cf1093bec238fbd82f0cb6750a202320e4fa4dbddaded362a2398b8c8dc0d7e0"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,23 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-31 predecessors at [S1031_PARENT] (main after the PR #15 merge), comment-free text with no KRX reference:
+     * - b6e57dc5… ui/alert/BankAlertEditorFields.kt (its last link), no KRX references.
+     * - f40709c8… ui/alert/ComparisonAlertDraftRules.kt (its last link), no KRX references.
+     * - ee3c7aef… ui/alert/ComparisonAlertEditor.kt (its last link), no KRX references.
+     * - db8809cb… ui/alert/ComparisonAlertEditorSheet.kt (its last link), no KRX references.
+     * - 7d8c2907… ui/alert/ComparisonAlertSection.kt (its last link), no KRX references.
+     * - b5fba2ed… ui/alert/SourceAlertFields.kt (its last link), no KRX references.
+     * - a240371d… ui/alert/ThresholdStep.kt (its last link), no KRX references.
+     * - 021037d2… ui/components/SubscribeCTA.kt (its last link), no KRX references.
+     * - 37c606cc… ui/free/FreeBankAlertPreviewSheet.kt (its last link), no KRX references.
+     * - 5e584d92… ui/free/FreeComparisonAlertPreviewSheet.kt (its last link), no KRX references.
+     * - 372fa21e… ui/free/FreeNewsTab.kt (its last link), no KRX references.
+     * - b454aedc… ui/free/FreeSourceAlertPreviewSheet.kt (its last link), no KRX references.
+     * - 639b5b2d… ui/premium/view/PremiumTopicRoute.kt (its last link), no KRX references.
+     * - 550caa6c… ui/screen/NewsTabContent.kt (its last link), no KRX references.
+     * - d331879b… ui/theme/Theme.kt (the S64b product base; this unit is its first change), no KRX references.
+     * - 80549366… ui/viewmodel/NewsViewModel.kt (its last link), no KRX references.
      * S10-30 predecessors at [S1030_PARENT] (main after the PR #14 merge), comment-free text with no KRX reference:
      * - ce32b452… domain/model/RateRowRoster.kt (the S64b product base; this unit is its first change), no KRX references.
      * - 21123c98… ui/alert/SourceAlertFields.kt (its last link), no KRX references.
@@ -268,6 +285,22 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "b6e57dc5d699e76e4b5d80bffe6db66cbd3f8e3608767b9f6577655d394fe82a", // S10-31: BankAlertEditorFields.kt
+        "f40709c8f1d0c54bc7d80900fe88a35e0aae3726b7890bc8878f839ffffb265c", // S10-31: ComparisonAlertDraftRules.kt
+        "ee3c7aeff7214a8d85eb8dbdfd4a4241d1fcd5f4a87dcfd77837209afbfc07e7", // S10-31: ComparisonAlertEditor.kt
+        "db8809cb95866a78c67f1b6a073a43953eb7860652b48730ddb899208e3749d3", // S10-31: ComparisonAlertEditorSheet.kt
+        "7d8c290750dafca78fb7892e015546fc3728bf89c7c2d517742cc232a971cedd", // S10-31: ComparisonAlertSection.kt
+        "b5fba2ed1a5d958bf54d655b060f05133e9c9d60635354994ebc265b6755ff86", // S10-31: SourceAlertFields.kt
+        "a240371dffe67a506eeeeb097df7c1f1b5ebc28b3090cc779bb0eacd55cb2c4f", // S10-31: ThresholdStep.kt
+        "021037d2ec6e904c780b85698202a5ebcdb0e185dc5f0a86748f587e4970d1e2", // S10-31: SubscribeCTA.kt
+        "37c606ccf6b5744a91db8fe047a205094f1c3aca6585d5ea15939d6931dc56ef", // S10-31: FreeBankAlertPreviewSheet.kt
+        "5e584d92dcfbb028c9a8ec2ef53f416d4fd5a5b4346ae9a1a96c8ec5d0d27161", // S10-31: FreeComparisonAlertPreviewSheet.kt
+        "372fa21e47e75443d84cc20fb2d90b81a0db23ca4ce87629f9c300448c3f5542", // S10-31: FreeNewsTab.kt
+        "b454aedcb659271dd421a4637aa45226d3c29894141b45dacb6515126a1c0997", // S10-31: FreeSourceAlertPreviewSheet.kt
+        "639b5b2d9815986693b1de22c4fa71a9c4f112aa219b49c799fa6fe2d2e2d2a5", // S10-31: PremiumTopicRoute.kt
+        "550caa6ce6a08911af60b05d141231242231b0c389a01318ab7a8f6239c45ad0", // S10-31: NewsTabContent.kt
+        "d331879bcf3b0846d165cebe9a83ebfe34dba3291c1cac1f357ac7810d634a21", // S10-31: Theme.kt
+        "80549366a8d37041949f55304bee6dc4b9a83a546c8ec7021cd51e6ea8fef60b", // S10-31: NewsViewModel.kt
         "ce32b452e71b7074aafa7c03279959f5191d4d23ff31249d66e39b29e36d4a9c", // S10-30: RateRowRoster.kt
         "21123c98a3831ebab093cf71b550377de5d828f2c230d8a1ad652549197c3154", // S10-30: SourceAlertFields.kt
         "296eea13245bead6497602a3085282058776d8e86d0a4a028238ea6fd09903cf", // S10-30: FreeSnapshotRoute.kt
@@ -553,6 +586,9 @@ internal object PostS6ApprovedDelta {
      * - S10-21 (`R4c/S10/s10_9/release_review/decision_s1021_s6_scope.r1.md`, Claude·Codex under the user's standing
      *   delegation): the sign-out recovery's cleanup — a barrier whose purges are left to a settlement worker not yet completed
      *   waits for that worker with the count of ended workers, instead of ending the run as a failed cleanup.
+     * - S10-31 (`R4c/S10/s10_9/release_review/decision_s1031_s6_scope.r1.md`, Claude·Codex under the user's standing
+     *   delegation): MainActivity.kt, its fifth link — the font scale every FXi window sees, capped at 1.1 through the
+     *   activity's base context; its comment-free KRX lines are unchanged.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -688,6 +724,12 @@ internal object PostS6ApprovedDelta {
     // bytes whose comment-free text names no KRX; its 0 additions lie outside it and name no KRX outside comments.
     internal const val S1030_PARENT = "1a5794e7fc8cb0ea2f824c48d1948e55ea9e6839"
     internal const val S1030_DECISION = "cc901ab5ec07cf7518634f6336bf9fd40abd4609d1b7303a6f4677936a8c9f40"
+    // S10-31 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1031_s6_scope.r1.md). UI polish r6:
+    // 1 change to a forbidden S6 surface, MainActivity.kt, under one exact core exception with its comment-free KRX lines
+    // pinned and unchanged. Its 16 other changes lie outside the forbidden scope and start from reviewed bytes
+    // whose comment-free text names no KRX; its 1 additions lie outside it and name no KRX outside comments.
+    internal const val S1031_PARENT = "8f83ed243ded10f0f3ac1d4d247877dd1bc6f0dd"
+    internal const val S1031_DECISION = "5ff8599cece1e1c0cc270c359f6456f3c75c238e40769516a7f2bd50de6cc6cf"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -771,6 +813,10 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-31", S1031_PARENT, S1031_DECISION, BASE + "MainActivity.kt",
+            "7c5fe6265cb5efc227816d56a9cb7eb048e8c465fdce0285787bd4ebed089fa1",
+            "00942fe7305f0f010d713045d45dc4d89ad951d7c2b9deb5ca1c1b7fd9aa3a96",
+            "e61ab21d19206fde24d0b2a8d74e0e75def7397c1ac1d3be33f8514b07b725aa"),
         CoreException("S10-21", S1021_PARENT, S1021_DECISION, BASE + "data/entitlements/AuthAccessBinder.kt",
             "a05425c45e3f47bde66d204d700df8878c35dbb41fa8c0aed99d7da93958f72c",
             "e4366c4ddc512defe89fe38de2433acf55792e7c1114101ba3ce2c784e230a9b",

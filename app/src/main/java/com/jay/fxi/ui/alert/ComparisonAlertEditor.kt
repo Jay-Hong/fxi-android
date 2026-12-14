@@ -63,6 +63,8 @@ internal class ComparisonAlertSectionHolder(
     private fun count() = snapshot()?.count
     val addAvailable get() = count()?.let { it < 30 } == true
     val remaining get() = count()?.let { 30 - it }?.takeIf { it in 1..3 }?.let { "(${it}개 남음)" }
+    /** S10-31: alerts left for an add sheet's banner — 0 once the list reached 30 while the sheet stayed open. */
+    val remainingCount get() = count()?.let { (30 - it).coerceAtLeast(0) }
     val modalFree get() = editor == null && confirm == null && !historyOpen()
 
     private fun current(row: ComparisonAlertSetting) = snapshot()?.rows?.firstOrNull {

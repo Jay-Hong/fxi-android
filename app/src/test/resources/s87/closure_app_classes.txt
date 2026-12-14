@@ -56,7 +56,8 @@ com/jay/fxi/ui/components/SubscribeCTAKt
 com/jay/fxi/ui/components/SubscribeCTATags
 com/jay/fxi/ui/free/ComposableSingletons$FreeSourceAlertPreviewSheetKt
 com/jay/fxi/ui/free/ComposableSingletons$FreeSourceAlertPreviewSheetKt$lambda-1$1
-com/jay/fxi/ui/free/ComposableSingletons$FreeSourceAlertPreviewSheetKt$lambda-2$1
+com/jay/fxi/ui/free/ComposableSingletons$PreviewSheetTitleBarKt
+com/jay/fxi/ui/free/ComposableSingletons$PreviewSheetTitleBarKt$lambda-1$1
 com/jay/fxi/ui/free/FreePreviewText
 com/jay/fxi/ui/free/FreeSourceAlertPreviewOpener
 com/jay/fxi/ui/free/FreeSourceAlertPreviewQuotesKt
@@ -81,6 +82,8 @@ com/jay/fxi/ui/free/FreeSourceAlertPreviewSheetKt
 com/jay/fxi/ui/free/FreeSourceAlertPreviewSheetKt$FreeSourceAlertPreviewSheet$1
 com/jay/fxi/ui/free/FreeSourcePreviewTags
 com/jay/fxi/ui/free/PreviewHostContext
+com/jay/fxi/ui/free/PreviewSheetTitleBarKt
+com/jay/fxi/ui/free/PreviewSheetTitleBarKt$PreviewSheetTitleBar$2$1
 com/jay/fxi/ui/free/PreviewSignalOrigin
 com/jay/fxi/ui/theme/ColorKt
 com/jay/fxi/util/InstantSerializer

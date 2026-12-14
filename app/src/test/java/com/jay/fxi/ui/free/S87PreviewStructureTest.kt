@@ -72,6 +72,8 @@ class S87PreviewStructureTest {
     /**
      * The shared draft rules have two callers, the premium editor and the free preview, and the free preview's files reach none
      * of what D26 keeps at zero — not by name, alias, qualified name or string. Each of the three preview sheets calls the CTA once.
+     * From S10-31 the comparison rules are a third caller, and they take the two repeat lines and nothing else. Any mention
+     * of the rules object counts, so a `with(...)` block or a `::` reference cannot slip past either check.
      */
     @Test
     fun W02_rulesHaveTwoPureCallers() {
@@ -85,7 +87,10 @@ class S87PreviewStructureTest {
             Triple("KRX in a string", QUOTES, "private val s87K = \"krx\""),
             Triple("a third rules caller", SECTION, "private val s87R = com.jay.fxi.ui.alert.SourceAlertDraftRules.formatThreshold(1.0)"),
             Triple("a premium seed that skips the rules", EDITOR, "private val s87E = 1"),
-            Triple("the editor in the shared fields", FIELDS, "private val s87F = com.jay.fxi.ui.alert.SourceAlertEditor.formatThreshold(1.0)")
+            Triple("the editor in the shared fields", FIELDS, "private val s87F = com.jay.fxi.ui.alert.SourceAlertEditor.formatThreshold(1.0)"),
+            Triple("the comparison rules taking more", COMPARISON_RULES, "private val s87C = com.jay.fxi.ui.alert.SourceAlertDraftRules.formatThreshold(1.0)"),
+            Triple("the comparison rules through with", COMPARISON_RULES, "private val s87W = with(com.jay.fxi.ui.alert.SourceAlertDraftRules) { formatThreshold(1.0) }"),
+            Triple("a rules reference outside the callers", SECTION, "private val s87Q = com.jay.fxi.ui.alert.SourceAlertDraftRules::formatThreshold")
         )) {
             val tree = if (path == EDITOR) code + (EDITOR to code.getValue(EDITOR).replace("SourceAlertDraftRules.seed(sources, quotes, remembered)", "s87Seed()"))
                 else code + (path to code.getValue(path) + "\n" + PostS6ApprovedDelta.codeAndStrings(line) + "\n")
@@ -114,6 +119,8 @@ class S87PreviewStructureTest {
         val SHEET = BASE + "ui/free/FreeSourceAlertPreviewSheet.kt"
         val FIELDS = BASE + "ui/alert/SourceAlertFields.kt"
         val BANK_SHEET = BASE + "ui/free/FreeBankAlertPreviewSheet.kt"
+        /** S10-31: the comparison rules, which borrow the tether editor's two repeat lines. */
+        val COMPARISON_RULES = BASE + "ui/alert/ComparisonAlertDraftRules.kt"
         val FREE_FILES = listOf(RULES, QUOTES, SESSION, SECTION, SHEET, FIELDS)
         const val TETHER_GUARD = "tab == FreeTab.TETHER && isSelectedPage"
 
@@ -140,8 +147,11 @@ class S87PreviewStructureTest {
                 val text = tree[path] ?: return listOf("missing $path")
                 for ((name, pattern) in FORBIDDEN) if (Regex(pattern).containsMatchIn(text)) v += "forbidden $name $path"
             }
-            val callers = tree.filterKeys { it != RULES }.mapValues { (_, t) -> Regex("""\bSourceAlertDraftRules\s*\.""").findAll(t).count() }.filterValues { it > 0 }.keys
-            if (callers != setOf(EDITOR, SESSION, SHEET)) v += "rules callers $callers"
+            val callers = tree.filterKeys { it != RULES }.mapValues { (_, t) -> Regex("""\bSourceAlertDraftRules\b""").findAll(t).count() }.filterValues { it > 0 }.keys
+            if (callers != setOf(EDITOR, SESSION, SHEET, COMPARISON_RULES)) v += "rules callers $callers"
+            val borrowed = Regex("""\bSourceAlertDraftRules\b(?:\s*(?:\.|::)\s*(\w+))?""").findAll(tree.getValue(COMPARISON_RULES))
+                .map { it.groupValues[1] }.toSet()
+            if (borrowed != setOf("addRepeatDescription", "addRepeatBanner")) v += "comparison rules borrow $borrowed"
             val editor = squash(tree.getValue(EDITOR))
             for (line in listOf(
                 "SourceAlertEditorMode.Add -> SourceAlertDraftRules.seed(sources, quotes, remembered)",

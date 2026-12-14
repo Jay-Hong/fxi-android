@@ -47,8 +47,9 @@ import org.junit.Test
  * F02 — the kimchi teaser shows a ringed ₩ in its heading (16dp) and its guide (24dp), the comparison teaser plain arrows in its
  *       heading (16dp) and ringed arrows in its guide (24dp) — not the bell the bank and tether teasers keep. A ring is told
  *       from a glyph by the pixels on a circle 0.5dp inside the icon's edge: a ring covers it, a bell or bare arrows do not;
- * F03 — the footer's `구독 혜택 보기` is 15sp on a 20sp line, 14dp above and below, so the painted button is
- *       `28dp + max(16dp, 20sp)` high (iOS 15pt semibold, `.padding(.vertical, 14)`), and its note 11sp on 14sp lines.
+ * F03 — the footer's `구독 혜택 보기` is 14sp on an 18sp line, 11dp above and below, so the painted button is
+ *       `22dp + max(15dp, 18sp)` high (S10-31: lower than iOS's 15pt semibold, `.padding(.vertical, 14)`, at the user's
+ *       request), and its note 11sp on 14sp lines.
  */
 class PolishR4FreeDeviceTest {
     @get:Rule val compose = createComposeRule()
@@ -292,10 +293,10 @@ class PolishR4FreeDeviceTest {
         for (w in windows) {
             show(Shown(w, Card.CTA))
             val button = node(hasTestTag(SubscribeCTATags.BUTTON), "구독 버튼")
-            near("구독 버튼 칠한 높이", button.size.height.toFloat(), dp(28f) + max(dp(16f), sp(20f)))
+            near("구독 버튼 칠한 높이", button.size.height.toFloat(), dp(22f) + max(dp(15f), sp(18f)))
             val label = layout(node(hasText("구독 혜택 보기"), "구독 버튼 글자"))
-            sizes("구독 버튼 글자", label, 15f, 20f)
-            centred("구독 버튼", node(hasText("구독 혜택 보기"), "구독 버튼 글자").box(), label, button.box(), 20f)
+            sizes("구독 버튼 글자", label, 14f, 18f)
+            centred("구독 버튼", node(hasText("구독 혜택 보기"), "구독 버튼 글자").box(), label, button.box(), 18f)
             check("구독 버튼 글자 한 줄", label.lineCount == 1)
             whole("구독 버튼 글자", label)
             val note = layout(node(hasTestTag(SubscribeCTATags.NOTE), "구독 안내"))

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -160,10 +161,18 @@ internal class ThresholdStepEngine(
 internal object ThresholdStepTags {
     const val MINUS = "threshold-step-minus"
     const val PLUS = "threshold-step-plus"
+    /** S10-31: the box itself, so a test can hold its height against the condition button beside it. */
+    const val BOX = "threshold-step-box"
 }
 
 /** A hold begins after this long down without moving (iOS `minimumPressDuration` 0.16). */
 private const val HOLD_START_MS = 160L
+
+/**
+ * S10-31: the threshold row's height in all four alert editors — this box and the condition button beside it. iOS draws 56pt;
+ * a dp on the phones measured is about 8% larger than an iPhone point, so 52dp keeps the iOS size.
+ */
+internal val ALERT_THRESHOLD_ROW_HEIGHT = 52.dp
 
 /**
  * The threshold input box of iOS: −, [content] (the field), ＋, on the input background. [current] is read on each step, so a
@@ -180,7 +189,8 @@ internal fun ThresholdStepperBox(
     content: @Composable RowScope.() -> Unit
 ) {
     Row(
-        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(InputBackground).padding(10.dp),
+        modifier = modifier.height(ALERT_THRESHOLD_ROW_HEIGHT).testTag(ThresholdStepTags.BOX).clip(RoundedCornerShape(12.dp))
+            .background(InputBackground).padding(horizontal = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
