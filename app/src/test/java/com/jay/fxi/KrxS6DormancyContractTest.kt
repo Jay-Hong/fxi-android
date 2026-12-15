@@ -50,6 +50,7 @@ class KrxS6DormancyContractTest {
         const val TSC = "${M}data/remote/TopicSessionCoordinator.kt"
         const val RECORDER_REDUCER = "${M}data/graph/GraphRecorderReducer.kt"
         const val SELECTION_POLICY = "${M}domain/model/GraphSeriesSelectionPolicy.kt"
+        const val GRAPH_HOLDER = "${M}ui/premium/graph/GraphV2ScreenStateHolder.kt"
         const val DECODER = "${M}data/remote/TopicFrameDecoder.kt"
         const val SUBSCRIBE_COMMAND = "${M}data/remote/TopicSubscribeCommand.kt"
         const val TOPIC_MESSAGE = "${M}data/remote/dto/TopicMessage.kt"
@@ -142,10 +143,15 @@ class KrxS6DormancyContractTest {
     private val Z03_WIRING_NOTE = "K1 wired KRX rows through PremiumTopicPresenter only. Another caller, or KRX_ROW_LABEL outside the " +
         "projection, is a new KRX wiring and needs its own review (S7 decision 4)."
 
-    /** Z04: D17 is not wired. Catches MZ-03 (a production flip calling it). */
-    @Test fun Z04_d17IsNotWired() {
+    /**
+     * Z04: S10-36 wired D17 once: the premium graph holder calls it in its one flip write, which only a tether holder built with
+     * the KRX contest switch on starts when a confirmed exposure flips the binding's baseline. Another call, here or elsewhere, is
+     * a new D17 path and needs its own review (S7 decision 4).
+     */
+    @Test fun Z04_d17IsWiredOnceInTheGraphHolder() {
         // Positive control: the declaration is found.
-        assertEquals(setOf(SELECTION_POLICY), files(Regex("""\bresetKrxPairOnFlip\b""")))
+        assertEquals("contract(Z04): S10-36 D17 occurrences", mapOf(SELECTION_POLICY to 1, GRAPH_HOLDER to 1),
+            occurrences(Regex("""\bresetKrxPairOnFlip\b""")))
     }
 
     /**

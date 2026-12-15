@@ -158,6 +158,11 @@ class GraphV2ScreenStateHolderTest {
         const val Z = "investing.usd"
         const val DXY = "dxy"
         const val KRX = "krx.usd-krw-futures"
+        const val UPBIT = "upbit.usdt-krw"
+        /** S10-36: a tether id only the 3m period carries. */
+        const val OTHER = "bithumb.usdt-krw"
+        val TETHER_1D = GraphKey("tether", GraphPeriod.ONE_DAY)
+        fun tkey(uid: String) = GraphSelectionKey(uid, GraphSelectionAudience.PREMIUM, "tether")
         val HELD = setOf(TopicAccessBlock.LOSS_CANDIDATE)
         fun sel(v: Set<String>, i: Set<String>) = GraphSeriesSelection(v, i)
         fun key(uid: String) = GraphSelectionKey(uid, GraphSelectionAudience.PREMIUM, "usd")
@@ -252,6 +257,10 @@ class GraphV2ScreenStateHolderTest {
         private val pauses = mutableMapOf<String, ArrayDeque<Pause>>()
         val nextConfirm = ArrayDeque<GraphSelectionReadResult>()
         val nextWrite = ArrayDeque<(GraphSelectionKey, GraphSeriesSelection) -> GraphSelectionWriteResult>()
+        /** One answer per admission check, then admitted: false refuses that queue entry (or bind). */
+        val admissions = ArrayDeque<Boolean>()
+
+        override fun acceptsGraphSelection(owner: AuthIdentityFence): Boolean = admissions.removeFirstOrNull() ?: true
 
         fun pauseNext(op: String) = Pause().also { pauses.getOrPut(op) { ArrayDeque() }.addLast(it) }
         val writes get() = log.count { it.startsWith("write:") }
@@ -308,7 +317,14 @@ class GraphV2ScreenStateHolderTest {
         val answer = CompletableDeferred<AuthenticatedHttpResponse<GraphV2TabResponse>>()
     }
 
-    private inner class Fixture(val test: TestScope, private val start: Instant = NOON, private val withPorts: Boolean = true) {
+    private inner class Fixture(
+        val test: TestScope,
+        private val start: Instant = NOON,
+        private val withPorts: Boolean = true,
+        /** S10-36: the holder's tab and the KRX contest switch it is built with (the D17 flip gate). */
+        val tab: String = "usd",
+        d17: Boolean = false
+    ) {
         init { opened += this }
         val dispatcher = StandardTestDispatcher(test.testScheduler)
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -324,7 +340,7 @@ class GraphV2ScreenStateHolderTest {
             "3m" to period(listOf(X, Y, Z, DXY), listOf(X))
         ))
         val display = MutableStateFlow(TopicDisplayState.NONE.copy(owner = OWNER_A))
-        val focus = MutableStateFlow<OwnedTopicFocus?>(OwnedTopicFocus(A, FreeTab.USD))
+        val focus = MutableStateFlow<OwnedTopicFocus?>(OwnedTopicFocus(A, if (tab == "tether") FreeTab.TETHER else FreeTab.USD))
         val accessRevisions = MutableStateFlow(0L)
         val sent = mutableListOf<Sent>()
         var catalogCalls = 0
@@ -340,8 +356,15 @@ class GraphV2ScreenStateHolderTest {
             }
         }
 
+        /** Identity reads so far; past [identityReadCap] a read throws, so a loop that never yields fails instead of hanging. */
+        var identityReads = 0L
+        var identityReadCap = Long.MAX_VALUE
+
         val gate = GraphV2AccessGate(
-            currentIdentity = { identity },
+            currentIdentity = {
+                check(++identityReads <= identityReadCap) { "identity read $identityReads times: a loop that never yields" }
+                identity
+            },
             currentAccessFence = { fence },
             snapshot = { snapshot },
             protectedAdmission = { protectedOpen }
@@ -377,10 +400,10 @@ class GraphV2ScreenStateHolderTest {
         )
 
         val selections = FakeSelectionStore()
-        val session = GraphSeriesSelectionSession(selections, GraphSelectionAudience.PREMIUM, "usd", scope, dispatcher)
+        val session = GraphSeriesSelectionSession(selections, GraphSelectionAudience.PREMIUM, tab, scope, dispatcher)
 
         val holder = GraphV2ScreenStateHolder(
-            tab = "usd",
+            tab = tab,
             coordinator = coordinator,
             selectionSession = session,
             liveIdentity = { identity },
@@ -391,7 +414,8 @@ class GraphV2ScreenStateHolderTest {
             gate = gate,
             accessRevisions = accessRevisions,
             scope = scope,
-            dispatcher = dispatcher
+            dispatcher = dispatcher,
+            d17Enabled = d17
         )
 
         val published = mutableListOf<GraphV2ScreenState>()
@@ -1957,5 +1981,654 @@ class GraphV2ScreenStateHolderTest {
         f.accessRevisions.value += 1
         f.run()
         assertEquals("CC5-1-A06 the earlier owner does not come back by itself", GraphV2Content.INACTIVE, f.now().content)
+    }
+
+    // --- S10-36 D17: the tether hana/KRX pair across a KRX capability flip -----------------------------------------------
+
+    /** The tether 1d catalog: hana.usd, KRX, upbit and dxy, hana, KRX and upbit by default; [OTHER] only in 3m. */
+    private fun tetherCatalog() = catalog("tether" to mapOf(
+        "1d" to period(listOf(X, KRX, UPBIT, DXY), listOf(X, KRX, UPBIT)),
+        "3m" to period(listOf(X, KRX, OTHER), listOf(X, OTHER))
+    ))
+
+    private fun tetherDay() = ok(dto(GraphPeriod.ONE_DAY, S(X, pts(6, 1400.0)), S(KRX, pts(6, 1405.0)),
+        S(UPBIT, pts(6, 1410.0)), S(DXY, pts(6, 99.0), "index"), tab = "tether"))
+
+    /** [tetherDay] without KRX: the tab as the coordinator keeps it from an answer taken while KRX was withdrawn. */
+    private fun tetherDayWithoutKrx() = ok(dto(GraphPeriod.ONE_DAY, S(X, pts(6, 1400.0)), S(UPBIT, pts(6, 1410.0)),
+        S(DXY, pts(6, 99.0), "index"), tab = "tether"))
+
+    private fun w(s: GraphSeriesSelection) = "write:u1:${s.visibleSeriesIds.sorted()}/${s.initializedSeries.sorted()}"
+
+    private fun Fixture.writeLog() = selections.log.filter { it.startsWith("write:") }
+
+    private fun Fixture.rendered() = checkNotNull(now().chart) { "no chart in ${now()}" }.renderedIds
+
+    /** Answers every request still open with [reply]. */
+    private fun Fixture.answerOpen(reply: AuthenticatedHttpResponse<GraphV2TabResponse>) {
+        sent.filter { !it.answer.isCompleted }.forEach { it.answer.complete(reply) }
+        run()
+    }
+
+    /**
+     * Grants (the default snapshot admits KRX) or withdraws the KRX capability, then lets the holder reconcile. A withdrawal
+     * drops KRX from the coordinator's tab. A capability change makes the coordinator ask for the tab again by itself after
+     * its flip interval (`requireFlipConfirmation`, 3 s); with [refetch] this advances virtual time past that interval and
+     * answers the coordinator's own request, for KRX to be drawn; the holder sees that answer as a new exposure.
+     */
+    private fun Fixture.krx(
+        visible: Boolean,
+        reply: AuthenticatedHttpResponse<GraphV2TabResponse> = tetherDay(),
+        refetch: Boolean = visible
+    ) {
+        snapshot = if (visible) snap() else snap(capabilityBlocks = HELD)
+        accessRevisions.value += 1
+        run()
+        answerOpen(reply)
+        if (refetch) {
+            test.advanceTimeBy(3.seconds.inWholeMilliseconds)
+            run()
+            assertTrue("the coordinator asks for the tab again by itself", sent.any { !it.answer.isCompleted })
+            answerOpen(reply)
+        }
+    }
+
+    private fun Fixture.tetherOpen(
+        revoked: Boolean,
+        stored: GraphSeriesSelection?,
+        tetherCatalog: GraphV2CatalogResponse? = tetherCatalog()
+    ) {
+        catalogDto = tetherCatalog
+        if (revoked) snapshot = snap(capabilityBlocks = HELD)
+        stored?.let { selections.committed[tkey("u1")] = it }
+        open()
+        answer(TETHER_1D, tetherDay())
+    }
+
+    /**
+     * D17-01 (S10-36): with the switch on, the tether holder takes its first exposure as the baseline only, and every later
+     * KRX flip resets the hana/KRX pair and initializes that result in one write — grant, KRX turned off by hand, withdrawal,
+     * grant again. dxy, upbit and an id of another period survive; between a flip and its save nothing is READY or charted.
+     */
+    @Test fun D17_01_eachFlipResetsThePairAndInitializesInOneWrite() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY, OTHER), setOf(X, DXY, UPBIT, OTHER)))
+        assertEquals("D17-01 the first exposure only records the baseline", 0, f.selections.writes)
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(setOf(X, DXY), f.rendered())
+
+        f.krx(true)
+        val granted = sel(setOf(DXY, OTHER, KRX), setOf(DXY, UPBIT, OTHER, X, KRX))
+        assertEquals("D17-01 grant: one write of reset then initialize", listOf(w(granted)), f.writeLog())
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(setOf(DXY, KRX), f.rendered())
+
+        f.holder.toggleSeries(f.token(), KRX)
+        f.run()
+        val off = sel(setOf(DXY, OTHER), granted.initializedSeries)
+        assertEquals(off, f.selections.committed[tkey("u1")])
+
+        val held = f.selections.pauseNext("write:u1")
+        val mark = f.published.size
+        f.krx(false)
+        assertTrue("D17-01 the withdrawal's flip is being written", held.reached.isCompleted)
+        val pending = f.now()
+        assertEquals(GraphV2SelectionStatus.INITIALIZING, pending.selectionStatus)
+        assertEquals(GraphV2Content.SELECTION_PENDING, pending.content)
+        assertNull(pending.chart)
+        assertTrue(pending.toggles.none { it.enabled || it.selected })
+        assertTrue("D17-01 nothing READY or charted before the flip is saved",
+            f.published.drop(mark).none { it.selectionStatus == GraphV2SelectionStatus.READY || it.chart != null })
+        held.release.complete(Unit)
+        f.run()
+        val revoked = sel(setOf(DXY, OTHER, X), setOf(DXY, UPBIT, OTHER, X))
+        assertEquals(revoked, f.selections.committed[tkey("u1")])
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(setOf(DXY, X), f.rendered())
+
+        f.krx(true)
+        assertEquals(setOf(DXY, KRX), f.rendered())
+        assertEquals(listOf(w(granted), w(off), w(revoked), w(granted)), f.writeLog())
+    }
+
+    /**
+     * D17-02 (S10-36): the same journey with the switch off writes only what the holder wrote before: the ordinary
+     * initialization and the hand toggle. A withdrawal is READY at the very next render with KRX dropped from it.
+     */
+    @Test fun D17_02_withTheSwitchOffNoFlipIsWritten() = holderTest {
+        val f = Fixture(this, tab = "tether")
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY, OTHER), setOf(X, DXY, UPBIT, OTHER)))
+        assertEquals(0, f.selections.writes)
+        f.krx(true)
+        val granted = sel(setOf(X, DXY, OTHER, KRX), setOf(X, DXY, UPBIT, OTHER, KRX))
+        assertEquals(granted, f.selections.committed[tkey("u1")])
+        assertEquals(setOf(X, DXY, KRX), f.rendered())
+        f.holder.toggleSeries(f.token(), KRX)
+        f.run()
+        val off = sel(setOf(X, DXY, OTHER), granted.initializedSeries)
+        f.snapshot = snap(capabilityBlocks = HELD)
+        f.accessRevisions.value += 1
+        assertEquals("D17-02 READY at the very next render", GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(setOf(X, DXY), f.rendered())
+        f.run()
+        f.answerOpen(tetherDay())
+        f.krx(true)
+        assertEquals(setOf(X, DXY), f.rendered())
+        assertEquals(listOf(w(granted), w(off)), f.writeLog())
+    }
+
+    /**
+     * D17-03 (S10-36): the switch does nothing on USD: a withdrawal and a grant keep the raw KRX choice, write nothing and
+     * never hold READY back.
+     */
+    @Test fun D17_03_usdKeepsItsRawSelectionWithTheSwitchOn() = holderTest {
+        val f = Fixture(this, d17 = true)
+        f.catalogDto = catalog("usd" to mapOf("1d" to period(listOf(X, KRX), listOf(X, KRX))))
+        f.selections.committed[key("u1")] = sel(setOf(X, KRX), setOf(X, KRX))
+        f.open()
+        val usd = day(S(X, pts(6, 1400.0)), S(KRX, pts(6, 1405.0)))
+        f.answer(KEY_1D, usd)
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        f.snapshot = snap(capabilityBlocks = HELD)
+        f.accessRevisions.value += 1
+        assertEquals("D17-03 withdrawal: READY at the very next render", GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        f.run()
+        assertEquals("D17-03 withdrawal: READY before the answer", GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        f.answerOpen(usd)
+        assertEquals("D17-03 withdrawal: READY after the answer", GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(setOf(X), f.rendered())
+        f.snapshot = snap()
+        f.accessRevisions.value += 1
+        assertEquals("D17-03 grant: READY at the very next render", GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        f.run()
+        f.answerOpen(usd)
+        advanceTimeBy(3.seconds.inWholeMilliseconds)
+        f.run()
+        assertTrue("D17-03 grant: the coordinator asks again by itself", f.sent.any { !it.answer.isCompleted })
+        assertEquals("D17-03 grant: READY before the refetch answer", GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        f.answerOpen(usd)
+        assertEquals("D17-03 grant: READY after the refetch answer", GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(setOf(X, KRX), f.rendered())
+        assertEquals(0, f.selections.writes)
+        assertEquals(sel(setOf(X, KRX), setOf(X, KRX)), f.selections.committed[key("u1")])
+    }
+
+    /**
+     * D17-04 (S10-36): a first exposure that already admits KRX is only the baseline (hana stays visible), and a new KRX
+     * epoch with the same visibility is no flip.
+     */
+    @Test fun D17_04_theFirstExposureAndAnEpochRotationAreNoFlip() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        val stored = sel(setOf(X, UPBIT), setOf(X, KRX, UPBIT, DXY))
+        f.tetherOpen(revoked = false, stored = stored)
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(setOf(X, UPBIT), f.rendered())
+        f.snapshot = snap(krx = "K2")
+        f.accessRevisions.value += 1
+        f.run()
+        f.answerOpen(tetherDay())
+        assertEquals(setOf(X, UPBIT), f.rendered())
+        assertEquals(0, f.selections.writes)
+        assertEquals(stored, f.selections.committed[tkey("u1")])
+    }
+
+    /**
+     * D17-05 (S10-36): the baseline belongs to the binding, not the UID: after a rebind of the same UID (a new auth
+     * generation) the first exposure is a new baseline, so a grant arriving with it resets nothing.
+     */
+    @Test fun D17_05_aRebindOfTheSameUidStartsANewBaseline() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT)))
+        val a2 = AuthIdentityFence("u1", 2L)
+        val owner2 = TopicDisplayOwner(a2, 1L)
+        f.identity = a2
+        f.fence = TopicSessionFence(a2, "e1", TopicGrantToken(7L))
+        f.snapshot = snap(gen = 2L)
+        f.display.value = TopicDisplayState.NONE.copy(owner = owner2)
+        f.focus.value = OwnedTopicFocus(a2, FreeTab.TETHER)
+        f.holder.onContextChanged()
+        f.run()
+        f.holder.onActivated(owner2)
+        f.run()
+        f.answerOpen(tetherDay())
+        assertEquals(sel(setOf(X, DXY, KRX), setOf(X, DXY, UPBIT, KRX)), f.selections.committed[tkey("u1")])
+        assertEquals(setOf(X, DXY, KRX), f.rendered())
+    }
+
+    /** D17-06 (S10-36): the baseline outlives leaving the tab: a withdrawal while away is flipped on return. */
+    @Test fun D17_06_aFlipWhileAwayIsWrittenOnReturn() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = false, stored = sel(setOf(KRX, UPBIT), setOf(X, KRX, UPBIT, DXY)))
+        assertEquals(0, f.selections.writes)
+        f.holder.onDeactivated()
+        f.run()
+        f.krx(false)
+        assertEquals("D17-06 nothing written while away", 0, f.selections.writes)
+        f.holder.onActivated(OWNER_A)
+        f.run()
+        f.answerOpen(tetherDay())
+        assertEquals(sel(setOf(UPBIT, X), setOf(UPBIT, DXY, X)), f.selections.committed[tkey("u1")])
+        assertEquals(setOf(UPBIT, X), f.rendered())
+    }
+
+    /** D17-07 (S10-36): an unreadable record is no observation; the first readable exposure after a retry is the baseline. */
+    @Test fun D17_07_anUnreadableRecordIsNoObservation() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.selections.nextConfirm.addLast(GraphSelectionReadResult.Unreadable(GraphSelectionUnreadableReason.IO))
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT)))
+        assertEquals(GraphV2SelectionStatus.UNREADABLE, f.now().selectionStatus)
+        f.krx(true)
+        assertEquals(0, f.selections.writes)
+        f.holder.retrySelection(f.token())
+        f.run()
+        assertEquals(sel(setOf(X, DXY, KRX), setOf(X, DXY, UPBIT, KRX)), f.selections.committed[tkey("u1")])
+        assertEquals(setOf(X, DXY, KRX), f.rendered())
+    }
+
+    /** D17-08 (S10-36): without a catalog a flip writes the pair reset alone; it guesses no defaults. */
+    @Test fun D17_08_withoutACatalogTheResetAloneIsWritten() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT)), tetherCatalog = null)
+        assertEquals(0, f.selections.writes)
+        f.krx(true)
+        assertEquals(listOf(w(sel(setOf(DXY), setOf(DXY, UPBIT)))), f.writeLog())
+        assertEquals(setOf(DXY), f.rendered())
+    }
+
+    /** D17-09 (S10-36): a flip that did not commit keeps the baseline, says so and is written again only on a retry. */
+    @Test fun D17_09_aFlipThatDidNotCommitWaitsForAnExplicitRetry() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT)))
+        f.selections.nextWrite.addLast { _, _ -> GraphSelectionWriteResult.NotCommitted(IOException("not saved")) }
+        f.krx(true, refetch = false)
+        assertEquals(1, f.selections.writes)
+        assertEquals(GraphV2SelectionStatus.INITIALIZING, f.now().selectionStatus)
+        assertEquals(GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+        assertNull(f.now().chart)
+        // A revision and a refresh that brings the same tab back are the same flip: neither writes it again.
+        f.accessRevisions.value += 1
+        f.run()
+        f.coordinator.onRefreshRequested(force = true)
+        f.run()
+        f.answerOpen(tetherDayWithoutKrx())
+        assertEquals("D17-09 no automatic rewrite", 1, f.selections.writes)
+        // New quotes (here with KRX) at the same screen and visibility are still the same flip.
+        f.coordinator.onRefreshRequested(force = true)
+        f.run()
+        f.answerOpen(tetherDay())
+        assertEquals("D17-09 a quote-only change does not rewrite", 1, f.selections.writes)
+        // A retry whose confirming read the queue refuses is no confirmed restore: the flip still waits.
+        val confirms = f.selections.confirms
+        f.selections.admissions.addLast(false)
+        f.holder.retrySelection(f.token())
+        f.run()
+        assertEquals("D17-09 refused retry reads nothing", confirms, f.selections.confirms)
+        assertEquals("D17-09 refused retry writes nothing", 1, f.selections.writes)
+        f.holder.retrySelection(f.token())
+        f.run()
+        assertEquals(2, f.selections.writes)
+        assertEquals(sel(setOf(DXY, KRX), setOf(DXY, UPBIT, X, KRX)), f.selections.committed[tkey("u1")])
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(setOf(DXY, KRX), f.rendered())
+        // The tab with KRX is a new exposure of a saved flip: it initializes nothing more and draws KRX.
+        f.coordinator.onRefreshRequested(force = true)
+        f.run()
+        f.answerOpen(tetherDay())
+        assertEquals(2, f.selections.writes)
+        assertEquals(setOf(DXY, KRX), f.rendered())
+    }
+
+    /**
+     * D17-10 (S10-36): an uncertain flip is settled by its read-back: written, the baseline moves (and a withdrawal meanwhile
+     * is flipped back); not written, the baseline stays (and the grant is flipped again, or a withdrawal needs nothing).
+     */
+    @Test fun D17_10_anUncertainFlipIsSettledByItsReadBack() = holderTest {
+        val original = sel(setOf(X, DXY), setOf(X, DXY, UPBIT))
+        val granted = sel(setOf(DXY, KRX), setOf(DXY, UPBIT, X, KRX))
+        for (landed in listOf(false, true)) for (withdrawn in listOf(false, true)) {
+            val f = Fixture(this, tab = "tether", d17 = true)
+            f.tetherOpen(revoked = true, stored = original)
+            f.selections.nextWrite.addLast { k, s ->
+                if (landed) f.selections.committed[k] = s
+                GraphSelectionWriteResult.Uncertain(IOException("no answer"))
+            }
+            val held = f.selections.pauseNext("confirm:u1")
+            f.krx(true)
+            assertTrue("landed=$landed withdrawn=$withdrawn: read back", held.reached.isCompleted)
+            assertEquals(GraphV2SelectionStatus.CONFIRMING, f.now().selectionStatus)
+            if (withdrawn) f.krx(false)
+            held.release.complete(Unit)
+            f.run()
+            f.answerOpen(tetherDay())
+            val (writes, last) = when {
+                landed && withdrawn -> 2 to sel(setOf(DXY, X), setOf(DXY, UPBIT, X))
+                landed -> 1 to granted
+                withdrawn -> 1 to original
+                else -> 2 to granted
+            }
+            assertEquals("landed=$landed withdrawn=$withdrawn: writes", writes, f.selections.writes)
+            assertEquals("landed=$landed withdrawn=$withdrawn: stored", last, f.selections.committed[tkey("u1")])
+            assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        }
+    }
+
+    /**
+     * D17-11 (S10-36): a toggle queued before a grant is refused once the grant is seen, even though the selection is fully
+     * initialized; the flip then writes from the earlier toggle's result.
+     */
+    @Test fun D17_11_aToggleQueuedBeforeAFlipIsRefused() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT, KRX)))
+        assertEquals(0, f.selections.writes)
+        val held = f.selections.pauseNext("write:u1")
+        val t = f.token()
+        f.holder.toggleSeries(t, UPBIT)
+        f.run()
+        assertTrue(held.reached.isCompleted)
+        f.holder.toggleSeries(t, DXY)
+        f.run()
+        f.krx(true)
+        assertEquals("D17-11 premise: the queued toggle's token is still current", t, f.now().inlineToken)
+        held.release.complete(Unit)
+        f.run()
+        val toggled = sel(setOf(X, DXY, UPBIT), setOf(X, DXY, UPBIT, KRX))
+        val flipped = sel(setOf(DXY, UPBIT, KRX), setOf(DXY, UPBIT, X, KRX))
+        assertEquals(listOf(w(toggled), w(flipped)), f.writeLog())
+        assertEquals(setOf(DXY, UPBIT, KRX), f.rendered())
+    }
+
+    /**
+     * D17-12 (S10-36): a flip that finds another exposure when its turn comes writes nothing and moves no baseline: grant
+     * and withdrawal both arrive while an earlier save holds the queue.
+     */
+    @Test fun D17_12_aFlipOverTakenByTheNextExposureWritesNothing() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT, KRX)))
+        val held = f.selections.pauseNext("write:u1")
+        f.holder.toggleSeries(f.token(), UPBIT)
+        f.run()
+        assertTrue(held.reached.isCompleted)
+        f.krx(true)
+        f.krx(false)
+        held.release.complete(Unit)
+        f.run()
+        val toggled = sel(setOf(X, DXY, UPBIT), setOf(X, DXY, UPBIT, KRX))
+        assertEquals(listOf(w(toggled)), f.writeLog())
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(setOf(X, DXY, UPBIT), f.rendered())
+    }
+
+    /**
+     * D17-13 (S10-36): a flip whose queue entry is refused writes nothing and is not tried again by itself, also not when new
+     * quotes arrive: it shows the unsaved notice, and only a confirmed restore (the explicit retry) writes it.
+     */
+    @Test fun D17_13_aRefusedFlipWaitsForAConfirmedRestore() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT)))
+        f.selections.admissions.addLast(false)
+        f.krx(true)
+        assertEquals("D17-13 the refused flip writes nothing", 0, f.selections.writes)
+        assertTrue("D17-13 the refusal was used", f.selections.admissions.isEmpty())
+        assertEquals(GraphV2SelectionStatus.INITIALIZING, f.now().selectionStatus)
+        assertEquals(GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+        assertNull(f.now().chart)
+        f.accessRevisions.value += 1
+        f.run()
+        f.coordinator.onRefreshRequested(force = true)
+        f.run()
+        f.answerOpen(tetherDay())
+        assertEquals("D17-13 no automatic rewrite", 0, f.selections.writes)
+        f.holder.retrySelection(f.token())
+        f.run()
+        assertEquals(1, f.selections.writes)
+        assertEquals(sel(setOf(DXY, KRX), setOf(DXY, UPBIT, X, KRX)), f.selections.committed[tkey("u1")])
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertNull(f.now().notice)
+        assertEquals(setOf(DXY, KRX), f.rendered())
+    }
+
+    /**
+     * D17-14 (S10-36): a reconciliation queued between the first restore's publication and its completion settles instead of
+     * rescheduling itself: the first confirmed exposure records its baseline and is READY without a write.
+     */
+    @Test fun D17_14_aReconciliationDuringTheFirstRestoreSettles() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        val stored = sel(setOf(X, UPBIT), setOf(X, KRX, UPBIT, DXY))
+        f.catalogDto = tetherCatalog()
+        f.selections.committed[tkey("u1")] = stored
+        val held = f.selections.pauseNext("confirm:u1")
+        f.open()
+        f.answer(TETHER_1D, tetherDay())
+        assertTrue(held.reached.isCompleted)
+        assertEquals(GraphV2SelectionStatus.AWAITING_RESTORE, f.now().selectionStatus)
+        f.identityReadCap = f.identityReads + 100_000
+        held.release.complete(Unit)
+        f.holder.onContextChanged()
+        f.run()
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(setOf(X, UPBIT), f.rendered())
+        assertEquals(0, f.selections.writes)
+        assertEquals(stored, f.selections.committed[tkey("u1")])
+    }
+
+    /**
+     * D17-15 (S10-36): with the switch off the same reconciliation settles too: an absent selection waiting for its first
+     * initialization is not rescheduled while the restore is completing, and is initialized once after it (K1's own form).
+     */
+    @Test fun D17_15_offAlsoSettlesAReconciliationDuringTheFirstRestore() = holderTest {
+        val f = Fixture(this)
+        val held = f.selections.pauseNext("confirm:u1")
+        f.open()
+        f.answer(KEY_1D, fullDay())
+        assertTrue(held.reached.isCompleted)
+        assertEquals(GraphV2SelectionStatus.AWAITING_RESTORE, f.now().selectionStatus)
+        f.identityReadCap = f.identityReads + 100_000
+        held.release.complete(Unit)
+        f.holder.onContextChanged()
+        f.run()
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(1, f.selections.writes)
+        assertEquals(setOf(X), f.rendered())
+    }
+
+    /**
+     * D17-16 (S10-36): a refused read-back of an uncertain flip is not tried again by itself: the screen shows that the setting
+     * could not be confirmed, with the retry; each retry asks once, and the first admitted read-back settles the flip.
+     */
+    @Test fun D17_16_aRefusedReadBackWaitsForTheRetry() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT)))
+        val confirms = f.selections.confirms
+        f.selections.nextWrite.addLast { k, s ->
+            f.selections.committed[k] = s
+            GraphSelectionWriteResult.Uncertain(IOException("no answer"))
+        }
+        f.selections.admissions.addAll(listOf(true, false, false))
+        f.identityReadCap = f.identityReads + 100_000
+        f.krx(true)
+        assertEquals("D17-16 the flip's one write", 1, f.selections.writes)
+        assertEquals("D17-16 only the first refusal was used", listOf(false), f.selections.admissions.toList())
+        assertEquals("D17-16 nothing was read back", confirms, f.selections.confirms)
+        assertEquals(GraphV2SelectionStatus.UNREADABLE, f.now().selectionStatus)
+        f.holder.retrySelection(f.token())
+        f.run()
+        assertTrue("D17-16 the retry used the second refusal", f.selections.admissions.isEmpty())
+        assertEquals(confirms, f.selections.confirms)
+        assertEquals(GraphV2SelectionStatus.UNREADABLE, f.now().selectionStatus)
+        f.holder.retrySelection(f.token())
+        f.run()
+        assertEquals("D17-16 read back once", confirms + 1, f.selections.confirms)
+        assertEquals("D17-16 settled without another write", 1, f.selections.writes)
+        assertEquals(sel(setOf(DXY, KRX), setOf(DXY, UPBIT, X, KRX)), f.selections.committed[tkey("u1")])
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals(setOf(DXY, KRX), f.rendered())
+    }
+
+    /**
+     * D17-17 (S10-36): a refused flip whose retry finds the stored selection already flipped writes nothing, is READY and ends
+     * its unsaved notice.
+     */
+    @Test fun D17_17_aRefusedFlipSettledUnchangedEndsItsNotice() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        val stored = sel(setOf(DXY, KRX), setOf(X, DXY, UPBIT, KRX))
+        f.tetherOpen(revoked = true, stored = stored)
+        assertEquals("D17-17 premise: nothing written at the open", 0, f.selections.writes)
+        f.selections.admissions.addLast(false)
+        f.krx(true)
+        assertTrue("D17-17 the refusal was used", f.selections.admissions.isEmpty())
+        assertEquals(GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+        f.holder.retrySelection(f.token())
+        f.run()
+        assertEquals("D17-17 nothing written", 0, f.selections.writes)
+        assertEquals(stored, f.selections.committed[tkey("u1")])
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertNull(f.now().notice)
+        assertEquals(setOf(DXY, KRX), f.rendered())
+    }
+
+    /**
+     * D17-18 (S10-36): a flip's save ends only its own unsaved notice: an unsaved toggle's notice stays across the flip.
+     */
+    @Test fun D17_18_aFlipsSaveLeavesAToggleNotice() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT)))
+        f.selections.nextWrite.addLast { _, _ -> GraphSelectionWriteResult.NotCommitted(IOException("not saved")) }
+        f.holder.toggleSeries(f.token(), UPBIT)
+        f.run()
+        assertEquals("D17-18 premise: the toggle was not saved", GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+        f.krx(true)
+        assertEquals("D17-18 the toggle and the flip", 2, f.selections.writes)
+        assertEquals(sel(setOf(DXY, KRX), setOf(DXY, UPBIT, X, KRX)), f.selections.committed[tkey("u1")])
+        assertEquals("D17-18 the toggle's notice stays", GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+    }
+
+    /**
+     * D17-19 (S10-36): a flip that did not save and is no longer wanted - the visibility is back at the baseline - takes its
+     * notice with it: nothing more is written and the stored choice is drawn.
+     */
+    @Test fun D17_19_aFlipBackAtTheBaselineEndsItsNotice() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT)))
+        f.selections.nextWrite.addLast { _, _ -> GraphSelectionWriteResult.NotCommitted(IOException("not saved")) }
+        f.krx(true, refetch = false)
+        assertEquals(1, f.selections.writes)
+        assertEquals("D17-19 premise: the flip was not saved", GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+        f.krx(false)
+        assertEquals("D17-19 nothing more is written", 1, f.selections.writes)
+        assertEquals(sel(setOf(X, DXY), setOf(X, DXY, UPBIT)), f.selections.committed[tkey("u1")])
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertNull("D17-19 the flip's notice ends with it", f.now().notice)
+        assertEquals(setOf(X, DXY), f.rendered())
+    }
+
+    /**
+     * D17-20 (S10-36): a toggle's unsaved notice that lands after a refused flip outlives the flip's end: the flip's return
+     * to the baseline ends only the flip's own notice.
+     */
+    @Test fun D17_20_aToggleNoticeAfterARefusedFlipOutlivesItsReturn() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        val stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT))
+        f.tetherOpen(revoked = true, stored = stored)
+        val held = f.selections.pauseNext("write:u1")
+        f.selections.nextWrite.addLast { _, _ -> GraphSelectionWriteResult.NotCommitted(IOException("not saved")) }
+        f.holder.toggleSeries(f.token(), UPBIT)
+        f.run()
+        assertTrue("D17-20 premise: the toggle's write holds the queue", held.reached.isCompleted)
+        f.selections.admissions.addLast(false)
+        f.krx(true, refetch = false)
+        assertTrue("D17-20 premise: the flip's refusal was used", f.selections.admissions.isEmpty())
+        assertEquals("D17-20 premise: the refused flip's notice", GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+        held.release.complete(Unit)
+        f.run()
+        assertEquals("D17-20 premise: the toggle was not saved", GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+        f.krx(false)
+        assertEquals("D17-20 only the toggle was written", 1, f.selections.writes)
+        assertEquals(stored, f.selections.committed[tkey("u1")])
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertEquals("D17-20 the toggle's notice outlives the flip's end", GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+    }
+
+    /**
+     * D17-21 (S10-36): a toggle saved after a refused flip ends only its own notice: the refused flip still waits, with its
+     * notice and the retry, and the explicit retry writes it.
+     */
+    @Test fun D17_21_aToggleSavedAfterARefusedFlipKeepsTheFlipsRetry() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT)))
+        val held = f.selections.pauseNext("write:u1")
+        f.holder.toggleSeries(f.token(), UPBIT)
+        f.run()
+        assertTrue("D17-21 premise: the toggle's write holds the queue", held.reached.isCompleted)
+        f.selections.admissions.addLast(false)
+        f.krx(true, refetch = false)
+        assertTrue("D17-21 premise: the flip's refusal was used", f.selections.admissions.isEmpty())
+        assertEquals("D17-21 premise: the refused flip's notice", GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+        held.release.complete(Unit)
+        f.run()
+        assertEquals("D17-21 premise: the toggle's one write", 1, f.selections.writes)
+        assertEquals("D17-21 premise: the toggle was saved", setOf(X, DXY, UPBIT),
+            f.selections.committed[tkey("u1")]?.visibleSeriesIds?.toSet())
+        assertEquals("D17-21 the refused flip still waits", GraphV2SelectionStatus.INITIALIZING, f.now().selectionStatus)
+        assertEquals("D17-21 the flip's notice stays", GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+        assertTrue("D17-21 the retry is offered", resolveGraphV2Status(f.now()).center.showSelectionRetry)
+        f.holder.retrySelection(f.token())
+        f.run()
+        assertEquals("D17-21 the retry writes the flip", 2, f.selections.writes)
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertNull(f.now().notice)
+    }
+
+    /**
+     * D17-22 (S10-36): a refused flip whose retry is saved (written, or found already written) ends its notice before the
+     * result is published: no READY state carries the flip's notice.
+     */
+    @Test fun D17_22_aSettledFlipsFirstReadyCarriesNoNotice() = holderTest {
+        for (unchanged in listOf(false, true)) {
+            val f = Fixture(this, tab = "tether", d17 = true)
+            val stored = if (unchanged) sel(setOf(DXY, KRX), setOf(X, DXY, UPBIT, KRX)) else sel(setOf(X, DXY), setOf(X, DXY, UPBIT))
+            f.tetherOpen(revoked = true, stored = stored)
+            f.selections.admissions.addLast(false)
+            f.krx(true)
+            assertTrue("unchanged=$unchanged premise: the refusal was used", f.selections.admissions.isEmpty())
+            assertEquals("unchanged=$unchanged premise", GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+            val before = f.published.size
+            f.holder.retrySelection(f.token())
+            f.run()
+            assertEquals("unchanged=$unchanged: writes", if (unchanged) 0 else 1, f.selections.writes)
+            val ready = f.published.drop(before).filter { it.selectionStatus == GraphV2SelectionStatus.READY }
+            assertTrue("unchanged=$unchanged: READY was published", ready.isNotEmpty())
+            assertNull("unchanged=$unchanged: the first READY carries no notice", ready.first().notice)
+            assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+            assertNull(f.now().notice)
+        }
+    }
+
+    /**
+     * D17-23 (S10-36): a refused flip whose retry is written uncertainly and read back as saved ends its notice before the
+     * settled result is published.
+     */
+    @Test fun D17_23_anUncertainFlipReadBackSavedEndsItsNoticeAtItsFirstReady() = holderTest {
+        val f = Fixture(this, tab = "tether", d17 = true)
+        f.tetherOpen(revoked = true, stored = sel(setOf(X, DXY), setOf(X, DXY, UPBIT)))
+        f.selections.admissions.addLast(false)
+        f.krx(true)
+        assertTrue("D17-23 premise: the refusal was used", f.selections.admissions.isEmpty())
+        assertEquals("D17-23 premise", GraphV2Notice.SAVE_NOT_COMMITTED, f.now().notice)
+        f.selections.nextWrite.addLast { k, s ->
+            f.selections.committed[k] = s
+            GraphSelectionWriteResult.Uncertain(IOException("no answer"))
+        }
+        val confirms = f.selections.confirms
+        val before = f.published.size
+        f.holder.retrySelection(f.token())
+        f.run()
+        assertEquals("D17-23 the flip's one write", 1, f.selections.writes)
+        assertTrue("D17-23 the uncertain write was read back", f.selections.confirms >= confirms + 2)
+        assertEquals(sel(setOf(DXY, KRX), setOf(DXY, UPBIT, X, KRX)), f.selections.committed[tkey("u1")])
+        val ready = f.published.drop(before).filter { it.selectionStatus == GraphV2SelectionStatus.READY }
+        assertTrue("D17-23 READY was published", ready.isNotEmpty())
+        assertNull("D17-23 the first READY carries no notice", ready.first().notice)
+        assertEquals(GraphV2SelectionStatus.READY, f.now().selectionStatus)
+        assertNull(f.now().notice)
     }
 }

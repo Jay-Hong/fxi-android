@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
+import com.jay.fxi.data.entitlements.KrxContestSwitch
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
 import com.jay.fxi.data.free.FreeSnapshotSchedulePolicy
 import com.jay.fxi.data.free.InstallSeedSource
@@ -69,6 +70,9 @@ internal fun interface ProcessGraphBuilder {
  * S5-4 slice 2 (limited 3e): [clock] is the graph's one wall clock, a value rather than a Provider: the assembly and every
  * holder [build] makes take this same instance. Its binding only hands over an object, so constructing the builder still calls
  * no now(), does no I/O and starts nothing.
+ *
+ * S10-36: [krxSwitch] is the process's one KRX contest switch, also a value; each holder [build] makes takes its state as the
+ * D17 flip gate and nothing else.
  */
 internal class AppProcessGraphBuilder @Inject constructor(
     private val disk: Provider<FileGraphV2DiskStore>,
@@ -79,7 +83,8 @@ internal class AppProcessGraphBuilder @Inject constructor(
     private val selections: Provider<GraphSelectionStore>,
     private val coordinator: PremiumAccessCoordinator,
     private val tokens: AuthTokenProvider,
-    @GraphWallClock private val clock: AppClock
+    @GraphWallClock private val clock: AppClock,
+    private val krxSwitch: KrxContestSwitch
 ) : ProcessGraphBuilder {
 
     override fun build(
@@ -139,7 +144,8 @@ internal class AppProcessGraphBuilder @Inject constructor(
                     scope = scope,
                     dispatcher = Dispatchers.Main,
                     recorder = assembly.recorder,
-                    clock = clock
+                    clock = clock,
+                    d17Enabled = krxSwitch.enabled
                 ).also { holder -> GraphSelectionSessionCloses.attach(holder, session::beginClose) }
             } catch (failure: Throwable) {
                 session.beginClose()

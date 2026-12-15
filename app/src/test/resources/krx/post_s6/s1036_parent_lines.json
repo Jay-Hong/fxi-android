@@ -1,0 +1,175 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/data/graph/ProcessGraphBuilder.kt": [
+   [
+    146,
+    148,
+    [
+     "                    clock = clock"
+    ]
+   ],
+   [
+    85,
+    87,
+    [
+     "    @GraphWallClock private val clock: AppClock"
+    ]
+   ],
+   [
+    72,
+    75,
+    []
+   ],
+   [
+    6,
+    7,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/graph/GraphV2ScreenStateHolder.kt": [
+   [
+    987,
+    989,
+    [
+     "        if (status == GraphV2SelectionStatus.INITIALIZING && initializing == null && exposure != null &&",
+     "            initializationAttempt != InitializationKey(inline, exposure)) signal()"
+    ]
+   ],
+   [
+    892,
+    899,
+    []
+   ],
+   [
+    872,
+    881,
+    []
+   ],
+   [
+    866,
+    868,
+    [
+     "            is GraphSelectionApplyResult.NotCommitted -> notice = GraphV2Notice.SAVE_NOT_COMMITTED",
+     "            GraphSelectionApplyResult.Committed -> notice = null"
+    ]
+   ],
+   [
+    864,
+    865,
+    [
+     "        val current = context ?: return",
+     "        val token = operation.token",
+     "        // A started save belongs to the logical owner, even when its period or fullscreen callback has since expired.",
+     "        // Retired owner/use callbacks must not update a replacement context.",
+     "        if (!isCurrent(current) || operation.contextGeneration != contextGeneration ||",
+     "            token.owner != current.owner || token.fence != current.fence || token.lifetime != current.lifetime ||",
+     "            token.binding != current.binding || token.tab != tab) return"
+    ]
+   ],
+   [
+    797,
+    861,
+    []
+   ],
+   [
+    764,
+    780,
+    []
+   ],
+   [
+    729,
+    756,
+    []
+   ],
+   [
+    722,
+    724,
+    []
+   ],
+   [
+    713,
+    717,
+    []
+   ],
+   [
+    635,
+    647,
+    [
+     "        notice = null"
+    ]
+   ],
+   [
+    633,
+    634,
+    []
+   ],
+   [
+    576,
+    577,
+    [
+     "        notice = null"
+    ]
+   ],
+   [
+    567,
+    568,
+    []
+   ],
+   [
+    555,
+    556,
+    [
+     "            if (restoring == null && publication != null) {"
+    ]
+   ],
+   [
+    517,
+    518,
+    []
+   ],
+   [
+    469,
+    470,
+    [
+     "        if (!accepts(token) || restoring != null || initializing != null) return"
+    ]
+   ],
+   [
+    377,
+    378,
+    []
+   ],
+   [
+    242,
+    242,
+    [
+     "    private var notice: GraphV2Notice? = null"
+    ]
+   ],
+   [
+    223,
+    241,
+    []
+   ],
+   [
+    171,
+    180,
+    []
+   ],
+   [
+    140,
+    142,
+    []
+   ],
+   [
+    129,
+    136,
+    [
+     "    private val prepare: (FreeGraph, GraphPeriod) -> PreparedGraph = GraphPreparedBuilder::build"
+    ]
+   ]
+  ]
+ },
+ "parent": "6c0a483209984f3b375ec28f02d45f3c9d625403",
+ "schema": 1
+}

@@ -864,7 +864,8 @@ class PremiumGraphCutoverAcceptanceTest {
             selections = Provider { selections },
             coordinator = coordinator,
             tokens = provider,
-            clock = com.jay.fxi.time.SystemAppClock
+            clock = com.jay.fxi.time.SystemAppClock,
+            krxSwitch = com.jay.fxi.data.entitlements.KrxContestSwitch.OFF
         )
         val builder = com.jay.fxi.data.graph.ProcessGraphBuilder { permit, seed, timeEvent, parent ->
             permitSlot = permit
@@ -10931,7 +10932,8 @@ class PremiumGraphCutoverAcceptanceTest {
             selections = Provider { selections },
             coordinator = coordinator,
             tokens = provider,
-            clock = com.jay.fxi.time.SystemAppClock
+            clock = com.jay.fxi.time.SystemAppClock,
+            krxSwitch = com.jay.fxi.data.entitlements.KrxContestSwitch.OFF
         )
         val builder = com.jay.fxi.data.graph.ProcessGraphBuilder { permit, seed, timeEvent, parent ->
             permitSlot = permit

@@ -700,7 +700,7 @@ class TopicRuntimeOwnerGraphContractTest {
      * own, which constructing it does not resolve. A D24-off or no-data process never calls start(), so it builds, resolves and
      * starts no graph and launches no migration. S5-4 slice 2: the builder also takes the graph wall clock, a value marked
      * @GraphWallClock; binding it hands over an object and calls no now(), does no I/O and starts nothing, so taking it is not
-     * resolving a graph dependency.
+     * resolving a graph dependency. S10-36: last, the process's KRX contest switch, a value the D17 flip gate reads.
      */
     @Test
     fun `CC4b-O09 constructing the owner resolves no graph provider`() {
@@ -712,8 +712,8 @@ class TopicRuntimeOwnerGraphContractTest {
             listOf("FileGraphV2DiskStore", "DeletionAdmissionStore", "InstallSeedSource", "AuthenticatedApiClient", "TopicUseAuthority",
                 "GraphSelectionStore"),
             providers)
-        assertEquals("CC4b-O09 and the two process singletons it already shares, then the graph clock",
-            listOf("PremiumAccessCoordinator", "AuthTokenProvider", "AppClock"),
+        assertEquals("CC4b-O09 and the two process singletons it already shares, then the graph clock and (S10-36) the KRX switch",
+            listOf("PremiumAccessCoordinator", "AuthTokenProvider", "AppClock", "KrxContestSwitch"),
             ctor.parameterTypes.filterNot { it == javax.inject.Provider::class.java }.map { it.simpleName })
         val source = java.io.File("src/main/java/com/jay/fxi/data/graph/ProcessGraphBuilder.kt").readText()
         assertTrue("S5-4 slice 2 the clock is the qualified graph clock",

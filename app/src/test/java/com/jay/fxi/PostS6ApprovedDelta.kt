@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "85437611a1077a5dd5c7c9cd03ca52c488b2194e9e8ef234d6063dd7a55e17bd"
+    const val APPROVED_SHA256 = "bf2767eb08daa7315ce11d14ba17068ae255b511d08be0c0ab162a785eace01e"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -611,6 +611,11 @@ internal object PostS6ApprovedDelta {
      *   sheets — TopicSessionCoordinator.kt publishes the session's row access and the row's freshness, the presenter,
      *   consumer, screen, projection and row roster show, answer and reset the row under that access; each path's
      *   comment-free KRX lines are pinned as they stand after this unit.
+     * - S10-36 (`R4c/S10/s10_9/release_review/decision_s1036_s6_scope.r1.md`, Claude·Codex under the user's
+     *   delegation of KRX K2 on 2026-12-15): the tether graph's 달러선물 series — ProcessGraphBuilder.kt hands each
+     *   graph holder it builds the state of the process's KRX switch, and GraphV2ScreenStateHolder.kt, on the tether tab
+     *   while that switch is on, resets the stored KRX pair once when the series' exposure flips, in the write that
+     *   initialises the selection; each path's comment-free KRX lines are pinned as they stand after this unit.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -769,6 +774,12 @@ internal object PostS6ApprovedDelta {
     // from reviewed bytes whose comment-free text names no KRX; no path is added.
     internal const val S1035_PARENT = "df97668b5a4f5b0631f08093d45d4d3338e87d24"
     internal const val S1035_DECISION = "abca1e2cda151abca677c832bdc730da5c289930f56acf5395bec5ed6354b3aa"
+    // S10-36 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1036_s6_scope.r1.md). KRX K2, Claude·Codex under the user's
+    // delegation of 2026-12-15: 2 changes carry one exact core exception each with their comment-free KRX lines
+    // pinned (the lines change in 2 of them): the forbidden S6 surfaces GraphV2ScreenStateHolder.kt and
+    // ProcessGraphBuilder.kt. No other path changes and no path is added.
+    internal const val S1036_PARENT = "6c0a483209984f3b375ec28f02d45f3c9d625403"
+    internal const val S1036_DECISION = "68d0f2a641fb5381cf5cac5a91461706cd96fb5b06bab605270511f205379cf0"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -852,6 +863,14 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-36", S1036_PARENT, S1036_DECISION, BASE + "data/graph/ProcessGraphBuilder.kt",
+            "bdabcc24a3b8212c87df1e2ba41f0bf510fd9a18ec9050d187c0f3600401df20",
+            "995d7fb2c27023d2d3967400e80d0ece9737bc4dbc9d838c03ef905eef35d69c",
+            "e85a0e385ef289d620dfc6c305009730ac07f240ee97400d34d9f78d477a5a67"),
+        CoreException("S10-36", S1036_PARENT, S1036_DECISION, BASE + "ui/premium/graph/GraphV2ScreenStateHolder.kt",
+            "a5fea5421878da75a9ff34212a0ad74d40c8eb4436d023b6875bae565723eec9",
+            "242b7d15e46f9bc46a4c5c33f7e24185c4a92d26aabfcdd1af26a863b18f484f",
+            "0cc76856995f7c47517e05bd36c6e3b4840f0bd76d7c4f23e78d916e5de67f4b"),
         CoreException("S10-35", S1035_PARENT, S1035_DECISION, BASE + "data/remote/TopicSessionCoordinator.kt",
             "8bd20b9fbba46c61f595d9ead83a4253f7dd4ed1bcb843b5b50f41e69bdd572a",
             "c59512fb7b5ca97da105d97d6b87fb6b26bdb84404d55c5b456f6a87f240daca",

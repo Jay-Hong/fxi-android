@@ -3324,7 +3324,8 @@ class PremiumAccessTopicSnapshotTest {
         val graphClock = AppClock { Instant.parse("2026-10-05T03:01:00Z") }
         val builder = com.jay.fxi.data.graph.AppProcessGraphBuilder(
             provider("disk", disk), provider("deletions", deletions), provider("seeds", seeds), provider("api", api),
-            provider("uses", authority), provider("selections", selections), h.coordinator, tokens, graphClock
+            provider("uses", authority), provider("selections", selections), h.coordinator, tokens, graphClock,
+            KrxContestSwitch.OFF
         )
         assertTrue("CC4b-B01 constructing it resolves nothing", resolved.isEmpty())
         val permit = com.jay.fxi.data.graph.LateBound<() -> TopicGraphRecoveryPermit?>("permit")
@@ -3421,7 +3422,8 @@ class PremiumAccessTopicSnapshotTest {
             fun <T> maybe(name: String, value: T) = javax.inject.Provider { resolved += name; if (name == broken) throw failure; value }
             val failing = com.jay.fxi.data.graph.AppProcessGraphBuilder(
                 maybe("disk", disk), maybe("deletions", deletions), maybe("seeds", seeds), maybe("api", api),
-                maybe("uses", authority), maybe("selections", selections), h.coordinator, tokens, graphClock
+                maybe("uses", authority), maybe("selections", selections), h.coordinator, tokens, graphClock,
+                KrxContestSwitch.OFF
             )
             val failedParent = Job(processJob)
             val thrown = runCatching {
