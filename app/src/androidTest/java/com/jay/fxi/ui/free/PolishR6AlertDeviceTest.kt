@@ -75,7 +75,8 @@ import org.junit.Test
  *       each branch reached; in each of the four sheets the title is on the window's middle;
  * R02 — the threshold box is 52dp in all four editors, the condition button beside it as high and on the same top, the −/＋
  *       faces (44×36dp) 10dp in from the box's sides and on its middle; the comparison editor's repeat button is the tether
- *       one's height;
+ *       one's height. In the bank and tether sheets a window too narrow for the field puts the button 8dp under the box at its
+ *       start instead (S10-34; which windows do is `ThresholdConditionRowDeviceTest`'s);
  * R03 — the comparison and kimchi editors say what the repeat does under `반복 발송` and in the note under it — once, every
  *       5 minutes, a kept interval off the catalogue — with the scope line of their kind and the alerts left at three or fewer
  *       (none in an edit or the free preview); the kept interval's menu item is disabled;
@@ -325,13 +326,22 @@ class PolishR6AlertDeviceTest {
         }
     }
 
-    /** The threshold row: [boxTag] 52dp, [conditionTag] as high on the same top, the faces 44×36dp, 10dp in, on its middle. */
-    private fun thresholdRow(what: String, boxTag: String, conditionTag: String, minus: String, plus: String): Rect {
+    /**
+     * The threshold row: [boxTag] 52dp, [conditionTag] as high on the same top, the faces 44×36dp, 10dp in, on its middle. With
+     * [mayStack] (the bank and tether `ThresholdConditionRow`, S10-34) a button under the box is instead 8dp below it at its start.
+     */
+    private fun thresholdRow(what: String, boxTag: String, conditionTag: String, minus: String, plus: String,
+        mayStack: Boolean = false): Rect {
         val box = box(boxTag)
         val condition = box(conditionTag)
         near("$what 입력 상자 높이", box.height, dp(52f), 0.5f)
         near("$what 조건 버튼 높이", condition.height, box.height, 0.5f)
-        near("$what 조건 버튼 위", condition.top, box.top, 0.5f)
+        if (mayStack && condition.top >= box.bottom) {
+            near("$what 아래 줄 조건 버튼 간격", condition.top - box.bottom, dp(8f), 0.5f)
+            near("$what 아래 줄 조건 버튼 시작", condition.left, box.left, 0.5f)
+        } else {
+            near("$what 조건 버튼 위", condition.top, box.top, 0.5f)
+        }
         for ((sign, face) in listOf("−" to box(minus), "＋" to box(plus))) {
             near("$what $sign 폭", face.width, dp(44f))
             near("$what $sign 높이", face.height, dp(36f))
@@ -351,9 +361,11 @@ class PolishR6AlertDeviceTest {
             comparisonRow("$w ${fields.kind}")
         }
         show(Sheet(Kind.BANK))
-        val bank = thresholdRow("은행 시트", ThresholdStepTags.BOX, AlertAddSheetTags.CONDITION, ThresholdStepTags.MINUS, ThresholdStepTags.PLUS)
+        val bank = thresholdRow("은행 시트", ThresholdStepTags.BOX, AlertAddSheetTags.CONDITION, ThresholdStepTags.MINUS, ThresholdStepTags.PLUS,
+            mayStack = true)
         show(Sheet(Kind.SOURCE))
-        val source = thresholdRow("테더 시트", ThresholdStepTags.BOX, FreeSourcePreviewTags.CONDITION, ThresholdStepTags.MINUS, ThresholdStepTags.PLUS)
+        val source = thresholdRow("테더 시트", ThresholdStepTags.BOX, FreeSourcePreviewTags.CONDITION, ThresholdStepTags.MINUS, ThresholdStepTags.PLUS,
+            mayStack = true)
         val sourceRepeat = box(FreeSourcePreviewTags.REPEAT_BUTTON)
         for (kind in listOf(Kind.KIMCHI, Kind.COMPARISON)) {
             show(Sheet(kind))

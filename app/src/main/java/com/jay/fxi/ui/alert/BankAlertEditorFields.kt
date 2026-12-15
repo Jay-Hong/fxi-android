@@ -42,11 +42,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -275,38 +272,29 @@ private fun ThresholdInputSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("알림 받을 환율", color = SecondaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ThresholdStepperBox(
-                policy = ThresholdStepPolicy.BANK,
-                range = range,
-                enabled = enabled,
-                current = current,
-                onStep = onStep,
-                modifier = Modifier.weight(1f)
-            ) {
-                BasicTextField(
-                    value = thresholdText,
-                    onValueChange = onThresholdChange,
+        ThresholdConditionRow(
+            box = {
+                ThresholdStepperBox(
+                    policy = ThresholdStepPolicy.BANK,
+                    range = range,
                     enabled = enabled,
-                    modifier = Modifier.weight(1f).testTag(AlertAddSheetTags.THRESHOLD),
-                    textStyle = TextStyle(
-                        color = thresholdColor,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace,
-                        textAlign = TextAlign.Center
-                    ),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    cursorBrush = SolidColor(Primary)
-                )
-            }
-            ConditionToggleButton(condition, enabled, onConditionToggle)
-        }
+                    current = current,
+                    onStep = onStep
+                ) {
+                    BasicTextField(
+                        value = thresholdText,
+                        onValueChange = onThresholdChange,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f).testTag(AlertAddSheetTags.THRESHOLD),
+                        textStyle = ThresholdValueStyle.copy(color = thresholdColor),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        cursorBrush = SolidColor(Primary)
+                    )
+                }
+            },
+            condition = { ConditionToggleButton(condition, enabled, onConditionToggle) }
+        )
     }
 }
 

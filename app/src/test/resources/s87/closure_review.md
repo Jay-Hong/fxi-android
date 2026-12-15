@@ -17,12 +17,12 @@ The roots are the classes of these sources:
 
 | file | variants | sha256 |
 |---|---|---|
-| closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 08fc6c5d12dbcef2baff1e0970e21349b325779d047bd3eea73570b1b695af28 |
-| closure_callbacks.txt | all four (identical) | 81c1003e11b184262c8996586786a8ce66cf4b0d8ff1e8719cc91504dd41b349 |
-| closure_sources.txt | all four (identical) | 6e99ce1a2064a34571bca7b4ebc68c65ee893079d2871001a28306277e2115aa |
+| closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 43eb6fb1c761427bfb2f5e4484b6dcdac2caa93894d7da4f385efe94510079b5 |
+| closure_callbacks.txt | all four (identical) | 349001cfcea3f1e43ead1b5447ad761c072fbef41cb845e7860d5c262f09c4a7 |
+| closure_sources.txt | all four (identical) | d74ac4f0f2b8353640e7ad02dd053e9ab60a00fa0aa1e22cc30e83b072af436d |
 | closure_versions.txt | all four (identical) | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
-| closure_uses.txt | debug | 0640bb5c57979f54fff6fbc0f18615c320527e7800bb659fc5a360264ba18625 |
-| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | 250363d53bb73275277a314b6dd116ad407f27cc85984f294b9d42d1819786ab |
+| closure_uses.txt | debug | b099ef25e50a569dbd3423ffc80309bf4984f149a03d9cd2130018dab338f472 |
+| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | 5c9607278f9453bc9bb5a039c3601bc846c98340eac2e0de055872db5c18506f |
 
 The two uses lists differ in three members only. All three differences are library versions, not new capabilities:
 
@@ -40,7 +40,7 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
 - **Unresolved, and static writes outside a class initialiser:** zero in the debug and ciMinified reports
   (`unresolved_and_writes.txt` contains one LF byte in each). The table gives the shared expected digests for benchmark and
   s5Benchmark; CI checks those variants.
-- **App classes reached (90).** All of them are these:
+- **App classes reached (93).** All of them are these:
   - the tether preview's own classes: session, state, signal, host lambdas, `requestHide`, the sheet and its
     `ComposableSingletons`, the section, the quotes and the tags;
   - the shared `SourceAlertDraftRules` and the value type `SourceAlertEditorInput`;
@@ -63,6 +63,9 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
   - from Revision 9, the repeat card and note row every alert sheet shares: `AlertSheetSharedPartsKt` with the repeat menu's
     two lambda classes, which left `SourceAlertFieldsKt` (it keeps the other two); the value type `SourceAlertRepeatItem`
     keeps its name and is now declared in that file;
+  - from Revision 10, the threshold row: its measure policy `ThresholdStepKt$ThresholdConditionRow$1$1`, and the two
+    composable lambdas the fields hand it (`SourceAlertFieldsKt$SourceAlertThresholdSection$1$1` and `…$1$2`, the
+    field and the condition button);
   - the theme colours.
 
   A few classes arrive because the analyzer follows a whole class at a time:
@@ -94,25 +97,31 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
   and `roundToPx`) and the teaser text's `LocalTextStyle`, `TextStyle.merge` and `getLineHeight`.
   From Revision 8 they also include the title bar's `Layout` (`MeasurePolicy`, the `Constraints` minimum and maximum
   height, `Constraints(…)` and `placeRelative`), `TextOverflow.Ellipsis`, `Math.max(int, int)` and int `coerceIn`.
+  From Revision 10 they also include the threshold row's `Layout(contents)` (`MultiContentMeasurePolicy`,
+  `createMeasurePolicy`, `combineAsVirtualLayouts`, `hasBoundedWidth`, `Alignment.Vertical.align`,
+  `MeasureScope.roundToPx`), the sample width's `rememberTextMeasurer`, `TextMeasurer.measure`,
+  `TextLayoutResult.getSize` and `TextStyle.copy`, and `listOf` and `single`.
   There is no saving, notification manager, system service,
   `Context`, SharedPreferences, reflection, Firebase or Hilt member. `C02` checks this with `FORBIDDEN_USE`.
-- **Callbacks (23).** Rows 1–7 of `closure_callbacks.txt` belong to the threshold stepper's SourceFile (`ThresholdStep.kt`),
-  rows 8–18 to the session/host SourceFile, rows 19–23 to the sheet's. Mapped by owner, descriptor and the source
+- **Callbacks (24).** Rows 1–8 of `closure_callbacks.txt` belong to the threshold stepper's SourceFile (`ThresholdStep.kt`),
+  rows 9–19 to the session/host SourceFile, rows 20–24 to the sheet's. Mapped by owner, descriptor and the source
   (`FreeSourceAlertPreviewSession.kt:205–311` for the session/host):
   - rows 1–2: a hold reading `current` and writing `onStep`;
   - row 3: a short press ending inside the gesture;
-  - rows 4–5: one step reading `current` and writing `onStep`;
-  - row 6: the accessibility `onClick` taking the same step;
-  - row 7: the stepper box's `content`, the threshold field;
-  - row 8: the default `hide` seam invoking its `realHide`;
-  - rows 9–11: the delivery effect invoking `onSubscribe`, `onEvent` and `beforeDeliver`;
-  - rows 12–13: the host's and the modal's disposal reports (`onContext(null)`, `removed`);
-  - row 14: `requestHide` invoking `hide`;
-  - row 15: the context report;
-  - row 16: `content(opener)`;
-  - row 17: `finish` passing the signal on;
-  - row 18: the `shown` report;
-  - rows 19–23: the sheet's condition, repeat choice (which also closes the menu), source, stepper step and threshold text
+  - row 4 (from Revision 10): the threshold row drawing the field and the condition button it is handed, through the
+    function `combineAsVirtualLayouts` makes of them for `Layout(contents)`;
+  - row 5: the accessibility `onClick` taking the same step;
+  - rows 6–7: one step reading `current` and writing `onStep`;
+  - row 8: the stepper box's `content`, the threshold field;
+  - row 9: the default `hide` seam invoking its `realHide`;
+  - rows 10–12: the delivery effect invoking `onSubscribe`, `onEvent` and `beforeDeliver`;
+  - rows 13–14: the host's and the modal's disposal reports (`onContext(null)`, `removed`);
+  - row 15: `requestHide` invoking `hide`;
+  - row 16: the context report;
+  - row 17: `content(opener)`;
+  - row 18: `finish` passing the signal on;
+  - row 19: the `shown` report;
+  - rows 20–24: the sheet's condition, repeat choice (which also closes the menu), source, stepper step and threshold text
     inputs, each through `onInput`.
 
   From Revision 4 `SourceAlertFields.kt` hands these lambdas to Compose components without invoking any of them, so it has no
@@ -121,7 +130,7 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
 
   The screen supplies its own `onSubscribe` and uses the default seams (the `FreeSourceAlertPreviewHost(…)` call in
   `FreeSnapshotScreen.kt`). No other class invokes a function value. `C02` also rejects any callback site outside these three
-  files or with another function arity, and in `ThresholdStep.kt` any site other than the seven of `STEPPER_CALLBACK_SITES` or one
+  files or with another function arity, and in `ThresholdStep.kt` any site other than the eight of `STEPPER_CALLBACK_SITES` or one
   found more than once. The reachable
   `RepeatIntervalChange.Keep` is the edit rejection's reference (`FreeSourceAlertPreviewSession.kt:125`); it is not a choice.
 
@@ -322,3 +331,27 @@ copying it automatically.
     reports were made again (`R4c/polish_r7/seal_r7b/{debug,ciMinified}/`); per `R4c/polish_r7/seal_r7b/delta.r1.txt`
     only the shared parts' line of `closure_sources.txt` changed here.
 - The table above names the new hashes of the two files that changed.
+
+## Revision 10 (2026-12-15 KST)
+
+- Reason: the S10-34 S6 scope decision `R4c/S10/s10_9/release_review/decision_s1034_s6_scope.r1.md`. UI polish r8 stopped the bank and tether threshold field
+  from cutting `1470.10` to `147(` in a narrow window (e.g. 320dp). `ui/alert/ThresholdStep.kt` gains the threshold row
+  `ThresholdConditionRow`: when the field cannot hold the sample `8888.88` and 4dp of cursor room, the condition button
+  goes 8dp under it, at the start (iOS `ThresholdConditionLayout`); otherwise it is laid out as the old `Row` was. The
+  tether fields use it for their threshold row. Final source SHA-256:
+  stepper fe78a520f6d1336f3fd42018418300ad1c98fa1a8d885e3a259d43df119e5436,
+  fields 8aaf8de8ae21f6f28dd126a628e8a3beafe2bebd66aa9b0515b20dd9063b07bf.
+- The debug and ciMinified reports (`R4c/polish_r7/s1034/seal_r8a/`, delta `R4c/polish_r7/s1034/seal_r8a/delta.r1.txt`) were reviewed
+  before sealing. There are no unresolved references or static writes outside a class's own initialiser, and the
+  forbidden checks of `C02` pass in both variants once `STEPPER_CALLBACK_SITES` names the eight sites below.
+  - App classes 90→93 (+3): the row's measure policy and the fields' two lambdas it is handed (see above).
+  - Uses 437→450 debug and 438→451 release (+13 each, the same members): the row's `Layout(contents)`, the sample
+    width's text measurer, `TextStyle.copy`, `listOf` and `single` (see above). None matches `FORBIDDEN_USE`.
+  - Callbacks 23→24 (−3 +4): the row's one site (`Function2`, row 4) joined. The stepper's other sites only changed
+    their numbers, with the same descriptors and arities: `ThresholdStepButton$lambda$6$lambda$5` (`Function0` and
+    `Function1`) → `$lambda$8$lambda$7`, and `$lambda$9$lambda$8$lambda$7` → `$lambda$11$lambda$10$lambda$9`, which
+    now sorts before them. `STEPPER_CALLBACK_SITES` in the test names these eight.
+  - Sources 30→30 (−2 +2): the stepper and fields lines changed. Versions are byte-identical.
+  - Roots 32→34 in both variants (`roots.txt`, which is not sealed): the fields' two new lambda classes belong to the
+    root source `SourceAlertFields.kt`.
+- The table above names the new hashes of the five lists that changed, and the callbacks section its new rows.

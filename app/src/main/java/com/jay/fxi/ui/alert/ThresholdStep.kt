@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -30,7 +32,14 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jay.fxi.ui.theme.InputBackground
 import com.jay.fxi.ui.theme.Primary
 import kotlinx.coroutines.coroutineScope
@@ -197,6 +206,54 @@ internal fun ThresholdStepperBox(
         ThresholdStepButton(-1, policy, range, enabled, current, onStep)
         content()
         ThresholdStepButton(1, policy, range, enabled, current, onStep)
+    }
+}
+
+/** A1: the value the bank and tether fields must show whole — four digits, a point and two decimals (iOS `fieldMinWidth`). */
+private const val THRESHOLD_FIT_SAMPLE = "8888.88"
+
+/** The bank and tether threshold field's text; [ThresholdConditionRow] measures [THRESHOLD_FIT_SAMPLE] in it. */
+internal val ThresholdValueStyle = TextStyle(
+    fontSize = 22.sp,
+    fontWeight = FontWeight.SemiBold,
+    fontFamily = FontFamily.Monospace,
+    textAlign = TextAlign.Center
+)
+
+/**
+ * A1: the bank and tether threshold row. The [box] ([ThresholdStepperBox]) and its [condition] button sit 12dp apart, unless
+ * that leaves the field less than [THRESHOLD_FIT_SAMPLE] and 4dp of cursor room; then the box takes the row and the button
+ * goes under it, 8dp down, at the start (iOS `ThresholdConditionLayout`). A 320dp window cut `1470.10` to `147(`, and the
+ * app's 1.1 font cap leaves the width the only cause. The 4dp only decides: a row that fits is laid out as the old `Row` with
+ * a weighted box was. Comparison and kimchi show a value they do not edit and keep S10-29's shrinking text.
+ */
+@Composable
+internal fun ThresholdConditionRow(box: @Composable () -> Unit, condition: @Composable () -> Unit) {
+    val measurer = rememberTextMeasurer()
+    Layout(contents = listOf(box, condition), modifier = Modifier.fillMaxWidth()) { (boxes, conditions), constraints ->
+        val button = conditions.single().measure(Constraints(maxHeight = constraints.maxHeight))
+        val spacing = 12.dp.roundToPx()
+        val sample = measurer.measure(THRESHOLD_FIT_SAMPLE, ThresholdValueStyle, softWrap = false, maxLines = 1).size.width
+        // The box around the field: 10dp padding, the 44dp steps and the 8dp gaps on each side (`ThresholdStepperBox`).
+        val boxNeed = sample + 2 * 10.dp.roundToPx() + 2 * 44.dp.roundToPx() + 2 * 8.dp.roundToPx() + 4.dp.roundToPx()
+        val need = boxNeed + spacing + button.width
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else need
+        if (width >= need) {
+            val boxWidth = width - spacing - button.width
+            val field = boxes.single().measure(Constraints(boxWidth, boxWidth, 0, constraints.maxHeight))
+            val height = maxOf(field.height, button.height)
+            layout(width, height) {
+                field.placeRelative(0, Alignment.CenterVertically.align(field.height, height))
+                button.placeRelative(width - button.width, Alignment.CenterVertically.align(button.height, height))
+            }
+        } else {
+            val field = boxes.single().measure(Constraints(width, width, 0, constraints.maxHeight))
+            val gap = 8.dp.roundToPx()
+            layout(width, field.height + gap + button.height) {
+                field.placeRelative(0, 0)
+                button.placeRelative(0, field.height + gap)
+            }
+        }
     }
 }
 

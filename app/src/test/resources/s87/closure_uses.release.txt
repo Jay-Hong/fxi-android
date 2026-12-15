@@ -1,6 +1,7 @@
 extends androidx/compose/runtime/DisposableEffectResult. 
 extends androidx/compose/ui/input/pointer/PointerInputEventHandler. 
 extends androidx/compose/ui/layout/MeasurePolicy. 
+extends androidx/compose/ui/layout/MultiContentMeasurePolicy. 
 extends java/lang/Enum. 
 extends java/lang/Object. 
 extends kotlin/collections/Grouping. 
@@ -83,10 +84,12 @@ invokeinterface androidx/compose/runtime/MutableLongState.setLongValue (J)V
 invokeinterface androidx/compose/runtime/MutableState.setValue (Ljava/lang/Object;)V
 invokeinterface androidx/compose/runtime/ScopeUpdateScope.updateScope (Lkotlin/jvm/functions/Function2;)V
 invokeinterface androidx/compose/runtime/State.getValue ()Ljava/lang/Object;
+invokeinterface androidx/compose/ui/Alignment$Vertical.align (II)I
 invokeinterface androidx/compose/ui/input/pointer/AwaitPointerEventScope.awaitPointerEvent (Landroidx/compose/ui/input/pointer/PointerEventPass;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 invokeinterface androidx/compose/ui/input/pointer/AwaitPointerEventScope.toPx-0680j_4 (F)F
 invokeinterface androidx/compose/ui/layout/Measurable.measure-BRTryo0 (J)Landroidx/compose/ui/layout/Placeable;
 invokeinterface androidx/compose/ui/layout/MeasureScope.roundToPx--R2X_6o (J)I
+invokeinterface androidx/compose/ui/layout/MeasureScope.roundToPx-0680j_4 (F)I
 invokeinterface androidx/compose/ui/unit/Density.roundToPx-0680j_4 (F)I
 invokeinterface androidx/compose/ui/unit/Density.toDp-u2uoSUM (I)F
 invokeinterface java/lang/CharSequence.charAt (I)C
@@ -244,8 +247,10 @@ invokestatic androidx/compose/ui/graphics/ColorMatrix.setToSaturation-impl ([FF)
 invokestatic androidx/compose/ui/input/pointer/PointerId.equals-impl0 (JJ)Z
 invokestatic androidx/compose/ui/input/pointer/SuspendingPointerInputFilterKt.pointerInput (Landroidx/compose/ui/Modifier;Ljava/lang/Object;Ljava/lang/Object;Landroidx/compose/ui/input/pointer/PointerInputEventHandler;)Landroidx/compose/ui/Modifier;
 invokestatic androidx/compose/ui/layout/AlignmentLineKt.getFirstBaseline ()Landroidx/compose/ui/layout/HorizontalAlignmentLine;
+invokestatic androidx/compose/ui/layout/LayoutKt.combineAsVirtualLayouts (Ljava/util/List;)Lkotlin/jvm/functions/Function2;
 invokestatic androidx/compose/ui/layout/LayoutModifierKt.layout (Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function3;)Landroidx/compose/ui/Modifier;
 invokestatic androidx/compose/ui/layout/MeasureScope.layout$default (Landroidx/compose/ui/layout/MeasureScope;IILjava/util/Map;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Landroidx/compose/ui/layout/MeasureResult;
+invokestatic androidx/compose/ui/layout/MultiContentMeasurePolicyKt.createMeasurePolicy (Landroidx/compose/ui/layout/MultiContentMeasurePolicy;)Landroidx/compose/ui/layout/MeasurePolicy;
 invokestatic androidx/compose/ui/layout/Placeable$PlacementScope.place$default (Landroidx/compose/ui/layout/Placeable$PlacementScope;Landroidx/compose/ui/layout/Placeable;IIFILjava/lang/Object;)V
 invokestatic androidx/compose/ui/layout/Placeable$PlacementScope.placeRelative$default (Landroidx/compose/ui/layout/Placeable$PlacementScope;Landroidx/compose/ui/layout/Placeable;IIFILjava/lang/Object;)V
 invokestatic androidx/compose/ui/platform/CompositionLocalsKt.getLocalDensity ()Landroidx/compose/runtime/ProvidableCompositionLocal;
@@ -258,11 +263,16 @@ invokestatic androidx/compose/ui/semantics/SemanticsPropertiesKt.onClick$default
 invokestatic androidx/compose/ui/semantics/SemanticsPropertiesKt.setContentDescription (Landroidx/compose/ui/semantics/SemanticsPropertyReceiver;Ljava/lang/String;)V
 invokestatic androidx/compose/ui/semantics/SemanticsPropertiesKt.setRole-kuIjeqM (Landroidx/compose/ui/semantics/SemanticsPropertyReceiver;I)V
 invokestatic androidx/compose/ui/semantics/SemanticsPropertiesKt.setSelected (Landroidx/compose/ui/semantics/SemanticsPropertyReceiver;Z)V
+invokestatic androidx/compose/ui/text/TextMeasurer.measure-wNUYSr0$default (Landroidx/compose/ui/text/TextMeasurer;Ljava/lang/String;Landroidx/compose/ui/text/TextStyle;IZIJLandroidx/compose/ui/unit/LayoutDirection;Landroidx/compose/ui/unit/Density;Landroidx/compose/ui/text/font/FontFamily$Resolver;ZILjava/lang/Object;)Landroidx/compose/ui/text/TextLayoutResult;
+invokestatic androidx/compose/ui/text/TextMeasurerHelperKt.rememberTextMeasurer (ILandroidx/compose/runtime/Composer;II)Landroidx/compose/ui/text/TextMeasurer;
+invokestatic androidx/compose/ui/text/TextStyle.copy-p1EtxEg$default (Landroidx/compose/ui/text/TextStyle;JJLandroidx/compose/ui/text/font/FontWeight;Landroidx/compose/ui/text/font/FontStyle;Landroidx/compose/ui/text/font/FontSynthesis;Landroidx/compose/ui/text/font/FontFamily;Ljava/lang/String;JLandroidx/compose/ui/text/style/BaselineShift;Landroidx/compose/ui/text/style/TextGeometricTransform;Landroidx/compose/ui/text/intl/LocaleList;JLandroidx/compose/ui/text/style/TextDecoration;Landroidx/compose/ui/graphics/Shadow;Landroidx/compose/ui/graphics/drawscope/DrawStyle;IIJLandroidx/compose/ui/text/style/TextIndent;Landroidx/compose/ui/text/PlatformTextStyle;Landroidx/compose/ui/text/style/LineHeightStyle;IILandroidx/compose/ui/text/style/TextMotion;ILjava/lang/Object;)Landroidx/compose/ui/text/TextStyle;
 invokestatic androidx/compose/ui/text/style/TextAlign.box-impl (I)Landroidx/compose/ui/text/style/TextAlign;
 invokestatic androidx/compose/ui/unit/Constraints.copy-Zbe2FdA$default (JIIIIILjava/lang/Object;)J
+invokestatic androidx/compose/ui/unit/Constraints.getHasBoundedWidth-impl (J)Z
 invokestatic androidx/compose/ui/unit/Constraints.getMaxHeight-impl (J)I
 invokestatic androidx/compose/ui/unit/Constraints.getMaxWidth-impl (J)I
 invokestatic androidx/compose/ui/unit/Constraints.getMinHeight-impl (J)I
+invokestatic androidx/compose/ui/unit/ConstraintsKt.Constraints (IIII)J
 invokestatic androidx/compose/ui/unit/ConstraintsKt.Constraints$default (IIIIILjava/lang/Object;)J
 invokestatic androidx/compose/ui/unit/ConstraintsKt.constrainHeight-K40F9xA (JI)I
 invokestatic androidx/compose/ui/unit/Dp.constructor-impl (F)F
@@ -297,9 +307,11 @@ invokestatic kotlin/collections/CollectionsKt.collectionSizeOrDefault (Ljava/lan
 invokestatic kotlin/collections/CollectionsKt.first (Ljava/util/List;)Ljava/lang/Object;
 invokestatic kotlin/collections/CollectionsKt.getLastIndex (Ljava/util/List;)I
 invokestatic kotlin/collections/CollectionsKt.listOf (Ljava/lang/Object;)Ljava/util/List;
+invokestatic kotlin/collections/CollectionsKt.listOf ([Ljava/lang/Object;)Ljava/util/List;
 invokestatic kotlin/collections/CollectionsKt.listOfNotNull ([Ljava/lang/Object;)Ljava/util/List;
 invokestatic kotlin/collections/CollectionsKt.plus (Ljava/util/Collection;Ljava/lang/Iterable;)Ljava/util/List;
 invokestatic kotlin/collections/CollectionsKt.plus (Ljava/util/Collection;Ljava/lang/Object;)Ljava/util/List;
+invokestatic kotlin/collections/CollectionsKt.single (Ljava/util/List;)Ljava/lang/Object;
 invokestatic kotlin/collections/CollectionsKt.throwIndexOverflow ()V
 invokestatic kotlin/collections/CollectionsKt.toList (Ljava/lang/Iterable;)Ljava/util/List;
 invokestatic kotlin/collections/GroupingKt.eachCount (Lkotlin/collections/Grouping;)Ljava/util/Map;
@@ -365,6 +377,7 @@ invokevirtual androidx/compose/ui/node/ComposeUiNode$Companion.getSetMeasurePoli
 invokevirtual androidx/compose/ui/node/ComposeUiNode$Companion.getSetModifier ()Lkotlin/jvm/functions/Function2;
 invokevirtual androidx/compose/ui/node/ComposeUiNode$Companion.getSetResolvedCompositionLocals ()Lkotlin/jvm/functions/Function2;
 invokevirtual androidx/compose/ui/semantics/Role$Companion.getButton-o7Vup1c ()I
+invokevirtual androidx/compose/ui/text/TextLayoutResult.getSize-YbymL2g ()J
 invokevirtual androidx/compose/ui/text/TextStyle.getLineHeight-XSAIIZE ()J
 invokevirtual androidx/compose/ui/text/TextStyle.merge (Landroidx/compose/ui/text/TextStyle;)Landroidx/compose/ui/text/TextStyle;
 invokevirtual androidx/compose/ui/text/font/FontFamily$Companion.getMonospace ()Landroidx/compose/ui/text/font/GenericFontFamily;

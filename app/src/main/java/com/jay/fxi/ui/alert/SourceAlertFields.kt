@@ -39,11 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.domain.model.AlertCondition
@@ -140,33 +137,35 @@ internal fun SourceAlertThresholdSection(
     Column {
         Text("알림 받을 시세", color = SecondaryText, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            ThresholdStepperBox(policy = ThresholdStepPolicy.INTEGER, range = range, enabled = enabled, current = current, onStep = onStep,
-                modifier = Modifier.weight(1f)) {
-                BasicTextField(
-                    value = text,
-                    onValueChange = onText,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f).testTag(textTag),
-                    textStyle = TextStyle(color = textColor, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    cursorBrush = SolidColor(Primary)
-                )
+        ThresholdConditionRow(
+            box = {
+                ThresholdStepperBox(policy = ThresholdStepPolicy.INTEGER, range = range, enabled = enabled, current = current, onStep = onStep) {
+                    BasicTextField(
+                        value = text,
+                        onValueChange = onText,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f).testTag(textTag),
+                        textStyle = ThresholdValueStyle.copy(color = textColor),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        cursorBrush = SolidColor(Primary)
+                    )
+                }
+            },
+            condition = {
+                val color = if (condition == AlertCondition.ABOVE) PositiveColor else NegativeColor
+                Row(
+                    Modifier.height(ALERT_THRESHOLD_ROW_HEIGHT).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.15f))
+                        .border(2.dp, color, RoundedCornerShape(12.dp)).testTag(conditionTag).clickable(enabled = enabled, onClick = onToggleCondition)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(condition.symbol, color = color, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = 0.sp)
+                    Text(condition.displayText, color = color, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
-            val color = if (condition == AlertCondition.ABOVE) PositiveColor else NegativeColor
-            Row(
-                Modifier.height(ALERT_THRESHOLD_ROW_HEIGHT).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.15f))
-                    .border(2.dp, color, RoundedCornerShape(12.dp)).testTag(conditionTag).clickable(enabled = enabled, onClick = onToggleCondition)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(condition.symbol, color = color, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = 0.sp)
-                Text(condition.displayText, color = color, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
+        )
         if (helpers.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
