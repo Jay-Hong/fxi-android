@@ -1112,9 +1112,9 @@ class BankAlertSectionStructureTest {
             Triple("the tether branch widened to every tab", edited(ROUTE, """screen\.ui\.selectedTab\s*==\s*FreeTab\.TETHER\s*&&""",
                 "screen.ui.selectedTab != FreeTab.NEWS &&"), "P-tether-condition"),
             Triple("the tether guard dropped", edited(ROUTE, """if\s*\(\s*tab\s*==\s*FreeTab\.TETHER\s*\)\s*\{""", "run {"), "P-tether-guard"),
-            Triple("the tether branch also drawing the bank section", edited(ROUTE, """\bSourceAlertSection\s*\(""",
+            Triple("the tether branch also drawing the bank section", editedLast(ROUTE, """\bSourceAlertSection\s*\(""",
                 "BankAlertSection(tab = tab, alertQuotes = screen.ui.alertQuotes, sourceFactory = $f)\n                                SourceAlertSection("), "P-tether-bank"),
-            Triple("the production source factory passed directly", edited(ROUTE, """sourceFactory\s*=\s*sourceAlertSectionSourceFactory""",
+            Triple("the production source factory passed directly", editedLast(ROUTE, """sourceFactory\s*=\s*sourceAlertSectionSourceFactory""",
                 "sourceFactory = ProductionSourceAlertSectionSourceFactory"), "P-tether-args"),
             Triple("the shown check reduced to the route's own owner", edited(ROUTE,
                 """isShown\s*=\s*\{\s*liveQuotes\(\)\s*!=\s*null\s*\}(?=\s*,\s*sourceFactory\s*=\s*sourceAlertSectionSourceFactory)""", "isShown = { allowed() }"), "P-tether-args"),
@@ -1124,7 +1124,7 @@ class BankAlertSectionStructureTest {
             Triple("another parameter follows comparison history wiring", edited(ROUTE,
                 """comparisonHistoryWiring\s*:\s*ComparisonAlertHistoryWiringFactory\s*=\s*ProductionComparisonAlertHistoryWiring\b""",
                 "\$0, extra: Int = 0"), "P-parameter"),
-            Triple("the FX comparison ignoring the live check", edited(ROUTE, """fxOverlayClear\(\)""", "true"), "P-bank-live"),
+            Triple("the FX comparison ignoring the live check", editedLast(ROUTE, """fxOverlayClear\(\)""", "true"), "P-bank-live"),
             Triple("the tether slot ignoring the live check", edited(ROUTE, """\{\s*tab\s*,\s*overlayClearNow\s*->""", "{ tab, _ ->"), "P-tether-live"),
             Triple("the shown check without the overlay", edited(ROUTE, """&&\s*detailUrl\s*==\s*null\s*&&\s*overlayClearNow\(\)""",
                 "&& detailUrl == null"), "P-tether-session"),
@@ -1139,7 +1139,8 @@ class BankAlertSectionStructureTest {
                 "P-tether-session"),
             Triple("a finding that does not end the session", edited(ROUTE, """if\s*\(\s*!shown\s*&&\s*ticket\s*==\s*tetherEpoch\s*\)\s*tetherEpoch\+\+""", ""),
                 "P-tether-session"),
-            Triple("settings opened without ending the session", edited(ROUTE, """tetherEpoch\+\+\s*settingsOpen\s*=\s*true""", "settingsOpen = true"),
+            Triple("settings opened without ending the session", edited(ROUTE, """tetherEpoch\+\+\s*krxEpoch\+\+\s*settingsOpen\s*=\s*true""",
+                "krxEpoch++ settingsOpen = true"),
                 "P-tether-epoch"),
             Triple("a left tether tab not observed", edited(ROUTE, """if\s*\(\s*wasTether\s*&&\s*!tether\s*\)\s*tetherEpoch\+\+""", ""),
                 "P-tether-epoch"),
@@ -1151,11 +1152,11 @@ class BankAlertSectionStructureTest {
                 edited(ROUTE, """\bsourceHistoryWiring\s*:\s*SourceHistoryWiringFactory\s*=\s*ProductionSourceHistoryWiring\b""",
                     "\$0,\n    s84bExtra: Int = 0"), "P-parameter"),
             Triple("the history entry dropped from the tether branch (S8-4b)", routeWith { t, _ ->
-                val start = SOURCE_HISTORY_CALL.find(t)!!.range.first
+                val start = SOURCE_HISTORY_CALL.findAll(t).last().range.first
                 t.removeRange(start, closing(t, t.indexOf('(', start))!! + 1)
             }, "P-tether-history"),
             Triple("the history entry after the section (S8-4b)", routeWith { t, _ ->
-                val start = SOURCE_HISTORY_CALL.find(t)!!.range.first
+                val start = SOURCE_HISTORY_CALL.findAll(t).last().range.first
                 val end = closing(t, t.indexOf('(', start))!! + 1
                 val entry = t.substring(start, end)
                 val section = SOURCE_CALL.find(t, end)!!.range.first
@@ -1164,9 +1165,9 @@ class BankAlertSectionStructureTest {
             }, "P-tether-order"),
             Triple("the tether branch without its Column (S8-4b)", edited(ROUTE,
                 """if\s*\(\s*tab\s*==\s*FreeTab\.TETHER\s*\)\s*\{\s*Column\s*\{""", "if (tab == FreeTab.TETHER) { run {"), "P-tether-column"),
-            Triple("the production history wiring passed directly (S8-4b)", edited(ROUTE,
+            Triple("the production history wiring passed directly (S8-4b)", editedLast(ROUTE,
                 """wiring\s*=\s*\{\s*sourceHistoryWiring\.create\(""", "wiring = { ProductionSourceHistoryWiring.create("), "P-tether-history-args"),
-            Triple("the history entry told another tab (S8-4b)", edited(ROUTE,
+            Triple("the history entry told another tab (S8-4b)", editedLast(ROUTE,
                 """SourceHistoryEntry\(\s*tab\s*=\s*tab""", "SourceHistoryEntry(tab = FreeTab.TETHER"), "P-tether-history-args"),
             Triple("a wider slot", routeWith { t, _ ->
                 t.replaceRange(belowRates(t)!!.condition, "screen.ui.selectedTab != FreeTab.NEWS && !settingsOpen && detailUrl == null")
@@ -1191,6 +1192,56 @@ class BankAlertSectionStructureTest {
             })) {
             assertClean("R3 P, $label", routeMount(tree))
         }
+    }
+
+    @Test fun `K3_R01 the dollar tab draws the dollar futures block before the bank entry, keyed by the KRX access, and ends it as pinned`() {
+        assertEquals("K3 R: the real tree", emptyList<String>(), krxMount(code))
+        val p = belowRates(code.getValue(ROUTE))!!.param
+        for ((label, tree, tag) in listOf(
+            Triple("the block dropped", edited(ROUTE, """if\s*\(\s*tab\s*==\s*FreeTab\.USD\s*&&\s*krxAccess\s*!=\s*null\s*\)""",
+                "if (false)"), "P-krx-block"),
+            Triple("every tab", edited(ROUTE, """if\s*\(\s*tab\s*==\s*FreeTab\.USD\s*&&\s*krxAccess""", "if (krxAccess"), "P-krx-block"),
+            Triple("the history not keyed by the access", edited(ROUTE, """key\(krxAccess\)\s*\{""", "run {"), "P-krx-block"),
+            Triple("the section keyed by the session only", edited(ROUTE, """key\(ticket,\s*krxAccess\)""", "key(ticket)"), "P-krx-block"),
+            Triple("the history shown without the access", edited(ROUTE, """if\s*\(\s*it\.rowAccess\s*==\s*krxAccess\s*&&\s*krxAccess\(\)\s*\)""",
+                "if (true)"), "P-krx-block"),
+            Triple("the live read without a grant", edited(ROUTE, """ui\.rowAccess\s*==\s*krxAccess\s*&&\s*krxAccess\(\)\s*&&""",
+                "ui.rowAccess == krxAccess &&"), "P-krx-block"),
+            Triple("the live read of another tab", edited(ROUTE, """ui\.selectedTab\s*==\s*FreeTab\.USD\s*&&\s*ui\.rowAccess\s*==\s*krxAccess""",
+                "ui.selectedTab == FreeTab.TETHER && ui.rowAccess == krxAccess"), "P-krx-block"),
+            Triple("the live read ignoring the overlay", edited(ROUTE, """detailUrl\s*==\s*null\s*&&\s*fxOverlayClear\(\)""",
+                "detailUrl == null"), "P-krx-block"),
+            Triple("a withdrawn session read as the quotes", edited(ROUTE, """ui\.krxAlertQuotes\.takeIf\s*\{\s*shown\s*\}""",
+                "ui.krxAlertQuotes"), "P-krx-block"),
+            Triple("the exchange quotes", edited(ROUTE, """quotes\s*=\s*screen\.ui\.krxAlertQuotes""", "quotes = screen.ui.alertQuotes"),
+                "P-krx-block"),
+            Triple("the section without its scope", edited(ROUTE, """liveQuotes\s*=\s*krxQuotes,\s*tabScope\s*=\s*SourceAlertTabScope\.USD_KRX""",
+                "liveQuotes = krxQuotes"), "P-krx-block"),
+            Triple("the history in the exchange scope", edited(ROUTE, """SourceAlertTabScope\.USD_KRX""", "SourceAlertTabScope.TETHER"),
+                "P-krx-block"),
+            Triple("the production factory passed directly", edited(ROUTE, """sourceFactory\s*=\s*sourceAlertSectionSourceFactory""",
+                "sourceFactory = ProductionSourceAlertSectionSourceFactory"), "P-krx-block"),
+            Triple("the block after the bank entry", routeWith { t, _ ->
+                val slot = belowRates(t)!!
+                val body = t.substring(slot.body)
+                val start = slot.body.first + Regex("""\bval\s+krxAccess\b""").find(body)!!.range.first
+                val entry = slot.body.first + HISTORY_CALL.find(body)!!.range.first
+                val entryEnd = closing(t, t.indexOf('(', entry))!! + 1
+                t.substring(0, start) + t.substring(entry, entryEnd) + "\n" + t.substring(start, entry) + t.substring(entryEnd)
+            }, "P-krx-block"),
+            Triple("a left dollar tab not observed", edited(ROUTE, """if\s*\(\s*wasUsd\s*&&\s*!usd\s*\)\s*krxEpoch\+\+""", ""), "P-krx-listener"),
+            Triple("a listener on the dollar tab without KRX", edited(ROUTE,
+                """val\s+krxSession\s*=\s*screen\.ui\.selectedTab\s*==\s*FreeTab\.USD\s*&&\s*screen\.ui\.rowAccess\s*!=\s*null""",
+                "val krxSession = screen.ui.selectedTab == FreeTab.USD"), "P-krx-listener"),
+            Triple("settings opened without ending it", edited(ROUTE, """krxEpoch\+\+\s*settingsOpen\s*=\s*true""", "settingsOpen = true"),
+                "P-krx-epoch"),
+            Triple("a news detail opened without ending it", edited(ROUTE, """krxEpoch\+\+\s*detailUrl\s*=\s*url""", "detailUrl = url"),
+                "P-krx-epoch"),
+            Triple("another read of the ticket", appended(ROUTE, "private fun k3Extra(krxEpoch: Long) = krxEpoch"), "P-krx-epoch"))) {
+            assertCaught("K3 R $label", tag, krxMount(tree))
+        }
+        assertClean("K3 R, reformatted", krxMount(edited(ROUTE, """key\(ticket,\s*krxAccess\)\s*\{""", "key(\n    ticket,\n    krxAccess\n) {")))
+        assertEquals("premise(K3 R): the slot's own tab parameter", "tab", p)
     }
 
     // ---- mutation helpers: each asserts its own anchor, so no mutation can silently be the real tree ----
@@ -1223,6 +1274,14 @@ class BankAlertSectionStructureTest {
         val regex = Regex(pattern)
         assertTrue("mutation premise: /$pattern/ is in $path", regex.containsMatchIn(text))
         return base + (path to regex.replaceFirst(text, replacement))
+    }
+
+    /** K3 (S10-37): [edited] at the last match, past the FX slot's 달러선물 block (the tether branch's, or the FX comparison's). */
+    private fun editedLast(path: String, pattern: String, replacement: String, base: Map<String, String> = code): Map<String, String> {
+        val text = base.getValue(path)
+        val last = Regex(pattern).findAll(text).toList()
+        assertTrue("mutation premise: /$pattern/ is in $path more than once", last.size >= 2)
+        return base + (path to text.replaceRange(last.last().range, Regex(pattern).replaceFirst(last.last().value, replacement)))
     }
 
     /** [insert] placed just before AlertSection's one use of `BankAlertSectionTags.[tag]`: inside the window that tag marks. */
@@ -1395,8 +1454,49 @@ class BankAlertSectionStructureTest {
         val TETHER_ENDS = listOf(
             squash("""val stop = consumer.addScreenListener { published -> val tether = published.ui.owner == owner && published.ui.selectedTab == FreeTab.TETHER
                 if (wasTether && !tether) tetherEpoch++ wasTether = tether }"""),
-            squash("if (allowed() && !settingsOpen) { tetherEpoch++ settingsOpen = true }"),
-            squash("if (visibleNow && allowed()) { tetherEpoch++ detailUrl = url }"))
+            squash("if (allowed() && !settingsOpen) { tetherEpoch++ krxEpoch++ settingsOpen = true }"),
+            squash("if (visibleNow && allowed()) { tetherEpoch++ krxEpoch++ detailUrl = url }"))
+        /** K3 (S10-37): leaving this owner's dollar tab ends the 달러선물 session, as leaving the tether tab ends its own. */
+        val KRX_LISTENER = squash("""var krxEpoch by remember { mutableStateOf(0L) }
+            val krxSession = screen.ui.selectedTab == FreeTab.USD && screen.ui.rowAccess != null
+            DisposableEffect(consumer, owner, krxSession) {
+                if (!krxSession) return@DisposableEffect onDispose { }
+                var wasUsd = false
+                val stop = consumer.addScreenListener { published ->
+                    val usd = published.ui.owner == owner && published.ui.selectedTab == FreeTab.USD
+                    if (wasUsd && !usd) krxEpoch++
+                    wasUsd = usd
+                }
+                onDispose { stop() }
+            }""")
+        /**
+         * K3 (S10-37): the FX slot's Column opens with the dollar tab's 달러선물 block, exactly: drawn only while the model carries
+         * the KRX access, its history keyed by that access, its section keyed by the session and the access, and one live read
+         * requiring the same access still granted.
+         */
+        fun krxBlock(tab: String, live: String) = squash("""val krxAccess = screen.ui.rowAccess
+            if ($tab == FreeTab.USD && krxAccess != null) {
+                key(krxAccess) {
+                    SourceHistoryEntry(tab = $tab, owner = owner,
+                        shown = { consumer.state.value.ui.let { if (it.rowAccess == krxAccess && krxAccess()) it.owner to it.selectedTab else null to null } },
+                        listen = consumer::addScreenListener,
+                        wiring = { sourceHistoryWiring.create(context) { consumer.state.value.ui.owner } },
+                        tabScope = SourceAlertTabScope.USD_KRX)
+                }
+                val ticket = krxEpoch
+                key(ticket, krxAccess) {
+                    val krxQuotes: () -> Map<String, Double>? = {
+                        val ui = consumer.currentState().ui
+                        val shown = ticket == krxEpoch && activeNow && ui.owner == owner && ui.selectedTab == FreeTab.USD &&
+                            ui.rowAccess == krxAccess && krxAccess() && !settingsOpen && detailUrl == null && $live()
+                        if (!shown && ticket == krxEpoch) krxEpoch++
+                        ui.krxAlertQuotes.takeIf { shown }
+                    }
+                    SourceAlertSection(tab = $tab, owner = owner, isShown = { krxQuotes() != null },
+                        sourceFactory = sourceAlertSectionSourceFactory, quotes = screen.ui.krxAlertQuotes, liveQuotes = krxQuotes,
+                        tabScope = SourceAlertTabScope.USD_KRX)
+                }
+            }""")
         const val SOURCE_FACTORY_PARAMETER =
             "sourceAlertSectionSourceFactory: SourceAlertSectionSourceFactory = ProductionSourceAlertSectionSourceFactory"
         /** S8-4b: the tether history entry's call and factory parameter. */
@@ -2848,7 +2948,22 @@ class BankAlertSectionStructureTest {
             val comparison = body.substring(close + 1).filterNot(Char::isWhitespace)
             if (comparison != "ComparisonAlertSection(${slot.param},\"absolute\",owner,consumer,comparisonAlertSectionSourceFactory,comparisonHistoryWiring," +
                     "isShown={activeNow&&!settingsOpen&&detailUrl==null&&${slot.live}()})}") v += "P-bank-live"
-            return v + tetherMount(code)
+            return v + tetherMount(code) + krxMount(code)
+        }
+
+        /** K3 (S10-37): the dollar tab's 달러선물 block opens the FX slot's Column; its session's ticket is read and ended only as pinned. */
+        fun krxMount(code: Map<String, String>): List<String> {
+            val route = code[ROUTE] ?: return listOf("P-missing")
+            val v = mutableListOf<String>()
+            if (count(squash(route), Regex.escape(KRX_LISTENER)) != 1) v += "P-krx-listener"
+            if (count(route, """\bkrxEpoch\s*\+\+""") != 4 || count(route, """\bkrxEpoch\b""") != 8) v += "P-krx-epoch"
+            val slot = belowRates(route) ?: return v + "P-krx-slot"
+            val body = route.substring(slot.body)
+            val column = Regex("""^\s*Column\s*\{""").find(body) ?: return v + "P-krx-slot"
+            val entry = HISTORY_CALL.find(body) ?: return v + "P-krx-slot"
+            val block = squash(body.substring(column.range.last + 1, entry.range.first)).trim()
+            if (block != krxBlock(slot.param, slot.live).trim()) v += "P-krx-block $block"
+            return v
         }
 
         /** S8-4a: the tether branch of belowRates, the one SourceAlertSection call of every root. */
@@ -2857,12 +2972,13 @@ class BankAlertSectionStructureTest {
             val v = mutableListOf<String>()
             val calls = code.mapValues { (_, t) -> SOURCE_CALL.findAll(t).count() - count(t, """\bfun\s+SourceAlertSection\s*\(""") }
                 .filterValues { it != 0 }
-            if (calls != mapOf(ROUTE to 1)) v += "P-tether-calls $calls"
-            if (count(route, """\bsourceAlertSectionSourceFactory\b""") != 2) v += "P-tether-factory-tokens"
+            // K3 (S10-37): the tether section and the dollar tab's 달러선물 section ([krxMount] pins the latter).
+            if (calls != mapOf(ROUTE to 2)) v += "P-tether-calls $calls"
+            if (count(route, """\bsourceAlertSectionSourceFactory\b""") != 3) v += "P-tether-factory-tokens"
             val historyCalls = code.mapValues { (_, t) -> SOURCE_HISTORY_CALL.findAll(t).count() - count(t, """\bfun\s+SourceHistoryEntry\s*\(""") }
                 .filterValues { it != 0 }
-            if (historyCalls != mapOf(ROUTE to 1)) v += "P-tether-history-calls $historyCalls"
-            if (count(route, """\bsourceHistoryWiring\b""") != 2) v += "P-tether-history-tokens"
+            if (historyCalls != mapOf(ROUTE to 2)) v += "P-tether-history-calls $historyCalls"
+            if (count(route, """\bsourceHistoryWiring\b""") != 3) v += "P-tether-history-tokens"
             val slot = belowRatesSlots(route)?.second ?: return v + "P-tether-slot"
             if (slot.live == "_" || slot.live == slot.param) v += "P-tether-live ${slot.live}"
             val condition = squash(route.substring(slot.condition))

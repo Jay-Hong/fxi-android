@@ -3,6 +3,7 @@ package com.jay.fxi.ui.alert
 import com.jay.fxi.data.alerts.NotSentReason
 import com.jay.fxi.data.alerts.SourceAlertDraft
 import com.jay.fxi.data.alerts.SourceAlertEdit
+import com.jay.fxi.data.alerts.SourceAlertRowPolicy
 import com.jay.fxi.data.alerts.SourceAlertSaveOutcome
 import com.jay.fxi.data.remote.dto.RepeatIntervalChange
 import com.jay.fxi.data.repository.AlertRepositoryException
@@ -87,13 +88,14 @@ internal object SourceAlertEditor {
         mode: SourceAlertEditorMode,
         sources: List<String>,
         quotes: Map<String, Double>,
-        remembered: String? = null
+        remembered: String? = null,
+        digits: Int = 0
     ): SourceAlertEditorInput = when (mode) {
-        SourceAlertEditorMode.Add -> SourceAlertDraftRules.seed(sources, quotes, remembered)
+        SourceAlertEditorMode.Add -> SourceAlertDraftRules.seed(sources, quotes, remembered, digits)
         is SourceAlertEditorMode.Edit -> SourceAlertEditorInput(
             source = mode.setting.source,
             condition = mode.setting.condition,
-            thresholdText = formatThreshold(mode.setting.threshold),
+            thresholdText = formatThreshold(mode.setting.threshold, digits),
             repeat = RepeatIntervalChange.Keep
         )
     }
@@ -103,9 +105,10 @@ internal object SourceAlertEditor {
         input: SourceAlertEditorInput,
         source: String,
         mode: SourceAlertEditorMode,
-        quotes: Map<String, Double>
+        quotes: Map<String, Double>,
+        digits: Int = 0
     ): SourceAlertEditorInput =
-        if (mode == SourceAlertEditorMode.Add) SourceAlertDraftRules.pick(input, source, quotes) else input.copy(source = source)
+        if (mode == SourceAlertEditorMode.Add) SourceAlertDraftRules.pick(input, source, quotes, digits) else input.copy(source = source)
 
     /** `[round10(0.5q), round10(1.5q)]`, both ends included; none without a usable quote or for a non-finite bound. */
     fun range(quote: Double?): ClosedFloatingPointRange<Double>? = SourceAlertDraftRules.range(quote)
@@ -114,10 +117,10 @@ internal object SourceAlertEditor {
      * The decimal input as typed, rounded to the nearest won, half up, in exact decimal; null for an empty, malformed, negative,
      * zero or overflowing input, or one that rounds to zero.
      */
-    fun normalize(text: String): Double? = SourceAlertDraftRules.normalize(text)
+    fun normalize(text: String, digits: Int = 0): Double? = SourceAlertDraftRules.normalize(text, digits = digits)
 
     /** What the − / ＋ buttons step from: [normalize] with zero kept, or null to step from the quote. */
-    fun stepValue(text: String): Double? = SourceAlertDraftRules.normalize(text, allowZero = true)
+    fun stepValue(text: String, digits: Int = 0): Double? = SourceAlertDraftRules.normalize(text, allowZero = true, digits = digits)
 
     fun check(
         mode: SourceAlertEditorMode,
@@ -125,9 +128,10 @@ internal object SourceAlertEditor {
         sources: List<String>,
         asset: String,
         quotes: Map<String, Double>,
-        existing: List<SourceAlertSetting>
+        existing: List<SourceAlertSetting>,
+        digits: Int = 0
     ): SourceAlertEditorCheck {
-        val threshold = normalize(input.thresholdText)
+        val threshold = normalize(input.thresholdText, digits)
         val quote = usableQuote(quotes[input.source])
         val range = range(quote)
         val original = (mode as? SourceAlertEditorMode.Edit)?.setting
@@ -180,13 +184,20 @@ internal object SourceAlertEditor {
         }
     }
 
-    fun submit(mode: SourceAlertEditorMode, input: SourceAlertEditorInput, sources: List<String>): SourceAlertSubmit {
+    fun submit(
+        mode: SourceAlertEditorMode,
+        input: SourceAlertEditorInput,
+        sources: List<String>,
+        asset: String = SourceAlertRowPolicy.SETTINGS_ASSET,
+        digits: Int = 0
+    ): SourceAlertSubmit {
         require(input.source in sources)
-        val threshold = requireNotNull(normalize(input.thresholdText))
+        val threshold = requireNotNull(normalize(input.thresholdText, digits))
         return when (mode) {
             SourceAlertEditorMode.Add -> SourceAlertSubmit.Add(
                 SourceAlertDraft(
                     source = input.source,
+                    asset = asset,
                     condition = input.condition,
                     threshold = threshold,
                     isEnabled = true,
@@ -248,8 +259,8 @@ internal object SourceAlertEditor {
         )
     }
 
-    /** A whole won, no grouping: the seed of a quote and the shown value of a row. */
-    fun formatThreshold(value: Double): String = SourceAlertDraftRules.formatThreshold(value)
+    /** A whole won (or [digits] decimals), no grouping: the seed of a quote and the shown value of a row. */
+    fun formatThreshold(value: Double, digits: Int = 0): String = SourceAlertDraftRules.formatThreshold(value, digits)
 
     private fun usableQuote(quote: Double?): Double? = SourceAlertDraftRules.usableQuote(quote)
 

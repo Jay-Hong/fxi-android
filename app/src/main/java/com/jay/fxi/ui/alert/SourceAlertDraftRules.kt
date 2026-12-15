@@ -16,19 +16,19 @@ import kotlin.math.floor
 internal object SourceAlertDraftRules {
 
     /** An add's first input: [preferred] when it is one of [sources], else the first; below; once; the quote's whole won. */
-    fun seed(sources: List<String>, quotes: Map<String, Double>, preferred: String?): SourceAlertEditorInput {
+    fun seed(sources: List<String>, quotes: Map<String, Double>, preferred: String?, digits: Int = 0): SourceAlertEditorInput {
         val source = preferred?.takeIf { it in sources } ?: sources.first()
         return SourceAlertEditorInput(
             source = source,
             condition = AlertCondition.BELOW,
-            thresholdText = usableQuote(quotes[source])?.let(::formatThreshold).orEmpty(),
+            thresholdText = usableQuote(quotes[source])?.let { formatThreshold(it, digits) }.orEmpty(),
             repeat = RepeatIntervalChange.Once
         )
     }
 
     /** An add's explicit pick of [source]: refilled from its quote when there is one; without one the typed text stays. */
-    fun pick(input: SourceAlertEditorInput, source: String, quotes: Map<String, Double>): SourceAlertEditorInput =
-        input.copy(source = source, thresholdText = usableQuote(quotes[source])?.let(::formatThreshold) ?: input.thresholdText)
+    fun pick(input: SourceAlertEditorInput, source: String, quotes: Map<String, Double>, digits: Int = 0): SourceAlertEditorInput =
+        input.copy(source = source, thresholdText = usableQuote(quotes[source])?.let { formatThreshold(it, digits) } ?: input.thresholdText)
 
     /** The repeat card's line for an add (under "반복 발송"): once when [interval] is null, else the repeat at that interval. */
     fun addRepeatDescription(interval: RepeatInterval?): String =
@@ -38,19 +38,20 @@ internal object SourceAlertDraftRules {
     fun addRepeatBanner(interval: RepeatInterval?): String =
         if (interval == null) "알림은 1회 발송 후 자동으로 꺼집니다" else "조건이 충족되는 동안 ${interval.everyLabel} 반복 발송됩니다"
 
-    /** A whole won, no grouping: the seed of a quote and the shown value of a row. */
-    fun formatThreshold(value: Double): String = BigDecimal.valueOf(value).setScale(0, RoundingMode.HALF_UP).toPlainString()
+    /** A whole won ([digits] 0) or [digits] decimals always shown (the 달러선물's 0.1), no grouping: a quote's seed and a row's value. */
+    fun formatThreshold(value: Double, digits: Int = 0): String =
+        BigDecimal.valueOf(value).setScale(digits, RoundingMode.HALF_UP).toPlainString()
 
     /**
-     * The decimal input as typed, rounded to the nearest won, half up, in exact decimal; null for an empty, malformed, negative,
+     * The decimal input as typed, rounded to the nearest won (or [digits] decimals), half up, in exact decimal; null for an empty, malformed, negative,
      * zero or overflowing input, or one that rounds to zero. [allowZero] keeps zero, for what the − / ＋ buttons step from
      * (iOS steps from the typed `0` rather than from the quote).
      */
-    fun normalize(text: String, allowZero: Boolean = false): Double? {
+    fun normalize(text: String, allowZero: Boolean = false, digits: Int = 0): Double? {
         if (text.isEmpty() || text.any { it !in '0'..'9' && it != '.' } || text.count { it == '.' } > 1) return null
         val value = text.toBigDecimalOrNull() ?: return null
         if (value.signum() < 0 || (value.signum() == 0 && !allowZero)) return null
-        return value.setScale(0, RoundingMode.HALF_UP).toDouble().takeIf { it.isFinite() && (it > 0 || allowZero) }
+        return value.setScale(digits, RoundingMode.HALF_UP).toDouble().takeIf { it.isFinite() && (it > 0 || allowZero) }
     }
 
     /** A quote the editor can use: finite and positive. */

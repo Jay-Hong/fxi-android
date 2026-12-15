@@ -37,6 +37,7 @@ import com.jay.fxi.ui.alert.ProductionBankHistoryWiring
 import com.jay.fxi.ui.alert.ProductionSourceAlertSectionSourceFactory
 import com.jay.fxi.ui.alert.SourceAlertSection
 import com.jay.fxi.ui.alert.SourceAlertSectionSourceFactory
+import com.jay.fxi.ui.alert.SourceAlertTabScope
 import com.jay.fxi.ui.alert.ProductionSourceHistoryWiring
 import com.jay.fxi.ui.alert.SourceHistoryEntry
 import com.jay.fxi.ui.alert.SourceHistoryWiringFactory
@@ -158,6 +159,21 @@ internal fun PremiumTopicRoute(
                     }
                     onDispose { stop() }
                 }
+                // K3 (S10-37): the dollar tab's 달러선물 section has its own session, ended as the tether one is; it is keyed by the
+                // session and by the KRX access its model was drawn under, so a return or another access is a new section. It listens
+                // only while that section can exist (the dollar tab under a KRX access): without KRX the route adds no listener.
+                var krxEpoch by remember { mutableStateOf(0L) }
+                val krxSession = screen.ui.selectedTab == FreeTab.USD && screen.ui.rowAccess != null
+                DisposableEffect(consumer, owner, krxSession) {
+                    if (!krxSession) return@DisposableEffect onDispose { }
+                    var wasUsd = false
+                    val stop = consumer.addScreenListener { published ->
+                        val usd = published.ui.owner == owner && published.ui.selectedTab == FreeTab.USD
+                        if (wasUsd && !usd) krxEpoch++
+                        wasUsd = usd
+                    }
+                    onDispose { stop() }
+                }
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
                 val context = LocalContext.current
 
@@ -187,6 +203,7 @@ internal fun PremiumTopicRoute(
                     onOpenSettings = {
                         if (allowed() && !settingsOpen) {
                             tetherEpoch++
+                            krxEpoch++
                             settingsOpen = true
                         }
                     },
@@ -228,6 +245,7 @@ internal fun PremiumTopicRoute(
                             onDetailOpen = { url ->
                                 if (visibleNow && allowed()) {
                                     tetherEpoch++
+                                    krxEpoch++
                                     detailUrl = url
                                 }
                             },
@@ -240,6 +258,48 @@ internal fun PremiumTopicRoute(
                     belowRates = if (screen.ui.selectedTab in listOf(FreeTab.USD, FreeTab.JPY, FreeTab.EUR) && !settingsOpen && detailUrl == null) {
                         { tab, fxOverlayClear ->
                             Column {
+                                // K3 (S10-37): the 달러선물 alerts, above the bank alerts as on iOS, only while this model carries
+                                // the KRX access. One read of the current state answers the owner, the tab, the access and the quote
+                                // together; null ends this session.
+                                val krxAccess = screen.ui.rowAccess
+                                if (tab == FreeTab.USD && krxAccess != null) {
+                                    // The history of this access only: another access ends it (key), and every fresh read
+                                    // requires the same access still granted.
+                                    key(krxAccess) {
+                                        SourceHistoryEntry(
+                                            tab = tab,
+                                            owner = owner,
+                                            shown = {
+                                                consumer.state.value.ui.let {
+                                                    if (it.rowAccess == krxAccess && krxAccess()) it.owner to it.selectedTab else null to null
+                                                }
+                                            },
+                                            listen = consumer::addScreenListener,
+                                            wiring = { sourceHistoryWiring.create(context) { consumer.state.value.ui.owner } },
+                                            tabScope = SourceAlertTabScope.USD_KRX
+                                        )
+                                    }
+                                    val ticket = krxEpoch
+                                    key(ticket, krxAccess) {
+                                        val krxQuotes: () -> Map<String, Double>? = {
+                                            val ui = consumer.currentState().ui
+                                            val shown = ticket == krxEpoch && activeNow && ui.owner == owner &&
+                                                ui.selectedTab == FreeTab.USD && ui.rowAccess == krxAccess && krxAccess() &&
+                                                !settingsOpen && detailUrl == null && fxOverlayClear()
+                                            if (!shown && ticket == krxEpoch) krxEpoch++
+                                            ui.krxAlertQuotes.takeIf { shown }
+                                        }
+                                        SourceAlertSection(
+                                            tab = tab,
+                                            owner = owner,
+                                            isShown = { krxQuotes() != null },
+                                            sourceFactory = sourceAlertSectionSourceFactory,
+                                            quotes = screen.ui.krxAlertQuotes,
+                                            liveQuotes = krxQuotes,
+                                            tabScope = SourceAlertTabScope.USD_KRX
+                                        )
+                                    }
+                                }
                                 BankHistoryEntry(
                                     tab = tab,
                                     owner = owner,

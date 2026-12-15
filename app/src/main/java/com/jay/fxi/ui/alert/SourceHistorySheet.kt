@@ -25,7 +25,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jay.fxi.data.remote.dto.SourceAlertHistoryItem
+import com.jay.fxi.data.alerts.SourceAlertKrxPolicy
 import com.jay.fxi.domain.model.Exchange
+import com.jay.fxi.ui.rates.KRX_ROW_LABEL
 import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.theme.Background
 import com.jay.fxi.ui.theme.PrimaryText
@@ -49,7 +51,8 @@ internal fun sourceHistoryRow(item: SourceAlertHistoryItem): SourceHistoryRow {
     val local = item.sentAt.toLocalDateTime(TimeZone.of("Asia/Seoul"))
     return SourceHistoryRow(
         source = item.source,
-        exchangeName = Exchange.fromCode(item.source)?.displayName ?: item.source,
+        exchangeName = if (SourceAlertKrxPolicy.isKrx(item.source, item.asset)) KRX_ROW_LABEL
+            else Exchange.fromCode(item.source)?.displayName ?: item.source,
         condition = "${formatSourceHistoryNumber(item.threshold)} ${item.condition.symbol} ${item.condition.displayText}",
         triggeredRate = formatSourceHistoryNumber(item.triggeredRate),
         date = String.format(Locale.ROOT, "%02d-%02d", local.monthNumber, local.dayOfMonth),
@@ -66,7 +69,8 @@ internal fun SourceHistorySheet(
     sheet: SourceHistorySheetState,
     onRetry: () -> Unit,
     onRefresh: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    title: String = "알림 히스토리"
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -79,7 +83,7 @@ internal fun SourceHistorySheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("알림 히스토리", color = PrimaryText, style = MaterialTheme.typography.titleMedium)
+                Text(title, color = PrimaryText, style = MaterialTheme.typography.titleMedium)
                 TextButton(onClick = onDismiss) {
                     Text("닫기")
                 }

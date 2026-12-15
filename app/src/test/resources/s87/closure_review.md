@@ -19,7 +19,7 @@ The roots are the classes of these sources:
 |---|---|---|
 | closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 43eb6fb1c761427bfb2f5e4484b6dcdac2caa93894d7da4f385efe94510079b5 |
 | closure_callbacks.txt | all four (identical) | 349001cfcea3f1e43ead1b5447ad761c072fbef41cb845e7860d5c262f09c4a7 |
-| closure_sources.txt | all four (identical) | d74ac4f0f2b8353640e7ad02dd053e9ab60a00fa0aa1e22cc30e83b072af436d |
+| closure_sources.txt | all four (identical) | 931c95b81ab22b12ec7c24008c5ce6a67a908ca97a45513472c5ff8aeb5e9f39 |
 | closure_versions.txt | all four (identical) | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
 | closure_uses.txt | debug | b099ef25e50a569dbd3423ffc80309bf4984f149a03d9cd2130018dab338f472 |
 | closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | 5c9607278f9453bc9bb5a039c3601bc846c98340eac2e0de055872db5c18506f |
@@ -355,3 +355,26 @@ copying it automatically.
   - Roots 32→34 in both variants (`roots.txt`, which is not sealed): the fields' two new lambda classes belong to the
     root source `SourceAlertFields.kt`.
 - The table above names the new hashes of the five lists that changed, and the callbacks section its new rows.
+
+## Revision 11 (2026-12-15 KST)
+
+- Reason: S10-37 K3a, the 달러선물 alerts on the dollar tab (design verdict `R4c/polish_r7/k3/design.astra.r1.log`). The tether editor's code now
+  takes the tab's decimal places and asset: `SourceAlertDraftRules.seed`, `pick`, `formatThreshold` and `normalize`
+  and the `SourceAlertEditor` delegates gain `digits` (default 0, the tether's whole won; 1 for the 달러선물's 0.1),
+  `SourceAlertEditor.submit` gains `asset` (default the tether's `SourceAlertRowPolicy.SETTINGS_ASSET`), and the tether
+  fields' `SourceAlertHeader` and `SourceAlertThresholdSection` take the tab's noun, pair code and step policy (defaults
+  the tether's `테더`, `(USDT/KRW)` and `ThresholdStepPolicy.INTEGER`). The free preview passes none of them, so it
+  draws and computes what it did. Final source SHA-256:
+  rules 0e7da1d44f087d915ab3e3835a1ac0480ae995eda6255c5558e9bdc0596bfd8d,
+  editor 77ddfba451d416711740d6915be00e37d2f955a871570d6faaa58aef991aed06,
+  fields 8cab884b8628e1774b24a9c8fb062f391b5d06b71d0f9f158f2fe093160fe410.
+- The debug and ciMinified reports (`R4c/polish_r7/k3/seal_r1/`, delta `R4c/polish_r7/k3/seal_r1/delta.r1.txt`) were reviewed before sealing.
+  There are no unresolved references or static writes outside a class's own initialiser, and `C02` passes in both
+  variants.
+  - Of the files, only the three lines of `closure_sources.txt` for these sources changed. App classes (93), uses
+    (both lists), callbacks (24) and versions are byte-identical: the new parameters are plain values and defaults,
+    and the preview reaches the same members.
+- The table above names the new hash for `closure_sources.txt`. After sealing, Debug `C03` passes and the ciMinified
+  report is byte-identical to the seal. The archived ciMinified run (`R4c/polish_r7/k3/seal_r1/closure_ciMinified.log`)
+  is from before the seal, when its two `C03` checks failed. Benchmark and s5Benchmark are checked in the full JVM run
+  of the four variants and in CI.

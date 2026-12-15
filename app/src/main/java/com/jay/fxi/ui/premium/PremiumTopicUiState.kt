@@ -33,6 +33,8 @@ internal data class PremiumTopicUiState(
     val lastUpdated: Instant?,
     val tableUpdated: Instant? = null,
     val alertQuotes: Map<String, Double> = emptyMap(),
+    /** K3 (S10-37): the 달러선물 alert quote by source code, on the dollar tab under [rowAccess] only; empty otherwise. */
+    val krxAlertQuotes: Map<String, Double> = emptyMap(),
     val comparisonQuotes: Map<TopicQuoteKey, Double> = emptyMap(),
     /**
      * P-69: a merged or restored price for this tab's table asset exists, even one the list does not draw (Citi on the FX tabs).

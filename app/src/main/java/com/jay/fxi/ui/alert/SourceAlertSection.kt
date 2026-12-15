@@ -63,14 +63,12 @@ import androidx.compose.ui.unit.sp
 import com.jay.fxi.data.alerts.AlertLoadFailure
 import com.jay.fxi.data.alerts.AlertLoadPhase
 import com.jay.fxi.data.alerts.ManualRefreshState
-import com.jay.fxi.data.alerts.SourceAlertRowPolicy
 import com.jay.fxi.data.alerts.SourceAlertSettingsOwner
 import com.jay.fxi.data.alerts.SourceAlertSettingsState
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.remote.TopicDisplayOwner
 import com.jay.fxi.data.repository.AlertRepositoryFailureKind
 import com.jay.fxi.domain.model.AlertCondition
-import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.domain.model.ExchangeRate
 import com.jay.fxi.domain.model.RepeatInterval
 import com.jay.fxi.domain.model.SourceAlertSetting
@@ -126,16 +124,18 @@ internal data class SourceAlertSectionState(
 internal fun sourceAlertSectionState(
     settings: SourceAlertSettingsState,
     manual: ManualRefreshState,
-    shownIdentity: AuthIdentityFence
+    shownIdentity: AuthIdentityFence,
+    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER
 ): SourceAlertSectionState {
-    val snapshot = settings.settings?.takeIf { settings.identity == shownIdentity }
-    val rows = snapshot?.let { adopted ->
-        SourceAlertRowPolicy.EXCHANGES.project(adopted, SourceAlertRowPolicy.SETTINGS_ASSET).sortedByDescending { it.createdAt }
-    }.orEmpty()
+    // K3: a list read without the KRX use says nothing about the 달러선물 rows; until one read with it, the dollar tab waits.
+    val krxPending = tabScope.needsKrx && settings.krx == null
+    val snapshot = settings.settings?.takeIf { settings.identity == shownIdentity && !krxPending }
+    val rows = snapshot?.let { adopted -> tabScope.project(adopted).sortedByDescending { it.createdAt } }.orEmpty()
     val phase = settings.phase
     val content = when {
         rows.isNotEmpty() -> SourceAlertSectionState.Content.Rows(rows)
         snapshot != null -> SourceAlertSectionState.Content.Empty
+        krxPending && phase is AlertLoadPhase.TerminalError -> SourceAlertSectionState.Content.Error(sourceAlertErrorMessage(phase.failure))
         settings.settings != null -> SourceAlertSectionState.Content.Loading
         phase is AlertLoadPhase.TerminalError -> SourceAlertSectionState.Content.Error(sourceAlertErrorMessage(phase.failure))
         else -> SourceAlertSectionState.Content.Loading
@@ -182,11 +182,13 @@ internal object ProductionSourceAlertSectionSourceFactory : SourceAlertSectionSo
     override fun create(context: Context): SourceAlertSectionSource {
         val entryPoint = EntryPointAccessors.fromApplication(context.applicationContext, SourceAlertSectionEntryPoint::class.java)
         val owner = entryPoint.sourceAlertSettingsOwner()
-        val memory = entryPoint.lastSelectedSourceMemory()
+        // K3 (S10-37): acquired at the first selection read, which only a tab that remembers its source makes; the dollar tab's
+        // section never acquires, reads or writes the memory.
+        val memory by lazy { entryPoint.lastSelectedSourceMemory() }
         return object : SourceAlertSectionSource {
             override val settings = owner.state
             override val manualRefresh = owner.manualRefresh
-            override val selection = memory.selection
+            override val selection: StateFlow<SourceSelectionSnapshot> get() = memory.selection
             override suspend fun prepareSelection(identity: AuthIdentityFence) = memory.prepare(identity)
             override fun acceptAddedSource(identity: AuthIdentityFence, sourceCode: String) = memory.acceptAddedSource(identity, sourceCode)
             override fun ensure() = owner.ensure()
@@ -230,9 +232,14 @@ internal sealed interface SourceAlertAddAvailability {
 }
 
 /** Every adopted row of [shownIdentity] counts, whatever its state; the owner's CAP stays the final word. */
-internal fun sourceAlertAddAvailability(settings: SourceAlertSettingsState, shownIdentity: AuthIdentityFence): SourceAlertAddAvailability {
+internal fun sourceAlertAddAvailability(
+    settings: SourceAlertSettingsState,
+    shownIdentity: AuthIdentityFence,
+    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER
+): SourceAlertAddAvailability {
     val rows = settings.settings
     if (settings.identity != shownIdentity || rows == null) return SourceAlertAddAvailability.Hidden
+    if (tabScope.needsKrx && settings.krx == null) return SourceAlertAddAvailability.Hidden
     val count = rows.mapTo(mutableSetOf()) { it.id }.size
     return if (count < SOURCE_ALERT_LIMIT) SourceAlertAddAvailability.Available(SOURCE_ALERT_LIMIT - count) else SourceAlertAddAvailability.AtCap
 }
@@ -320,7 +327,8 @@ internal class SourceAlertSectionHolder(
     private val isShown: () -> Boolean,
     private val liveQuotes: () -> Map<String, Double>?,
     private val permission: (onGranted: () -> Unit) -> Unit,
-    private val enableNotifications: () -> Unit
+    private val enableNotifications: () -> Unit,
+    private val tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER
 ) {
     var editor by mutableStateOf<SourceAlertOpenEditor?>(null)
         private set
@@ -343,7 +351,8 @@ internal class SourceAlertSectionHolder(
         fun adopted(state: SourceAlertSettingsState) = state.identity == identity && state.settings != null
         val listedAtMount = adopted(source.settings.value)
         source.ensure()
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        // K3: a tab without a remembered source (the 달러선물) prepares no selection and reads no memory.
+        if (tabScope.remembersSource) scope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (!listedAtMount || !adopted(source.settings.value)) {
                 source.settings.first { adopted(it) }
                 if (!shownNow()) return@launch
@@ -371,16 +380,15 @@ internal class SourceAlertSectionHolder(
     private fun liveNow(): Boolean = shownNow() && source.settings.value.identity == identity
 
     private fun liveRows(state: SourceAlertSettingsState = source.settings.value): List<SourceAlertSetting>? =
-        state.takeIf { it.identity == identity }?.settings
-            ?.let { SourceAlertRowPolicy.EXCHANGES.project(it, SourceAlertRowPolicy.SETTINGS_ASSET) }
+        state.takeIf { it.identity == identity && (!tabScope.needsKrx || it.krx != null) }?.settings?.let(tabScope::project)
 
     private fun liveRow(row: SourceAlertSetting, state: SourceAlertSettingsState = source.settings.value): SourceAlertSetting? =
         liveRows(state)?.firstOrNull { it.id == row.id && it.source == row.source && it.asset == row.asset }
 
     /** A free place by the adopted rows of [identity] and a settled selection; the owner's CAP stays the final word. */
     private fun addReady(): Boolean =
-        sourceAlertAddAvailability(source.settings.value, identity) is SourceAlertAddAvailability.Available &&
-            sourceSelectionSettled(source.selection.value, identity)
+        sourceAlertAddAvailability(source.settings.value, identity, tabScope) is SourceAlertAddAvailability.Available &&
+            (!tabScope.remembersSource || sourceSelectionSettled(source.selection.value, identity))
 
     fun retry() { if (shownNow()) source.authoritative() }
 
@@ -397,7 +405,8 @@ internal class SourceAlertSectionHolder(
             if (epoch != editorEpoch || !liveNow() || editor != null || !addReady()) return@permission
             val quotes = liveQuotes() ?: return@permission
             val mode = SourceAlertEditorMode.Add
-            show(SourceAlertOpenEditor(mode, identity, SourceAlertEditor.initial(mode, sources, quotes, sourceSelectionSeed(source.selection.value))))
+            val seed = if (tabScope.remembersSource) sourceSelectionSeed(source.selection.value) else null
+            show(SourceAlertOpenEditor(mode, identity, SourceAlertEditor.initial(mode, sources, quotes, seed, tabScope.digits)))
         }
     }
 
@@ -406,7 +415,7 @@ internal class SourceAlertSectionHolder(
         if (!liveNow() || editor != null) return
         val live = liveRow(row) ?: return
         val mode = SourceAlertEditorMode.Edit(live.copy())
-        show(SourceAlertOpenEditor(mode, identity, SourceAlertEditor.initial(mode, sources, emptyMap())))
+        show(SourceAlertOpenEditor(mode, identity, SourceAlertEditor.initial(mode, sources, emptyMap(), digits = tabScope.digits)))
     }
 
     /** Typing, the condition and the repeat, kept as typed; the exchange changes only through [pick]. */
@@ -419,7 +428,7 @@ internal class SourceAlertSectionHolder(
     fun pick(open: SourceAlertOpenEditor, code: String) {
         if (!liveNow() || editor !== open || saving(open) || code !in sources) return
         val quotes = liveQuotes() ?: return
-        setInput(open, SourceAlertEditor.onSourcePicked(open.input, code, open.mode, quotes))
+        setInput(open, SourceAlertEditor.onSourcePicked(open.input, code, open.mode, quotes, tabScope.digits))
     }
 
     /** A save runs the helper only for an input that may be sent now and sends only if that input is unchanged at the grant. */
@@ -484,17 +493,17 @@ internal class SourceAlertSectionHolder(
             return null
         }
         if (mode == SourceAlertEditorMode.Add && !addReady()) {
-            if (sourceAlertAddAvailability(source.settings.value, identity) == SourceAlertAddAvailability.AtCap) {
+            if (sourceAlertAddAvailability(source.settings.value, identity, tabScope) == SourceAlertAddAvailability.AtCap) {
                 open.error = SourceAlertEditor.Copy.CAP
             }
             return null
         }
-        val check = SourceAlertEditor.check(mode, open.input, sources, SourceAlertRowPolicy.SETTINGS_ASSET, quotes, rows)
+        val check = SourceAlertEditor.check(mode, open.input, sources, tabScope.asset, quotes, rows, tabScope.digits)
         if (!check.canSave) {
             open.error = SourceAlertEditor.hint(check) ?: SourceAlertEditor.Copy.NOT_SAVED
             return null
         }
-        return SourceAlertEditor.submit(mode, open.input, sources)
+        return SourceAlertEditor.submit(mode, open.input, sources, tabScope.asset, tabScope.digits)
     }
 
     private fun show(open: SourceAlertOpenEditor) {
@@ -549,7 +558,7 @@ internal class SourceAlertSectionHolder(
             return
         }
         val view = SourceAlertEditor.result(outcome) ?: return
-        if (outcome is SourceAlertSaveOutcome.Saved && open.mode == SourceAlertEditorMode.Add && !open.claimed) {
+        if (outcome is SourceAlertSaveOutcome.Saved && open.mode == SourceAlertEditorMode.Add && !open.claimed && tabScope.remembersSource) {
             // The adopted add is the one write the memory takes; an edit, a failure or another handle is not.
             open.claimed = true
             source.acceptAddedSource(open.identity, outcome.row.source)
@@ -583,17 +592,19 @@ internal fun SourceAlertSection(
     modifier: Modifier = Modifier,
     sourceFactory: SourceAlertSectionSourceFactory = ProductionSourceAlertSectionSourceFactory,
     quotes: Map<String, Double> = emptyMap(),
-    liveQuotes: () -> Map<String, Double>? = { quotes }
+    liveQuotes: () -> Map<String, Double>? = { quotes },
+    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER
 ) {
-    if (tab != FreeTab.TETHER) return
+    if (tab != tabScope.tab) return
     val notificationAction = rememberNotificationPermissionAction()
     val applicationContext = LocalContext.current.applicationContext
     val source = remember(applicationContext, sourceFactory) { sourceFactory.create(applicationContext) }
-    val sources = remember { SourceAlertRowPolicy.EXCHANGES.sources(SourceAlertRowPolicy.SETTINGS_ASSET) }
+    val sources = tabScope.sources
     key(source, owner) {
         val settings by source.settings.collectAsState()
         val manual by source.manualRefresh.collectAsState()
-        val selection by source.selection.collectAsState()
+        // K3: the selection is collected only by a tab that remembers its source (constant for this call site).
+        val selection = if (tabScope.remembersSource) source.selection.collectAsState().value else SourceSelectionSnapshot.None
         val shownNow by rememberUpdatedState(isShown)
         val quotesNow by rememberUpdatedState(liveQuotes)
         val actionNow by rememberUpdatedState(notificationAction)
@@ -608,7 +619,8 @@ internal fun SourceAlertSection(
                 isShown = { shownNow() },
                 liveQuotes = { quotesNow() },
                 permission = { granted -> actionNow.run { granted() } },
-                enableNotifications = { if (actionNow.needsAction) actionNow.run() }
+                enableNotifications = { if (actionNow.needsAction) actionNow.run() },
+                tabScope = tabScope
             )
         }
         // Started when the mount is applied, not at the first effect dispatch after it.
@@ -616,11 +628,11 @@ internal fun SourceAlertSection(
             holder.start()
             onDispose { holder.dispose() }
         }
-        val availability = sourceAlertAddAvailability(settings, identity)
-        // While the memory is read, the add is drawn but disabled; the cap's notice is drawn as it is.
-        val addEnabled = sourceSelectionSettled(selection, identity)
+        val availability = sourceAlertAddAvailability(settings, identity, tabScope)
+        // While the memory is read, the add is drawn but disabled; the cap's notice is drawn as it is. No memory, no wait.
+        val addEnabled = !tabScope.remembersSource || sourceSelectionSettled(selection, identity)
         val prompt = holder.deletePrompt
-        val state = sourceAlertSectionState(settings, manual, identity)
+        val state = sourceAlertSectionState(settings, manual, identity, tabScope)
         SourceAlertSectionView(
             state = state,
             surfaces = sourceAlertSurfaces(state, availability, addEnabled, notificationAction.needsAction),
@@ -635,17 +647,18 @@ internal fun SourceAlertSection(
             onDelete = holder::requestDelete,
             onDeleteConfirm = { holder.confirmDelete(prompt) },
             onDeleteCancel = { holder.cancelDelete(prompt) },
-            modifier = modifier
+            modifier = modifier,
+            tabScope = tabScope
         )
         val open = holder.editor
         if (open != null) {
             key(open) {
-                val rows = settings.takeIf { it.identity == open.identity }?.settings
-                    ?.let { SourceAlertRowPolicy.EXCHANGES.project(it, SourceAlertRowPolicy.SETTINGS_ASSET) }.orEmpty()
+                val rows = settings.takeIf { it.identity == open.identity && (!tabScope.needsKrx || it.krx != null) }?.settings
+                    ?.let(tabScope::project).orEmpty()
                 SourceAlertEditorSheet(
                     mode = open.mode,
                     sources = sources,
-                    asset = SourceAlertRowPolicy.SETTINGS_ASSET,
+                    asset = tabScope.asset,
                     quotes = quotes,
                     existing = rows,
                     saving = open.handle != null,
@@ -658,7 +671,8 @@ internal fun SourceAlertSection(
                     onPick = { holder.pick(open, it) },
                     onSubmit = { holder.submit(open) },
                     onErrorDismiss = { holder.dismissError(open) },
-                    onDismiss = { holder.dismiss(open) }
+                    onDismiss = { holder.dismiss(open) },
+                    scope = tabScope
                 )
             }
         }
@@ -680,7 +694,8 @@ private fun SourceAlertSectionView(
     onDelete: (SourceAlertSetting) -> Unit,
     onDeleteConfirm: () -> Unit,
     onDeleteCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER
 ) {
     var isExpanded by remember { mutableStateOf(true) }
     Column(
@@ -695,7 +710,7 @@ private fun SourceAlertSectionView(
             Row(Modifier.weight(1f).clickable { isExpanded = !isExpanded }, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Notifications, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("테더 알림", color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(tabScope.sectionTitle, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 if (state.activeCount > 0) {
                     Spacer(Modifier.width(8.dp))
                     Box(
@@ -763,7 +778,7 @@ private fun SourceAlertSectionView(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("테더 알림을 받으려면\n알림 권한이 필요합니다", color = PrimaryText, fontSize = 15.sp,
+                            Text("${tabScope.sectionTitle}을 받으려면\n알림 권한이 필요합니다", color = PrimaryText, fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                             Button(
                                 onClick = onAdd,
@@ -774,7 +789,7 @@ private fun SourceAlertSectionView(
                         }
                     } else {
                         Text(
-                            "설정된 거래소 알림이 없습니다",
+                            tabScope.emptyText,
                             color = SecondaryText,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -797,7 +812,7 @@ private fun SourceAlertSectionView(
                             }
                         }
                         content.rows.forEach { row ->
-                            SourceAlertRow(row, onEdit = { onEdit(row) }, onToggle = { onToggle(row, it) }, onDelete = { onDelete(row) })
+                            SourceAlertRow(row, tabScope, onEdit = { onEdit(row) }, onToggle = { onToggle(row, it) }, onDelete = { onDelete(row) })
                         }
                         SourceAlertAddArea(surfaces, onAdd)
                     }
@@ -810,7 +825,7 @@ private fun SourceAlertSectionView(
             onDismissRequest = onDeleteCancel,
             modifier = Modifier.testTag(SourceAlertSectionTags.DELETE_DIALOG),
             title = { Text("알림 삭제") },
-            text = { Text("'${Exchange.fromCode(row.source)?.displayName ?: row.source}' 알림을 삭제하시겠습니까?") },
+            text = { Text("'${tabScope.name(row.source)}' 알림을 삭제하시겠습니까?") },
             confirmButton = {
                 TextButton(onClick = onDeleteConfirm, modifier = Modifier.testTag(SourceAlertSectionTags.DELETE_CONFIRM)) {
                     Text("삭제", color = StatusError)
@@ -849,7 +864,14 @@ private fun SourceAlertAddArea(surfaces: SourceAlertSurfaces, onAdd: () -> Unit)
 }
 
 @Composable
-private fun SourceAlertRow(setting: SourceAlertSetting, onEdit: () -> Unit, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
+private fun SourceAlertRow(
+    setting: SourceAlertSetting,
+    tabScope: SourceAlertTabScope,
+    onEdit: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+    onDelete: () -> Unit
+) {
+    val name = tabScope.name(setting.source)
     val conditionColor = when (setting.condition) {
         AlertCondition.ABOVE -> PositiveColor
         AlertCondition.BELOW -> NegativeColor
@@ -866,13 +888,12 @@ private fun SourceAlertRow(setting: SourceAlertSetting, onEdit: () -> Unit, onTo
                 .alpha(if (setting.isEnabled) 1f else 0.5f).padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SourceIcon(setting.source, Exchange.fromCode(setting.source)?.displayName ?: setting.source,
-                Modifier.size(18.dp), decorative = true)
+            SourceIcon(setting.source, name, Modifier.size(18.dp), decorative = true)
             Spacer(Modifier.width(4.dp))
             Column(Modifier.width(74.dp)) {
                 // S10-28: shrunk to fit — at 1.1× `디지털엑스` is wider than the column and used to end as `디지털…`.
                 OneLineFitText(
-                    text = Exchange.fromCode(setting.source)?.displayName ?: setting.source,
+                    text = name,
                     color = PrimaryText,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold

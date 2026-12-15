@@ -1,0 +1,1101 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/data/alerts/AlertFamilyRefresherRegistry.kt": [
+   [
+    288,
+    289,
+    [
+     "            if (source == null || asset == null || !SourceAlertRowPolicy.EXCHANGES.admits(source, asset)) return"
+    ]
+   ],
+   [
+    223,
+    229,
+    []
+   ],
+   [
+    168,
+    172,
+    [
+     "        val use = captureSourceUse() ?: return"
+    ]
+   ],
+   [
+    92,
+    94,
+    []
+   ],
+   [
+    64,
+    67,
+    [
+     "    private var captureSourceUse: () -> AlertSettingsUse? = { null }"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/alerts/AlertSettingsAccess.kt": [
+   [
+    83,
+    94,
+    []
+   ],
+   [
+    73,
+    80,
+    [
+     "    fun admits(use: AlertSettingsUse): Boolean ="
+    ]
+   ],
+   [
+    60,
+    63,
+    []
+   ],
+   [
+    56,
+    59,
+    [
+     "        GraphProtectedAdmission(tokens::currentIdentityFence, deletions)"
+    ]
+   ],
+   [
+    48,
+    50,
+    [
+     "        deletions: DeletionAdmissionStore"
+    ]
+   ],
+   [
+    46,
+    47,
+    [
+     "        uses: TopicUseAuthority,"
+    ]
+   ],
+   [
+    39,
+    42,
+    [
+     "    private val protectedAdmission: () -> Boolean"
+    ]
+   ],
+   [
+    28,
+    30,
+    [
+     "    internal val lifetime: TopicUseLifetime"
+    ]
+   ],
+   [
+    20,
+    25,
+    []
+   ],
+   [
+    6,
+    9,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/alerts/SourceAlertSettingsOwner.kt": [
+   [
+    1448,
+    1451,
+    [
+     "        mutableState.value = previous.copy(phase = if (previous.settings != null) AlertLoadPhase.Ready else phase)"
+    ]
+   ],
+   [
+    1442,
+    1447,
+    [
+     "    private fun show(phase: AlertLoadPhase) {"
+    ]
+   ],
+   [
+    1338,
+    1341,
+    [
+     "            getSettings(use.identity) { !chain.retired && access.admits(use) }"
+    ]
+   ],
+   [
+    1318,
+    1319,
+    [
+     "            if (access.admits(use)) return use"
+    ]
+   ],
+   [
+    1258,
+    1259,
+    [
+     "                                    show(AlertLoadPhase.TerminalError(terminal.failure))"
+    ]
+   ],
+   [
+    1252,
+    1253,
+    [
+     "                                show(AlertLoadPhase.TerminalError(decision.failure))"
+    ]
+   ],
+   [
+    1242,
+    1249,
+    []
+   ],
+   [
+    1228,
+    1229,
+    [
+     "                        mutableState.value = SourceAlertSettingsState(AlertLoadPhase.Ready, adopted, use.identity)"
+    ]
+   ],
+   [
+    1224,
+    1225,
+    [
+     "                        val adopted = SourceAlertRowPolicy.EXCHANGES.adopt(result.settings, use.identity.uid)"
+    ]
+   ],
+   [
+    1192,
+    1194,
+    []
+   ],
+   [
+    1174,
+    1175,
+    []
+   ],
+   [
+    1147,
+    1148,
+    []
+   ],
+   [
+    811,
+    812,
+    [
+     "                    source = draft.source, asset = SourceAlertRowPolicy.SETTINGS_ASSET, condition = draft.condition,"
+    ]
+   ],
+   [
+    809,
+    810,
+    [
+     "                val target = draft.source to SourceAlertRowPolicy.SETTINGS_ASSET"
+    ]
+   ],
+   [
+    655,
+    657,
+    []
+   ],
+   [
+    621,
+    622,
+    [
+     "        val use = access.acquire() ?: return"
+    ]
+   ],
+   [
+    573,
+    581,
+    [
+     "    private fun allowed(pair: Pair<String, String>) = SourceAlertRowPolicy.EXCHANGES.admits(pair.first, pair.second)"
+    ]
+   ],
+   [
+    555,
+    556,
+    [
+     "        op.edit = PendingEdit(epoch, use.identity, Any(), edit.copy(), use, ++acceptanceSequence, handle, origin, lifetime)"
+    ]
+   ],
+   [
+    550,
+    551,
+    []
+   ],
+   [
+    510,
+    514,
+    [
+     "        val use = access.acquire()"
+    ]
+   ],
+   [
+    506,
+    507,
+    [
+     "        if (!allowed(draft.source to SourceAlertRowPolicy.SETTINGS_ASSET)) return finished(SourceAlertSaveOutcome.Unsupported)"
+    ]
+   ],
+   [
+    459,
+    460,
+    [
+     "        if (!access.admits(use) || !allowed(event.source to event.asset)) return"
+    ]
+   ],
+   [
+    361,
+    362,
+    [
+     "            remaining(addDelay(success, 30_000)) > 0"
+    ]
+   ],
+   [
+    298,
+    344,
+    [
+     "        scope.launch { accessRevisions.collect { hintAccess() } }"
+    ]
+   ],
+   [
+    156,
+    157,
+    []
+   ],
+   [
+    140,
+    142,
+    [
+     "        productionSourceDelete(repository)"
+    ]
+   ],
+   [
+    118,
+    121,
+    [
+     "    private val accessRecheckMillis: Long = 1_000"
+    ]
+   ],
+   [
+    61,
+    63,
+    [
+     "    val repeat: RepeatInterval?"
+    ]
+   ],
+   [
+    55,
+    56,
+    [
+     "/** S8-5a: a new exchange alert; its asset is always [SourceAlertRowPolicy.SETTINGS_ASSET]. */"
+    ]
+   ],
+   [
+    50,
+    53,
+    [
+     "    val identity: AuthIdentityFence?"
+    ]
+   ],
+   [
+    6,
+    7,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertDraftRules.kt": [
+   [
+    53,
+    54,
+    [
+     "        return value.setScale(0, RoundingMode.HALF_UP).toDouble().takeIf { it.isFinite() && (it > 0 || allowZero) }"
+    ]
+   ],
+   [
+    49,
+    50,
+    [
+     "    fun normalize(text: String, allowZero: Boolean = false): Double? {"
+    ]
+   ],
+   [
+    45,
+    46,
+    [
+     "     * The decimal input as typed, rounded to the nearest won, half up, in exact decimal; null for an empty, malformed, negative,"
+    ]
+   ],
+   [
+    40,
+    43,
+    [
+     "    /** A whole won, no grouping: the seed of a quote and the shown value of a row. */",
+     "    fun formatThreshold(value: Double): String = BigDecimal.valueOf(value).setScale(0, RoundingMode.HALF_UP).toPlainString()"
+    ]
+   ],
+   [
+    29,
+    31,
+    [
+     "    fun pick(input: SourceAlertEditorInput, source: String, quotes: Map<String, Double>): SourceAlertEditorInput =",
+     "        input.copy(source = source, thresholdText = usableQuote(quotes[source])?.let(::formatThreshold) ?: input.thresholdText)"
+    ]
+   ],
+   [
+    23,
+    24,
+    [
+     "            thresholdText = usableQuote(quotes[source])?.let(::formatThreshold).orEmpty(),"
+    ]
+   ],
+   [
+    18,
+    19,
+    [
+     "    fun seed(sources: List<String>, quotes: Map<String, Double>, preferred: String?): SourceAlertEditorInput {"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertEditor.kt": [
+   [
+    261,
+    263,
+    [
+     "    /** A whole won, no grouping: the seed of a quote and the shown value of a row. */",
+     "    fun formatThreshold(value: Double): String = SourceAlertDraftRules.formatThreshold(value)"
+    ]
+   ],
+   [
+    199,
+    200,
+    []
+   ],
+   [
+    194,
+    195,
+    [
+     "        val threshold = requireNotNull(normalize(input.thresholdText))"
+    ]
+   ],
+   [
+    186,
+    193,
+    [
+     "    fun submit(mode: SourceAlertEditorMode, input: SourceAlertEditorInput, sources: List<String>): SourceAlertSubmit {"
+    ]
+   ],
+   [
+    133,
+    134,
+    [
+     "        val threshold = normalize(input.thresholdText)"
+    ]
+   ],
+   [
+    130,
+    132,
+    [
+     "        existing: List<SourceAlertSetting>"
+    ]
+   ],
+   [
+    122,
+    123,
+    [
+     "    fun stepValue(text: String): Double? = SourceAlertDraftRules.normalize(text, allowZero = true)"
+    ]
+   ],
+   [
+    119,
+    120,
+    [
+     "    fun normalize(text: String): Double? = SourceAlertDraftRules.normalize(text)"
+    ]
+   ],
+   [
+    110,
+    111,
+    [
+     "        if (mode == SourceAlertEditorMode.Add) SourceAlertDraftRules.pick(input, source, quotes) else input.copy(source = source)"
+    ]
+   ],
+   [
+    107,
+    109,
+    [
+     "        quotes: Map<String, Double>"
+    ]
+   ],
+   [
+    97,
+    98,
+    [
+     "            thresholdText = formatThreshold(mode.setting.threshold),"
+    ]
+   ],
+   [
+    93,
+    94,
+    [
+     "        SourceAlertEditorMode.Add -> SourceAlertDraftRules.seed(sources, quotes, remembered)"
+    ]
+   ],
+   [
+    90,
+    92,
+    [
+     "        remembered: String? = null"
+    ]
+   ],
+   [
+    5,
+    6,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertEditorSheet.kt": [
+   [
+    283,
+    285,
+    [
+     "            remainingTag = SourceAlertEditorSheetTags.REMAINING"
+    ]
+   ],
+   [
+    238,
+    240,
+    [
+     "            )"
+    ]
+   ],
+   [
+    223,
+    224,
+    [
+     "                    check.quote?.let { \"현재 $name 시세: ${SourceAlertEditor.formatThreshold(it)}원\" } ?: \"현재 시세를 확인할 수 없습니다\","
+    ]
+   ],
+   [
+    213,
+    215,
+    [
+     "            current = { SourceAlertEditor.stepValue(input.thresholdText) ?: check.quote ?: 0.0 },",
+     "            onStep = { value -> if (enabled) onInput(input.copy(thresholdText = SourceAlertEditor.formatThreshold(value))) },"
+    ]
+   ],
+   [
+    194,
+    204,
+    [
+     "            SourceAlertHeader(name, SourceAlertEditorSheetTags.HEADER)",
+     "            SourceAlertGrid(",
+     "                cells = sources.map { code ->",
+     "                    SourceAlertCell(code, Exchange.fromCode(code)?.displayName ?: code, code == input.source,",
+     "                        SourceAlertEditorSheetTags.source(code)) { onPick(code) }",
+     "                },",
+     "                enabled = enabled",
+     "            )"
+    ]
+   ],
+   [
+    186,
+    189,
+    [
+     "    val name = Exchange.fromCode(input.source)?.displayName ?: input.source"
+    ]
+   ],
+   [
+    182,
+    184,
+    [
+     "    modifier: Modifier = Modifier"
+    ]
+   ],
+   [
+    148,
+    150,
+    [
+     "                    modifier = Modifier.weight(1f)"
+    ]
+   ],
+   [
+    98,
+    99,
+    [
+     "    val check = SourceAlertEditor.check(mode, input, sources, asset, quotes, existing)"
+    ]
+   ],
+   [
+    94,
+    96,
+    [
+     "    onDismiss: () -> Unit"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertFields.kt": [
+   [
+    142,
+    143,
+    [
+     "                ThresholdStepperBox(policy = ThresholdStepPolicy.INTEGER, range = range, enabled = enabled, current = current, onStep = onStep) {"
+    ]
+   ],
+   [
+    134,
+    136,
+    [
+     "    helpers: List<SourceAlertHelperLine>"
+    ]
+   ],
+   [
+    81,
+    82,
+    [
+     "            Text(\"(USDT/KRW)\", color = SecondaryText, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp)"
+    ]
+   ],
+   [
+    79,
+    80,
+    [
+     "            Text(\"테더\", color = PrimaryText, fontSize = 20.sp, lineHeight = 25.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Bold)"
+    ]
+   ],
+   [
+    74,
+    75,
+    [
+     "internal fun SourceAlertHeader(name: String, nameTag: String) {"
+    ]
+   ],
+   [
+    72,
+    73,
+    [
+     "/** The chosen exchange's name and the asset pair, at the two ends of one line (iOS `AlertPairLabel`). */"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertSection.kt": [
+   [
+    895,
+    896,
+    [
+     "                    text = Exchange.fromCode(setting.source)?.displayName ?: setting.source,"
+    ]
+   ],
+   [
+    890,
+    891,
+    [
+     "            SourceIcon(setting.source, Exchange.fromCode(setting.source)?.displayName ?: setting.source,",
+     "                Modifier.size(18.dp), decorative = true)"
+    ]
+   ],
+   [
+    866,
+    874,
+    [
+     "private fun SourceAlertRow(setting: SourceAlertSetting, onEdit: () -> Unit, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {"
+    ]
+   ],
+   [
+    827,
+    828,
+    [
+     "            text = { Text(\"'${Exchange.fromCode(row.source)?.displayName ?: row.source}' 알림을 삭제하시겠습니까?\") },"
+    ]
+   ],
+   [
+    814,
+    815,
+    [
+     "                            SourceAlertRow(row, onEdit = { onEdit(row) }, onToggle = { onToggle(row, it) }, onDelete = { onDelete(row) })"
+    ]
+   ],
+   [
+    791,
+    792,
+    [
+     "                            \"설정된 거래소 알림이 없습니다\","
+    ]
+   ],
+   [
+    780,
+    781,
+    [
+     "                            Text(\"테더 알림을 받으려면\\n알림 권한이 필요합니다\", color = PrimaryText, fontSize = 15.sp,"
+    ]
+   ],
+   [
+    712,
+    713,
+    [
+     "                Text(\"테더 알림\", color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)"
+    ]
+   ],
+   [
+    696,
+    698,
+    [
+     "    modifier: Modifier = Modifier"
+    ]
+   ],
+   [
+    673,
+    675,
+    [
+     "                    onDismiss = { holder.dismiss(open) }"
+    ]
+   ],
+   [
+    660,
+    661,
+    [
+     "                    asset = SourceAlertRowPolicy.SETTINGS_ASSET,"
+    ]
+   ],
+   [
+    655,
+    657,
+    [
+     "                val rows = settings.takeIf { it.identity == open.identity }?.settings",
+     "                    ?.let { SourceAlertRowPolicy.EXCHANGES.project(it, SourceAlertRowPolicy.SETTINGS_ASSET) }.orEmpty()"
+    ]
+   ],
+   [
+    649,
+    651,
+    [
+     "            modifier = modifier"
+    ]
+   ],
+   [
+    634,
+    635,
+    [
+     "        val state = sourceAlertSectionState(settings, manual, identity)"
+    ]
+   ],
+   [
+    630,
+    633,
+    [
+     "        val availability = sourceAlertAddAvailability(settings, identity)",
+     "        // While the memory is read, the add is drawn but disabled; the cap's notice is drawn as it is.",
+     "        val addEnabled = sourceSelectionSettled(selection, identity)"
+    ]
+   ],
+   [
+    621,
+    623,
+    [
+     "                enableNotifications = { if (actionNow.needsAction) actionNow.run() }"
+    ]
+   ],
+   [
+    605,
+    607,
+    [
+     "        val selection by source.selection.collectAsState()"
+    ]
+   ],
+   [
+    601,
+    602,
+    [
+     "    val sources = remember { SourceAlertRowPolicy.EXCHANGES.sources(SourceAlertRowPolicy.SETTINGS_ASSET) }"
+    ]
+   ],
+   [
+    597,
+    598,
+    [
+     "    if (tab != FreeTab.TETHER) return"
+    ]
+   ],
+   [
+    594,
+    596,
+    [
+     "    liveQuotes: () -> Map<String, Double>? = { quotes }"
+    ]
+   ],
+   [
+    560,
+    561,
+    [
+     "        if (outcome is SourceAlertSaveOutcome.Saved && open.mode == SourceAlertEditorMode.Add && !open.claimed) {"
+    ]
+   ],
+   [
+    505,
+    506,
+    [
+     "        return SourceAlertEditor.submit(mode, open.input, sources)"
+    ]
+   ],
+   [
+    500,
+    501,
+    [
+     "        val check = SourceAlertEditor.check(mode, open.input, sources, SourceAlertRowPolicy.SETTINGS_ASSET, quotes, rows)"
+    ]
+   ],
+   [
+    495,
+    496,
+    [
+     "            if (sourceAlertAddAvailability(source.settings.value, identity) == SourceAlertAddAvailability.AtCap) {"
+    ]
+   ],
+   [
+    430,
+    431,
+    [
+     "        setInput(open, SourceAlertEditor.onSourcePicked(open.input, code, open.mode, quotes))"
+    ]
+   ],
+   [
+    417,
+    418,
+    [
+     "        show(SourceAlertOpenEditor(mode, identity, SourceAlertEditor.initial(mode, sources, emptyMap())))"
+    ]
+   ],
+   [
+    407,
+    409,
+    [
+     "            show(SourceAlertOpenEditor(mode, identity, SourceAlertEditor.initial(mode, sources, quotes, sourceSelectionSeed(source.selection.value))))"
+    ]
+   ],
+   [
+    389,
+    391,
+    [
+     "        sourceAlertAddAvailability(source.settings.value, identity) is SourceAlertAddAvailability.Available &&",
+     "            sourceSelectionSettled(source.selection.value, identity)"
+    ]
+   ],
+   [
+    382,
+    383,
+    [
+     "        state.takeIf { it.identity == identity }?.settings",
+     "            ?.let { SourceAlertRowPolicy.EXCHANGES.project(it, SourceAlertRowPolicy.SETTINGS_ASSET) }"
+    ]
+   ],
+   [
+    353,
+    355,
+    [
+     "        scope.launch(start = CoroutineStart.UNDISPATCHED) {"
+    ]
+   ],
+   [
+    329,
+    331,
+    [
+     "    private val enableNotifications: () -> Unit"
+    ]
+   ],
+   [
+    241,
+    242,
+    []
+   ],
+   [
+    234,
+    239,
+    [
+     "internal fun sourceAlertAddAvailability(settings: SourceAlertSettingsState, shownIdentity: AuthIdentityFence): SourceAlertAddAvailability {"
+    ]
+   ],
+   [
+    190,
+    191,
+    [
+     "            override val selection = memory.selection"
+    ]
+   ],
+   [
+    184,
+    187,
+    [
+     "        val memory = entryPoint.lastSelectedSourceMemory()"
+    ]
+   ],
+   [
+    137,
+    138,
+    []
+   ],
+   [
+    129,
+    133,
+    [
+     "    val snapshot = settings.settings?.takeIf { settings.identity == shownIdentity }",
+     "    val rows = snapshot?.let { adopted ->",
+     "        SourceAlertRowPolicy.EXCHANGES.project(adopted, SourceAlertRowPolicy.SETTINGS_ASSET).sortedByDescending { it.createdAt }",
+     "    }.orEmpty()"
+    ]
+   ],
+   [
+    126,
+    128,
+    [
+     "    shownIdentity: AuthIdentityFence"
+    ]
+   ],
+   [
+    71,
+    71,
+    [
+     "import com.jay.fxi.domain.model.Exchange"
+    ]
+   ],
+   [
+    65,
+    65,
+    [
+     "import com.jay.fxi.data.alerts.SourceAlertRowPolicy"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceHistoryEntry.kt": [
+   [
+    241,
+    243,
+    [
+     "                }"
+    ]
+   ],
+   [
+    228,
+    229,
+    [
+     "        Text(\"알림 히스토리\", style = MaterialTheme.typography.bodyMedium)"
+    ]
+   ],
+   [
+    219,
+    220,
+    [
+     "                val current = controller?.takeIf { it.live } ?: SourceHistoryController(owner, wiring(), shown, listen, scope).also {"
+    ]
+   ],
+   [
+    209,
+    210,
+    [
+     "    if (tab != FreeTab.TETHER) return"
+    ]
+   ],
+   [
+    206,
+    208,
+    [
+     "    wiring: () -> SourceHistoryWiring"
+    ]
+   ],
+   [
+    165,
+    166,
+    [
+     "            if (screen.ui.owner != owner || screen.ui.selectedTab != FreeTab.TETHER) holder.close()"
+    ]
+   ],
+   [
+    157,
+    161,
+    [
+     "    val holder = SourceHistoryStateHolder(ShownSourceHistoryAccess(wiring.access, shown), wiring.read, wiring.floor, scope,",
+     "        onRetired = ::release)"
+    ]
+   ],
+   [
+    151,
+    153,
+    [
+     "    scope: CoroutineScope"
+    ]
+   ],
+   [
+    133,
+    140,
+    [
+     "    private fun isShown(owner: TopicDisplayOwner) = shown().let { (o, t) -> o == owner && t == FreeTab.TETHER }"
+    ]
+   ],
+   [
+    128,
+    130,
+    [
+     "    private val shown: () -> Pair<TopicDisplayOwner?, FreeTab?>"
+    ]
+   ],
+   [
+    125,
+    126,
+    [
+     "/** Fresh screen reads are an additional guard: the shown owner and the tether tab. */"
+    ]
+   ],
+   [
+    108,
+    120,
+    [
+     "    override fun acquire(owner: TopicDisplayOwner): AlertSettingsUse? =",
+     "        if (displayOwner() == owner) base.acquire()?.takeIf { it.identity == owner.identity } else null"
+    ]
+   ],
+   [
+    105,
+    106,
+    []
+   ],
+   [
+    98,
+    104,
+    [
+     "/** The process access, for the displayed owner's identity only; the factory's display owner is a screen check, not a grant. */",
+     "internal class SettingsSourceHistoryAccess("
+    ]
+   ],
+   [
+    81,
+    82,
+    []
+   ],
+   [
+    65,
+    68,
+    [
+     "    val deletionRevisions: Flow<Long>"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceHistorySheet.kt": [
+   [
+    85,
+    86,
+    [
+     "                Text(\"알림 히스토리\", color = PrimaryText, style = MaterialTheme.typography.titleMedium)"
+    ]
+   ],
+   [
+    71,
+    73,
+    [
+     "    onDismiss: () -> Unit"
+    ]
+   ],
+   [
+    53,
+    55,
+    [
+     "        exchangeName = Exchange.fromCode(item.source)?.displayName ?: item.source,"
+    ]
+   ],
+   [
+    29,
+    30,
+    []
+   ],
+   [
+    27,
+    28,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceHistoryStateHolder.kt": [
+   [
+    215,
+    216,
+    [
+     "                    val kept = items.filter { it.asset == request.session.asset && Exchange.fromCode(it.source) != null }"
+    ]
+   ],
+   [
+    108,
+    109,
+    [
+     "        val fresh = Session(owner, SourceAlertRowPolicy.SETTINGS_ASSET)"
+    ]
+   ],
+   [
+    71,
+    73,
+    [
+     "    private val onRetired: () -> Unit = {}"
+    ]
+   ],
+   [
+    11,
+    11,
+    [
+     "import com.jay.fxi.domain.model.Exchange"
+    ]
+   ],
+   [
+    4,
+    4,
+    [
+     "import com.jay.fxi.data.alerts.SourceAlertRowPolicy"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicPresenter.kt": [
+   [
+    105,
+    106,
+    []
+   ],
+   [
+    64,
+    72,
+    []
+   ],
+   [
+    2,
+    3,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicUiState.kt": [
+   [
+    35,
+    37,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicRoute.kt": [
+   [
+    260,
+    302,
+    []
+   ],
+   [
+    247,
+    248,
+    []
+   ],
+   [
+    205,
+    206,
+    []
+   ],
+   [
+    161,
+    176,
+    []
+   ],
+   [
+    39,
+    40,
+    []
+   ]
+  ]
+ },
+ "parent": "bdeb13dd336d2956f0745cc2c095b926da3fa06d",
+ "schema": 1
+}

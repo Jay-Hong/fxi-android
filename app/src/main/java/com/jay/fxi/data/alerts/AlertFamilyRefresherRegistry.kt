@@ -62,7 +62,9 @@ internal class AlertFamilyRefresherRegistry internal constructor(
         Unit
     },
     private val foregroundHooks: List<() -> Unit> = emptyList(),
-    private var captureSourceUse: () -> AlertSettingsUse? = { null }
+    private var captureSourceUse: () -> AlertSettingsUse? = { null },
+    /** K3 (S10-37): the captured source use with the KRX use its lifetime has now; unchanged when the switch is off. */
+    private var attachSourceKrx: (AlertSettingsUse) -> AlertSettingsUse = { it }
 ) {
     @Inject constructor(
         bank: Provider<BankAlertSettingsOwner>,
@@ -88,6 +90,8 @@ internal class AlertFamilyRefresherRegistry internal constructor(
             val lifetime = uses.acquire(fence) ?: return@capture null
             AlertSettingsUse(fence.identity, fence, lifetime).takeIf(access::admits)
         }
+        attachSourceKrx = access::withAvailableKrx
+        krxDelivery = access.krxEnabled
     }
 
     private var started = false
@@ -162,7 +166,10 @@ internal class AlertFamilyRefresherRegistry internal constructor(
     }
 
     private fun deliverSource(event: SourceAlertDelivery, publish: ((() -> Boolean) -> Unit)?) {
-        val use = captureSourceUse() ?: return
+        val general = captureSourceUse() ?: return
+        // A 달러선물 alert is handled only under the session's KRX use, captured here and rechecked up to the banner.
+        val use = if (!SourceAlertKrxPolicy.isKrx(event.source, event.asset)) general
+            else attachSourceKrx(general).takeIf { it.krx != null } ?: return
         val deliver: () -> Unit = action@{
             try {
                 val owner = adapters.filterIsInstance<SourceAlertSettingsOwner>().singleOrNull() ?: return@action
@@ -214,6 +221,12 @@ internal class AlertFamilyRefresherRegistry internal constructor(
         const val SOURCE_RATE_ALERT = "source_rate_alert"
         const val COMPARISON_ALERT = "comparison_alert"
         val COMPARISON_PAIR_KEYS = listOf("tab", "diff_type", "left_source", "left_asset", "right_source", "right_asset")
+
+        /**
+         * K3 (S10-37): the shared switch as the registry was injected with it. Off (the default, also before injection) refuses a
+         * 달러선물 pair before the registry is resolved, as before K3; a foreground delivery needs a started registry anyway.
+         */
+        @Volatile internal var krxDelivery = false
 
         private fun comparisonPair(field: (String) -> String?): ComparisonAlertPair? {
             val tab = field("tab") ?: return null
@@ -273,7 +286,7 @@ internal class AlertFamilyRefresherRegistry internal constructor(
             source: String?, asset: String?, id: Int?, repeat: String?,
             resolve: () -> AlertFamilyRefresherRegistry, publish: ((() -> Boolean) -> Unit)?
         ) {
-            if (source == null || asset == null || !SourceAlertRowPolicy.EXCHANGES.admits(source, asset)) return
+            if (source == null || asset == null || !SourceAlertKrxPolicy.forKrx(krxDelivery).admits(source, asset)) return
             try {
                 resolve().deliverSource(SourceAlertDelivery(source, asset, id, repeat), publish)
             } catch (failure: Exception) {

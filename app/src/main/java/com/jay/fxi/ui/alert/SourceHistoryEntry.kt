@@ -63,7 +63,9 @@ internal class SourceHistoryWiring(
     val read: SourceHistoryRead,
     val floor: SourceHistoryFloor,
     val accessRevisions: StateFlow<Long>,
-    val deletionRevisions: Flow<Long>
+    val deletionRevisions: Flow<Long>,
+    /** K3 (S10-37): the access of the 달러선물 history, every use carrying the session's KRX use; none refuses that history. */
+    val krxAccess: SourceHistoryAccess? = null
 )
 
 internal fun interface SourceHistoryWiringFactory {
@@ -77,6 +79,7 @@ internal object ProductionSourceHistoryWiring : SourceHistoryWiringFactory {
         val floor = entry.alertRateLimitFloor()
         return SourceHistoryWiring(
             access = SettingsSourceHistoryAccess(entry.alertSettingsAccess(), displayOwner),
+            krxAccess = SettingsSourceHistoryAccess.krx(entry.alertSettingsAccess(), displayOwner),
             read = productionSourceHistoryRead(entry.alertRepository()),
             floor = object : SourceHistoryFloor {
                 override fun remainingMillis() = floor.remainingMillis(AuthenticatedEndpoint.SOURCE_NOTIFICATION_LOGS)
@@ -93,26 +96,48 @@ internal const val SOURCE_HISTORY_LIMIT = 100
 internal fun productionSourceHistoryRead(repository: AlertRepository): SourceHistoryRead =
     SourceHistoryRead { identity, asset, guard -> repository.getSourceHistory(identity, asset, SOURCE_HISTORY_LIMIT, guard) }
 
-/** The process access, for the displayed owner's identity only; the factory's display owner is a screen check, not a grant. */
-internal class SettingsSourceHistoryAccess(
+/**
+ * The process access, for the displayed owner's identity only; the factory's display owner is a screen check, not a grant.
+ * K3: [krx] hands a use out only with the session's KRX use attached (switch on and admitted), and [admits] then rechecks
+ * that KRX use too; without one there is no use.
+ */
+internal class SettingsSourceHistoryAccess private constructor(
     private val base: AlertSettingsAccess,
+    private val krx: Boolean,
     private val displayOwner: () -> TopicDisplayOwner?
 ) : SourceHistoryAccess {
-    override fun acquire(owner: TopicDisplayOwner): AlertSettingsUse? =
-        if (displayOwner() == owner) base.acquire()?.takeIf { it.identity == owner.identity } else null
+    constructor(base: AlertSettingsAccess, displayOwner: () -> TopicDisplayOwner?) : this(base, false, displayOwner)
+
+    companion object {
+        fun krx(base: AlertSettingsAccess, displayOwner: () -> TopicDisplayOwner?) =
+            SettingsSourceHistoryAccess(base, true, displayOwner)
+    }
+
+    override fun acquire(owner: TopicDisplayOwner): AlertSettingsUse? {
+        if (displayOwner() != owner) return null
+        val use = base.acquire()?.takeIf { it.identity == owner.identity } ?: return null
+        return if (krx) base.withAvailableKrx(use).takeIf { it.krx != null } else use
+    }
 
     override fun admits(owner: TopicDisplayOwner, use: AlertSettingsUse): Boolean =
         displayOwner() == owner && use.identity == owner.identity && base.admits(use)
 }
 
-/** Fresh screen reads are an additional guard: the shown owner and the tether tab. */
+/** Fresh screen reads are an additional guard: the shown owner and the scope's tab. */
 private class ShownSourceHistoryAccess(
     private val base: SourceHistoryAccess,
-    private val shown: () -> Pair<TopicDisplayOwner?, FreeTab?>
+    private val shown: () -> Pair<TopicDisplayOwner?, FreeTab?>,
+    private val tab: FreeTab
 ) : SourceHistoryAccess {
     override fun acquire(owner: TopicDisplayOwner) = if (isShown(owner)) base.acquire(owner) else null
     override fun admits(owner: TopicDisplayOwner, use: AlertSettingsUse) = isShown(owner) && base.admits(owner, use)
-    private fun isShown(owner: TopicDisplayOwner) = shown().let { (o, t) -> o == owner && t == FreeTab.TETHER }
+    private fun isShown(owner: TopicDisplayOwner) = shown().let { (o, t) -> o == owner && t == tab }
+}
+
+/** No use at all: the 달러선물 history of a wiring without a KRX access never sends. */
+private object RefusedSourceHistoryAccess : SourceHistoryAccess {
+    override fun acquire(owner: TopicDisplayOwner): AlertSettingsUse? = null
+    override fun admits(owner: TopicDisplayOwner, use: AlertSettingsUse) = false
 }
 
 /**
@@ -124,18 +149,21 @@ internal class SourceHistoryController(
     wiring: SourceHistoryWiring,
     shown: () -> Pair<TopicDisplayOwner?, FreeTab?>,
     listen: ((PremiumTopicScreenState) -> Unit) -> () -> Unit,
-    scope: CoroutineScope
+    scope: CoroutineScope,
+    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER
 ) {
     private var released = false
     private var stopListening: (() -> Unit)? = null
     private var rechecks: Job? = null
-    val holder = SourceHistoryStateHolder(ShownSourceHistoryAccess(wiring.access, shown), wiring.read, wiring.floor, scope,
-        onRetired = ::release)
+    val holder = SourceHistoryStateHolder(
+        ShownSourceHistoryAccess(if (tabScope.needsKrx) wiring.krxAccess ?: RefusedSourceHistoryAccess else wiring.access, shown, tabScope.tab),
+        wiring.read, wiring.floor, scope, onRetired = ::release, tabScope = tabScope
+    )
 
     init {
         // The listener is called at once with the published screen; a screen already left ends the holder during registration.
         val stop = listen { screen ->
-            if (screen.ui.owner != owner || screen.ui.selectedTab != FreeTab.TETHER) holder.close()
+            if (screen.ui.owner != owner || screen.ui.selectedTab != tabScope.tab) holder.close()
         }
         stopListening = stop
         if (released) {
@@ -176,9 +204,10 @@ internal fun SourceHistoryEntry(
     owner: TopicDisplayOwner,
     shown: () -> Pair<TopicDisplayOwner?, FreeTab?>,
     listen: ((PremiumTopicScreenState) -> Unit) -> () -> Unit,
-    wiring: () -> SourceHistoryWiring
+    wiring: () -> SourceHistoryWiring,
+    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER
 ) {
-    if (tab != FreeTab.TETHER) return
+    if (tab != tabScope.tab) return
     val scope = rememberCoroutineScope()
     var controller by remember(owner, tab) { mutableStateOf<SourceHistoryController?>(null) }
     DisposableEffect(owner, tab) {
@@ -188,7 +217,7 @@ internal fun SourceHistoryEntry(
     Row(
         modifier = Modifier.fillMaxWidth().testTag(SourceHistoryTags.ENTRY)
             .clickable(role = Role.Button) {
-                val current = controller?.takeIf { it.live } ?: SourceHistoryController(owner, wiring(), shown, listen, scope).also {
+                val current = controller?.takeIf { it.live } ?: SourceHistoryController(owner, wiring(), shown, listen, scope, tabScope).also {
                     controller = it
                 }
                 current.open()
@@ -197,7 +226,7 @@ internal fun SourceHistoryEntry(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Default.History, contentDescription = null)
-        Text("알림 히스토리", style = MaterialTheme.typography.bodyMedium)
+        Text(tabScope.historyTitle, style = MaterialTheme.typography.bodyMedium)
     }
 
     controller?.let { current ->
@@ -210,7 +239,8 @@ internal fun SourceHistoryEntry(
                 onDismiss = {
                     current.close()
                     controller = null
-                }
+                },
+                title = tabScope.historyTitle
             )
         }
     }

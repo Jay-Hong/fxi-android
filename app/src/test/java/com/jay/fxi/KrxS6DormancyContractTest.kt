@@ -135,12 +135,25 @@ class KrxS6DormancyContractTest {
     @Test fun Z03_projectionIsCalledOnlyByThePresenter() {
         for (name in listOf("premiumDisplayFor", "premiumEditableRostersFor", "premiumEntriesFor", "KrxRowGate", "KRX_ROW_LABEL")) {
             // Positive control: the declaring file itself is found.
-            val expected = if (name == "KRX_ROW_LABEL") setOf(PROJECTION) else setOf(PROJECTION, "${M}ui/premium/PremiumTopicPresenter.kt")
+            val expected = if (name == "KRX_ROW_LABEL") setOf(PROJECTION, HISTORY_SHEET, TAB_SCOPE) else setOf(PROJECTION, "${M}ui/premium/PremiumTopicPresenter.kt")
             assertEquals("\\b$name\\b — $Z03_WIRING_NOTE", expected, files(Regex("""\b$name\b""")))
         }
+        // K3 (S10-37): the dollar tab's alert scope shows the row's label as its fixed source name (one import, one use), and the
+        // alert history names a 달러선물 entry with it: one import and one use, under the pair check.
+        val scope = code.getValue(TAB_SCOPE)
+        assertEquals("K3: the scope's label references", 2, Regex("""\bKRX_ROW_LABEL\b""").findAll(scope).count())
+        assertEquals("K3: the label as the 달러선물 scope's last argument", 1,
+            Regex(""""KRX 미국달러선물\(USD/KRW\) 시세 알림입니다"\s*,\s*KRX_ROW_LABEL\s*\)\s*;""").findAll(scope).count())
+        val sheet = code.getValue(HISTORY_SHEET)
+        assertEquals("K3: the history sheet's label references", 2, Regex("""\bKRX_ROW_LABEL\b""").findAll(sheet).count())
+        assertEquals("K3: the label only for the 달러선물 pair", 1, Regex("""\bif\s*\(\s*SourceAlertKrxPolicy\.isKrx\(\s*item\.source\s*,\s*""" +
+            """item\.asset\s*\)\s*\)\s*KRX_ROW_LABEL\b""").findAll(sheet).count())
     }
 
-    private val Z03_WIRING_NOTE = "K1 wired KRX rows through PremiumTopicPresenter only. Another caller, or KRX_ROW_LABEL outside the " +
+    private val HISTORY_SHEET = "${M}ui/alert/SourceHistorySheet.kt"
+    private val TAB_SCOPE = "${M}ui/alert/SourceAlertTabScope.kt"
+
+    private val Z03_WIRING_NOTE = "K1 wired KRX rows through PremiumTopicPresenter only (K3: and the alert scope and history sheet name the label). Another caller, or KRX_ROW_LABEL outside the " +
         "projection, is a new KRX wiring and needs its own review (S7 decision 4)."
 
     /**

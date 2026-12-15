@@ -70,16 +70,16 @@ internal class SourceAlertHelperLine(val text: String, val color: Color, val tag
 internal const val SOURCE_ALERT_SECTION_SPACING = 24
 internal const val SOURCE_ALERT_SCOPE_LINE = "거래소 테더(USDT/KRW) 시세 알림입니다"
 
-/** The chosen exchange's name and the asset pair, at the two ends of one line (iOS `AlertPairLabel`). */
+/** The chosen source's name and the asset pair, at the two ends of one line (iOS `AlertPairLabel`); K3: the tab's noun and pair. */
 @Composable
-internal fun SourceAlertHeader(name: String, nameTag: String) {
+internal fun SourceAlertHeader(name: String, nameTag: String, noun: String = "테더", pairCode: String = "(USDT/KRW)") {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(name, Modifier.testTag(nameTag), color = PrimaryText, fontSize = 20.sp, lineHeight = 25.sp, letterSpacing = 0.sp,
             fontWeight = FontWeight.Bold)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("테더", color = PrimaryText, fontSize = 20.sp, lineHeight = 25.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Bold)
+            Text(noun, color = PrimaryText, fontSize = 20.sp, lineHeight = 25.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(4.dp))
-            Text("(USDT/KRW)", color = SecondaryText, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp)
+            Text(pairCode, color = SecondaryText, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp)
         }
     }
 }
@@ -132,14 +132,15 @@ internal fun SourceAlertThresholdSection(
     condition: AlertCondition,
     conditionTag: String,
     onToggleCondition: () -> Unit,
-    helpers: List<SourceAlertHelperLine>
+    helpers: List<SourceAlertHelperLine>,
+    stepPolicy: ThresholdStepPolicy = ThresholdStepPolicy.INTEGER
 ) {
     Column {
         Text("알림 받을 시세", color = SecondaryText, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(8.dp))
         ThresholdConditionRow(
             box = {
-                ThresholdStepperBox(policy = ThresholdStepPolicy.INTEGER, range = range, enabled = enabled, current = current, onStep = onStep) {
+                ThresholdStepperBox(policy = stepPolicy, range = range, enabled = enabled, current = current, onStep = onStep) {
                     BasicTextField(
                         value = text,
                         onValueChange = onText,

@@ -2,6 +2,8 @@ package com.jay.fxi.ui.alert
 
 import com.jay.fxi.PostS6ApprovedDelta
 import com.jay.fxi.S6Krx3bOffWiringContractTest
+import com.jay.fxi.data.alerts.SourceAlertKrxPolicy
+import com.jay.fxi.data.alerts.SourceAlertRowPolicy
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,7 +36,11 @@ class SourceHistoryWiringStructureTest {
     @Test fun `S8_4B_N01 the entry is mounted by the route only and its entry point is resolved once in its own file`() {
         assertTrue("premise: the scan sees the files", (history + route + repository).all { it in code } && code.size > 100)
         assertEquals("the entry is mounted by the route only", setOf(route), files("""\bSourceHistoryEntry\(""") - entry)
-        assertEquals("the route mounts it once", 1, count(route, """\bSourceHistoryEntry\("""))
+        // K3 (S10-37): once for the tether (the default scope) and once for the dollar tab's 달러선물, named by its scope.
+        assertEquals("the route mounts it twice", 2, count(route, """\bSourceHistoryEntry\("""))
+        assertEquals("one mount names the dollar tab's scope, beside its section's", 2,
+            count(route, """\btabScope\s*=\s*SourceAlertTabScope\.USD_KRX\b"""))
+        assertEquals("no mount names any other scope", 0, count(route, """\bSourceAlertTabScope\.TETHER\b"""))
         assertEquals("the production wiring is named by the route's default and its own file", setOf(route, entry),
             files("""\bProductionSourceHistoryWiring\b"""))
         assertEquals("the entry point is named in its own file only", setOf(entry), files("""\bSourceHistoryEntryPoint\b"""))
@@ -54,8 +60,13 @@ class SourceHistoryWiringStructureTest {
         assertEquals("the limit is 100", 1, count(entry, """\bconst val SOURCE_HISTORY_LIMIT = 100\b"""))
         assertEquals("the holder reads the session's identity and asset", 1,
             count(holder, """read\.read\(\s*request\.session\.owner\.identity\s*,\s*request\.session\.asset\s*\)"""))
-        assertEquals("the session's asset is the settings asset, fixed once", 1,
-            count(holder, """Session\(\s*owner\s*,\s*SourceAlertRowPolicy\.SETTINGS_ASSET\s*\)"""))
+        // K3 (S10-37): the session's asset is its scope's, fixed once; the default scope is the tether's, whose asset is the settings asset.
+        assertEquals("the session's asset is its scope's, fixed once", 1,
+            count(holder, """Session\(\s*owner\s*,\s*tabScope\.asset\s*\)"""))
+        assertEquals("the holder's scope defaults to the tether", 1,
+            count(holder, """\btabScope\s*:\s*SourceAlertTabScope\s*=\s*SourceAlertTabScope\.TETHER\b"""))
+        assertEquals("the tether scope's asset is the settings asset", SourceAlertRowPolicy.SETTINGS_ASSET, SourceAlertTabScope.TETHER.asset)
+        assertEquals("the dollar tab's is the 달러선물's", SourceAlertKrxPolicy.ASSET, SourceAlertTabScope.USD_KRX.asset)
     }
 
     @Test fun `S8_4B_N03 the floor is the process's logs key and the history adds no settings GET, write or observer`() {

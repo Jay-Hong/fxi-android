@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.jay.fxi.data.auth.AuthIdentityChangedException
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthUnavailableException
+import com.jay.fxi.data.entitlements.KrxUseLifetime
 import com.jay.fxi.data.entitlements.OwnedPremiumAccess
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
 import com.jay.fxi.data.entitlements.PremiumAccessState
@@ -47,16 +48,19 @@ import kotlinx.coroutines.selects.select
 internal data class SourceAlertSettingsState(
     val phase: AlertLoadPhase,
     val settings: List<SourceAlertSetting>?,
-    val identity: AuthIdentityFence?
+    val identity: AuthIdentityFence?,
+    /** K3 (S10-37): the KRX use [settings] were read under; null = the exchange pairs only, and no 달러선물 row is shown. */
+    val krx: KrxUseLifetime? = null
 )
 
-/** S8-5a: a new exchange alert; its asset is always [SourceAlertRowPolicy.SETTINGS_ASSET]. */
+/** S8-5a: a new source alert. K3 (S10-37): [asset] is the tab's — the exchanges' [SourceAlertRowPolicy.SETTINGS_ASSET], or the 달러선물's. */
 internal data class SourceAlertDraft(
     val source: String,
     val condition: AlertCondition,
     val threshold: Double,
     val isEnabled: Boolean,
-    val repeat: RepeatInterval?
+    val repeat: RepeatInterval?,
+    val asset: String = SourceAlertRowPolicy.SETTINGS_ASSET
 )
 
 /** S8-5a: a partial change of one exchange alert; null leaves a field as it is, and the asset cannot change. */
@@ -112,7 +116,9 @@ internal class SourceAlertSettingsOwner internal constructor(
     private val createRemote: suspend (AuthIdentityFence, SourceAlertSettingRequest, () -> Boolean) -> AuthBoundResult<SourceAlertSetting>,
     private val editRemote: suspend (AuthIdentityFence, Int, SourceAlertSettingUpdateRequest, () -> Boolean) -> AuthBoundResult<SourceAlertSetting>,
     private val deleteRemote: suspend (AuthIdentityFence, Int, () -> Boolean) -> AuthBoundResult<Unit>,
-    private val accessRecheckMillis: Long = 1_000
+    private val accessRecheckMillis: Long = 1_000,
+    /** K3 (S10-37): the settings GET without an asset, sent only under a use carrying KRX; null = never (exchange scope only). */
+    private val getAllSettings: (suspend (AuthIdentityFence, () -> Boolean) -> AuthBoundResult<List<SourceAlertSetting>>)? = null
 ) : AlertLifecycleAdapter {
     @Inject constructor(
         repository: AlertRepository,
@@ -132,7 +138,8 @@ internal class SourceAlertSettingsOwner internal constructor(
         coordinator.accessRevisions,
         productionSourceCreate(repository),
         productionSourceEdit(repository),
-        productionSourceDelete(repository)
+        productionSourceDelete(repository),
+        getAllSettings = { owner, admitted -> repository.getSourceSettings(owner, null, admitted) }
     )
 
     private val mutableState = MutableStateFlow(SourceAlertSettingsState(AlertLoadPhase.Idle, null, null))
@@ -147,6 +154,7 @@ internal class SourceAlertSettingsOwner internal constructor(
     private var job: Job? = null
     private var active: Chain? = null
     private var lastSuccessAt: Long? = null
+    private var lastFetchKrx: KrxUseLifetime? = null
     private var cooldownUntil: Long? = null
     private var cooldownTimerToken: Any? = null
     private var cooldownTimerJob: Job? = null
@@ -288,7 +296,52 @@ internal class SourceAlertSettingsOwner internal constructor(
                 hintAccess()
             }
         }
-        scope.launch { accessRevisions.collect { hintAccess() } }
+        scope.launch {
+            accessRevisions.collect {
+                hintAccess()
+                onKrxAccessMoved()
+            }
+        }
+    }
+
+    /** Whether this owner may read the 달러선물 pair at all: the switch on, and a full GET wired. OFF reads no KRX access. */
+    private val krxOn: Boolean get() = getAllSettings != null && access.krxEnabled
+
+    /** [use] with the KRX use its lifetime has now when this owner may read KRX; otherwise [use] itself. */
+    private fun scoped(use: AlertSettingsUse): AlertSettingsUse = if (krxOn) access.withAvailableKrx(use) else use
+
+    /** The KRX use a GET under [use] would read with now; null without one, and always while the switch is off. */
+    private fun krxNow(use: AlertSettingsUse?): KrxUseLifetime? = if (krxOn) use?.let(access::withAvailableKrx)?.krx else null
+
+    /**
+     * Compares the adopted rows' KRX scope by value with the scope a GET under [use] would read now. While a GET for a
+     * new generation is in flight, the rows can still have the old scope. [onKrxAccessMoved] also checks [lastFetchKrx].
+     */
+    private fun scopeCurrent(use: AlertSettingsUse? = if (krxOn) access.acquire() else null): Boolean =
+        mutableState.value.krx == krxNow(use)
+
+    /**
+     * Main, on each access publication. A KRX withdrawal removes the 달러선물 rows and the KRX scope in one state update. When KRX
+     * alone is withdrawn from an adopted full list, the exchange rows and their freshness stay. In the foreground, a grant
+     * requests a full GET only if the adopted scope differs and the last GET has not already started under that grant.
+     * The switch gates all KRX access here.
+     */
+    private fun onKrxAccessMoved() {
+        if (!krxOn) return
+        val state = mutableState.value
+        val krx = state.krx
+        if (krx != null && !access.admitsKrx(krx)) {
+            val rows = state.settings
+            val gone = rows.orEmpty().filter { SourceAlertKrxPolicy.isKrx(it.source, it.asset) }.mapTo(mutableSetOf()) { it.id }
+            approvedOrder.removeAll(gone)
+            mutableState.value = state.copy(settings = rows?.filterNot { it.id in gone }, krx = null)
+        }
+        if (!foreground) return
+        val wanted = krxNow(access.acquire())
+        if (wanted == null) lastFetchKrx = null
+        if (mutableState.value.krx != wanted && (wanted == null || wanted != lastFetchKrx)) {
+            authoritative()
+        }
     }
 
     private fun normalChain(): Chain? {
@@ -306,7 +359,7 @@ internal class SourceAlertSettingsOwner internal constructor(
         if (!foreground) return
         val success = lastSuccessAt
         val fresh = reconcileOwed == null && mutableState.value.settings != null && success != null &&
-            remaining(addDelay(success, 30_000)) > 0
+            remaining(addDelay(success, 30_000)) > 0 && scopeCurrent()
         if (fresh && active?.deliveryUse != null) return
         normalChain()?.let {
             it.automatic = true
@@ -404,7 +457,7 @@ internal class SourceAlertSettingsOwner internal constructor(
     fun admitsDelivery(use: AlertSettingsUse): Boolean = access.admits(use)
 
     fun onSourceDelivery(event: SourceAlertDelivery, use: AlertSettingsUse) {
-        if (!access.admits(use) || !allowed(event.source to event.asset)) return
+        if (!access.admits(use) || !SourceAlertKrxPolicy.forKrx(use.krx != null).admits(event.source, event.asset)) return
         val state = mutableState.value
         val id = event.id
         val rows = state.settings
@@ -451,11 +504,14 @@ internal class SourceAlertSettingsOwner internal constructor(
 
     /** Main: a pair the family does not allow is never reserved or sent; a create reserves before its worker starts. */
     fun addAlert(draft: SourceAlertDraft): SourceAlertSaveRequest {
-        if (!allowed(draft.source to SourceAlertRowPolicy.SETTINGS_ASSET)) return finished(SourceAlertSaveOutcome.Unsupported)
+        if (!allowed(draft.source to draft.asset)) return finished(SourceAlertSaveOutcome.Unsupported)
         val state = mutableState.value
         val rows = state.settings
         if (!foreground || rows == null) return refused(NotSentReason.NOT_READY)
-        val use = access.acquire()
+        val acquired = access.acquire()
+        // The family's cap counts both tabs: until the list is read in the scope a GET would use now, no tab creates.
+        if (!scopeCurrent(acquired)) return refused(NotSentReason.NOT_READY)
+        val use = acquired?.let { scopedFor(it, draft.source to draft.asset, state.krx) }
         if (use == null || state.identity != use.identity || !access.admits(use)) {
             return refused(NotSentReason.UNADMITTED)
         }
@@ -492,11 +548,12 @@ internal class SourceAlertSettingsOwner internal constructor(
         val row = rows.firstOrNull { it.id == id } ?: return refused(NotSentReason.NOT_READY)
         val origin = row.pair()
         if (!allowed(origin) || !allowed((edit.source ?: row.source) to row.asset)) return finished(SourceAlertSaveOutcome.Unsupported)
+        val rowUse = scopedFor(use, origin, state.krx) ?: return refused(NotSentReason.UNADMITTED)
         if (existing != null && !owns(existing)) return refused(NotSentReason.UNADMITTED)
         val op = existing ?: newRow(row, rows.indexOf(row), use.identity)
         val handle = SourceAlertSaveRequest()
         discardEdit(op, NotSentReason.SUPERSEDED)
-        op.edit = PendingEdit(epoch, use.identity, Any(), edit.copy(), use, ++acceptanceSequence, handle, origin, lifetime)
+        op.edit = PendingEdit(epoch, use.identity, Any(), edit.copy(), rowUse, ++acceptanceSequence, handle, origin, lifetime)
         revision++
         touchRow(id)
         op.hints.trySend(Unit)
@@ -514,7 +571,14 @@ internal class SourceAlertSettingsOwner internal constructor(
 
     private fun SourceAlertSetting.pair() = source to asset
 
-    private fun allowed(pair: Pair<String, String>) = SourceAlertRowPolicy.EXCHANGES.admits(pair.first, pair.second)
+    private fun allowed(pair: Pair<String, String>) = SourceAlertKrxPolicy.forKrx(krxOn).admits(pair.first, pair.second)
+
+    /**
+     * The use a write of [pair] runs under: [use] for an exchange pair. For the 달러선물 pair, [use] with the KRX use it has now,
+     * only when that is the very use the shown list was read under ([adopted]); else null, so no write runs on another generation.
+     */
+    private fun scopedFor(use: AlertSettingsUse, pair: Pair<String, String>, adopted: KrxUseLifetime?): AlertSettingsUse? =
+        if (SourceAlertKrxPolicy.isKrx(pair.first, pair.second)) scoped(use).takeIf { it.krx != null && it.krx == adopted } else use
 
     /**
      * The one answer the contract names as a definite rejection, HTTP 400: the server did not apply the request. Every other
@@ -555,7 +619,7 @@ internal class SourceAlertSettingsOwner internal constructor(
         val row = rows.firstOrNull { it.id == id } ?: return
         val origin = row.pair()
         if (!allowed(origin)) return
-        val use = access.acquire() ?: return
+        val use = access.acquire()?.let { scopedFor(it, origin, state.krx) } ?: return
         if (state.identity != use.identity || !access.admits(use)) return
         if (existing != null && !owns(existing)) return
         val op = existing ?: newRow(row, rows.indexOf(row), use.identity)
@@ -589,6 +653,8 @@ internal class SourceAlertSettingsOwner internal constructor(
         if (!owns(op)) return
         val state = mutableState.value
         val rows = state.settings ?: return
+        // A list read without KRX never shows a 달러선물 row, even one a write on it would restore after a withdrawal.
+        if (row != null && state.krx == null && SourceAlertKrxPolicy.isKrx(row.source, row.asset)) return
         val index = rows.indexOfFirst { it.id == op.id }
         val current = rows.getOrNull(index)
         if (current != op.shown) return
@@ -741,9 +807,9 @@ internal class SourceAlertSettingsOwner internal constructor(
                 }
                 if (floor.remainingMillis(endpoint) > 0) continue
                 val draft = op.draft
-                val target = draft.source to SourceAlertRowPolicy.SETTINGS_ASSET
+                val target = draft.source to draft.asset
                 val request = SourceAlertSettingRequest(
-                    source = draft.source, asset = SourceAlertRowPolicy.SETTINGS_ASSET, condition = draft.condition,
+                    source = draft.source, asset = draft.asset, condition = draft.condition,
                     threshold = draft.threshold, isEnabled = draft.isEnabled, repeatIntervalSec = draft.repeat?.seconds
                 )
                 val original = op.requestUse
@@ -1079,6 +1145,7 @@ internal class SourceAlertSettingsOwner internal constructor(
     }
 
     private fun abandon() {
+        lastFetchKrx = null
         active?.retired = true
         generation++
         active = null
@@ -1105,6 +1172,7 @@ internal class SourceAlertSettingsOwner internal constructor(
                 // Requests received in any sleep are served by this fetch.
                 chain.dirty = false
                 chain.startRevision = revision
+                lastFetchKrx = use.krx
                 val marksAtStart = deliveryMarks
                 val deliveryOnly = chain.deliveryUse != null
                 chain.servingDelivery = pendingDelivery?.takeIf(access::admits) ?: chain.servingDelivery?.takeIf(access::admits)
@@ -1122,6 +1190,8 @@ internal class SourceAlertSettingsOwner internal constructor(
                 }
                 if (!current(chain)) return
                 if (!access.admits(use)) {
+                    // KRX withdrawn while the full GET ran: its whole answer is dropped, and the list goes on without KRX.
+                    if (use.krx != null && access.admitsGeneral(use)) continue
                     if (deliveryOnly && chain.deliveryUse == null) continue
                     show(AlertLoadPhase.Idle)
                     return
@@ -1152,11 +1222,11 @@ internal class SourceAlertSettingsOwner internal constructor(
                         createReservations.clear()
                         deleteReservations.clear()
                         lastSuccessAt = nowMillis()
-                        val adopted = SourceAlertRowPolicy.EXCHANGES.adopt(result.settings, use.identity.uid)
+                        val adopted = SourceAlertKrxPolicy.forKrx(use.krx != null).adopt(result.settings, use.identity.uid)
                         uncertainPairs.clear()
                         approvedOrder.clear()
                         adopted.mapTo(approvedOrder) { it.id }
-                        mutableState.value = SourceAlertSettingsState(AlertLoadPhase.Ready, adopted, use.identity)
+                        mutableState.value = SourceAlertSettingsState(AlertLoadPhase.Ready, adopted, use.identity, use.krx)
                         finishManual(chain, succeeded = true)
                         if (!chain.dirty) return
                         // A trailing fetch starts a fresh retry budget.
@@ -1170,16 +1240,23 @@ internal class SourceAlertSettingsOwner internal constructor(
                             return
                         }
                         finishManual(chain, succeeded = false)
+                        // A KRX use granted while this GET without it ran is owed the full GET in its scope, once: the next
+                        // use carries it, and what that GET ends with is what the screen shows.
+                        if (use.krx == null && krxNow(use) != null) {
+                            attempt = 0
+                            chain.retryNotBefore = null
+                            continue
+                        }
                         when (decision) {
                             AlertRetryDecision.Silent -> return
                             is AlertRetryDecision.Terminal -> {
-                                show(AlertLoadPhase.TerminalError(decision.failure))
+                                show(AlertLoadPhase.TerminalError(decision.failure), use)
                                 return
                             }
                             is AlertRetryDecision.Retry -> {
                                 if (!chain.automatic) {
                                     val terminal = policy.decide(result.failure, Int.MAX_VALUE, jitter) as AlertRetryDecision.Terminal
-                                    show(AlertLoadPhase.TerminalError(terminal.failure))
+                                    show(AlertLoadPhase.TerminalError(terminal.failure), use)
                                     return
                                 }
                                 show(AlertLoadPhase.Retrying)
@@ -1239,7 +1316,7 @@ internal class SourceAlertSettingsOwner internal constructor(
             if (!current(chain)) return null
             if (rowOps.isNotEmpty() || createOps.isNotEmpty()) continue
             if (floor.remainingMillis(AuthenticatedEndpoint.SOURCE_NOTIFICATION_SETTINGS) > 0) continue
-            if (access.admits(use)) return use
+            if (access.admits(use)) return scoped(use)
         }
         return null
     }
@@ -1259,7 +1336,9 @@ internal class SourceAlertSettingsOwner internal constructor(
 
     private suspend fun fetch(chain: Chain, use: AlertSettingsUse): FetchResult {
         val bound = try {
-            getSettings(use.identity) { !chain.retired && access.admits(use) }
+            val all = getAllSettings
+            if (use.krx != null && all != null) all(use.identity) { !chain.retired && access.admits(use) }
+            else getSettings(use.identity) { !chain.retired && access.admits(use) }
         } catch (changed: AuthIdentityChangedException) {
             record(AlertRateLimitEvidence.of(changed.exchanges, changed.statusCode, changed.retryAfter))
             return FetchResult.Silent
@@ -1361,9 +1440,15 @@ internal class SourceAlertSettingsOwner internal constructor(
         next.start()
     }
 
-    private fun show(phase: AlertLoadPhase) {
+    /**
+     * [phase] for a GET under [use]. Rows shown keep the list Ready, except that a list read without KRX does not answer a full
+     * GET: that GET's terminal failure is shown, for the dollar tab whose rows were never read; the tether tab keeps its rows.
+     */
+    private fun show(phase: AlertLoadPhase, use: AlertSettingsUse? = null) {
         val previous = mutableState.value
-        mutableState.value = previous.copy(phase = if (previous.settings != null) AlertLoadPhase.Ready else phase)
+        val answered = previous.settings != null &&
+            !(phase is AlertLoadPhase.TerminalError && use?.krx != null && previous.krx == null)
+        mutableState.value = previous.copy(phase = if (answered) AlertLoadPhase.Ready else phase)
     }
 
     private fun hasPremium(value: OwnedPremiumAccess): Boolean =

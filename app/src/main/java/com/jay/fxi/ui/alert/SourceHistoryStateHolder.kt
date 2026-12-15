@@ -2,7 +2,6 @@ package com.jay.fxi.ui.alert
 
 import com.jay.fxi.data.alerts.AlertRateLimitEvidence
 import com.jay.fxi.data.alerts.AlertSettingsUse
-import com.jay.fxi.data.alerts.SourceAlertRowPolicy
 import com.jay.fxi.data.auth.AuthIdentityChangedException
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.remote.TopicDisplayOwner
@@ -10,7 +9,6 @@ import com.jay.fxi.data.remote.TopicUseWithheldException
 import com.jay.fxi.data.remote.dto.SourceAlertHistoryItem
 import com.jay.fxi.data.repository.AlertRepositoryException
 import com.jay.fxi.data.repository.AuthBoundResult
-import com.jay.fxi.domain.model.Exchange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -71,7 +69,8 @@ internal class SourceHistoryStateHolder(
     private val floor: SourceHistoryFloor,
     private val scope: CoroutineScope,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
-    private val onRetired: () -> Unit = {}
+    private val onRetired: () -> Unit = {},
+    private val tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER
 ) {
     private data class Session(val owner: TopicDisplayOwner, val asset: String)
 
@@ -107,7 +106,7 @@ internal class SourceHistoryStateHolder(
             retire()
             return
         }
-        val fresh = Session(owner, SourceAlertRowPolicy.SETTINGS_ASSET)
+        val fresh = Session(owner, tabScope.asset)
         session = fresh
         startRequest(fresh, SourceHistoryBody.Loading)
     }
@@ -214,7 +213,7 @@ internal class SourceHistoryStateHolder(
             }
             outcome.fold(
                 onSuccess = { items ->
-                    val kept = items.filter { it.asset == request.session.asset && Exchange.fromCode(it.source) != null }
+                    val kept = items.filter { it.asset == request.session.asset && tabScope.keepsHistory(it.source) }
                     commit(request, if (kept.isEmpty()) SourceHistoryBody.Empty else SourceHistoryBody.Loaded(kept, refreshing = false))
                 },
                 onFailure = { completeFailure(request, it) }

@@ -92,7 +92,7 @@ class S87PreviewStructureTest {
             Triple("the comparison rules through with", COMPARISON_RULES, "private val s87W = with(com.jay.fxi.ui.alert.SourceAlertDraftRules) { formatThreshold(1.0) }"),
             Triple("a rules reference outside the callers", SECTION, "private val s87Q = com.jay.fxi.ui.alert.SourceAlertDraftRules::formatThreshold")
         )) {
-            val tree = if (path == EDITOR) code + (EDITOR to code.getValue(EDITOR).replace("SourceAlertDraftRules.seed(sources, quotes, remembered)", "s87Seed()"))
+            val tree = if (path == EDITOR) code + (EDITOR to code.getValue(EDITOR).replace("SourceAlertDraftRules.seed(sources, quotes, remembered, digits)", "s87Seed()"))
                 else code + (path to code.getValue(path) + "\n" + PostS6ApprovedDelta.codeAndStrings(line) + "\n")
             if (ruleProblems(tree).isEmpty()) throw AssertionError("mutation($label) 미검출")
         }
@@ -156,12 +156,13 @@ class S87PreviewStructureTest {
             if (borrowed != setOf("addRepeatDescription", "addRepeatBanner")) v += "comparison rules borrow $borrowed"
             val editor = squash(tree.getValue(EDITOR))
             for (line in listOf(
-                "SourceAlertEditorMode.Add -> SourceAlertDraftRules.seed(sources, quotes, remembered)",
-                "if (mode == SourceAlertEditorMode.Add) SourceAlertDraftRules.pick(input, source, quotes) else input.copy(source = source)",
+                // K3 (S10-37): the premium editor passes its scope's price digits; the free callers keep the rules' default of 0.
+                "SourceAlertEditorMode.Add -> SourceAlertDraftRules.seed(sources, quotes, remembered, digits)",
+                "if (mode == SourceAlertEditorMode.Add) SourceAlertDraftRules.pick(input, source, quotes, digits) else input.copy(source = source)",
                 "fun range(quote: Double?): ClosedFloatingPointRange<Double>? = SourceAlertDraftRules.range(quote)",
-                "fun formatThreshold(value: Double): String = SourceAlertDraftRules.formatThreshold(value)",
+                "fun formatThreshold(value: Double, digits: Int = 0): String = SourceAlertDraftRules.formatThreshold(value, digits)",
                 "private fun usableQuote(quote: Double?): Double? = SourceAlertDraftRules.usableQuote(quote)",
-                "fun normalize(text: String): Double? = SourceAlertDraftRules.normalize(text)",
+                "fun normalize(text: String, digits: Int = 0): Double? = SourceAlertDraftRules.normalize(text, digits = digits)",
                 "SourceAlertDraftRules.addRepeatDescription(null)",
                 "SourceAlertDraftRules.addRepeatDescription(interval)",
                 "SourceAlertDraftRules.addRepeatBanner(null)",

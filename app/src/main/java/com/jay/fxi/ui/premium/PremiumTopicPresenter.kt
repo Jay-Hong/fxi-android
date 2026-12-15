@@ -1,5 +1,6 @@
 package com.jay.fxi.ui.premium
 
+import com.jay.fxi.data.alerts.SourceAlertKrxPolicy
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.remote.OwnedTopicFocus
 import com.jay.fxi.data.remote.TopicConnectionDisplay
@@ -61,6 +62,14 @@ internal object PremiumTopicPresenter {
         }
             .filter { it.value.isFinite() && it.value > 0.0 }
             .associate { it.id to it.value }
+        // K3 (S10-37): the dollar tab's 달러선물 alert quote, only under the KRX access this model is drawn under and only while
+        // its held price may be drawn (the K1 rows' rule); the bank quotes above stay without it.
+        val krxAlertQuotes = if (tab == FreeTab.USD && gate.visible) {
+            display.rates.premiumEditableRostersFor(tab, gate)[RateRowList.FX_BANKS].orEmpty()
+                .filter { it.id == SourceAlertKrxPolicy.SOURCE && it.asset == SourceAlertKrxPolicy.ASSET }
+                .filter { it.value.isFinite() && it.value > 0.0 }
+                .associate { it.id to it.value }
+        } else emptyMap()
         val comparisonQuotes = buildMap {
             for (quote in rosters.values.flatten()) {
                 val asset = quote.asset ?: continue
@@ -94,6 +103,7 @@ internal object PremiumTopicPresenter {
             lastUpdated = lastUpdated,
             tableUpdated = tableUpdated,
             alertQuotes = alertQuotes,
+            krxAlertQuotes = krxAlertQuotes,
             comparisonQuotes = comparisonQuotes,
             tableQuotesArrived = tableQuotesArrived,
             rowAccess = rowAccess

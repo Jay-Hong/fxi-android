@@ -653,7 +653,19 @@ class AlertN1StructureTest {
         assertCaught("source use skips the grant check", "A-source-access",
             aReach(editedLiteral(REGISTRY, ".takeIf(access::admits)", "")))
         assertCaught("source guard accepts a denied exchange", "A-source-policy",
-            aReach(editedLiteral(REGISTRY, "!SourceAlertRowPolicy.EXCHANGES.admits", "SourceAlertRowPolicy.EXCHANGES.admits")))
+            aReach(editedLiteral(REGISTRY, "!SourceAlertKrxPolicy.forKrx(krxDelivery).admits", "SourceAlertKrxPolicy.forKrx(krxDelivery).admits")))
+        assertCaught("source guard with the KRX pair always admitted (K3)", "A-source-policy",
+            aReach(editedLiteral(REGISTRY, "SourceAlertKrxPolicy.forKrx(krxDelivery)", "SourceAlertKrxPolicy.forKrx(true)")))
+        assertCaught("the switch recorded as on (K3)", "A-source-access",
+            aReach(editedLiteral(REGISTRY, "krxDelivery = access.krxEnabled", "krxDelivery = true")))
+        assertCaught("the KRX use not taken from the access (K3)", "A-source-access",
+            aReach(editedLiteral(REGISTRY, "attachSourceKrx = access::withAvailableKrx", "attachSourceKrx = { it }")))
+        assertCaught("a 달러선물 delivery without its KRX use (K3)", "A-source-krx",
+            aReach(editedLiteral(REGISTRY, ".takeIf { it.krx != null }", "")))
+        assertCaught("every source delivery under the general use (K3)", "A-source-krx",
+            aReach(editedLiteral(REGISTRY, "if (!SourceAlertKrxPolicy.isKrx(event.source, event.asset)) general", "if (true) general")))
+        assertCaught("the KRX policy named elsewhere in the registry (K3)", "A-source-policy",
+            aReach(appended(REGISTRY, "private val bypass = SourceAlertKrxPolicy.EXCHANGES_AND_KRX")))
         assertCaught("access named elsewhere in the registry", "A-source-access",
             aReach(appended(REGISTRY, "private val bypass: AlertSettingsAccess? = null")))
         assertCaught("policy named elsewhere in the registry", "A-source-policy",
@@ -736,8 +748,8 @@ class AlertN1StructureTest {
             Triple("another id deleted", editedLiteral(SOURCE_SECTION, "= owner.delete(id)", "= owner.delete(0)"), "A-source-entry form"),
             Triple("a write by reference in the section", appended(SOURCE_SECTION, "private val ref = SourceAlertSettingsOwner::addAlert"), "A-source-entry outside"),
             Triple("the registry writing", appended(REGISTRY, "private fun s(o: SourceAlertSettingsOwner, d: SourceAlertDraft) = o.addAlert(d)"), "A-source-entry registry"),
-            Triple("an alias of the owner in the factory", editedLiteral(SOURCE_SECTION, "        val memory = entryPoint.lastSelectedSourceMemory()\n",
-                "        val memory = entryPoint.lastSelectedSourceMemory()\n        val again = owner\n"), "A-source-entry uses"),
+            Triple("an alias of the owner in the factory", editedLiteral(SOURCE_SECTION, "        val memory by lazy { entryPoint.lastSelectedSourceMemory() }\n",
+                "        val memory by lazy { entryPoint.lastSelectedSourceMemory() }\n        val again = owner\n"), "A-source-entry uses"),
             Triple("the owner taken by another function of the section", appended(SOURCE_SECTION,
                 "private fun s(o: SourceAlertSettingsOwner, d: SourceAlertDraft) = o.addAlert(d)"), "A-source-entry type"),
             Triple("a write left to a default", editedLiteral(SOURCE_SECTION, "    fun delete(id: Int)\n}", "    fun delete(id: Int) = Unit\n}"),
@@ -748,11 +760,23 @@ class AlertN1StructureTest {
 
     @Test fun `S7N1_S10 the NEW_FILES inventory names no KRX in code or strings`() {
         assertTrue("premise(N1-S S5): the same pattern finds KRX where it is", KRX.containsMatchIn(code.getValue(KRX_SAMPLE)))
+        // K3 (S10-37): the pins are the files' own KRX lines, read from the raw bytes, and stripping keeps them.
+        assertEquals("premise(K3 S5): the pinned KRX lines", K3_KRX_LINES,
+            K3_KRX_LINES.keys.associateWith { PostS6ApprovedDelta.krxLinesSha256(File(it).readText()) })
+        assertEquals("premise(K3 S5): stripped and raw agree", K3_KRX_LINES,
+            K3_KRX_LINES.keys.associateWith { PostS6ApprovedDelta.krxLinesSha256(code.getValue(it)) })
         assertEquals("N1-S S5", emptyList<String>(), s5Krx(code))
         assertCaught("N1-S S5 an identifier", "S5-krx $OWNER", s5Krx(appended(OWNER, "private val krxGate = 0")))
         assertCaught("N1-S S5 a string", "S5-krx $FLOOR", s5Krx(appended(FLOOR, "private val tag = \"KRX\"")))
         assertCaught("N1-S S5 an escaped string", "S5-krx $REGISTRY", s5Krx(appended(REGISTRY, "private val name = \"\\u004Brx\"")))
         assertEquals("control(N1-S S5): a comment is not a reference", emptyList<String>(), s5Krx(appended(POLICY, "// KRX contest\n/* krx */")))
+        for (path in K3_KRX_LINES.keys) {
+            assertCaught("N1-S S5 a new KRX line in $path", "S5-krx $path", s5Krx(appended(path, "private val krxExtra = 0")))
+            assertEquals("control(N1-S S5): a comment in $path is not a reference", emptyList<String>(),
+                s5Krx(appended(path, "// KRX contest\n/* krx */")))
+        }
+        assertCaught("N1-S S5 the row policy is not pinned", "S5-krx $ROW_POLICY",
+            s5Krx(appended(ROW_POLICY, "private val krxExtra = 0")))
     }
 
     @Test fun `S7N1_Q01 the new files read no snapshot authority alert bus permission prompt push token owner or binding`() {
@@ -993,6 +1017,9 @@ class AlertN1StructureTest {
         val SOURCE_OWNER = BASE + "data/alerts/SourceAlertSettingsOwner.kt"
         val COMPARISON_OWNER = BASE + "data/alerts/ComparisonAlertSettingsOwner.kt"
         val ROW_POLICY = BASE + "data/alerts/SourceAlertRowPolicy.kt"
+        /** K3 (S10-37): the 달러선물 pair's alert policy and the section scopes that choose it. */
+        val KRX_POLICY = BASE + "data/alerts/SourceAlertKrxPolicy.kt"
+        val TAB_SCOPE = BASE + "ui/alert/SourceAlertTabScope.kt"
         val REPOSITORY = BASE + "data/repository/AlertRepository.kt"
         /** S8-4a: the tether tab's read section, the source owner's one screen namer. */
         val SOURCE_SECTION = BASE + "ui/alert/SourceAlertSection.kt"
@@ -1543,11 +1570,12 @@ class AlertN1StructureTest {
                     { owner, admitted -> repository.getSourceSettings(owner, SourceAlertRowPolicy.SETTINGS_ASSET, admitted) },
                     access, floor, AlertRetryPolicy(), SystemClock::elapsedRealtime, { Random.nextDouble(-0.2, 0.2) },
                     CoroutineScope(SupervisorJob() + Dispatchers.Main), { delay(it) }, coordinator.state, coordinator.accessRevisions,
-                    productionSourceCreate(repository), productionSourceEdit(repository), productionSourceDelete(repository))""",
-                ACCESS to """@Inject constructor(tokens: AuthTokenProvider, topic: TopicRuntimeOwner, uses: TopicUseAuthority,
-                    coordinator: PremiumAccessCoordinator, deletions: DeletionAdmissionStore) : this(tokens::currentIdentityFence,
+                    productionSourceCreate(repository), productionSourceEdit(repository), productionSourceDelete(repository),
+                    getAllSettings = { owner, admitted -> repository.getSourceSettings(owner, null, admitted) })""",
+                ACCESS to """@Inject constructor(tokens: AuthTokenProvider, topic: TopicRuntimeOwner, uses: KrxSendReadAuthority,
+                    coordinator: PremiumAccessCoordinator, deletions: DeletionAdmissionStore, krxSwitch: KrxContestSwitch) : this(tokens::currentIdentityFence,
                     topic.currentAccessFence, uses, { coordinator.state.value }, { ReleaseAdmission.isOpen },
-                    GraphProtectedAdmission(tokens::currentIdentityFence, deletions))""",
+                    GraphProtectedAdmission(tokens::currentIdentityFence, deletions), uses, krxSwitch)""",
                 FLOOR to """@Inject constructor() : this(SystemClock::elapsedRealtime)""",
                 REGISTRY to """@Inject constructor(bank: Provider<BankAlertSettingsOwner>, source: Provider<SourceAlertSettingsOwner>,
                     comparison: Provider<ComparisonAlertSettingsOwner>,
@@ -1648,7 +1676,10 @@ class AlertN1StructureTest {
             }
             // S8-3: the source owner's production recheck period is its 1 s default and the GET's asset is the exchange one.
             val sourceOwner = code[SOURCE_OWNER].orEmpty()
-            if (count(sourceOwner, """\bprivate\s+val\s+accessRecheckMillis\s*:\s*Long\s*=\s*(?:1_000|1000)\s*\)""") != 1) v += "S11-source-recheck"
+            // K3 (S10-37): the period is followed by exactly the asset-free GET, absent unless production passes it.
+            if (count(sourceOwner, """\bprivate\s+val\s+accessRecheckMillis\s*:\s*Long\s*=\s*(?:1_000|1000)\s*,\s*""" +
+                    """private\s+val\s+getAllSettings\s*:\s*\(\s*suspend\s*\(\s*AuthIdentityFence\s*,\s*\(\s*\)\s*->\s*Boolean\s*\)\s*->\s*""" +
+                    """AuthBoundResult\s*<\s*List\s*<\s*SourceAlertSetting\s*>\s*>\s*\)\s*\?\s*=\s*null\s*,?\s*\)""") != 1) v += "S11-source-recheck"
             // S8-5a: each source write's delegation function as agreed, its request's own use check passed on unchanged.
             for ((name, form) in SOURCE_WRITE_FORMS) {
                 if (sourceWriteDelegation(sourceOwner, name)?.let(::squash) != form) v += "S11-source-write $name"
@@ -1721,9 +1752,13 @@ class AlertN1StructureTest {
                 "ComparisonAlertSettingsOwner" to setOf(COMPARISON_OWNER, REGISTRY, BASE + "ui/alert/ComparisonAlertSection.kt"),
                 "SourceAlertSettingsOwner" to setOf(SOURCE_OWNER, REGISTRY, SOURCE_SECTION),
                 // S8-7: the free tether preview projects its quotes and lists its exchanges with the policy, and nothing more.
-                "SourceAlertRowPolicy" to setOf(ROW_POLICY, SOURCE_OWNER, SOURCE_SECTION, SOURCE_HISTORY_HOLDER, REGISTRY,
+                // K3 (S10-37): the premium section, history holder and registry read the row policy through the tab scope or the
+                // KRX policy; the editor names it only for its submit default asset.
+                "SourceAlertRowPolicy" to setOf(ROW_POLICY, SOURCE_OWNER, KRX_POLICY, TAB_SCOPE, BASE + "ui/alert/SourceAlertEditor.kt",
                     BASE + "ui/free/FreeSourceAlertPreviewQuotes.kt", BASE + "ui/free/FreeSourceAlertPreviewSession.kt",
                     BASE + "ui/free/FreeSourceAlertPreviewSheet.kt"),
+                "SourceAlertKrxPolicy" to setOf(KRX_POLICY, SOURCE_OWNER, REGISTRY, TAB_SCOPE, BASE + "ui/alert/SourceHistorySheet.kt",
+                    BASE + "ui/premium/PremiumTopicPresenter.kt"),
                 "AlertFamilyRefresherRegistry" to setOf(REGISTRY, APP, FCM, ACTIVITY))) {
                 val named = files(code, """\b$name\b""")
                 if (named != expected) v += "A-reach $name ${named.sorted()}"
@@ -1768,17 +1803,30 @@ class AlertN1StructureTest {
                     val lifetime = uses.acquire(fence) ?: return@capture null
                     AlertSettingsUse(fence.identity, fence, lifetime).takeIf(access::admits)
                 }
+                attachSourceKrx = access::withAvailableKrx
+                krxDelivery = access.krxEnabled
             """)
             if (count(registry, """\bAlertSettingsAccess\b""") != 1 || bind == null ||
                 !squash(registry.substring(0, bind.first)).endsWith("$binding {") ||
                 squash(registry.substring(bind)) != capture) v += "A-source-access"
             val accept = bodyRange(registry, "acceptSource")
+            // K3 (S10-37): the guard admits the 달러선물 pair only when the injected switch is on; the KRX policy is named here and
+            // once more where the delivery takes its KRX use.
             val guard = squash("""
-                if (source == null || asset == null || !SourceAlertRowPolicy.EXCHANGES.admits(source, asset)) return
+                if (source == null || asset == null || !SourceAlertKrxPolicy.forKrx(krxDelivery).admits(source, asset)) return
                 try { resolve().deliverSource(SourceAlertDelivery(source, asset, id, repeat), publish) } catch (
             """)
-            if (count(registry, """\bSourceAlertRowPolicy\b""") != 1 || accept == null ||
+            if (count(registry, """\bSourceAlertRowPolicy\b""") != 0 || count(registry, """\bSourceAlertKrxPolicy\b""") != 2 || accept == null ||
                 !squash(registry.substring(accept)).startsWith(guard)) v += "A-source-policy"
+            // K3 (S10-37): a 달러선물 delivery runs only under the KRX use attached to the captured use, or not at all.
+            val deliver = bodyRange(registry, "deliverSource")
+            val krxUse = squash("""
+                val general = captureSourceUse() ?: return
+                val use = if (!SourceAlertKrxPolicy.isKrx(event.source, event.asset)) general
+                    else attachSourceKrx(general).takeIf { it.krx != null } ?: return
+            """)
+            if (deliver == null || !squash(registry.substring(deliver)).startsWith(krxUse) ||
+                count(registry, """\battachSourceKrx\b""") != 3 || count(registry, """\bkrxDelivery\b""") != 3) v += "A-source-krx"
             if (count(registry, """\bstart\s*\(\s*\)""") != 1) v += "A-self-start"
             val provider = Regex("""\b(\w+)\s*:\s*Provider\s*<\s*BankAlertSettingsOwner\s*>""").findAll(registry).toList()
             val name = provider.singleOrNull()?.groupValues?.get(1)
@@ -1859,12 +1907,23 @@ class AlertN1StructureTest {
             return v
         }
 
-        /** S5: no KRX in the code and strings of the new files. */
+        /**
+         * K3 (S10-37): the three N1 files that carry the 달러선물 alert, each pinned to its reviewed comment-free KRX lines
+         * ([PostS6ApprovedDelta.krxLinesSha256]); any other KRX line, or any KRX in another new file, still fails S5.
+         */
+        val K3_KRX_LINES: Map<String, String> by lazy {
+            mapOf(
+                ACCESS to "c3dd417be23697dce834ac32957ee43edbb62def0455592d7356e363f13ec543",
+                REGISTRY to "1c6dc884fdaff42ebd89d7cea38cd4b2e9840f1a05d8820e90316f18935bd88a",
+                SOURCE_OWNER to "ee7d8cd2bcfd3b79470577c969979d17a4979f740e600efde96f750ab6b29b9d")
+        }
+
+        /** S5: no KRX in the code and strings of the new files, except K3's pinned lines. */
         fun s5Krx(code: Map<String, String>): List<String> = NEW_FILES.mapNotNull { path ->
             val text = code[path]
             when {
                 text == null -> "S5-missing $path"
-                KRX.containsMatchIn(text) -> "S5-krx $path"
+                KRX.containsMatchIn(text) && K3_KRX_LINES[path] != PostS6ApprovedDelta.krxLinesSha256(text) -> "S5-krx $path"
                 else -> null
             }
         }

@@ -2136,6 +2136,73 @@
         }
       },
       "added": {}
+    },
+    {
+      "id": "S10-37",
+      "source_parent": "bdeb13dd336d2956f0745cc2c095b926da3fa06d",
+      "approval_record_sha256": "9ed24cedbf3fc7860b26a46ddd8b77bd96f9c51766d2c1c9bb25dc1f8427bad3",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/alerts/AlertFamilyRefresherRegistry.kt": {
+          "from": "78e003910ff65d0428a8a6ab511f4affcb722432bd2493ffe141a2500f2f9a18",
+          "to": "18bbb0b124929ac671fc323019a85a9e3cae5ecd351eb42256813cc04bce079b"
+        },
+        "src/main/java/com/jay/fxi/data/alerts/AlertSettingsAccess.kt": {
+          "from": "6086ddcd3ce4ab3abaa86987e0d48244c017c4ca4a4100ac8b280c022e3bd7b9",
+          "to": "2d032e0c68d63baf755168634c265ff7c7fe7876794832ccf40c8c636d6bb649"
+        },
+        "src/main/java/com/jay/fxi/data/alerts/SourceAlertSettingsOwner.kt": {
+          "from": "5add3283e50cce62bd14a3d5a97a5623d73bc4d20411eebfad6ed99ed818cbf8",
+          "to": "82a146010db9f1ecdc0b43cf274e36d70a985dfe90794102f098835671765836"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertDraftRules.kt": {
+          "from": "fa5baa1e6c74ff7ccfc20b598d873b98504d23e1a66da06108b2046fd0f88fe6",
+          "to": "0e7da1d44f087d915ab3e3835a1ac0480ae995eda6255c5558e9bdc0596bfd8d"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertEditor.kt": {
+          "from": "5a607829e5e16bc423b42f90feb2ac93f7630d4f775f7d64a1bb58a5063faf09",
+          "to": "77ddfba451d416711740d6915be00e37d2f955a871570d6faaa58aef991aed06"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertEditorSheet.kt": {
+          "from": "6f773e07a186d5572b875597a6799af53496c264fc1330badd0c859fcb067eb8",
+          "to": "99ec6c97f70c32e2cd51ac9af1b55746fa428c2b02d5a59786fc6e87001e4204"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertFields.kt": {
+          "from": "8aaf8de8ae21f6f28dd126a628e8a3beafe2bebd66aa9b0515b20dd9063b07bf",
+          "to": "8cab884b8628e1774b24a9c8fb062f391b5d06b71d0f9f158f2fe093160fe410"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertSection.kt": {
+          "from": "32393861d185004aba6585c292b3b5cc62d2bb7bb5982fc01c4dd6dd8c3d3cfb",
+          "to": "d9a1a86655b1a8adbd2880e80de0b6e6e1a427177ee0b1dafe79bd4c6cc3e8ab"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceHistoryEntry.kt": {
+          "from": "f1622a226e9d88bae255ad6ea1f168b0199cd37e34a5d4a4b7089fc26bf0f32b",
+          "to": "f4d667efb26964d622cf475465c809bbe018a83ddd84d38a2dd22cbd18626e2c"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceHistorySheet.kt": {
+          "from": "95a59a53d4b6d09410da4b413ec82c30fcdf7a7679b51a982502d86bc9803abd",
+          "to": "54a0857df120eb1ad3ef928dc07747362b9c89bb67a2c95081ae16d748cc2053"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/SourceHistoryStateHolder.kt": {
+          "from": "5eb61a0f41dfec633c19dd62bda5cd9ace7557a1ba2f97a92bd2c88d8380cfbf",
+          "to": "e6fcbb743073938138b84f9a31cafc20745b1fe044f6a210b8fc2dfea4b204b3"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicPresenter.kt": {
+          "from": "4c6cf17ce972dae197380f16db89c435a622b434fe4f8f181a012b2bb649496e",
+          "to": "082dd782b687198a627a856e830f3b31692fe1e3cc8c16e35fe92fbdcb874b11"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicUiState.kt": {
+          "from": "2fc5b0e6d3c068e5bb61a83a55513d94c21760f95db72b5ed61c117fb3093058",
+          "to": "15e5354f817329628ca57e476696e6f8aa84d498cb3a769c82ebb0b7dea8d488"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicRoute.kt": {
+          "from": "7f5035c7e0dd4477cc52427c62c87f48bbdea19f02f22136c90d9bb8d5fc06b1",
+          "to": "02b4f17f52c541035477310a2c43c35f841a4cdf89da69d653088aaae1028f5f"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/data/alerts/SourceAlertKrxPolicy.kt": "09ecb84f3be3529ef169618ce59ce2561701f0db13d8dedcf04c3c81e49e9f48",
+        "src/main/java/com/jay/fxi/ui/alert/SourceAlertTabScope.kt": "9f307867a4c3ab68a9cb21fdfb277b7d4f87451f2002722f31479f70ac4d8397"
+      }
     }
   ]
 }

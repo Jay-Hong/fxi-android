@@ -92,10 +92,11 @@ internal fun SourceAlertEditorSheet(
     onPick: (String) -> Unit,
     onSubmit: () -> Unit,
     onErrorDismiss: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    scope: SourceAlertTabScope = SourceAlertTabScope.TETHER
 ) {
     // Later quotes recheck the input but never rewrite it.
-    val check = SourceAlertEditor.check(mode, input, sources, asset, quotes, existing)
+    val check = SourceAlertEditor.check(mode, input, sources, asset, quotes, existing, scope.digits)
     val canSave = check.canSave && !saving && (mode != SourceAlertEditorMode.Add || addEnabled)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -145,7 +146,8 @@ internal fun SourceAlertEditorSheet(
                     remaining = remaining.takeIf { mode == SourceAlertEditorMode.Add },
                     onInput = { if (!saving) onInput(it) },
                     onPick = { if (!saving) onPick(it) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    scope = scope
                 )
             }
             if (saving) SourceSavingOverlay()
@@ -178,23 +180,28 @@ private fun SourceAlertEditorFields(
     remaining: Int?,
     onInput: (SourceAlertEditorInput) -> Unit,
     onPick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scope: SourceAlertTabScope = SourceAlertTabScope.TETHER
 ) {
     var menu by remember { mutableStateOf(false) }
-    val name = Exchange.fromCode(input.source)?.displayName ?: input.source
+    // K3: a single-source tab (the 달러선물) shows its fixed name and no picker, as iOS does for one source.
+    val name = scope.fixedSourceLabel ?: Exchange.fromCode(input.source)?.displayName ?: input.source
+    val digits = scope.digits
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(SOURCE_ALERT_SECTION_SPACING.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SourceAlertHeader(name, SourceAlertEditorSheetTags.HEADER)
-            SourceAlertGrid(
-                cells = sources.map { code ->
-                    SourceAlertCell(code, Exchange.fromCode(code)?.displayName ?: code, code == input.source,
-                        SourceAlertEditorSheetTags.source(code)) { onPick(code) }
-                },
-                enabled = enabled
-            )
+            SourceAlertHeader(name, SourceAlertEditorSheetTags.HEADER, scope.headerNoun, scope.pairCode)
+            if (scope.fixedSourceLabel == null) {
+                SourceAlertGrid(
+                    cells = sources.map { code ->
+                        SourceAlertCell(code, Exchange.fromCode(code)?.displayName ?: code, code == input.source,
+                            SourceAlertEditorSheetTags.source(code)) { onPick(code) }
+                    },
+                    enabled = enabled
+                )
+            }
         }
         SourceAlertThresholdSection(
             text = input.thresholdText,
@@ -204,8 +211,8 @@ private fun SourceAlertEditorFields(
             textTag = SourceAlertEditorSheetTags.THRESHOLD,
             enabled = enabled,
             range = check.range,
-            current = { SourceAlertEditor.stepValue(input.thresholdText) ?: check.quote ?: 0.0 },
-            onStep = { value -> if (enabled) onInput(input.copy(thresholdText = SourceAlertEditor.formatThreshold(value))) },
+            current = { SourceAlertEditor.stepValue(input.thresholdText, digits) ?: check.quote ?: 0.0 },
+            onStep = { value -> if (enabled) onInput(input.copy(thresholdText = SourceAlertEditor.formatThreshold(value, digits))) },
             onText = { onInput(input.copy(thresholdText = it)) },
             condition = input.condition,
             conditionTag = SourceAlertEditorSheetTags.CONDITION,
@@ -214,7 +221,7 @@ private fun SourceAlertEditorFields(
             },
             helpers = listOfNotNull(
                 SourceAlertHelperLine(
-                    check.quote?.let { "현재 $name 시세: ${SourceAlertEditor.formatThreshold(it)}원" } ?: "현재 시세를 확인할 수 없습니다",
+                    check.quote?.let { "현재 $name 시세: ${SourceAlertEditor.formatThreshold(it, digits)}원" } ?: "현재 시세를 확인할 수 없습니다",
                     SecondaryText,
                     SourceAlertEditorSheetTags.CURRENT_RATE
                 ),
@@ -229,7 +236,8 @@ private fun SourceAlertEditorFields(
                     SourceAlertHelperLine(hint, if (hint == SourceAlertEditor.Copy.PRICE_KEPT) SecondaryText else StatusError,
                         SourceAlertEditorSheetTags.HINT)
                 }
-            )
+            ),
+            stepPolicy = scope.stepPolicy
         )
         val texts = SourceAlertEditor.repeatTexts(mode, input.repeat)
         // An unregistered original interval keeps its own choice, so another choice can be undone.
@@ -273,7 +281,8 @@ private fun SourceAlertEditorFields(
             repeatTag = SourceAlertEditorSheetTags.BANNER_REPEAT,
             repeats = texts.repeats,
             remaining = remaining,
-            remainingTag = SourceAlertEditorSheetTags.REMAINING
+            remainingTag = SourceAlertEditorSheetTags.REMAINING,
+            scopeLine = scope.scopeLine
         )
     }
 }
