@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "b241d76f99cd224d9d3526d34011480968a9372c3a582dcb32cdabf7daa373e2"
+    const val APPROVED_SHA256 = "85437611a1077a5dd5c7c9cd03ca52c488b2194e9e8ef234d6063dd7a55e17bd"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -34,6 +34,9 @@ internal object PostS6ApprovedDelta {
     private val HEX40 = Regex("^[0-9a-f]{40}$")
 
     /**
+     * S10-35 predecessors at [S1035_PARENT] (the S10-34 commit), comment-free text with no KRX reference:
+     * - 13057667… ui/premium/PremiumTopicUiState.kt (its last link), KRX only in comments.
+     * - 0f87933e… ui/premium/view/PremiumTopicRoute.kt (its last link), no KRX references.
      * S10-34 predecessors at [S1034_PARENT] (main after the PR #17 merge), comment-free text with no KRX reference:
      * - b006eb6a… ui/alert/BankAlertEditorFields.kt (its last link), no KRX references.
      * - 042a5c9c… ui/alert/SourceAlertFields.kt (its last link), no KRX references.
@@ -292,6 +295,8 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "13057667519618504520b336c0c0fb5cf835256e72bbe356b3dcb9b970b4c94c", // S10-35: PremiumTopicUiState.kt
+        "0f87933e979714af1ed894e6aed10fc5dfc410b204c6ba29a1a86f2e0f21f3be", // S10-35: PremiumTopicRoute.kt
         "b006eb6a6310cbe79fb6604e0eadb426ed8c78544ffb2c0e44c8422b7935d90c", // S10-34: BankAlertEditorFields.kt
         "042a5c9c490536a30469cd9afa9b8433c67535f526cdc2b8ad46d9895fd6ddff", // S10-34: SourceAlertFields.kt
         "d1aaaf7dede0aebbb5ce72605b33dd201db73047cfbaf6d8a40099bfe9300bb6", // S10-34: ThresholdStep.kt
@@ -601,6 +606,11 @@ internal object PostS6ApprovedDelta {
      * - S10-31 (`R4c/S10/s10_9/release_review/decision_s1031_s6_scope.r1.md`, Claude·Codex under the user's standing
      *   delegation): MainActivity.kt, its fifth link — the font scale every FXi window sees, capped at 1.1 through the
      *   activity's base context; its comment-free KRX lines are unchanged.
+     * - S10-35 (`R4c/S10/s10_9/release_review/decision_s1035_s6_scope.r1.md`, the user's approval of KRX K1 on
+     *   2026-12-15, the exact state by Claude·Codex): the 달러선물 row in the premium dollar and tether tables and their order
+     *   sheets — TopicSessionCoordinator.kt publishes the session's row access and the row's freshness, the presenter,
+     *   consumer, screen, projection and row roster show, answer and reset the row under that access; each path's
+     *   comment-free KRX lines are pinned as they stand after this unit.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -752,6 +762,13 @@ internal object PostS6ApprovedDelta {
     // bytes whose comment-free text names no KRX; its 0 additions lie outside it and name no KRX outside comments.
     internal const val S1034_PARENT = "07be1d5275ecda0c48fe71e02b11f1b70cc922cf"
     internal const val S1034_DECISION = "41f17b7f19d62b3d7a757905d6dbe98f1c691c67779cf91d4b98407ef87de950"
+    // S10-35 S6 scope decision (R4c/S10/s10_9/release_review/decision_s1035_s6_scope.r1.md). KRX K1, approved by the user on
+    // 2026-12-15: 6 changes carry one exact core exception each with their comment-free KRX lines pinned (the lines
+    // change in 6 of them): the forbidden S6 surface TopicSessionCoordinator.kt and 5 paths outside the
+    // forbidden scope that name KRX after this unit. Its 2 other changes lie outside the forbidden scope and start
+    // from reviewed bytes whose comment-free text names no KRX; no path is added.
+    internal const val S1035_PARENT = "df97668b5a4f5b0631f08093d45d4d3338e87d24"
+    internal const val S1035_DECISION = "abca1e2cda151abca677c832bdc730da5c289930f56acf5395bec5ed6354b3aa"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -835,6 +852,30 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-35", S1035_PARENT, S1035_DECISION, BASE + "data/remote/TopicSessionCoordinator.kt",
+            "8bd20b9fbba46c61f595d9ead83a4253f7dd4ed1bcb843b5b50f41e69bdd572a",
+            "c59512fb7b5ca97da105d97d6b87fb6b26bdb84404d55c5b456f6a87f240daca",
+            "218e51febc45122541127179961df0a7fc1a1baa9031cf7f2a7e71009fefc6a0"),
+        CoreException("S10-35", S1035_PARENT, S1035_DECISION, BASE + "domain/model/RateRowRoster.kt",
+            "0b6ac169232990f5f0727870198bdf919262731ae7489ac634ed9c7989c3c7ca",
+            "5b6787d626d98b9573f5759b31fbc718d6eb86a5d8199a9874eec2caaaa84bbf",
+            "d848671827d59bed671c923bbc061bb5f3a77e110e96630322dd1731229d6c37"),
+        CoreException("S10-35", S1035_PARENT, S1035_DECISION, BASE + "ui/premium/PremiumTopicConsumer.kt",
+            "6ade4553675a693548ae5d00a496e95f27e7d5120ded418e6fe61a832cbcdfaf",
+            "44e19f45ae109b9f7538d373732bb15a9792afe5c20fb3a6191ca98034d6bcf7",
+            "e938b00925a5c76098b1b76e3ce5bd0cf51e3fd367226b205feb56207c771af5"),
+        CoreException("S10-35", S1035_PARENT, S1035_DECISION, BASE + "ui/premium/PremiumTopicPresenter.kt",
+            "a383cfe69f287743632906df404362fd5b2496a29844ffcdce3143391dd84554",
+            "4c6cf17ce972dae197380f16db89c435a622b434fe4f8f181a012b2bb649496e",
+            "85f91b130084d07c1bc22847eb11f74eaf7ce8f4f66ddafbff8d3e7982eac95c"),
+        CoreException("S10-35", S1035_PARENT, S1035_DECISION, BASE + "ui/premium/view/PremiumTopicScreen.kt",
+            "05d7113ebd7a459cb0bd7606679e4b926f2f168cbe0eee49c14f6da47b60e569",
+            "677f8b7bbd4ecce41043e5a0966fbd69cacf3909e69c0ad24f1e4eafafdfaac4",
+            "8eeee50d344f940c79296b8b38d9a261e68697691a92468ccd9606af2be4a098"),
+        CoreException("S10-35", S1035_PARENT, S1035_DECISION, BASE + "ui/rates/KrxRateRowProjection.kt",
+            "998d433859125d8dd0c3093b38d03eee2a2cd98a2138c3a112a1684bd10d4597",
+            "9704adc4857d7e75422eba7726a99892f365c3ec7e5da2692eb70aff4f6f5e26",
+            "588c1929cc1457f08e20d75df3b454ec07aaa2cc84c3fbd9640dc9040ac9556e"),
         CoreException("S10-31", S1031_PARENT, S1031_DECISION, BASE + "MainActivity.kt",
             "7c5fe6265cb5efc227816d56a9cb7eb048e8c465fdce0285787bd4ebed089fa1",
             "00942fe7305f0f010d713045d45dc4d89ad951d7c2b9deb5ca1c1b7fd9aa3a96",

@@ -9,7 +9,8 @@ import org.junit.Test
  * `reset = false` is the sheet's ordinary 완료 and keeps the merge both surfaces had before S10-30. `reset = true` is
  * 기본값으로 초기화 followed by 완료 (iOS `BankCustomizeSheet`/`SourceCustomizeSheet`): the sheet hands back the default order
  * as `seeded`, the stored preference is not consulted, and each axis that matches its default is stored as absent, so the list
- * follows the defaults again — sources the server adds later included.
+ * follows the defaults again — sources the server adds later included. The one exception is a KRX the sheet did not show (K1, as on
+ * iOS): its stored seat and visibility are kept.
  */
 class RateRowRosterAnswerTest {
 
@@ -89,17 +90,127 @@ class RateRowRosterAnswerTest {
     }
 
     /**
-     * The reset forgets a stored KRX seat and visibility while Android draws no KRX row.
-     *
-     * iOS keeps a KRX its sheet did not show (`BankCustomizeSheet.swift:102`, `SourceCustomizeSheet.swift:63`). Android's sheets
-     * cannot show or newly store one yet, and `KrxS6DormancyContractTest.Z03` fails the day KRX rows are wired; that change
-     * replaces this test with one that keeps an unshown KRX's stored seat and visibility on both lists and resets a shown one.
-     * Dropping only KRX from the stored order would leave `[hana, kb]`, so a half-done rule fails here too.
+     * K1 replaces S10-30's reset tripwire: a KRX the sheet did not show keeps its stored seat and visibility (iOS
+     * `BankCustomizeSheet.swift:102`, `SourceCustomizeSheet.swift:63`). The seat follows the nearest stored code before it that
+     * was submitted, wherever the reset put that code. Dropping KRX here would leave `(null, null)`; keeping it at its old index
+     * would give `[kb, krx, hana]`.
      */
     @Test
-    fun resetForgetsAStoredKrxSeat_untilKrxRowsAreWired() {
+    fun resetKeepsAnUnshownKrxSeatAndVisibility_fx() {
         val stored = RateRowPreference(order = listOf("hana", "krx", "kb"), hidden = setOf("krx"))
-        assertEquals(RateRowPreference(null, null), reset(fx, stored, listOf("kb", "hana"), listOf("kb", "hana"), emptySet()))
+        assertEquals(
+            RateRowPreference(order = listOf("kb", "hana", "krx"), hidden = setOf("citi", "krx")),
+            reset(fx, stored, listOf("kb", "hana"), listOf("kb", "hana"), emptySet())
+        )
+    }
+
+    /** The same on the tether list, whose defaults hide investing and kb. */
+    @Test
+    fun resetKeepsAnUnshownKrxSeatAndVisibility_tether() {
+        val shown = listOf("hana", "upbit", "bithumb", "investing", "kb")
+        val stored = RateRowPreference(order = listOf("upbit", "krx", "bithumb"), hidden = setOf("krx"))
+        assertEquals(
+            RateRowPreference(order = listOf("hana", "upbit", "krx", "bithumb", "investing", "kb"), hidden = setOf("investing", "kb", "krx")),
+            reset(tether, stored, shown, shown, setOf("investing", "kb"))
+        )
+    }
+
+    /** A KRX the sheet showed is reset like any other row, on both lists — its stored hidden opinion included. */
+    @Test
+    fun resetResetsAShownKrx() {
+        val fxStored = RateRowPreference(order = listOf("hana", "krx", "kb"), hidden = setOf("krx"))
+        assertEquals(RateRowPreference(null, null), reset(fx, fxStored, listOf("krx", "kb", "hana"), listOf("krx", "kb", "hana"), emptySet()))
+        val shown = listOf("krx", "hana", "upbit")
+        val tetherStored = RateRowPreference(order = listOf("upbit", "krx"), hidden = setOf("krx", "investing", "kb"))
+        assertEquals(RateRowPreference(null, null), reset(tether, tetherStored, shown, shown, setOf("investing", "kb")))
+    }
+
+    /** Only a seat, only a hidden opinion, no submitted code before it, and another unshown code that is still forgotten. */
+    @Test
+    fun resetKeepsAnUnshownKrx_partsAndEdges() {
+        assertEquals(
+            RateRowPreference(order = listOf("krx", "kb", "hana"), hidden = null),
+            reset(fx, RateRowPreference(order = listOf("krx", "hana", "kb"), hidden = null), listOf("kb", "hana"), listOf("kb", "hana"), emptySet())
+        )
+        assertEquals(
+            RateRowPreference(order = null, hidden = setOf("citi", "krx")),
+            reset(fx, RateRowPreference(order = null, hidden = setOf("krx")), listOf("kb", "hana"), listOf("kb", "hana"), emptySet())
+        )
+        assertEquals(
+            RateRowPreference(order = listOf("krx", "kb", "hana"), hidden = setOf("citi", "krx")),
+            reset(fx, RateRowPreference(order = listOf("old_bank", "krx", "hana"), hidden = setOf("old_bank", "krx")),
+                listOf("kb", "hana"), listOf("kb", "hana"), emptySet())
+        )
+        // The anchor is the nearest submitted code; one the reset dropped is skipped, and the user's new order decides the place.
+        assertEquals(
+            RateRowPreference(order = listOf("hana", "kb", "krx"), hidden = null),
+            reset(fx, RateRowPreference(order = listOf("kb", "old_bank", "krx"), hidden = null), listOf("kb", "hana"), listOf("hana", "kb"), emptySet())
+        )
+    }
+
+    /**
+     * Under KRX access the tether sheet also hides hana by default; a reset hands that set over as `resetDefaults`, so hiding
+     * exactly it is stored as absent instead of freezing hana's hidden state as the user's own choice.
+     */
+    @Test
+    fun aTetherResetUnderKrxAccessComparesWithTheSheetsOwnDefaults() {
+        val shown = listOf("krx", "hana", "upbit", "investing", "kb")
+        val sheetDefaults = setOf("investing", "kb", "hana")
+        assertEquals(
+            RateRowPreference(null, null),
+            RateRowRoster.answer(tether, null, shown, shown, sheetDefaults, reset = true, resetDefaults = sheetDefaults)
+        )
+        assertEquals(
+            RateRowPreference(null, sheetDefaults),
+            RateRowRoster.answer(tether, null, shown, shown, sheetDefaults, reset = true)
+        )
+    }
+
+    /** The tether list's own edges: only a seat, only a hidden opinion, and no submitted code before the seat. */
+    @Test
+    fun resetKeepsAnUnshownKrx_partsAndEdges_tether() {
+        val shown = listOf("upbit", "bithumb")
+        assertEquals(
+            RateRowPreference(order = listOf("krx", "upbit", "bithumb"), hidden = null),
+            reset(tether, RateRowPreference(order = listOf("krx", "bithumb", "upbit"), hidden = null), shown, shown, emptySet())
+        )
+        assertEquals(
+            RateRowPreference(order = null, hidden = setOf("investing", "kb", "krx")),
+            reset(tether, RateRowPreference(order = null, hidden = setOf("krx")), shown, shown, emptySet())
+        )
+        assertEquals(
+            RateRowPreference(order = listOf("krx", "upbit", "bithumb"), hidden = setOf("investing", "kb", "krx")),
+            reset(tether, RateRowPreference(order = listOf("old_exchange", "krx", "upbit"), hidden = setOf("old_exchange", "krx")),
+                shown, shown, emptySet())
+        )
+    }
+
+    /**
+     * K1: an ordinary 완료 on the tether sheet under KRX access, with nothing stored, keeps hana hidden when the sheet did not show
+     * it — the default it would be drawn with when it arrives. A shown hana follows the sheet, a stored hidden set still wins, and
+     * without the access (the free surface and OFF) the defaults are the pre-K1 ones.
+     */
+    @Test
+    fun anOrdinaryTetherAnswerUnderKrxAccessKeepsTheSheetsDefaultForAnUnshownHana() {
+        val sheetDefaults = setOf("investing", "kb", "hana")
+        val noHana = listOf("upbit", "investing", "kb", "krx")
+        assertEquals(
+            RateRowPreference(order = null, hidden = sheetDefaults),
+            RateRowRoster.answer(tether, null, noHana, noHana, setOf("investing", "kb"), resetDefaults = sheetDefaults)
+        )
+        val withHana = listOf("upbit", "hana", "investing", "kb", "krx")
+        assertEquals(
+            RateRowPreference(order = null, hidden = setOf("investing", "kb")),
+            RateRowRoster.answer(tether, null, withHana, withHana, setOf("investing", "kb"), resetDefaults = sheetDefaults)
+        )
+        assertEquals(
+            RateRowPreference(order = null, hidden = setOf("kb")),
+            RateRowRoster.answer(tether, RateRowPreference(null, setOf("kb")), listOf("upbit"), listOf("upbit"), emptySet(), resetDefaults = sheetDefaults)
+        )
+        assertEquals(
+            RateRowPreference(order = null, hidden = setOf("investing", "kb")),
+            RateRowRoster.answer(tether, null, listOf("upbit"), listOf("upbit"), emptySet())
+        )
     }
 
     /** `reset = false` keeps the pre-S10-30 rule: an absent code keeps its seat and visibility, and an untouched order stays as stored. */

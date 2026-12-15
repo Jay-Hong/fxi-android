@@ -17,6 +17,7 @@ import com.jay.fxi.data.entitlements.KrxUseLifetime
 import com.jay.fxi.data.entitlements.PurgeResult
 import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.TopicAccessSnapshot
+import com.jay.fxi.data.entitlements.admitsKrxUse
 import com.jay.fxi.data.entitlements.krxConsumerGuard
 import com.jay.fxi.data.entitlements.purge.KRX_MEMORY_KEY
 import com.jay.fxi.data.entitlements.purge.KrxMemoryCause
@@ -167,7 +168,16 @@ data class TopicDisplayState(
     /** An accepted answer resolved the stored-price wait in this display round; never delivery, freshness or authentication. */
     val cachedRefreshResolved: Boolean = false,
     /** The owner's canonical topic facts at publication; empty when there is no owner. */
-    val topicState: TopicSubscriptionSnapshot = TopicSubscriptionSnapshot()
+    val topicState: TopicSubscriptionSnapshot = TopicSubscriptionSnapshot(),
+    /**
+     * K1: present only while the shared switch is on and the latest access snapshot still admits this session's KRX use. A
+     * consumer calls it again before drawing a KRX row, because a revocation need not wait for the next publication.
+     */
+    val rowAccess: (() -> Boolean)? = null,
+    /** K1: the held KRX price was adopted under the use [rowAccess] names, not left over from an earlier one. */
+    val rowQuoteCurrent: Boolean = false,
+    /** K1: a valid tether delivery reached this grant (`TETHER_DELIVERY`); never a restored seed or a KRX-only frame. */
+    val tetherReceived: Boolean = false
 ) {
     companion object {
         val NONE = TopicDisplayState(null, TopicRates(), false, TopicConnectionDisplay.OFFLINE)
@@ -604,6 +614,13 @@ class TopicSessionCoordinator(
     internal val krxRetirementRecords: Map<KrxSubscriptionRetirement, KrxRetirementRecord?> get() = krxRetired.toMap()
     private val krxMemoryEvents = mutableListOf<KrxMemoryCleanupEvent>()
     internal val krxMemoryCleanupLog: List<KrxMemoryCleanupEvent> get() = krxMemoryEvents.toList()
+    /** K1: one use and one snapshot provider compare equal, so a republication does not look like a new access. */
+    private data class RowAccess(
+        val use: KrxUseLifetime,
+        val snapshot: () -> TopicAccessSnapshot
+    ) : () -> Boolean {
+        override fun invoke(): Boolean = snapshot().admitsKrxUse(use)
+    }
     private var krxDisplayScope: KrxMemoryScope? = null
     private var krxLiveScope: KrxMemoryScope? = null
     // Canonical ACK provenance survives capture retirement and a session with no quotes.
@@ -1249,12 +1266,22 @@ class TopicSessionCoordinator(
     private fun adoptKrxQuotes(quotes: List<TopicQuote>, original: KrxMemoryScope) {
         val displayed = _rates.value
         val adoptedDisplay = displayed.merge(quotes)
-        if (adoptedDisplay.quotes[KRX_MEMORY_KEY] !== displayed.quotes[KRX_MEMORY_KEY]) krxDisplayScope = original
+        if (krxAttests(displayed, adoptedDisplay, quotes)) krxDisplayScope = original
         _rates.value = adoptedDisplay
         val heldLive = liveRates
         val adoptedLive = heldLive.merge(quotes)
-        if (adoptedLive.quotes[KRX_MEMORY_KEY] !== heldLive.quotes[KRX_MEMORY_KEY]) krxLiveScope = original
+        if (krxAttests(heldLive, adoptedLive, quotes)) krxLiveScope = original
         liveRates = adoptedLive
+    }
+
+    /**
+     * A new KRX quote was adopted, or this admitted answer repeats the held one exactly (K1). The repeat re-attests the held value
+     * under this answer's use: otherwise a close price kept through a HOLD stays scoped to the earlier use, and the row K1 gates on
+     * that scope stays hidden until the next trade, because [TopicRates.merge] keeps the earlier of two equal instants.
+     */
+    private fun krxAttests(held: TopicRates, adopted: TopicRates, quotes: List<TopicQuote>): Boolean {
+        val now = adopted.quotes[KRX_MEMORY_KEY]
+        return now !== held.quotes[KRX_MEMORY_KEY] || now != null && now in quotes
     }
 
     private fun reconcileKrxMemory() {
@@ -4639,9 +4666,20 @@ class TopicSessionCoordinator(
         // A publication may precede the deliverer's AccessRevised input after a hold spent this use.
         invalidateCachedRefresh()
         val cachedRefreshResolved = owner != null && resolvedLifetime != null
+        // K1: with the switch off the snapshot provider is not even called.
+        val use = krxEffectiveUse
+        val snapshot = krxMemorySnapshot
+        val rowAccess = if (runtimeKrxDesiredEnabled && owner != null && use != null &&
+            use.lifetime.grant == fence?.grant && snapshot != null
+        ) RowAccess(use, snapshot).takeIf { it() } else null
         _display.value = TopicDisplayState(
             owner, shown, containsSeed, connectionState, shownRecovery, cachedRefreshResolved,
-            if (owner == null) TopicSubscriptionSnapshot() else topicState
+            if (owner == null) TopicSubscriptionSnapshot() else topicState,
+            rowAccess = rowAccess,
+            rowQuoteCurrent = rowAccess != null && krxDisplayScope?.let {
+                it.owner == fence && it.use == rowAccess.use
+            } == true,
+            tetherReceived = rowAccess != null && tetherDelivered
         )
     }
 

@@ -38,7 +38,9 @@ internal data class PremiumTopicUiState(
      * P-69: a merged or restored price for this tab's table asset exists, even one the list does not draw (Citi on the FX tabs).
      * An empty list with one is out of data, not still loading; the dollar index and KRX futures are other assets and do not count.
      */
-    val tableQuotesArrived: Boolean = false
+    val tableQuotesArrived: Boolean = false,
+    /** K1: the KRX access this model was drawn under; an open sheet and its answer are tied to it. Null without KRX rows. */
+    val rowAccess: (() -> Boolean)? = null
 ) {
     /** This model when it still belongs to the current owner, grant turn and tab; [NONE] otherwise. */
     fun forCurrent(display: TopicDisplayState, focus: OwnedTopicFocus?, liveIdentity: AuthIdentityFence?): PremiumTopicUiState {

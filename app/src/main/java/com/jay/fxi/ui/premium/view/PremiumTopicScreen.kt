@@ -165,7 +165,9 @@ private fun PremiumTopicOwnedScreen(
     var gestureActive by remember { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var overlayTab by rememberSaveable { mutableStateOf(selectedTab.name) }
-    var editing by remember { mutableStateOf<PremiumTopicEdit?>(null) }
+    // K1: a change of KRX access, or a KRX row arriving or leaving, closes a sheet opened over the earlier rows.
+    val offersKrx = state.ui.rowEditors.any { list -> list.entries.any { it.code == "krx" } }
+    var editing by remember(state.ui.rowAccess, offersKrx) { mutableStateOf<PremiumTopicEdit?>(null) }
 
     // Observe only for invalidation; one fresh answer drives this render's graph, overlay and pager.
     val graph = graphSlot?.let { slot ->

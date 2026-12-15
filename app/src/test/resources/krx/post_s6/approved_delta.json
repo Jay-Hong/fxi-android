@@ -2080,6 +2080,46 @@
         }
       },
       "added": {}
+    },
+    {
+      "id": "S10-35",
+      "source_parent": "df97668b5a4f5b0631f08093d45d4d3338e87d24",
+      "approval_record_sha256": "abca1e2cda151abca677c832bdc730da5c289930f56acf5395bec5ed6354b3aa",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/remote/TopicSessionCoordinator.kt": {
+          "from": "8bd20b9fbba46c61f595d9ead83a4253f7dd4ed1bcb843b5b50f41e69bdd572a",
+          "to": "c59512fb7b5ca97da105d97d6b87fb6b26bdb84404d55c5b456f6a87f240daca"
+        },
+        "src/main/java/com/jay/fxi/domain/model/RateRowRoster.kt": {
+          "from": "0b6ac169232990f5f0727870198bdf919262731ae7489ac634ed9c7989c3c7ca",
+          "to": "5b6787d626d98b9573f5759b31fbc718d6eb86a5d8199a9874eec2caaaa84bbf"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicConsumer.kt": {
+          "from": "6ade4553675a693548ae5d00a496e95f27e7d5120ded418e6fe61a832cbcdfaf",
+          "to": "44e19f45ae109b9f7538d373732bb15a9792afe5c20fb3a6191ca98034d6bcf7"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicPresenter.kt": {
+          "from": "a383cfe69f287743632906df404362fd5b2496a29844ffcdce3143391dd84554",
+          "to": "4c6cf17ce972dae197380f16db89c435a622b434fe4f8f181a012b2bb649496e"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicUiState.kt": {
+          "from": "13057667519618504520b336c0c0fb5cf835256e72bbe356b3dcb9b970b4c94c",
+          "to": "2fc5b0e6d3c068e5bb61a83a55513d94c21760f95db72b5ed61c117fb3093058"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicRoute.kt": {
+          "from": "0f87933e979714af1ed894e6aed10fc5dfc410b204c6ba29a1a86f2e0f21f3be",
+          "to": "7f5035c7e0dd4477cc52427c62c87f48bbdea19f02f22136c90d9bb8d5fc06b1"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicScreen.kt": {
+          "from": "05d7113ebd7a459cb0bd7606679e4b926f2f168cbe0eee49c14f6da47b60e569",
+          "to": "677f8b7bbd4ecce41043e5a0966fbd69cacf3909e69c0ad24f1e4eafafdfaac4"
+        },
+        "src/main/java/com/jay/fxi/ui/rates/KrxRateRowProjection.kt": {
+          "from": "998d433859125d8dd0c3093b38d03eee2a2cd98a2138c3a112a1684bd10d4597",
+          "to": "9704adc4857d7e75422eba7726a99892f365c3ec7e5da2692eb70aff4f6f5e26"
+        }
+      },
+      "added": {}
     }
   ]
 }

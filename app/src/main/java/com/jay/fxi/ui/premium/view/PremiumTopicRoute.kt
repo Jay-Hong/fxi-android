@@ -174,12 +174,14 @@ internal fun PremiumTopicRoute(
                     },
                     onApplyRows = { capturedOwner, tab, list, seeded, order, hidden ->
                         if (allowed() && capturedOwner == owner) {
-                            consumer.applyRowPreference(capturedOwner, tab, list, seeded, order, hidden)
+                            consumer.applyRowPreference(capturedOwner, tab, list, seeded, order, hidden, expectedAccess = screen.ui.rowAccess)
                         }
                     },
                     onResetRows = { capturedOwner, tab, list, defaults, order, hidden ->
                         if (allowed() && capturedOwner == owner) {
-                            consumer.applyRowPreference(capturedOwner, tab, list, defaults, order, hidden, reset = true)
+                            consumer.applyRowPreference(
+                                capturedOwner, tab, list, defaults, order, hidden, reset = true, expectedAccess = screen.ui.rowAccess
+                            )
                         }
                     },
                     onOpenSettings = {

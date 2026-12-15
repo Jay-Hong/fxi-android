@@ -136,11 +136,11 @@ object RateRowRoster {
      * [reset] is 기본값으로 초기화 followed by 완료 (iOS `BankCustomizeSheet`/`SourceCustomizeSheet`). [seeded] is then the
      * default order the sheet reset to, and the stored preference is not consulted: an order equal to the default and a
      * hidden set equal to the defaults are stored as absent, so the list follows the defaults again — new sources included.
-     * Codes the sheet did not show are reset with it. iOS differs for exactly one code: its sheets keep a KRX they did not
-     * show where it was stored (`BankCustomizeSheet.swift:102`, `SourceCustomizeSheet.swift:63`). Android draws no KRX row
-     * yet, so its sheets never show one and cannot newly store one, but a KRX already in a stored preference is reset with
-     * the rest. Keeping that seat is left to the change that wires KRX rows (`KrxS6DormancyContractTest.Z03`), and
-     * `RateRowRosterAnswerTest` pins the reset it replaces.
+     * Codes the sheet did not show are reset with it — except KRX, as on iOS (`BankCustomizeSheet.swift:102`,
+     * `SourceCustomizeSheet.swift:63`, K1): a KRX the sheet did not show keeps its stored visibility and its seat, placed after the
+     * nearest code that stood before it in the stored order and is still submitted, or first when none is. A KRX the sheet
+     * showed is reset like any other row. [resetDefaults] is the hidden set the sheet reset to — the tether sheet under KRX access
+     * also hides hana — so a hidden set equal to it is stored as absent.
      */
     fun answer(
         list: RateRowList,
@@ -148,14 +148,24 @@ object RateRowRoster {
         seeded: List<String>,
         order: List<String>,
         hidden: Set<String>,
-        reset: Boolean = false
+        reset: Boolean = false,
+        resetDefaults: Set<String> = hiddenByDefault(list)
     ): RateRowPreference {
         val submitted = order.toSet()
         if (reset) {
-            val defaults = hiddenByDefault(list)
+            val previous = stored?.order.orEmpty()
+            val seat = previous.indexOf(KRX)
+            val keep = KRX !in submitted
+            val nextOrder = if (keep && seat >= 0) {
+                val anchor = previous.take(seat).lastOrNull { it in submitted }
+                val insertAt = anchor?.let { order.indexOf(it) + 1 } ?: 0
+                order.toMutableList().apply { add(insertAt, KRX) }
+            } else order.takeIf { it != seeded }
+            val nextHidden = (resetDefaults - submitted) + hidden
+            val keptHidden = if (keep && stored?.hidden?.contains(KRX) == true) nextHidden + KRX else nextHidden
             return RateRowPreference(
-                order = order.takeIf { it != seeded },
-                hidden = (defaults.filterNot { it in submitted }.toSet() + hidden).takeIf { it != defaults }
+                order = nextOrder,
+                hidden = keptHidden.takeIf { it != resetDefaults }
             )
         }
         // A code that did not arrive keeps its seat; the sheet's answer is poured into the rest, in the order the user gave.
@@ -168,7 +178,11 @@ object RateRowRoster {
         } ?: order
         return RateRowPreference(
             order = if (order == seeded) stored?.order else mergedOrder,
-            hidden = hidden(list, stored).filterNot { it in submitted }.toSet() + hidden
+            // K1: with nothing stored, a row the sheet did not show keeps the default it was drawn with ([resetDefaults]).
+            hidden = (stored?.hidden ?: resetDefaults).filterNot { it in submitted }.toSet() + hidden
         )
     }
+
+    /** The one code a reset keeps when the sheet did not show it (K1). */
+    private const val KRX = "krx"
 }

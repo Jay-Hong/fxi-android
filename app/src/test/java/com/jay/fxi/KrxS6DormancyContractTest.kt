@@ -125,20 +125,22 @@ class KrxS6DormancyContractTest {
     }
 
     /**
-     * Z03: the projection has no caller. Catches MZ-02 (replacing `PremiumTopicPresenter.kt:38`).
+     * Z03: the projection's only caller is the premium presenter. K1 wired it there (it replaced `PremiumTopicPresenter.kt:38`);
+     * the label stays inside the projection, so a direct use of it anywhere else is caught.
      *
-     * S10-30: wiring KRX rows is also when 기본값으로 초기화 must learn about KRX — see [Z03_WIRING_NOTE].
+     * S10-30 asked that wiring KRX rows also teach 기본값으로 초기화 about KRX; K1 did, and `RateRowRosterAnswerTest` pins the rule
+     * that replaced the reset tripwire.
      */
-    @Test fun Z03_projectionHasNoCaller() {
-        for (name in listOf("premiumDisplayFor", "premiumEditableRostersFor", "KrxRowGate", "KRX_ROW_LABEL")) {
+    @Test fun Z03_projectionIsCalledOnlyByThePresenter() {
+        for (name in listOf("premiumDisplayFor", "premiumEditableRostersFor", "premiumEntriesFor", "KrxRowGate", "KRX_ROW_LABEL")) {
             // Positive control: the declaring file itself is found.
-            assertEquals("\\b$name\\b — $Z03_WIRING_NOTE", setOf(PROJECTION), files(Regex("""\b$name\b""")))
+            val expected = if (name == "KRX_ROW_LABEL") setOf(PROJECTION) else setOf(PROJECTION, "${M}ui/premium/PremiumTopicPresenter.kt")
+            assertEquals("\\b$name\\b — $Z03_WIRING_NOTE", expected, files(Regex("""\b$name\b""")))
         }
     }
 
-    private val Z03_WIRING_NOTE = "KRX rows are being wired. In the same change, make 기본값으로 초기화 keep the stored seat and " +
-        "visibility of a KRX the sheet did not show, on both FX and tether, and reset a KRX it did show (iOS " +
-        "BankCustomizeSheet.swift:102, SourceCustomizeSheet.swift:63); then replace the reset tripwire in RateRowRosterAnswerTest (S10-30)."
+    private val Z03_WIRING_NOTE = "K1 wired KRX rows through PremiumTopicPresenter only. Another caller, or KRX_ROW_LABEL outside the " +
+        "projection, is a new KRX wiring and needs its own review (S7 decision 4)."
 
     /** Z04: D17 is not wired. Catches MZ-03 (a production flip calling it). */
     @Test fun Z04_d17IsNotWired() {

@@ -1,0 +1,326 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/data/remote/TopicSessionCoordinator.kt": [
+   [
+    4676,
+    4682,
+    [
+     "            if (owner == null) TopicSubscriptionSnapshot() else topicState"
+    ]
+   ],
+   [
+    4668,
+    4674,
+    []
+   ],
+   [
+    1274,
+    1284,
+    []
+   ],
+   [
+    1272,
+    1273,
+    [
+     "        if (adoptedLive.quotes[KRX_MEMORY_KEY] !== heldLive.quotes[KRX_MEMORY_KEY]) krxLiveScope = original"
+    ]
+   ],
+   [
+    1268,
+    1269,
+    [
+     "        if (adoptedDisplay.quotes[KRX_MEMORY_KEY] !== displayed.quotes[KRX_MEMORY_KEY]) krxDisplayScope = original"
+    ]
+   ],
+   [
+    616,
+    623,
+    []
+   ],
+   [
+    170,
+    180,
+    [
+     "    val topicState: TopicSubscriptionSnapshot = TopicSubscriptionSnapshot()"
+    ]
+   ],
+   [
+    19,
+    20,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/domain/model/RateRowRoster.kt": [
+   [
+    184,
+    187,
+    []
+   ],
+   [
+    180,
+    182,
+    [
+     "            hidden = hidden(list, stored).filterNot { it in submitted }.toSet() + hidden"
+    ]
+   ],
+   [
+    166,
+    168,
+    [
+     "                order = order.takeIf { it != seeded },",
+     "                hidden = (defaults.filterNot { it in submitted }.toSet() + hidden).takeIf { it != defaults }"
+    ]
+   ],
+   [
+    155,
+    165,
+    [
+     "            val defaults = hiddenByDefault(list)"
+    ]
+   ],
+   [
+    150,
+    152,
+    [
+     "        reset: Boolean = false"
+    ]
+   ],
+   [
+    138,
+    143,
+    [
+     "     * Codes the sheet did not show are reset with it. iOS differs for exactly one code: its sheets keep a KRX they did not",
+     "     * show where it was stored (`BankCustomizeSheet.swift:102`, `SourceCustomizeSheet.swift:63`). Android draws no KRX row",
+     "     * yet, so its sheets never show one and cannot newly store one, but a KRX already in a stored preference is reset with",
+     "     * the rest. Keeping that seat is left to the change that wires KRX rows (`KrxS6DormancyContractTest.Z03`), and",
+     "     * `RateRowRosterAnswerTest` pins the reset it replaces."
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicConsumer.kt": [
+   [
+    390,
+    391,
+    [
+     "            PremiumTopicPresenter.nextRowPreference(list, stored, seeded, order, hidden, reset)"
+    ]
+   ],
+   [
+    385,
+    388,
+    [
+     "        val reset: Boolean = false"
+    ]
+   ],
+   [
+    296,
+    303,
+    [
+     "        val currentScreen = if (ui.forCurrent(display.value, focus.value, liveIdentity()).owner == null) {"
+    ]
+   ],
+   [
+    260,
+    265,
+    [
+     "        val ui = PremiumTopicPresenter.present(currentDisplay, currentFocus, identity, values)"
+    ]
+   ],
+   [
+    248,
+    249,
+    [
+     "    private fun refresh(): PremiumTopicScreenState {"
+    ]
+   ],
+   [
+    188,
+    192,
+    [
+     "        val applied = PreferenceApplication(list, seeded.toList(), order.toList(), hidden.toSet(), reset)"
+    ]
+   ],
+   [
+    181,
+    186,
+    []
+   ],
+   [
+    175,
+    177,
+    [
+     "        reset: Boolean = false"
+    ]
+   ],
+   [
+    16,
+    17,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicPresenter.kt": [
+   [
+    127,
+    130,
+    []
+   ],
+   [
+    122,
+    124,
+    [
+     "        preferences: Map<RateRowList, RateRowPreference>"
+    ]
+   ],
+   [
+    116,
+    120,
+    [
+     "    /** Built from every arrived quote so a hidden row can still be turned back on. */"
+    ]
+   ],
+   [
+    112,
+    115,
+    [
+     "        reset: Boolean = false",
+     "    ): RateRowPreference = RateRowRoster.answer(list, stored, seeded, order, hidden, reset)"
+    ]
+   ],
+   [
+    97,
+    99,
+    [
+     "            tableQuotesArrived = tableQuotesArrived"
+    ]
+   ],
+   [
+    49,
+    52,
+    [
+     "        val rowEditors = editors(rosters, preferences)"
+    ]
+   ],
+   [
+    45,
+    48,
+    [
+     "        val projection = display.rates.displayFor(tab, preferences)"
+    ]
+   ],
+   [
+    35,
+    37,
+    [
+     "        preferences: Map<RateRowList, RateRowPreference> = emptyMap()"
+    ]
+   ],
+   [
+    27,
+    31,
+    [
+     "    /** [preferences] must be the ones accepted for the current identity; the map carries no identity of its own. */"
+    ]
+   ],
+   [
+    16,
+    20,
+    [
+     "import com.jay.fxi.ui.rates.displayFor"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicUiState.kt": [
+   [
+    40,
+    43,
+    [
+     "    val tableQuotesArrived: Boolean = false"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicRoute.kt": [
+   [
+    181,
+    184,
+    [
+     "                            consumer.applyRowPreference(capturedOwner, tab, list, defaults, order, hidden, reset = true)"
+    ]
+   ],
+   [
+    176,
+    177,
+    [
+     "                            consumer.applyRowPreference(capturedOwner, tab, list, seeded, order, hidden)"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicScreen.kt": [
+   [
+    167,
+    170,
+    [
+     "    var editing by remember { mutableStateOf<PremiumTopicEdit?>(null) }"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/rates/KrxRateRowProjection.kt": [
+   [
+    85,
+    88,
+    [
+     "    return selected.map { byCode.getValue(it) }"
+    ]
+   ],
+   [
+    83,
+    84,
+    [
+     "    val selected = if (eligible.isNotEmpty()) eligible else listOfNotNull(ordered.firstOrNull { it !in defaults })"
+    ]
+   ],
+   [
+    67,
+    68,
+    [
+     "): List<RateQuote> {"
+    ]
+   ],
+   [
+    60,
+    65,
+    [
+     "/** The gate's hana default also applies to rescue; an explicit hidden opinion keeps the ordinary defaults for rescue. */",
+     "private fun List<RateQuote>.premiumShownBy("
+    ]
+   ],
+   [
+    53,
+    54,
+    [
+     "    if (tab == FreeTab.TETHER && !krx.tetherReceived) return base"
+    ]
+   ],
+   [
+    30,
+    34,
+    [
+     "    val shown = present.premiumShownBy(list, preferences?.get(list))"
+    ]
+   ],
+   [
+    10,
+    15,
+    [
+     "internal data class KrxRowGate(val visible: Boolean, val tetherReceived: Boolean)"
+    ]
+   ],
+   [
+    8,
+    9,
+    []
+   ]
+  ]
+ },
+ "parent": "df97668b5a4f5b0631f08093d45d4d3338e87d24",
+ "schema": 1
+}

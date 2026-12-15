@@ -14,6 +14,7 @@ import com.jay.fxi.data.remote.TopicRecoveryDisplay
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.RateRowList
 import com.jay.fxi.domain.model.RateRowPreference
+import com.jay.fxi.domain.model.RateRowRoster
 import com.jay.fxi.domain.model.TopicAuthResolution
 import com.jay.fxi.domain.model.TopicReconnectPolicy
 import com.jay.fxi.domain.model.TopicRejectionReason
@@ -172,14 +173,23 @@ internal class PremiumTopicConsumer(
         seeded: List<String>,
         order: List<String>,
         hidden: Set<String>,
-        reset: Boolean = false
+        reset: Boolean = false,
+        expectedAccess: (() -> Boolean)? = null
     ) {
         val screen = refresh()
         // A sheet can answer after its owner/grant or accepted tab changed.
         if (screen.ui.owner != owner || screen.ui.selectedTab != tab) return
+        // K1: or after the KRX access it was drawn under changed or ended, under the same owner and tab.
+        if (screen.ui.rowAccess != expectedAccess || expectedAccess?.invoke() == false) return
+        // K1: nor after KRX appeared in or left the sheet under the same access; the sheet submits its hidden rows too.
+        val offersKrx = screen.ui.rowEditors.any { it.list == list && it.entries.any { row -> row.code == "krx" } }
+        if (("krx" in order) != offersKrx) return
         val bound = preferences as Bound // refresh bound this screen's identity.
         if (!rowWriter.accepts(bound.fence)) return
-        val applied = PreferenceApplication(list, seeded.toList(), order.toList(), hidden.toSet(), reset)
+        val defaults = RateRowRoster.hiddenByDefault(list)
+        // K1: a reset under KRX access restores the tether sheet's own defaults, hana included, so it is stored as absent.
+        val resetDefaults = if (list == RateRowList.TETHER_EXCHANGES && expectedAccess != null) defaults + "hana" else defaults
+        val applied = PreferenceApplication(list, seeded.toList(), order.toList(), hidden.toSet(), reset, resetDefaults)
         val next = applied.over(bound.values[list])
         val values = bound.values + (list to next)
         when (bound) {
@@ -236,7 +246,7 @@ internal class PremiumTopicConsumer(
         restoreJob?.start()
     }
 
-    private fun refresh(): PremiumTopicScreenState {
+    private fun refresh(allowRowAccess: Boolean = true): PremiumTopicScreenState {
         // currentState or an input may arrive before start; neither is allowed to initiate a restore.
         if (!started) {
             selectionOwner = null
@@ -248,7 +258,11 @@ internal class PremiumTopicConsumer(
         val currentDisplay = display.value
         val currentFocus = focus.value
         val values = (preferences as? Bound)?.values.orEmpty() // bindPreferences established the identity.
-        val ui = PremiumTopicPresenter.present(currentDisplay, currentFocus, identity, values)
+        // K1: KRX rows only on the dollar and tether tabs, and only while the access still holds as this screen is drawn.
+        val rowAccess = currentDisplay.rowAccess?.takeIf {
+            allowRowAccess && (currentFocus?.tab == FreeTab.USD || currentFocus?.tab == FreeTab.TETHER) && it()
+        }
+        val ui = PremiumTopicPresenter.present(currentDisplay, currentFocus, identity, values, rowAccess)
         // Missing or mismatched display/focus/identity must not produce a banner or time without an allowed screen.
         val screen = if (ui.owner == null) PremiumTopicScreenState.NONE else {
             val banner = when {
@@ -280,7 +294,13 @@ internal class PremiumTopicConsumer(
             return PremiumTopicScreenState.NONE
         }
         // Runtime display/focus can change during projection on another dispatcher.
-        val currentScreen = if (ui.forCurrent(display.value, focus.value, liveIdentity()).owner == null) {
+        val latest = display.value
+        // K1: a revocation or a newer access during projection draws once more without KRX rows, keeping the bank rows.
+        if (rowAccess != null && (latest.rowAccess != rowAccess || !rowAccess() ||
+                currentDisplay.rowQuoteCurrent && !latest.rowQuoteCurrent)) {
+            return refresh(allowRowAccess = false)
+        }
+        val currentScreen = if (ui.forCurrent(latest, focus.value, liveIdentity()).owner == null) {
             PremiumTopicScreenState.NONE
         } else screen
         // A new owner/grant or disallowed screen must not inherit the old owner's last target.
@@ -363,10 +383,12 @@ internal class PremiumTopicConsumer(
         val order: List<String>,
         val hidden: Set<String>,
         /** 기본값으로 초기화 then 완료: replayed over the restored map as a reset too. */
-        val reset: Boolean = false
+        val reset: Boolean,
+        /** The defaults the sheet showed when 완료 was pressed, kept for the replay over the restored map (K1). */
+        val resetDefaults: Set<String>
     ) {
         fun over(stored: RateRowPreference?): RateRowPreference =
-            PremiumTopicPresenter.nextRowPreference(list, stored, seeded, order, hidden, reset)
+            PremiumTopicPresenter.nextRowPreference(list, stored, seeded, order, hidden, reset, resetDefaults)
     }
     private data class PreferenceWrite(
         val fence: AuthIdentityFence,

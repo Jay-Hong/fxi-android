@@ -6,8 +6,13 @@ import com.jay.fxi.domain.model.RateRowPreference
 import com.jay.fxi.domain.model.RateRowRoster
 import com.jay.fxi.domain.model.TopicQuoteKey
 import com.jay.fxi.domain.model.TopicRates
+import com.jay.fxi.ui.free.RateRowEditEntry
 
-internal data class KrxRowGate(val visible: Boolean, val tetherReceived: Boolean)
+/**
+ * [visible] is the current KRX access and also decides the tether tab's hana default (KP03); [quoteCurrent] only says the held
+ * price may be drawn, because it was adopted under that access (K1).
+ */
+internal data class KrxRowGate(val visible: Boolean, val tetherReceived: Boolean, val quoteCurrent: Boolean = true)
 
 internal const val KRX_ROW_LABEL = "달러선물"
 private const val KRX_SOURCE = "krx"
@@ -23,7 +28,10 @@ internal fun TopicRates.premiumDisplayFor(
     val list = if (tab == FreeTab.USD) RateRowList.FX_BANKS else RateRowList.TETHER_EXCHANGES
     // Select from the unhidden roster, with KRX already inserted, before building the group's quotes.
     val present = premiumEditableRostersFor(tab, krx).getValue(list)
-    val shown = present.premiumShownBy(list, preferences?.get(list))
+    val byCode = present.associateBy { it.id }
+    // The table and the sheet share one order, one hidden set and one rescue.
+    val shown = present.premiumEntriesFor(list, preferences?.get(list))
+        .filter { it.visible || it.projected }.map { byCode.getValue(it.code) }
     val hasKrx = present.any { it.id == KRX_SOURCE }
     val base = displayFor(tab, preferences)
     return base.copy(scales = base.scales.map { scale ->
@@ -43,18 +51,21 @@ internal fun TopicRates.premiumEditableRostersFor(
 ): Map<RateRowList, List<RateQuote>> {
     val base = editableRostersFor(tab)
     if (!krx.visible || (tab != FreeTab.USD && tab != FreeTab.TETHER)) return base
-    if (tab == FreeTab.TETHER && !krx.tetherReceived) return base
+    if (!krx.quoteCurrent || (tab == FreeTab.TETHER && !krx.tetherReceived)) return base
     val quote = quotes[TopicQuoteKey(KRX_SOURCE, KRX_ASSET)] ?: return base
     val row = RateQuote(KRX_SOURCE, KRX_ROW_LABEL, quote.rate, quote.at, KRX_ASSET)
     val list = if (tab == FreeTab.USD) RateRowList.FX_BANKS else RateRowList.TETHER_EXCHANGES
     return base + (list to (listOf(row) + base.getValue(list)))
 }
 
-/** The gate's hana default also applies to rescue; an explicit hidden opinion keeps the ordinary defaults for rescue. */
-private fun List<RateQuote>.premiumShownBy(
+/**
+ * Every row in the premium order, with its visibility and the rescue marked. The gate's hana default also applies to rescue; an
+ * explicit hidden opinion keeps the ordinary defaults for rescue.
+ */
+internal fun List<RateQuote>.premiumEntriesFor(
     list: RateRowList,
     preference: RateRowPreference?
-): List<RateQuote> {
+): List<RateRowEditEntry> {
     val codes = map { it.id }
     require(codes.distinct().size == codes.size) { "duplicate codes in one premium list: $codes" }
     val order = preference?.order
@@ -70,7 +81,9 @@ private fun List<RateQuote>.premiumShownBy(
     val hidden = preference?.hidden ?: defaults
     val ordered = RateRowRoster.arrangement(list, codes, effectivePreference)
     val eligible = ordered.filterNot { it in hidden }
-    val selected = if (eligible.isNotEmpty()) eligible else listOfNotNull(ordered.firstOrNull { it !in defaults })
+    val rescued = if (eligible.isEmpty()) ordered.firstOrNull { it !in defaults } else null
     val byCode = associateBy { it.id }
-    return selected.map { byCode.getValue(it) }
+    return ordered.map { code ->
+        RateRowEditEntry(code, byCode.getValue(code).label, code !in hidden, code == rescued)
+    }
 }
