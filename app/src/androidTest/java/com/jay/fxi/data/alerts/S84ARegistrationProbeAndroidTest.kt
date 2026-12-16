@@ -197,6 +197,7 @@ class S84ARegistrationProbeAndroidTest {
         val sourceResolves = AtomicInteger()
         val comparisonResolves = AtomicInteger()
         val hooks = AtomicInteger()
+        val busResolves = AtomicInteger()
         val entry = EntryPointAccessors.fromApplication(app, NotificationPermissionEntryPoint::class.java)
         val registry = AlertFamilyRefresherRegistry(
             Provider { bankResolves.incrementAndGet(); bank },
@@ -204,7 +205,11 @@ class S84ARegistrationProbeAndroidTest {
             Provider { comparisonResolves.incrementAndGet(); comparison },
             entry.premiumAccessCoordinator(),
             entry.authTokenProvider(),
-            Provider { hooks.incrementAndGet(); throw IllegalStateException("S8-4a probe: the real monitor is not touched") }
+            Provider { hooks.incrementAndGet(); throw IllegalStateException("S8-4a probe: the real monitor is not touched") },
+            bus = Provider {
+                busResolves.incrementAndGet()
+                error("OFF registry resolved the tap bus")
+            }
         )
         val sameOwner = SourceAlertSectionSourceFactory {
             object : SourceAlertSectionSource {
@@ -271,6 +276,7 @@ class S84ARegistrationProbeAndroidTest {
             assertEquals("a second start and a return resolve no provider again", listOf(1, 1, 1),
                 listOf(bankResolves.get(), sourceResolves.get(), comparisonResolves.get()))
             assertEquals("the return ran the hook once more", 2, hooks.get())
+            assertEquals("OFF never resolves the tap bus across start and return", 0, busResolves.get())
             assertEquals("a fresh return sends no second GET", listOf(1, 1, 1),
                 listOf(gets("/api/source-notification-settings?asset=usdt-krw"), gets("/api/notification-settings"), gets("/api/comparison-alerts")))
             assertEquals("every request was a settings GET", setOf("GET /api/source-notification-settings?asset=usdt-krw",

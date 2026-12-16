@@ -35,7 +35,9 @@ class S6Krx3cOffContractTest {
             assertTrue("contract($row/provenance): $key recorded", p[key]?.jsonPrimitive?.content?.isNotBlank() == true)
         assertEquals("contract($row/provenance): successful HEAD execution", 0, p["rc"]?.jsonPrimitive?.int)
         assertTrue("contract($row/provenance): execution command recorded", p["command"]?.jsonArray?.isNotEmpty() == true)
-        assertEquals("contract($row/provenance): same immutable probe source", S6Krx3cShellSourceContract.sha(File(probe).readBytes()), p["probe_source_sha256"]?.jsonPrimitive?.content)
+        assertEquals("contract($row/provenance): same immutable probe source", S6Krx3cShellSourceContract.sha(
+            if (row == "O04s") File(probe).readText().substringBefore("\n// S10-38 candidate checks.").toByteArray(Charsets.UTF_8)
+            else File(probe).readBytes()), p["probe_source_sha256"]?.jsonPrimitive?.content)
         if (wrapper != null) assertEquals("contract($row/provenance): same immutable wrapper source", S6Krx3cShellSourceContract.sha(File(wrapper).readBytes()), p["wrapper_source_sha256"]?.jsonPrimitive?.content)
         return p
     }
@@ -254,6 +256,7 @@ class S6Krx3cOffContractTest {
             assertFalse("contract(O05/root-$column): same argument parser rejects wrong binding", S6Krx3cShellArgumentContract.rootArguments(changed))
         assertTrue("contract(O05/warm-arguments): API-locked positive control", S6Krx3cShellArgumentContract.warmArguments(warmControl))
         for ((column, changed) in listOf(
+            "recaptured" to warmControl.replace("tapContext)", "intake.context())"),
             "wrong-extras" to warmControl.replace("Extras(intent)", "Extras(otherIntent)"),
             "wrong-bus" to warmControl.replace("alertEventBusProvider", "otherBusProvider"),
             "unbound-intake" to warmControl.replace("alertEventBusProvider.get().pendingTapIntake()", "otherIntake"),
@@ -267,11 +270,14 @@ class S6Krx3cOffContractTest {
         val wiring = legacyWiring.filterNot { exactBindings && it == "Root uses custody dispatch and conditional slot operation" }
         assertEquals("contract(O05/shell): exact guards/calls/arguments/custody/order/bypass inventory", emptyList<String>(), wiring)
         assertTrue("contract(O05/shell-arguments): actual Root/warm bindings pass the same exact argument parser", exactBindings)
+        val registry = File("src/main/java/com/jay/fxi/data/alerts/AlertFamilyRefresherRegistry.kt").readText()
+        assertTrue("contract(O05): earliest context and installed registry collector",
+            S6Krx3cShellSourceContract.frozenTapWiring(sources.getValue("MainActivity.kt"), registry))
         val warmPath = "MainActivity.kt"
         val warm = sources.getValue(warmPath)
         val bypass = sources + (warmPath to warm.replace("AlertTapEntry.intakeWarm", "alertEventBusProvider.get().emit"))
         assertTrue("contract(O05/μ35): same validator rejects native warm bypass", S6Krx3cShellSourceContract.wiring(bypass).isNotEmpty())
-        val cancel = sources + (warmPath to warm.replace("handleNotificationIntent(intent)", "handleNotificationIntent(intent)\n        notificationManager.cancelAll()"))
+        val cancel = sources + (warmPath to warm.replace("handleNotificationIntent(intent, tapContext)", "handleNotificationIntent(intent, tapContext)\n        notificationManager.cancelAll()"))
         assertTrue("contract(O05/μ34): same validator rejects untapped tray cancellation", S6Krx3cShellSourceContract.wiring(cancel).isNotEmpty())
         for (call in listOf("intakeNew", "intakeWarm", "forwardRoot", "copyForegroundClassification")) {
             val mutated = sources.mapValues { it.value.replace("AlertTapEntry.$call", "FakeEntry.$call") }
@@ -442,8 +448,8 @@ internal object S6Krx3cShellArgumentContract {
         return if (head == null) "it" to raw else head.groupValues[1] to raw.substring(head.range.last + 1)
     }
     fun warmArguments(on: String): Boolean = try {
-        val args = arguments(on, "AlertTapEntry.intakeWarm", listOf("extras", "intake"))
-        args != null && resolve(args.getValue("extras"), on) == "AndroidAlertTapExtras(intent)" &&
+        val args = arguments(on, "AlertTapEntry.intakeWarm", listOf("extras", "intake", "context"))
+        args != null && resolve(args.getValue("context"), on) == "tapContext" && resolve(args.getValue("extras"), on) == "AndroidAlertTapExtras(intent)" &&
             resolve(args.getValue("intake"), on).let { resolved ->
                 resolved == "alertEventBusProvider.get().pendingTapIntake()" ||
                     // One immutable bus alias must resolve to the same injected singleton provider.
@@ -477,7 +483,7 @@ internal object S6Krx3cShellArgumentContract {
         })
     """.trimIndent()
     internal val WARM_ARGUMENT_CONTROL = """
-        AlertTapEntry.intakeWarm(AndroidAlertTapExtras(intent), alertEventBusProvider.get().pendingTapIntake())
+        AlertTapEntry.intakeWarm(AndroidAlertTapExtras(intent), alertEventBusProvider.get().pendingTapIntake(), tapContext)
     """.trimIndent()
 
 

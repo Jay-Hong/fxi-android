@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "1106f1a457cb6c78336c3da903657c76efd5418bf432b2b9283de075b2b7339f"
+    const val APPROVED_SHA256 = "695310524d938cba79cdb34e75870bd569d899d71c5330b6c767547e0be02a07"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -40,6 +40,9 @@ internal object PostS6ApprovedDelta {
      * - 6f773e07… ui/alert/SourceAlertEditorSheet.kt (its last link), no KRX references.
      * - 8aaf8de8… ui/alert/SourceAlertFields.kt (its last link), no KRX references.
      * - 5eb61a0f… ui/alert/SourceHistoryStateHolder.kt (its last link), no KRX references.
+     * S10-38 predecessors at [S1038_PARENT] (the S10-37 commit), comment-free text with no KRX reference:
+     * - c1b861da… data/alerts/BankAlertSettingsOwner.kt (its last link), no KRX references.
+     * - 84ef50ac… data/alerts/ComparisonAlertSettingsOwner.kt (its last link), no KRX references.
      * S10-35 predecessors at [S1035_PARENT] (the S10-34 commit), comment-free text with no KRX reference:
      * - 13057667… ui/premium/PremiumTopicUiState.kt (its last link), KRX only in comments.
      * - 0f87933e… ui/premium/view/PremiumTopicRoute.kt (its last link), no KRX references.
@@ -301,6 +304,8 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "c1b861daa1e4458198210d69cb7b6dc42b677de509a6b7a759a1625bc705ede5", // S10-38: BankAlertSettingsOwner.kt
+        "84ef50acffc7f83ed7198a64add70c24324736bb6d393c72dbb4cc951d1f9eb5", // S10-38: ComparisonAlertSettingsOwner.kt
         "fa5baa1e6c74ff7ccfc20b598d873b98504d23e1a66da06108b2046fd0f88fe6", // S10-37: SourceAlertDraftRules.kt
         "5a607829e5e16bc423b42f90feb2ac93f7630d4f775f7d64a1bb58a5063faf09", // S10-37: SourceAlertEditor.kt
         "6f773e07a186d5572b875597a6799af53496c264fc1330badd0c859fcb067eb8", // S10-37: SourceAlertEditorSheet.kt
@@ -629,6 +634,8 @@ internal object PostS6ApprovedDelta {
      *   initialises the selection; each path's comment-free KRX lines are pinned as they stand after this unit.
      * - S10-37 (`R4c/S10/s10_9/release_review/decision_s1037_s6_scope.r1.md`): nine K3a alert paths outside the forbidden scope.
      *   Each exception pins the comment-free KRX lines of its exact changed link.
+     * - S10-38 (`R4c/S10/s10_9/release_review/decision_s1038_s6_scope.r3.md`): four forbidden tap paths and two S10-37 alert cores.
+     *   Only AlertTapEntry has zero KRX lines on both sides; its whole byte hashes still bind.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -797,6 +804,10 @@ internal object PostS6ApprovedDelta {
     // two new paths pins its own KRX lines. Five ordinary links start at reviewed KRX-free bytes.
     internal const val S1037_PARENT = "bdeb13dd336d2956f0745cc2c095b926da3fa06d"
     internal const val S1037_DECISION = "9ed24cedbf3fc7860b26a46ddd8b77bd96f9c51766d2c1c9bb25dc1f8427bad3"
+    // S10-38 K3b notification taps (R4c/S10/s10_9/release_review/decision_s1038_s6_scope.r3.md). Four forbidden and two K3a core links;
+    // the empty pin belongs to the exact AlertTapEntry link. Two ordinary parents are reviewed.
+    internal const val S1038_PARENT = "6911ab927b0a33f7b72dba79f4eddd2e336b065e"
+    internal const val S1038_DECISION = "acdfde527c555aead876e4b1efa5543a4b21ec57c843567202a765481e30637e"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -884,6 +895,30 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-38", S1038_PARENT, S1038_DECISION, BASE + "MainActivity.kt",
+            "00942fe7305f0f010d713045d45dc4d89ad951d7c2b9deb5ca1c1b7fd9aa3a96",
+            "f646f08d1cc55797e6712d02a41c7de498b05cabb15aa9451f080deaf7533690",
+            "188e41881a3860382a8ecf83131994721ffee0835a8e81b648007614f268a064"),
+        CoreException("S10-38", S1038_PARENT, S1038_DECISION, BASE + "data/alerts/AlertFamilyRefresherRegistry.kt",
+            "18bbb0b124929ac671fc323019a85a9e3cae5ecd351eb42256813cc04bce079b",
+            "d410f17548a67b1972a34c9e60aa70d38c09836c4f0f7e96924d2cff46dd87cf",
+            "5eeb315067c9b97e3eef19f4467fe5760033b0688667b306da0f6ca5847c5464"),
+        CoreException("S10-38", S1038_PARENT, S1038_DECISION, BASE + "data/alerts/SourceAlertSettingsOwner.kt",
+            "82a146010db9f1ecdc0b43cf274e36d70a985dfe90794102f098835671765836",
+            "267ffb877dc4f2630296207a14622c729d36710e4065a2738960d250aa3f3edf",
+            "39d26155ee8e5a484816a9945a52f6e4b50fc846f4feab82c2bb1c74dccef693"),
+        CoreException("S10-38", S1038_PARENT, S1038_DECISION, BASE + "service/AlertEventBus.kt",
+            "134978c796ec28e29e3e0c4e8fd92c67e10d221f9198efbeee0fdfd5f2335f39",
+            "c1c011c6846adb3492aea28d8dddc8678269404c251b962fcd4b9e5f41d30ce4",
+            "08d1f94f6d8d18839dd6d55b183d3dcbe8cd3e57527b5293d3f259a5e5f7a18b"),
+        CoreException("S10-38", S1038_PARENT, S1038_DECISION, BASE + "service/AlertTapEntry.kt",
+            "6f92cb2a92bb83fa2dc655e1840559ec0cb07a7e0fefd3a366af4b3d2c431c1e",
+            "ac3a2cf6e006d050c3d71935f24892cf07424e13ff88a7192067fc1a6ebdebb4",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-38", S1038_PARENT, S1038_DECISION, BASE + "service/PendingAlertTapOwner.kt",
+            "da01e932bcd45dbca4f82cd61aed6a4786e49f2397d8b50aae55f119dc6e9518",
+            "2acb10765fe80e7798c22a334190b1eb461f02fdf241e2d0e17688ce444148cd",
+            "35ead33dd696a014fb9d544ea9eb36a782e3484861cb3a3981ab488bcd7696d2"),
         CoreException("S10-37", S1037_PARENT, S1037_DECISION, BASE + "data/alerts/AlertFamilyRefresherRegistry.kt",
             "78e003910ff65d0428a8a6ab511f4affcb722432bd2493ffe141a2500f2f9a18",
             "18bbb0b124929ac671fc323019a85a9e3cae5ecd351eb42256813cc04bce079b",

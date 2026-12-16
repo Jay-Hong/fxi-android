@@ -48,7 +48,7 @@ internal class S6PendingAlertTapRig(val test: TestScope, val row: String, val g:
     }, g.revisions, fences, g.scope)
     val delivered = mutableListOf<AlertEvent>()
     val carriers = mutableListOf<AlertEvent>()
-    val consumers = mutableListOf<AutoCloseable>()
+    val consumers = mutableListOf<PendingTapRegistration>()
     val jobs = mutableListOf<Job>()
     var localRefreshes = 0
     fun c(column: String, message: String) = "contract($row/$column): $message"
@@ -94,14 +94,18 @@ internal class S6PendingAlertTapRig(val test: TestScope, val row: String, val g:
         return AlertTapReceipt.HANDLED
     }
     fun collect(action: (AlertEvent) -> AlertTapReceipt = ::bankConsumer): Job {
+        lateinit var handle: PendingTapRegistration
         val job = test.backgroundScope.launch(UnconfinedTestDispatcher(test.testScheduler)) {
-            bus.events.collect { event -> carriers += event; bus.consumePendingTap(event, action) }
+            bus.events.onSubscription {
+                handle = bus.registerPendingTapConsumer(allTapFamilies)
+                consumers += handle
+            }.collect { event ->
+                carriers += event
+                handle.deliver(event, action)
+            }
         }
         jobs += job
         test.runCurrent()
-        // Signal ready only after SharedFlow has actually registered this collector.
-        yes("collector", "collector is active before ready", (field(bus, "_events") as? kotlinx.coroutines.flow.MutableSharedFlow<*>)?.subscriptionCount?.value?.let { it > 0 } == true)
-        consumers += bus.registerPendingTapConsumer()
         return job
     }
     fun audit() = listOf(g.r.h.source.calls.size, g.r.events.count { it.startsWith("auth:") },
@@ -112,7 +116,7 @@ internal class S6PendingAlertTapRig(val test: TestScope, val row: String, val g:
         test.runCurrent()
     }
     fun intake(context: () -> AlertTapContext = { this.context() }, capture: ((AlertEvent?, AlertTapMetadata, AlertTapContext) -> AlertTapCaptureResult)? = null) =
-        AlertTapIntake(context, capture ?: owner::capture, owner::classify) { bus.forwardPendingTap(it) }
+        AlertTapIntake(context, capture ?: { event, raw, original -> owner.capture(event, raw, original) }, owner::classify) { bus.forwardPendingTap(it) }
     suspend fun close() {
         consumers.forEach { it.close() }; jobs.forEach { it.cancel() }
         g.r.beta?.check?.assertHeld()
@@ -139,6 +143,20 @@ internal class S6PendingAlertTapRig(val test: TestScope, val row: String, val g:
             "tab" to m.tab, "left_source" to m.leftSource, "left_asset" to m.leftAsset,
             "right_source" to m.rightSource, "right_asset" to m.rightAsset).filterKeys { it in m.presentKeys }
     }
+}
+
+internal val allTapFamilies = AlertFamily.values().toSet()
+
+internal fun PendingTapRegistration.deliver(event: AlertEvent, action: (AlertEvent) -> AlertTapReceipt): AlertTapReceipt =
+    if (event is AlertEvent.PendingTap) bus.consumePendingTap(event, this) { action(it.event) }
+    else bus.consumePendingTap(event, action)
+
+/** Owner-only rows still enter the production registration and final claim. */
+internal fun PendingAlertTapOwner.consume(ticket: AlertTapTicket, snapshot: TopicAccessSnapshot,
+    live: AuthIdentityFence?, action: (AlertEvent) -> AlertTapReceipt): AlertTapReceipt {
+    val bus = AlertEventBus(this, true, { true }, { snapshot }, { live })
+    val handle = bus.registerPendingTapConsumer(allTapFamilies)
+    return try { handle.deliver(AlertEvent.PendingTap(ticket), action) } finally { handle.close() }
 }
 
 internal class S6TypedTapExtras(raw: Map<String, Any?> = emptyMap()) : AlertTapExtras, AlertTapExtraSink {
@@ -242,7 +260,7 @@ internal fun TestScope.s63cConcurrentConsumeBoundary(p: S6PendingAlertTapRig) {
     val queued = ConcurrentLinkedQueue<AlertEvent>()
     val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { bus.events.collect { queued += it } }
     runCurrent()
-    val lease = bus.registerPendingTapConsumer(); runCurrent()
+    val lease = bus.registerPendingTapConsumer(allTapFamilies); runCurrent()
     S63cBoundaryWorkers(p, col).use { workers ->
         val start = CountDownLatch(1); val entered = CountDownLatch(2)
         val progressOrReturn = CountDownLatch(1); val finished = AtomicInteger()
@@ -254,7 +272,7 @@ internal fun TestScope.s63cConcurrentConsumeBoundary(p: S6PendingAlertTapRig) {
                 workers.await(start, "both calls are released from the same bounded start gate")
                 consumerThread.set(true)
                 try {
-                    bus.consumePendingTap(carrier) { raw ->
+                    lease.deliver(carrier) { raw ->
                         p.eq(col, "contending callback keeps its own original", originals[index], raw)
                         callbacks += raw; progressOrReturn.countDown()
                         // A refused action makes no ACK, leaving the raw original available below.
@@ -276,13 +294,13 @@ internal fun TestScope.s63cConcurrentConsumeBoundary(p: S6PendingAlertTapRig) {
             for ((index, carrier) in carriers.withIndex()) {
                 var handled = 0
                 p.eq(col, "preserved ticket can be handled without recapture", AlertTapReceipt.HANDLED,
-                    bus.consumePendingTap(carrier) { raw ->
+                    lease.deliver(carrier) { raw ->
                         p.eq(col, "settled delivery keeps the complete original raw value", originals[index], raw)
                         handled++; AlertTapReceipt.HANDLED
                     })
                 p.eq(col, "settled original handled exactly once", 1, handled)
                 p.eq(col, "late duplicate cannot execute again", AlertTapReceipt.REJECTED,
-                    bus.consumePendingTap(carrier) { handled++; AlertTapReceipt.HANDLED })
+                    lease.deliver(carrier) { handled++; AlertTapReceipt.HANDLED })
                 p.eq(col, "duplicate callback zero", 1, handled)
             }
             p.eq(col, "only explicit HANDLED removed the two originals", 0, bus.pendingTapReport().retainedNonKrx)
@@ -318,15 +336,16 @@ internal fun TestScope.s63cDetachReadBoundary(p: S6PendingAlertTapRig) {
     val oldQueue = ConcurrentLinkedQueue<AlertEvent>()
     val oldCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { bus.events.collect { oldQueue += it } }
     runCurrent()
-    val oldLease = bus.registerPendingTapConsumer(); runCurrent()
-    var newCollector: Job? = null; var newLease: AutoCloseable? = null
+    val oldLease = bus.registerPendingTapConsumer(allTapFamilies); runCurrent()
+    var newCollector: Job? = null; var newLease: PendingTapRegistration? = null
+    val registered = CompletableDeferred<PendingTapRegistration>()
     S63cBoundaryWorkers(p, col).use { workers ->
         val oldCallbacks = AtomicInteger()
         try {
             p.yes(col, "old consumer actually received the queued carrier", carrier in oldQueue)
             val oldCall = workers.submit {
                 oldThread.set(Thread.currentThread())
-                try { bus.consumePendingTap(carrier) { oldCallbacks.incrementAndGet(); AlertTapReceipt.HANDLED } }
+                try { oldLease.deliver(carrier) { oldCallbacks.incrementAndGet(); AlertTapReceipt.HANDLED } }
                 finally { oldThread.set(null) }
             }
             workers.await(reading, "old call reaches fresh supplier before any callback")
@@ -344,7 +363,7 @@ internal fun TestScope.s63cDetachReadBoundary(p: S6PendingAlertTapRig) {
             newCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 bus.events.collect { fresh ->
                     freshQueue += fresh
-                    bus.consumePendingTap(fresh) { raw ->
+                    registered.await().deliver(fresh) { raw ->
                         p.eq(col, "ready replay retains the original raw event", original, raw)
                         handled++; AlertTapReceipt.HANDLED
                     }
@@ -352,13 +371,13 @@ internal fun TestScope.s63cDetachReadBoundary(p: S6PendingAlertTapRig) {
             }
             runCurrent()
             p.eq(col, "subscription alone has not handled the retained original", 0, handled)
-            newLease = bus.registerPendingTapConsumer(); runCurrent()
+            newLease = bus.registerPendingTapConsumer(allTapFamilies); registered.complete(checkNotNull(newLease)); runCurrent()
             p.yes(col, "new ready re-emits the same ticket without recapture", carrier in freshQueue)
             p.eq(col, "fresh registered consumer handles exactly once", 1, handled)
             p.eq(col, "old invocation never calls back after new ready", 0, oldCallbacks.get())
             p.eq(col, "HANDLED removes retained original", 0, bus.pendingTapReport().retainedNonKrx)
             p.eq(col, "late old carrier cannot duplicate handling", AlertTapReceipt.REJECTED,
-                bus.consumePendingTap(carrier) { handled++; AlertTapReceipt.HANDLED })
+                oldLease.deliver(carrier) { handled++; AlertTapReceipt.HANDLED })
             p.eq(col, "one handling across old/new/duplicate calls", 1, handled)
         } finally {
             armRead.set(false); resume.countDown()
@@ -403,7 +422,7 @@ internal fun TestScope.s63cUnrelatedTicketBoundary(p: S6PendingAlertTapRig) {
     val carriers = originals.map { s63cPublicBoundaryTicket(p, owner, it, context, col) }
     val seen = ConcurrentLinkedQueue<AlertEvent>()
     val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { bus.events.collect { seen += it } }
-    runCurrent(); val lease = bus.registerPendingTapConsumer(); runCurrent()
+    runCurrent(); val lease = bus.registerPendingTapConsumer(allTapFamilies); runCurrent()
     val handled = ConcurrentLinkedQueue<AlertEvent>(); val compared = AtomicInteger()
     val initialY = AtomicReference<Future<AlertTapReceipt>?>()
     S63cBoundaryWorkers(p, col).use { workers ->
@@ -418,7 +437,7 @@ internal fun TestScope.s63cUnrelatedTicketBoundary(p: S6PendingAlertTapRig) {
             } else {
                 p.eq(col, "another unrelated Y turn finishes without ACK", AlertTapReceipt.REJECTED,
                     workers.result(workers.submit {
-                        bus.consumePendingTap(carriers[1]) { raw -> p.eq(col, "Y retains its raw original", originals[1], raw); AlertTapReceipt.REJECTED }
+                        lease.deliver(carriers[1]) { raw -> p.eq(col, "Y retains its raw original", originals[1], raw); AlertTapReceipt.REJECTED }
                     }, "independent Y turn finishes before X comparison"))
             }
             p.eq(col, "real owner lock is free after Y and before X comparison", false, suppliedLock.isLocked)
@@ -427,7 +446,7 @@ internal fun TestScope.s63cUnrelatedTicketBoundary(p: S6PendingAlertTapRig) {
             p.yes(col, "both real carriers are available before the calls", carriers.all { it in seen })
             val xCall = workers.submit {
                 xThread.set(Thread.currentThread())
-                try { bus.consumePendingTap(carriers[0]) { raw ->
+                try { lease.deliver(carriers[0]) { raw ->
                     p.eq(col, "X own invocation receives its unchanged original", originals[0], raw)
                     handled += raw; AlertTapReceipt.HANDLED
                 } } finally { xThread.set(null) }
@@ -435,7 +454,7 @@ internal fun TestScope.s63cUnrelatedTicketBoundary(p: S6PendingAlertTapRig) {
             workers.await(xReading, "X is reserved and stopped at its first external read")
             initialY.set(workers.submit {
                 yThread.set(Thread.currentThread())
-                try { bus.consumePendingTap(carriers[1]) { raw ->
+                try { lease.deliver(carriers[1]) { raw ->
                     p.eq(col, "Y refusal preserves its original", originals[1], raw); AlertTapReceipt.REJECTED
                 } } finally { yThread.set(null) }
             })
@@ -448,11 +467,11 @@ internal fun TestScope.s63cUnrelatedTicketBoundary(p: S6PendingAlertTapRig) {
             p.eq(col, "Y remains owned without recapture", 1, bus.pendingTapReport().retainedNonKrx)
             beforeCompare.set({})
             p.eq(col, "Y then handles normally", AlertTapReceipt.HANDLED, workers.result(workers.submit {
-                bus.consumePendingTap(carriers[1]) { raw -> p.eq(col, "Y final raw original", originals[1], raw); handled += raw; AlertTapReceipt.HANDLED }
+                lease.deliver(carriers[1]) { raw -> p.eq(col, "Y final raw original", originals[1], raw); handled += raw; AlertTapReceipt.HANDLED }
             }, "Y normal consumption returns within bound"))
             p.eq(col, "each original handles once in X then Y order", originals, handled.toList())
             for (carrier in carriers) p.eq(col, "late duplicate executes zero", AlertTapReceipt.REJECTED,
-                workers.result(workers.submit { bus.consumePendingTap(carrier) { handled += it; AlertTapReceipt.HANDLED } }, "late carrier returns"))
+                workers.result(workers.submit { lease.deliver(carrier) { handled += it; AlertTapReceipt.HANDLED } }, "late carrier returns"))
             p.eq(col, "duplicate callback zero", originals, handled.toList())
         } finally {
             beforeCompare.set({}); resumeX.countDown(); resumeY.countDown()
@@ -506,11 +525,12 @@ internal suspend fun TestScope.s63cFifoExcludedPredecessor(p: S6PendingAlertTapR
         }
         val bankRaw = AlertEvent.SettingTriggered(9602)
         val bank = s63cPublicBoundaryTicket(p, owner, bankRaw, p.context(publication.get(), live), col)
+        val registered = CompletableDeferred<PendingTapRegistration>()
         val callbacks = mutableListOf<AlertEvent>()
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            bus.events.collect { event -> bus.consumePendingTap(event) { callbacks += it; AlertTapReceipt.HANDLED } }
+            bus.events.collect { event -> registered.await().deliver(event) { callbacks += it; AlertTapReceipt.HANDLED } }
         }
-        runCurrent(); val lease = bus.registerPendingTapConsumer(); runCurrent()
+        runCurrent(); val lease = bus.registerPendingTapConsumer(allTapFamilies); registered.complete(lease); runCurrent()
         try {
             p.eq(col, "excluded predecessor permits following BANK immediately", listOf(bankRaw), callbacks)
             val report = bus.pendingTapReport()
@@ -528,10 +548,10 @@ internal suspend fun TestScope.s63cFifoExcludedPredecessor(p: S6PendingAlertTapR
             }
             var forbidden = 0
             p.eq(col, "excluded original cannot accidentally handle", AlertTapReceipt.REJECTED,
-                bus.consumePendingTap(head) { forbidden++; AlertTapReceipt.HANDLED })
+                lease.deliver(head) { forbidden++; AlertTapReceipt.HANDLED })
             p.eq(col, "excluded original callback zero", 0, forbidden)
             p.eq(col, "following BANK late duplicate callback zero", AlertTapReceipt.REJECTED,
-                bus.consumePendingTap(bank) { callbacks += it; AlertTapReceipt.HANDLED })
+                lease.deliver(bank) { callbacks += it; AlertTapReceipt.HANDLED })
             p.eq(col, "one BANK callback total", listOf(bankRaw), callbacks)
         } finally { lease.close(); collector.cancel(); runCurrent() }
     } finally { restoreLoadFailures?.let { p.g.r.h.store.loadFailures = it } }
@@ -547,6 +567,7 @@ internal fun TestScope.s63cFifoClaimedPredecessor(p: S6PendingAlertTapRig, unhan
     val originals = listOf(AlertEvent.SettingTriggered(9701), AlertEvent.SettingTriggered(9702))
     val carriers = originals.map { s63cPublicBoundaryTicket(p, owner, it, context, col) }
     val callbackEntered = CountDownLatch(1); val returnCallback = CountDownLatch(1)
+    val registered = CompletableDeferred<PendingTapRegistration>()
     val permitY = CompletableDeferred<Unit>()
     val seen = ConcurrentLinkedQueue<AlertEvent>(); val callbacks = ConcurrentLinkedQueue<AlertEvent>()
     val yReceipts = ConcurrentLinkedQueue<AlertTapReceipt>()
@@ -556,19 +577,19 @@ internal fun TestScope.s63cFifoClaimedPredecessor(p: S6PendingAlertTapRig, unhan
             seen += event
             if (event == carriers[1]) {
                 permitY.await()
-                yReceipts += bus.consumePendingTap(event) { raw ->
+                yReceipts += registered.await().deliver(event) { raw ->
                     p.eq(col, "following BANK retains its original", originals[1], raw)
                     yCallbacks.incrementAndGet(); callbacks += raw; AlertTapReceipt.HANDLED
                 }
             }
         }
     }
-    runCurrent(); val lease = bus.registerPendingTapConsumer(); runCurrent()
+    runCurrent(); val lease = bus.registerPendingTapConsumer(allTapFamilies); registered.complete(lease); runCurrent()
     S63cBoundaryWorkers(p, col).use { workers ->
         val receipt = if (unhandled) AlertTapReceipt.UNHANDLED else AlertTapReceipt.HANDLED
         try {
             p.yes(col, "actual X and Y carriers reached the collector", carriers.all { it in seen })
-            val xCall = workers.submit { bus.consumePendingTap(carriers[0]) { raw ->
+            val xCall = workers.submit { lease.deliver(carriers[0]) { raw ->
                 p.eq(col, "earlier callback retains its original", originals[0], raw)
                 callbacks += raw; callbackEntered.countDown()
                 p.yes(col, "CLAIMED callback returns within safety bound", returnCallback.await(10, TimeUnit.SECONDS))
@@ -588,7 +609,7 @@ internal fun TestScope.s63cFifoClaimedPredecessor(p: S6PendingAlertTapRig, unhan
             p.eq(col, "UNHANDLED survives while HANDLED is removed", if (unhandled) 1 else 0, bus.pendingTapReport().retainedNonKrx)
             p.eq(col, "UNHANDLED is reported separately", if (unhandled) 1 else 0, bus.pendingTapReport().unhandled)
             p.eq(col, "late following carrier cannot duplicate", AlertTapReceipt.REJECTED,
-                bus.consumePendingTap(carriers[1]) { callbacks += it; AlertTapReceipt.HANDLED })
+                lease.deliver(carriers[1]) { callbacks += it; AlertTapReceipt.HANDLED })
             p.eq(col, "duplicate callback zero", originals, callbacks.toList())
         } finally {
             returnCallback.countDown(); permitY.complete(Unit)
@@ -684,7 +705,8 @@ internal fun TestScope.s63cFifoRetryBoundary(p: S6PendingAlertTapRig, detachOthe
     val streamFailure = AtomicReference<Throwable?>()
     val firstCall = AtomicBoolean(true)
     val targetExited = CountDownLatch(1)
-    var leaseA: AutoCloseable? = null; var leaseB: AutoCloseable? = null
+    var leaseA: AutoCloseable? = null; var leaseB: PendingTapRegistration? = null
+    val registered = CompletableDeferred<PendingTapRegistration>()
     S63cBoundaryWorkers(p, col).use { workers ->
         val streamScope = CoroutineScope(SupervisorJob() + workers.dispatcher + CoroutineExceptionHandler { _, failure ->
             streamFailure.compareAndSet(null, failure); settled.countDown()
@@ -703,7 +725,7 @@ internal fun TestScope.s63cFifoRetryBoundary(p: S6PendingAlertTapRig, detachOthe
                     suppliedLock.consumingX.set(if (detachOther) first else event == carriers[0] && !suppliedLock.xHandled.get())
                     suppliedLock.freshReads.set(0)
                     try {
-                        val receipt = bus.consumePendingTap(event) { raw ->
+                        val receipt = registered.await().deliver(event) { raw ->
                             if (detachOther && first) cancelledCallbacks.incrementAndGet()
                             p.yes(col, "callback retains a complete original BANK value", raw in originals)
                             callbacks += raw
@@ -727,9 +749,10 @@ internal fun TestScope.s63cFifoRetryBoundary(p: S6PendingAlertTapRig, detachOthe
         try {
             workers.await(subscribed, "consuming and passive real subscriptions are active before ready")
             // A is the passive registration. B is the consuming registration whose unclaimed X
-            // will be invalidated by close(A), while B stays registered with Y already buffered.
-            if (detachOther) leaseA = bus.registerPendingTapConsumer()
-            leaseB = bus.registerPendingTapConsumer()
+            // survives closing the unrelated SOURCE handle, while B stays registered with Y already buffered.
+            if (detachOther) leaseA = bus.registerPendingTapConsumer(setOf(AlertFamily.SOURCE))
+            leaseB = bus.registerPendingTapConsumer(setOf(AlertFamily.BANK))
+            registered.complete(checkNotNull(leaseB))
             workers.await(enteredX, "consuming collector is stopped in X before Y")
             // Initial boundary input, before X starts: put the already-owned Y carrier in the
             // real buffer even if a valid implementation pumps only the oldest ticket. An
@@ -746,8 +769,8 @@ internal fun TestScope.s63cFifoRetryBoundary(p: S6PendingAlertTapRig, detachOthe
                 p.eq(col, "no callback before completed owner-wide detach resumes X", emptyList<AlertEvent>(), callbacks.toList())
                 resumeRead.countDown()
                 workers.await(firstReturned, "cancelled B invocation returns within the bound")
-                p.eq(col, "old invocation cannot renew its detached reservation", AlertTapReceipt.REJECTED, firstReceipt.get())
-                p.eq(col, "cancelled invocation callback zero", 0, cancelledCallbacks.get())
+                p.eq(col, "closing SOURCE preserves BANK reservation", AlertTapReceipt.HANDLED, firstReceipt.get())
+                p.eq(col, "unrelated close allows BANK callback once", 1, cancelledCallbacks.get())
             }
             workers.await(settled, "without another external signal both originals reach HANDLED", seconds = 5)
             streamFailure.get()?.let { throw AssertionError(p.c(col, "native collector failed"), it) }
@@ -756,7 +779,7 @@ internal fun TestScope.s63cFifoRetryBoundary(p: S6PendingAlertTapRig, detachOthe
             if (!detachOther) p.yes(col, "positive real final-comparison contention occurred", suppliedLock.failures.get() > 0)
             for (carrier in carriers) {
                 p.eq(col, "post-completion late carrier is not delivered again", AlertTapReceipt.REJECTED,
-                    workers.result(workers.submit { bus.consumePendingTap(carrier) { callbacks += it; AlertTapReceipt.HANDLED } },
+                    workers.result(workers.submit { checkNotNull(leaseB).deliver(carrier) { callbacks += it; AlertTapReceipt.HANDLED } },
                         "late duplicate consume returns within bound"))
             }
             p.eq(col, "duplicate callbacks zero across both original tickets", originals, callbacks.toList())
@@ -821,16 +844,19 @@ internal suspend fun TestScope.s63cFinalReadBoundary(p: S6PendingAlertTapRig, qu
     if (!queued) {
         p.eq(col, "carrier accepted before final-read race", true, bus.forwardPendingTap(carrier))
         p.yes(col, "target still owned immediately before claim", krx in p.inventory(owner))
+        val lease = bus.registerPendingTapConsumer(allTapFamilies)
         armed.set(!afterClaim)
-        receipts += bus.consumePendingTap(carrier, action)
+        try { receipts += lease.deliver(carrier, action) } finally { lease.close() }
     } else {
         val gate = CompletableDeferred<Unit>()
+        val registered = CompletableDeferred<PendingTapRegistration>()
         val arrived = mutableListOf<AlertEvent>()
         val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            bus.events.collect { event -> arrived += event; gate.await(); receipts += bus.consumePendingTap(event, action) }
+            bus.events.collect { event -> arrived += event; gate.await(); receipts += registered.await().deliver(event, action) }
         }
         runCurrent()
-        val lease = bus.registerPendingTapConsumer()
+        val lease = bus.registerPendingTapConsumer(allTapFamilies)
+        registered.complete(lease)
         try {
             bus.forwardPendingTap(carrier); runCurrent()
             p.yes(col, "real bus carrier is suspended in collector before claim", carrier in arrived)

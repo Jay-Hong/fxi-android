@@ -1,0 +1,957 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/MainActivity.kt": [
+   [
+    260,
+    262,
+    [
+     "                intake = alertEventBusProvider.get().pendingTapIntake()"
+    ]
+   ],
+   [
+    257,
+    258,
+    [
+     "            if (intent == null) return"
+    ]
+   ],
+   [
+    255,
+    256,
+    [
+     "    private fun handleNotificationIntent(intent: Intent?) {"
+    ]
+   ],
+   [
+    240,
+    241,
+    [
+     "                AndroidAlertTapExtras(intent), false, alertEventBusProvider.get().pendingTapIntake()"
+    ]
+   ],
+   [
+    238,
+    239,
+    [
+     "            if (intent == null) return"
+    ]
+   ],
+   [
+    236,
+    237,
+    [
+     "    private fun parsePendingAlertEvent(intent: Intent?) {"
+    ]
+   ],
+   [
+    217,
+    226,
+    []
+   ],
+   [
+    166,
+    177,
+    []
+   ],
+   [
+    136,
+    140,
+    []
+   ],
+   [
+    134,
+    135,
+    [
+     "    private fun deliverCold(intent: Intent, savedInstanceState: Bundle?, owner: AuthIdentityFence?) {"
+    ]
+   ],
+   [
+    128,
+    130,
+    [
+     "                if (input.warm) handleNotificationIntent(input.intent) else deliverCold(input.intent, input.savedInstanceState, input.owner)"
+    ]
+   ],
+   [
+    113,
+    114,
+    [
+     "        deferred.inputs.addLast(DeferredAlertIntents.Input(copy, warm, revision, inputOwner, savedInstanceState))"
+    ]
+   ],
+   [
+    104,
+    112,
+    [
+     "        clearNotificationExtras(intent)",
+     "        for (key in com.jay.fxi.service.AlertTapCodec.CLASSIFICATION_KEYS) intent.removeExtra(key)"
+    ]
+   ],
+   [
+    99,
+    100,
+    [
+     "                if (warm) handleNotificationIntent(intent) else deliverCold(intent, savedInstanceState, inputOwner)"
+    ]
+   ],
+   [
+    82,
+    95,
+    [
+     "        val inputOwner = if (revision == null) null else tokens.get().currentIdentityFence()"
+    ]
+   ],
+   [
+    45,
+    48,
+    [
+     "                     val savedInstanceState: Bundle?)"
+    ]
+   ],
+   [
+    21,
+    23,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/alerts/AlertFamilyRefresherRegistry.kt": [
+   [
+    459,
+    471,
+    []
+   ],
+   [
+    144,
+    218,
+    []
+   ],
+   [
+    124,
+    125,
+    []
+   ],
+   [
+    105,
+    106,
+    []
+   ],
+   [
+    92,
+    94,
+    [
+     "        foregroundHooks = listOf({ capability.get().onForeground() })"
+    ]
+   ],
+   [
+    83,
+    85,
+    [
+     "        capability: Provider<NotificationCapabilityMonitor>"
+    ]
+   ],
+   [
+    73,
+    76,
+    [
+     "    private var attachSourceKrx: (AlertSettingsUse) -> AlertSettingsUse = { it }"
+    ]
+   ],
+   [
+    21,
+    27,
+    []
+   ],
+   [
+    2,
+    3,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/alerts/BankAlertSettingsOwner.kt": [
+   [
+    1112,
+    1113,
+    [
+     "        if (!current(chain) || !access.admits(use)) return FetchResult.Silent"
+    ]
+   ],
+   [
+    1098,
+    1099,
+    [
+     "            getSettings(use.identity) { access.admits(use) }"
+    ]
+   ],
+   [
+    1062,
+    1065,
+    [
+     "            val use = access.acquire()"
+    ]
+   ],
+   [
+    1031,
+    1038,
+    [
+     "                publishManualRefresh()"
+    ]
+   ],
+   [
+    1028,
+    1029,
+    []
+   ],
+   [
+    969,
+    970,
+    [
+     "                if (!access.admits(use)) {"
+    ]
+   ],
+   [
+    931,
+    932,
+    []
+   ],
+   [
+    920,
+    922,
+    [
+     "    private fun begin(automatic: Boolean, manual: Boolean) {",
+     "        val chain = Chain(generation, automatic, manual)"
+    ]
+   ],
+   [
+    429,
+    429,
+    [
+     "        // Record debt before starting a chain, including with an eager dispatcher.",
+     "        if (foreground) authoritative()"
+    ]
+   ],
+   [
+    381,
+    427,
+    [
+     "        val rows = state.settings",
+     "        if (rows != null) {",
+     "            state.identity?.let { reconcileOwed = it }",
+     "            if (id != null && isRepeat == \"false\" && rowOps[id] == null) {",
+     "                val index = rows.indexOfFirst { it.id == id }",
+     "                val use = if (index >= 0) access.acquire() else null",
+     "                if (use != null && state.identity == use.identity && access.admits(use)) {",
+     "                    val next = rows.toMutableList()",
+     "                    next[index] = rows[index].copy(isEnabled = false, triggered = true)",
+     "                    // Even an already marked row invalidates a GET that raced this delivery.",
+     "                    revision++",
+     "                    touchRow(id)",
+     "                    mutableState.value = state.copy(settings = next)",
+     "                }"
+    ]
+   ],
+   [
+    361,
+    362,
+    []
+   ],
+   [
+    355,
+    356,
+    []
+   ],
+   [
+    333,
+    334,
+    []
+   ],
+   [
+    302,
+    303,
+    [
+     "            if (chain.inFetch) chain.dirty = true"
+    ]
+   ],
+   [
+    248,
+    251,
+    [
+     "    private class Chain(val generation: Long, var automatic: Boolean, var manual: Boolean) {"
+    ]
+   ],
+   [
+    174,
+    175,
+    []
+   ],
+   [
+    2,
+    3,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/alerts/ComparisonAlertSettingsOwner.kt": [
+   [
+    609,
+    612,
+    []
+   ],
+   [
+    559,
+    561,
+    [
+     "                val send = { guard() && access.admits(requestUse) }"
+    ]
+   ],
+   [
+    547,
+    548,
+    []
+   ],
+   [
+    421,
+    422,
+    [
+     "        if (access.admits(ticket.use)) return ticket"
+    ]
+   ],
+   [
+    413,
+    415,
+    [
+     "        if (!access.admits(use)) return false",
+     "        pendingDelivery = DeliveryRead(use)"
+    ]
+   ],
+   [
+    409,
+    410,
+    []
+   ],
+   [
+    406,
+    407,
+    [
+     "            if (hit >= 0 && access.admits(use)) {"
+    ]
+   ],
+   [
+    401,
+    402,
+    [
+     "        if (session != use.identity || !access.admits(use)) return false"
+    ]
+   ],
+   [
+    388,
+    400,
+    [
+     "    fun onComparisonDelivery(pair: ComparisonAlertPair, id: Int?, repeat: String?, use: AlertSettingsUse): Boolean {",
+     "        if (!pair.supported() || !access.admits(use)) return false"
+    ]
+   ],
+   [
+    172,
+    175,
+    [
+     "    private class DeliveryRead(val use: AlertSettingsUse)"
+    ]
+   ],
+   [
+    2,
+    3,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/alerts/SourceAlertSettingsOwner.kt": [
+   [
+    1416,
+    1417,
+    [
+     "        if (!current(chain) || !access.admits(use)) return FetchResult.Silent"
+    ]
+   ],
+   [
+    1401,
+    1403,
+    [
+     "            if (use.krx != null && all != null) all(use.identity) { !chain.retired && access.admits(use) }",
+     "            else getSettings(use.identity) { !chain.retired && access.admits(use) }"
+    ]
+   ],
+   [
+    1380,
+    1381,
+    [
+     "            if (access.admits(use)) return scoped(use)"
+    ]
+   ],
+   [
+    1365,
+    1367,
+    [
+     "            val use = chain.deliveryUse ?: access.acquire()"
+    ]
+   ],
+   [
+    1332,
+    1338,
+    [
+     "                publishManualRefresh()"
+    ]
+   ],
+   [
+    1300,
+    1301,
+    [
+     "                        if (use.krx == null && krxNow(use) != null) {"
+    ]
+   ],
+   [
+    1266,
+    1275,
+    []
+   ],
+   [
+    1237,
+    1238,
+    []
+   ],
+   [
+    1221,
+    1225,
+    [
+     "                chain.servingDelivery = pendingDelivery?.takeIf(access::admits) ?: chain.servingDelivery?.takeIf(access::admits)",
+     "                pendingDelivery = null"
+    ]
+   ],
+   [
+    1180,
+    1182,
+    [
+     "    private fun begin(automatic: Boolean, manual: Boolean, deliveryUse: AlertSettingsUse? = null) {",
+     "        val chain = Chain(generation, automatic, manual, deliveryUse)"
+    ]
+   ],
+   [
+    517,
+    526,
+    []
+   ],
+   [
+    513,
+    514,
+    [
+     "        if (!access.admits(use)) return",
+     "        pendingDelivery = use",
+     "        startPendingDelivery()"
+    ]
+   ],
+   [
+    510,
+    511,
+    []
+   ],
+   [
+    504,
+    505,
+    [
+     "            if (index >= 0 && access.admits(use)) {"
+    ]
+   ],
+   [
+    470,
+    496,
+    []
+   ],
+   [
+    451,
+    452,
+    []
+   ],
+   [
+    420,
+    421,
+    []
+   ],
+   [
+    386,
+    387,
+    [
+     "            if (chain.inFetch) chain.dirty = true"
+    ]
+   ],
+   [
+    370,
+    371,
+    [
+     "        if (fresh && active?.deliveryUse != null) return"
+    ]
+   ],
+   [
+    352,
+    356,
+    []
+   ],
+   [
+    269,
+    271,
+    [
+     "    private class Chain(val generation: Long, var automatic: Boolean, var manual: Boolean, var deliveryUse: AlertSettingsUse?) {"
+    ]
+   ],
+   [
+    169,
+    171,
+    []
+   ],
+   [
+    2,
+    3,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/AlertEventBus.kt": [
+   [
+    234,
+    238,
+    []
+   ],
+   [
+    193,
+    224,
+    []
+   ],
+   [
+    189,
+    192,
+    [
+     "            val read = readAccess()",
+     "            val ready = owner.dispatchable(read.first, read.second)",
+     "            if (consumers.isEmpty() || _events.subscriptionCount.value == 0) return",
+     "            for (ticket in ready) {",
+     "                if (!owner.markQueued(ticket)) continue",
+     "                if (!_events.tryEmit(AlertEvent.PendingTap(ticket))) {",
+     "                    owner.releaseQueued(ticket)",
+     "                    break",
+     "                }"
+    ]
+   ],
+   [
+    170,
+    171,
+    []
+   ],
+   [
+    160,
+    169,
+    [
+     "        return try {",
+     "            // Reservation precedes all external reads. The owner retries after contention or",
+     "            // version movement, so a bridge lock cannot hide a queued revocation at final claim.",
+     "            owner.consumeCurrent(event.ticket, ::readAccess, action)",
+     "        } finally {",
+     "            reconcileAndPump()"
+    ]
+   ],
+   [
+    149,
+    159,
+    [
+     "        if (!admitted()) return AlertTapReceipt.REJECTED",
+     "        if (event !is AlertEvent.PendingTap) {",
+     "            return try { action(event) } finally { reconcileAndPump() }",
+     "        }",
+     "        if (!pendingTapEnabled) return AlertTapReceipt.REJECTED"
+    ]
+   ],
+   [
+    140,
+    146,
+    []
+   ],
+   [
+    134,
+    138,
+    [
+     "    private fun pendingTapConsumerReady(consumer: Long) {",
+     "        if (synchronized(pumpLock) { consumer in consumers }) reconcileAndPump()",
+     "    }",
+     "",
+     "    private fun detachPendingTapConsumer(consumer: Long) {",
+     "        val detached = synchronized(pumpLock) { consumers.remove(consumer) }",
+     "        if (detached) {",
+     "            synchronized(pumpLock) { tapOwner?.detach() }"
+    ]
+   ],
+   [
+    131,
+    133,
+    [
+     "    /** Registered only from SharedFlow.onSubscription, after collection is actually active. */",
+     "    internal fun registerPendingTapConsumer(): AutoCloseable {",
+     "        if (!admitted() || !pendingTapEnabled || tapOwner == null) return AutoCloseable { }",
+     "        val consumer = synchronized(pumpLock) {",
+     "            check(consumerSequence != Long.MAX_VALUE)",
+     "            (++consumerSequence).also { consumers.add(it) }",
+     "        }",
+     "        pendingTapConsumerReady(consumer)",
+     "        return AutoCloseable { detachPendingTapConsumer(consumer) }",
+     "    }"
+    ]
+   ],
+   [
+    128,
+    129,
+    [
+     "        return owner.hasCustody(event.ticket)"
+    ]
+   ],
+   [
+    126,
+    127,
+    [
+     "        if (!owner.hasCustody(event.ticket)) return false"
+    ]
+   ],
+   [
+    120,
+    121,
+    [
+     "        return tapOwner?.capture(event, metadata, context) ?: AlertTapCaptureResult.REJECTED"
+    ]
+   ],
+   [
+    96,
+    97,
+    [
+     "                synchronized(pumpLock) {",
+     "                    if (_events.subscriptionCount.value == 0) owner.detach()",
+     "                }",
+     "                reconcileAndPump()"
+    ]
+   ],
+   [
+    31,
+    35,
+    [
+     "    private val consumers = linkedSetOf<Long>()",
+     "    private var consumerSequence = 0L"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/AlertTapEntry.kt": [
+   [
+    121,
+    122,
+    []
+   ],
+   [
+    101,
+    103,
+    [
+     "    fun intakeWarm(extras: AlertTapExtras, intake: AlertTapIntake): AlertTapCaptureResult {",
+     "        val result = intakeNew(extras, false, intake)"
+    ]
+   ],
+   [
+    96,
+    97,
+    [
+     "        AlertTapCodec.clear(extras)"
+    ]
+   ],
+   [
+    92,
+    92,
+    [
+     "        val context = intake.context()"
+    ]
+   ],
+   [
+    90,
+    91,
+    [
+     "    fun intakeNew(extras: AlertTapExtras, restored: Boolean, intake: AlertTapIntake): AlertTapCaptureResult {"
+    ]
+   ],
+   [
+    70,
+    76,
+    [
+     "    fun clear(extras: AlertTapExtras) {"
+    ]
+   ],
+   [
+    63,
+    66,
+    [
+     "                rawCustomType = customType, rawType = serverType, rawSettingId = settingId"
+    ]
+   ],
+   [
+    45,
+    46,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/PendingAlertTapOwner.kt": [
+   [
+    668,
+    674,
+    [
+     "    fun hasCustody(ticket: AlertTapTicket): Boolean = lock.withLock {"
+    ]
+   ],
+   [
+    626,
+    628,
+    [
+     "            if (permit == null) action(claim.event) else permit.gate.use(permit) { action(claim.event) } ?: AlertTapReceipt.REJECTED"
+    ]
+   ],
+   [
+    622,
+    623,
+    [
+     "    private fun execute(claim: Claim, action: (AlertEvent) -> AlertTapReceipt): AlertTapReceipt {"
+    ]
+   ],
+   [
+    585,
+    586,
+    [
+     "            if (detachSequence != reservation.detachSequence) return ClaimAttempt.CANCELLED"
+    ]
+   ],
+   [
+    569,
+    570,
+    []
+   ],
+   [
+    550,
+    551,
+    [
+     "        reservation.detachSequence == detachSequence"
+    ]
+   ],
+   [
+    536,
+    537,
+    [
+     "        Reservation(ticket, entry.reservation, entry.version, contextVersion, lifetime, entry,"
+    ]
+   ],
+   [
+    527,
+    531,
+    [
+     "        if (entry.delivery == Delivery.RESERVED || entry.delivery == Delivery.CLAIMED ||"
+    ]
+   ],
+   [
+    525,
+    526,
+    [
+     "    private fun reserve(ticket: AlertTapTicket, lifetime: Long): Reservation? = stateTurn {",
+     "        if (lifetime != detachSequence) return@stateTurn null",
+     "        applyProofs()"
+    ]
+   ],
+   [
+    521,
+    522,
+    []
+   ],
+   [
+    495,
+    496,
+    [
+     "            val reservation = reserve(ticket, lifetime) ?: return AlertTapReceipt.REJECTED"
+    ]
+   ],
+   [
+    494,
+    494,
+    [
+     "        val lifetime = lock.withLock { detachSequence }"
+    ]
+   ],
+   [
+    492,
+    493,
+    [
+     "        action: (AlertEvent) -> AlertTapReceipt"
+    ]
+   ],
+   [
+    489,
+    491,
+    [
+     "        ticket: AlertTapTicket,"
+    ]
+   ],
+   [
+    487,
+    488,
+    [
+     "    fun consume(",
+     "        ticket: AlertTapTicket,",
+     "        snapshot: TopicAccessSnapshot,",
+     "        live: AuthIdentityFence?,",
+     "        action: (AlertEvent) -> AlertTapReceipt",
+     "    ): AlertTapReceipt = consumeCurrent(ticket, { snapshot to live }, action)",
+     "",
+     "    /**",
+     "     * One invocation keeps its original detach generation across at most two attempts. Final",
+     "     * acquisition never waits on an external sample. Unrelated ticket turns cannot invalidate it;",
+     "     * continuing context movement yields REJECTED with custody retained for a later ready signal.",
+     "     */"
+    ]
+   ],
+   [
+    474,
+    475,
+    [
+     "        val contextVersion: Long, val detachSequence: Long,"
+    ]
+   ],
+   [
+    470,
+    470,
+    [
+     "        applyProofs()"
+    ]
+   ],
+   [
+    467,
+    467,
+    [
+     "            it.claim = 0L"
+    ]
+   ],
+   [
+    452,
+    466,
+    [
+     "    /** Collector cancellation releases transit state; custody and unhandled dispositions survive. */",
+     "    fun detach() = stateTurn {",
+     "        check(detachSequence != Long.MAX_VALUE)",
+     "        detachSequence++",
+     "        entries.values.filter { it.delivery == Delivery.QUEUED || it.delivery == Delivery.RESERVED }.forEach {"
+    ]
+   ],
+   [
+    439,
+    440,
+    [
+     "        if (entry.delivery != Delivery.READY) return@stateTurn false"
+    ]
+   ],
+   [
+    434,
+    435,
+    [
+     "        entries.values.filter { it.delivery == Delivery.READY && eligible(it, current, latestLive) }.map { it.ticket }"
+    ]
+   ],
+   [
+    420,
+    421,
+    [
+     "                (earlier.classification.value != AlertTapClassification.KRX || !capabilityRetired(earlier.context, snapshot))"
+    ]
+   ],
+   [
+    416,
+    419,
+    [
+     "            earlier.ticket.sequence < entry.ticket.sequence && earlier.delivery != Delivery.UNHANDLED &&"
+    ]
+   ],
+   [
+    408,
+    409,
+    []
+   ],
+   [
+    265,
+    267,
+    [
+     "        entries[ticket] = Entry(ticket, event, frozen, context, permit)"
+    ]
+   ],
+   [
+    249,
+    251,
+    [
+     "    fun capture(event: AlertEvent?, metadata: AlertTapMetadata, context: AlertTapContext): AlertTapCaptureResult = stateTurn {"
+    ]
+   ],
+   [
+    219,
+    220,
+    [
+     "        entries.values.removeAll { !com.jay.fxi.admission.DeletionGate.admitted(it.permit) }"
+    ]
+   ],
+   [
+    209,
+    210,
+    [
+     "    private var detachSequence = 0L"
+    ]
+   ],
+   [
+    191,
+    192,
+    [
+     "    private enum class Delivery { READY, QUEUED, RESERVED, ORDER_WAITING, CLAIMED, UNHANDLED }"
+    ]
+   ],
+   [
+    85,
+    96,
+    []
+   ],
+   [
+    82,
+    83,
+    [
+     "                snapshot.lastCapabilityEnd?.sequence ?: 0L, user, capability, scope)"
+    ]
+   ],
+   [
+    80,
+    81,
+    []
+   ],
+   [
+    57,
+    59,
+    []
+   ],
+   [
+    52,
+    55,
+    [
+     "    val scope: KrxMemoryScope?"
+    ]
+   ],
+   [
+    37,
+    42,
+    [
+     "    val rawSettingId: String? = null"
+    ]
+   ],
+   [
+    2,
+    6,
+    []
+   ]
+  ]
+ },
+ "parent": "6911ab927b0a33f7b72dba79f4eddd2e336b065e",
+ "schema": 1
+}

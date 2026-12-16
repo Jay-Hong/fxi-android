@@ -1,5 +1,9 @@
 package com.jay.fxi.service
 
+import com.jay.fxi.admission.DeletionGate
+import com.jay.fxi.data.entitlements.acquireUse
+import com.jay.fxi.data.entitlements.admitsUse
+import com.jay.fxi.data.remote.TopicUseLifetime
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.entitlements.TopicAccessSnapshot
 import com.jay.fxi.data.entitlements.acquireKrxUse
@@ -31,7 +35,11 @@ internal data class AlertTapMetadata(
     val presentKeys: Set<String> = emptySet(),
     val rawType: String? = null,
     val rawCustomType: String? = null,
-    val rawSettingId: String? = null
+    val rawSettingId: String? = null,
+    val isRepeat: String? = null,
+    val diffType: String? = null,
+    val idKind: AlertTapExtraKind = AlertTapExtraKind.MISSING,
+    val intSettingId: Int? = null
 )
 
 /** Captured before decoding. Missing provenance is never completed from a later publication. */
@@ -42,9 +50,13 @@ internal data class AlertTapContext(
     val capabilityEndSequence: Long,
     val userAccessEpoch: String?,
     val krxCapabilityEpoch: String?,
-    val scope: KrxMemoryScope?
+    val scope: KrxMemoryScope?,
+    val generalFence: TopicSessionFence? = null,
+    val generalLifetime: TopicUseLifetime? = null
 ) {
     companion object {
+        fun unconfirmed(live: AuthIdentityFence?) = capture(TopicAccessSnapshot.INITIAL, live)
+
         fun capture(snapshot: TopicAccessSnapshot, live: AuthIdentityFence?): AlertTapContext {
             val facts = snapshot.facts
             val record = facts.recordFence?.takeIf {
@@ -66,10 +78,22 @@ internal data class AlertTapContext(
                 KrxMemoryScope(owner, use, snapshot.revision,
                     snapshot.lastUserEnd?.sequence ?: 0L, snapshot.lastCapabilityEnd?.sequence ?: 0L)
             } }
+            val lifetime = fence?.let(snapshot::acquireUse)
             return AlertTapContext(live, snapshot.revision, snapshot.lastUserEnd?.sequence ?: 0L,
-                snapshot.lastCapabilityEnd?.sequence ?: 0L, user, capability, scope)
+                snapshot.lastCapabilityEnd?.sequence ?: 0L, user, capability, scope, fence.takeIf { lifetime != null }, lifetime)
         }
     }
+}
+
+internal data class ClaimedAlertTap(
+    val event: AlertEvent, val metadata: AlertTapMetadata, val context: AlertTapContext, val permit: DeletionGate.Permit?
+)
+
+internal fun AlertEvent?.tapFamily(): AlertFamily? = when (this) {
+    is AlertEvent.SettingTriggered -> family
+    is AlertEvent.FamilyRefreshNeeded -> family
+    AlertEvent.RefreshNeeded -> AlertFamily.BANK
+    else -> null
 }
 
 internal data class AlertTapTicket(val ownerNonce: String, val sequence: Long)
@@ -165,7 +189,7 @@ private object AlertTapClassifier {
  * A claim is the linearization point. Later revocation cannot undo an already accepted callback.
  */
 internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantLock()) {
-    private enum class Delivery { READY, QUEUED, RESERVED, ORDER_WAITING, CLAIMED, UNHANDLED }
+    private enum class Delivery { AWAITING_FORWARD, READY, QUEUED, RESERVED, ORDER_WAITING, CLAIMED, UNHANDLED }
     private class Entry(
         val ticket: AlertTapTicket,
         val event: AlertEvent?,
@@ -183,7 +207,7 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
     )
 
     private var contextVersion = 0L
-    private var detachSequence = 0L
+    private val registrations = mutableMapOf<AlertFamily, PendingTapRegistration>()
     private var reservationSequence = 0L
     private val nonce = UUID.randomUUID().toString()
     private var sequence = 0L
@@ -193,7 +217,7 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
 
     /** All mutation still shares one owner lock; unrelated tickets do not invalidate each other. */
     private inline fun <T> stateTurn(action: () -> T): T = lock.withLock {
-        entries.values.removeAll { !com.jay.fxi.admission.DeletionGate.admitted(it.permit) }
+        entries.values.removeAll { it.delivery != Delivery.CLAIMED && !DeletionGate.admitted(it.permit) }
         try { action() } finally { publishPending() }
     }
 
@@ -223,7 +247,8 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
     private var removedUser = 0
     private var failures = 0
 
-    fun capture(event: AlertEvent?, metadata: AlertTapMetadata, context: AlertTapContext): AlertTapCaptureResult = stateTurn {
+    fun capture(event: AlertEvent?, metadata: AlertTapMetadata, context: AlertTapContext,
+                awaitingForward: Boolean = false): AlertTapCaptureResult = stateTurn {
         if (event is AlertEvent.PendingTap) return@stateTurn AlertTapCaptureResult.REJECTED
         if (event == null && metadata.rawType == null && metadata.rawCustomType == null &&
             !metadata.typeConflict && metadata.wrongTypeKeys.none { it == "type" || it == "notification_type" }) {
@@ -238,7 +263,8 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
         val gate = com.jay.fxi.admission.DeletionGate.process
         val permit = gate?.capture()
         if (gate != null && permit == null) return@stateTurn AlertTapCaptureResult.REJECTED
-        entries[ticket] = Entry(ticket, event, frozen, context, permit)
+        entries[ticket] = Entry(ticket, event, frozen, context, permit,
+            delivery = if (awaitingForward) Delivery.AWAITING_FORWARD else Delivery.READY)
         applyProofs()
         AlertTapCaptureResult.CAPTURED(ticket)
     }
@@ -380,6 +406,7 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
     private fun eligible(entry: Entry, snapshot: TopicAccessSnapshot, live: AuthIdentityFence?): Boolean {
         if (!entry.classified || entry.classification.value == AlertTapClassification.UNKNOWN || contextUnknown(entry) ||
             entry.context.identity != live || entry.event == null) return false
+        if (entry.context.generalLifetime?.let { !snapshot.admitsUse(it) } == true) return false
         return entry.classification.value != AlertTapClassification.KRX ||
             entry.context.scope?.let { snapshot.admitsKrxUse(it.use) } == true
     }
@@ -387,9 +414,11 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
     /** Ticket order belongs to custody, including carriers already queued before a retry/detach. */
     private fun hasPendingPredecessor(entry: Entry, snapshot: TopicAccessSnapshot, live: AuthIdentityFence?): Boolean =
         entries.values.any { earlier ->
-            earlier.ticket.sequence < entry.ticket.sequence && earlier.delivery != Delivery.UNHANDLED &&
+            earlier.ticket.sequence < entry.ticket.sequence && (earlier.delivery == Delivery.CLAIMED ||
+                earlier.event.tapFamily() in registrations && earlier.delivery != Delivery.UNHANDLED &&
+                earlier.delivery != Delivery.AWAITING_FORWARD &&
                 eligible(earlier, snapshot, live) && !userRetired(earlier, snapshot) &&
-                (earlier.classification.value != AlertTapClassification.KRX || !capabilityRetired(earlier.context, snapshot))
+                (earlier.classification.value != AlertTapClassification.KRX || !capabilityRetired(earlier.context, snapshot)))
         }
 
     fun dispatchable(snapshot: TopicAccessSnapshot, live: AuthIdentityFence?): List<AlertTapTicket> = stateTurn {
@@ -403,12 +432,12 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
             it.delivery = Delivery.READY
             advance(it)
         }
-        entries.values.filter { it.delivery == Delivery.READY && eligible(it, current, latestLive) }.map { it.ticket }
+        entries.values.filter { it.delivery == Delivery.READY && it.event.tapFamily() in registrations && eligible(it, current, latestLive) }.map { it.ticket }
     }
 
     fun markQueued(ticket: AlertTapTicket): Boolean = stateTurn {
         val entry = entries[ticket] ?: return@stateTurn false
-        if (entry.delivery != Delivery.READY) return@stateTurn false
+        if (entry.delivery != Delivery.READY || entry.event.tapFamily() !in registrations) return@stateTurn false
         entry.delivery = Delivery.QUEUED
         advance(entry)
         true
@@ -421,22 +450,29 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
         }
     }
 
-    /** Collector cancellation releases transit state; custody and unhandled dispositions survive. */
-    fun detach() = stateTurn {
-        check(detachSequence != Long.MAX_VALUE)
-        detachSequence++
-        entries.values.filter { it.delivery == Delivery.QUEUED || it.delivery == Delivery.RESERVED }.forEach {
+    fun register(handle: PendingTapRegistration, families: Set<AlertFamily>) = stateTurn {
+        for (family in families) registrations[family] = handle
+        releaseTransit(families)
+    }
+
+    fun unregister(handle: PendingTapRegistration) = stateTurn {
+        val removed = registrations.filterValues { it === handle }.keys
+        removed.forEach { registrations.remove(it) }
+        releaseTransit(removed)
+    }
+
+    private fun releaseTransit(families: Set<AlertFamily>) {
+        entries.values.filter { it.event.tapFamily() in families &&
+            (it.delivery == Delivery.RESERVED || it.delivery == Delivery.QUEUED) }.forEach {
             it.delivery = Delivery.READY
-            it.claim = 0L
             it.reservation = 0L
             advance(it)
         }
-        applyProofs()
     }
 
     private data class Reservation(
         val ticket: AlertTapTicket, val id: Long, val version: Long,
-        val contextVersion: Long, val detachSequence: Long,
+        val contextVersion: Long, val handle: PendingTapRegistration,
         val entry: Entry, val classified: Boolean, val classification: AlertTapClassification,
         val contextUnknown: Boolean, val snapshot: TopicAccessSnapshot?
     )
@@ -449,26 +485,15 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
         data object REJECTED : ClaimAttempt
     }
 
-    fun consume(
-        ticket: AlertTapTicket,
-        snapshot: TopicAccessSnapshot,
-        live: AuthIdentityFence?,
-        action: (AlertEvent) -> AlertTapReceipt
-    ): AlertTapReceipt = consumeCurrent(ticket, { snapshot to live }, action)
-
-    /**
-     * One invocation keeps its original detach generation across at most two attempts. Final
-     * acquisition never waits on an external sample. Unrelated ticket turns cannot invalidate it;
-     * continuing context movement yields REJECTED with custody retained for a later ready signal.
-     */
+    /** Both samples are taken outside the owner lock. A retry stays bound to the same registration. */
     internal fun consumeCurrent(
-        ticket: AlertTapTicket,
+        ticket: AlertTapTicket, handle: PendingTapRegistration,
+        retryAfterContention: () -> Unit,
         readAccess: () -> Pair<TopicAccessSnapshot, AuthIdentityFence?>,
-        action: (AlertEvent) -> AlertTapReceipt
+        action: (ClaimedAlertTap) -> AlertTapReceipt
     ): AlertTapReceipt {
-        val lifetime = lock.withLock { detachSequence }
         repeat(2) {
-            val reservation = reserve(ticket, lifetime) ?: return AlertTapReceipt.REJECTED
+            val reservation = reserve(ticket, handle) ?: return AlertTapReceipt.REJECTED
             val attempt = try {
                 val first = readAccess()
                 val decision = decide(reservation, first.first, first.second)
@@ -494,20 +519,22 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
                 is ClaimAttempt.Accepted -> return execute(attempt.claim, action)
             }
         }
+        retryAfterContention()
         return AlertTapReceipt.REJECTED
     }
 
-    private fun reserve(ticket: AlertTapTicket, lifetime: Long): Reservation? = stateTurn {
-        if (lifetime != detachSequence) return@stateTurn null
-        applyProofs()
+    private fun reserve(ticket: AlertTapTicket, handle: PendingTapRegistration): Reservation? = stateTurn {
         val entry = entries[ticket] ?: return@stateTurn null
-        if (entry.delivery == Delivery.RESERVED || entry.delivery == Delivery.CLAIMED ||
+        if (registrations[entry.event.tapFamily()] !== handle) return@stateTurn null
+        applyProofs()
+        if (entries[ticket] !== entry) return@stateTurn null
+        if (entry.delivery == Delivery.AWAITING_FORWARD || entry.delivery == Delivery.RESERVED || entry.delivery == Delivery.CLAIMED ||
             entry.delivery == Delivery.UNHANDLED) return@stateTurn null
         if (reservationSequence == Long.MAX_VALUE) return@stateTurn null
         entry.reservation = ++reservationSequence
         entry.delivery = Delivery.RESERVED
         advance(entry)
-        Reservation(ticket, entry.reservation, entry.version, contextVersion, lifetime, entry,
+        Reservation(ticket, entry.reservation, entry.version, contextVersion, handle, entry,
             entry.classified, entry.classification.value, contextUnknown(entry), latest)
     }
 
@@ -521,7 +548,7 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
             advance(it)
         }
         applyProofs()
-        reservation.detachSequence == detachSequence
+        registrations[reservation.entry.event.tapFamily()] === reservation.handle
     }
 
     private fun decide(
@@ -540,6 +567,7 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
             capabilityRetired(context, snapshot)
         val eligible = reservation.classified && reservation.classification != AlertTapClassification.UNKNOWN &&
             !reservation.contextUnknown && context.identity == identity && entry.event != null &&
+            context.generalLifetime?.let { snapshot.admitsUse(it) } != false &&
             (reservation.classification != AlertTapClassification.KRX || context.scope?.let {
                 snapshot.admitsKrxUse(it.use)
             } == true)
@@ -555,7 +583,7 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
         // No owner-lock wait is permitted after the final external read.
         if (!lock.tryLock()) return ClaimAttempt.RETRY
         try {
-            if (detachSequence != reservation.detachSequence) return ClaimAttempt.CANCELLED
+            if (registrations[reservation.entry.event.tapFamily()] !== reservation.handle) return ClaimAttempt.CANCELLED
             val entry = entries[reservation.ticket] ?: return ClaimAttempt.REJECTED
             if (entry !== reservation.entry || entry.delivery != Delivery.RESERVED || entry.reservation != reservation.id) {
                 return ClaimAttempt.CANCELLED
@@ -592,11 +620,12 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
         }
     }
 
-    private fun execute(claim: Claim, action: (AlertEvent) -> AlertTapReceipt): AlertTapReceipt {
+    private fun execute(claim: Claim, action: (ClaimedAlertTap) -> AlertTapReceipt): AlertTapReceipt {
         // No owner or bridge lock is held; no suspension occurs between claim and callback.
         val receipt = try {
             val permit = claim.entry.permit
-            if (permit == null) action(claim.event) else permit.gate.use(permit) { action(claim.event) } ?: AlertTapReceipt.REJECTED
+            val tap = ClaimedAlertTap(claim.event, claim.entry.metadata, claim.entry.context, permit)
+            if (permit == null) action(tap) else permit.gate.use(permit) { action(tap) } ?: AlertTapReceipt.REJECTED
         } catch (error: Throwable) {
             stateTurn {
                 failures++
@@ -637,7 +666,12 @@ internal class PendingAlertTapOwner(private val lock: ReentrantLock = ReentrantL
     }
 
     /** Issued-and-absent is terminal, so a delayed Activity marker can safely be cleared. */
-    fun hasCustody(ticket: AlertTapTicket): Boolean = lock.withLock {
+    fun forward(ticket: AlertTapTicket): Boolean = stateTurn {
+        entries[ticket]?.takeIf { it.delivery == Delivery.AWAITING_FORWARD }?.let {
+            it.delivery = Delivery.READY
+            advance(it)
+        }
+
         ticket.ownerNonce == nonce && ticket.sequence > 0L && ticket.sequence <= sequence
     }
 

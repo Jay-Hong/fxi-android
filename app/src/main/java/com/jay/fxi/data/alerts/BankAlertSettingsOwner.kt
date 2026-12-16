@@ -1,5 +1,6 @@
 package com.jay.fxi.data.alerts
 
+import com.jay.fxi.admission.DeletionGate
 import android.os.SystemClock
 import android.util.Log
 import com.jay.fxi.data.auth.AuthIdentityChangedException
@@ -171,6 +172,7 @@ internal class BankAlertSettingsOwner internal constructor(
     private var generation = 0L
     private var job: Job? = null
     private var active: Chain? = null
+    private val pendingTapReads = ArrayDeque<AlertTapRead>()
     private var lastSuccessAt: Long? = null
     private var cooldownUntil: Long? = null
     private var cooldownTimerToken: Any? = null
@@ -244,7 +246,9 @@ internal class BankAlertSettingsOwner internal constructor(
     }
 
     /** A retired chain can finish late, but cannot change any of its replacement's bookkeeping. */
-    private class Chain(val generation: Long, var automatic: Boolean, var manual: Boolean) {
+    private class Chain(val generation: Long, var automatic: Boolean, var manual: Boolean, var tap: AlertTapRead? = null) {
+        @Volatile var retired = false
+        var ordinaryAfterTap = false
         var startRevision = 0L
         var inFetch = false
         var dirty = false
@@ -296,7 +300,7 @@ internal class BankAlertSettingsOwner internal constructor(
             begin(automatic = true, manual = false)
         } else {
             chain.automatic = true
-            if (chain.inFetch) chain.dirty = true
+            if (chain.tap != null) chain.ordinaryAfterTap = true else if (chain.inFetch) chain.dirty = true
         }
     }
 
@@ -327,6 +331,7 @@ internal class BankAlertSettingsOwner internal constructor(
         rowOps.clear()
         createOps.clear()
         reconcileOwed = null
+        pendingTapReads.clear()
         createReservations.clear()
         deleteReservations.clear()
         previousOps.forEach {
@@ -348,11 +353,13 @@ internal class BankAlertSettingsOwner internal constructor(
 
     override fun onForeground(authoritative: Boolean) {
         foreground = true
+        startPendingTap()
         if (authoritative || reconcileOwed != null) this.authoritative() else ensure()
     }
 
     override fun onBackground() {
         foreground = false
+        active?.tap?.let(pendingTapReads::addFirst)
         rowOps.values.forEach {
             if (it.edit != null) {
                 discardEdit(it, NotSentReason.BACKGROUND)
@@ -372,24 +379,54 @@ internal class BankAlertSettingsOwner internal constructor(
     /** Main: apply only this delivery's admitted once mark, and owe an accepted GET. */
     override fun onBankPush(id: Int?, isRepeat: String?) {
         val state = mutableState.value
-        val rows = state.settings
-        if (rows != null) {
-            state.identity?.let { reconcileOwed = it }
-            if (id != null && isRepeat == "false" && rowOps[id] == null) {
-                val index = rows.indexOfFirst { it.id == id }
-                val use = if (index >= 0) access.acquire() else null
-                if (use != null && state.identity == use.identity && access.admits(use)) {
-                    val next = rows.toMutableList()
-                    next[index] = rows[index].copy(isEnabled = false, triggered = true)
-                    // Even an already marked row invalidates a GET that raced this delivery.
-                    revision++
-                    touchRow(id)
-                    mutableState.value = state.copy(settings = next)
-                }
+        if (state.settings != null) state.identity?.let { reconcileOwed = it }
+        markOnce(id, isRepeat, { access.acquire() })
+        if (foreground) authoritative()
+    }
+
+    fun onBankTap(id: Int?, isRepeat: String?, identity: AuthIdentityFence, use: AlertSettingsUse?,
+                  permit: DeletionGate.Permit?): Boolean {
+        if (!AlertTapRead.current(permit)) return false
+        if (use == null) {
+            // An auth-attributed cold tap invalidates freshness only for that account.
+            if (mutableState.value.identity == identity) lastSuccessAt = null
+            return true
+        }
+        val tap = AlertTapRead(use, permit)
+        if (use.identity != identity || !access.admits(use)) return false
+        val marked = markOnce(id, isRepeat, { use }, tap)
+        if (!tap.current() || !access.admits(use)) return marked
+        pendingTapReads.addLast(tap)
+        startPendingTap()
+        return true
+    }
+
+    private fun markOnce(id: Int?, repeat: String?, original: () -> AlertSettingsUse?, tap: AlertTapRead? = null): Boolean {
+        val state = mutableState.value
+        val rows = state.settings ?: return false
+        if (id == null || repeat != "false" || id in rowOps) return false
+        val index = rows.indexOfFirst { it.id == id }
+        if (index < 0) return false
+        val use = original() ?: return false
+        if (state.identity != use.identity || !access.admits(use)) return false
+        if (tap != null && (!tap.current() || rows[index].userId != use.identity.uid)) return false
+        val next = rows.toMutableList()
+        next[index] = rows[index].copy(isEnabled = false, triggered = true)
+        revision++
+        touchRow(id)
+        mutableState.value = state.copy(settings = next)
+        return true
+    }
+
+    private fun startPendingTap() {
+        if (!foreground || active != null) return
+        while (pendingTapReads.isNotEmpty()) {
+            val tap = pendingTapReads.removeFirst()
+            if (tap.current() && access.admits(tap.use)) {
+                begin(automatic = true, manual = false, tap = tap)
+                return
             }
         }
-        // Record debt before starting a chain, including with an eager dispatcher.
-        if (foreground) authoritative()
     }
 
     /** Main: a target value, with one serial worker per row. */
@@ -881,8 +918,8 @@ internal class BankAlertSettingsOwner internal constructor(
         }
     }
 
-    private fun begin(automatic: Boolean, manual: Boolean) {
-        val chain = Chain(generation, automatic, manual)
+    private fun begin(automatic: Boolean, manual: Boolean, tap: AlertTapRead? = null) {
+        val chain = Chain(generation, automatic, manual, tap)
         active = chain
         // Publish the handle before running, even with an eager injected dispatcher.
         val next = scope.launch(start = CoroutineStart.LAZY) { runChain(chain) }
@@ -892,6 +929,7 @@ internal class BankAlertSettingsOwner internal constructor(
     }
 
     private fun abandon() {
+        active?.retired = true
         generation++
         active = null
         val previous = job
@@ -929,7 +967,7 @@ internal class BankAlertSettingsOwner internal constructor(
                     }
                 }
                 if (!current(chain)) return
-                if (!access.admits(use)) {
+                if (chain.tap?.current() == false || !access.admits(use)) {
                     show(AlertLoadPhase.Idle)
                     return
                 }
@@ -988,9 +1026,16 @@ internal class BankAlertSettingsOwner internal constructor(
             throw cancelled
         } finally {
             if (active === chain) {
+                chain.retired = true
                 active = null
                 job = null
-                publishManualRefresh()
+                if (foreground && chain.tap != null && chain.manual) {
+                    begin(automatic = true, manual = true)
+                } else {
+                    publishManualRefresh()
+                    if (chain.ordinaryAfterTap) authoritative()
+                }
+                startPendingTap()
             }
         }
     }
@@ -1015,7 +1060,9 @@ internal class BankAlertSettingsOwner internal constructor(
                 sleep(wait)
                 continue
             }
-            val use = access.acquire()
+            val tap = chain.tap
+            if (tap != null && (!tap.current() || !access.admits(tap.use))) return null
+            val use = tap?.use ?: access.acquire()
             if (use == null) {
                 show(AlertLoadPhase.Idle)
                 chain.waitingAccess = true
@@ -1049,7 +1096,7 @@ internal class BankAlertSettingsOwner internal constructor(
 
     private suspend fun fetch(chain: Chain, use: AlertSettingsUse): FetchResult {
         val bound = try {
-            getSettings(use.identity) { access.admits(use) }
+            getSettings(use.identity) { (chain.tap == null || !chain.retired && chain.tap?.current() == true) && access.admits(use) }
         } catch (changed: AuthIdentityChangedException) {
             record(AlertRateLimitEvidence.of(changed.exchanges, changed.statusCode, changed.retryAfter))
             return FetchResult.Silent
@@ -1063,7 +1110,7 @@ internal class BankAlertSettingsOwner internal constructor(
         }
         // Status/header evidence is independent of the guarded body and survives even a retired chain.
         bound.rateLimitResponseEvidence?.let { record(AlertRateLimitEvidence.of(it)) }
-        if (!current(chain) || !access.admits(use)) return FetchResult.Silent
+        if (!current(chain) || chain.tap?.current() == false || !access.admits(use)) return FetchResult.Silent
         return try {
             bound.fold(
                 onSuccess = { FetchResult.Loaded(it) },

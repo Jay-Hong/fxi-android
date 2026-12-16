@@ -7,7 +7,7 @@
 | closure_app_classes.txt | 790c993f3afd852532febf48f1d46f53b40e166dd00678287545d1eca101af83 |
 | closure_uses.txt | bd43d299253a1430506316e0d2e9c86f09fd9b53eb3dd15ca835ee2fe4514f07 |
 | closure_callbacks.txt | 1e926f8b11b2b9c77a59f0a036470074055a1c9923d6aa068ce19b379083f585 |
-| closure_sources.txt | c24b9f014fb88a2cd4f6da2b6dae97f5512cefc10426d1dbf1f2b2a7b2e4ce1f |
+| closure_sources.txt | df87b17586c510434886358fd98ab6714d5ae78d419d30e383df173ce7e64dc3 |
 | closure_versions.txt | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
 
 이 목록은 참조 트리(`s7e5d-ref`)의 바이트에서 나왔다. land 트리의 독립 구현 바이트는 다르다. 그러므로 land 단계에서 그 바이트로 목록을 다시 만들고, 이 기록과 같은 항목으로 다시 검토해 봉인한다. PostS6 원장 재결속과 같은 단계다. 참조 봉인을 land 통과의 근거로 쓰지 않는다.
@@ -226,3 +226,9 @@
 | 목록 | SHA-256 |
 | --- | --- |
 | closure_uses.release.txt | 5a9a6f5d568003d39baf22213a4a2a84bf53cc8d8ae286648de23a54f7164a8d |
+
+## 개정 14 (2026-12-16 KST)
+
+- 근거: S10-38 S6 범위 결정 `R4c/S10/s10_9/release_review/decision_s1038_s6_scope.r3.md`(acdfde527c555aead876e4b1efa5543a4b21ec57c843567202a765481e30637e). K3b(알림 누름의 ON 경로)에서 `BankAlertSettingsOwner`에 알림 누름(`onBankTap`)의 once 표시와 그 누름에 묶인 GET(`AlertTapRead`·대기열 `pendingTapReads`·`Chain.tap`)을 더하고, 푸시와 누름의 once 표시를 `markOnce` 하나로 모았다. 최종 owner 소스 SHA-256 9cb2f0b600725e88081b0cc3e794156bdc99c963799600741415383df160dac9.
+- 위 '입력과 대응'의 `BankAlertDraft`·`BankAlertEdit` 항목대로, closure에 든 것은 같은 소스의 두 값 class이고 owner class 자체는 여전히 없다. 바뀐 줄은 owner class와 그 private class(`Chain`) 안에 있어 두 값 class의 바이트와 무관하다.
+- 재생성 결과(debug `R4c/polish_r7/k3b/seal_r3/debug/`, ciMinified `R4c/polish_r7/k3b/seal_r3/ciMinified/`, 증감 `R4c/polish_r7/k3b/seal_r3/delta.r3.txt`)를 본 뒤 봉인했다. 다섯 목록 중 `closure_sources.txt`의 owner 줄만 바뀌었다(25→25, −1 +1). app class 98·library 사용(debug·release 계열 두 목록)·함수값 호출 지점·버전 목록은 봉인과 바이트가 같고, 풀리지 않은 것과 초기화 밖 static 쓰기는 0이다. 위 표의 `closure_sources.txt` 해시 하나를 갱신했다. ciMinified unit 시험에서 이 바이트와 같음을 확인했고, benchmark·s5Benchmark는 전체 JVM 4변형 실행과 CI에서 확인한다.

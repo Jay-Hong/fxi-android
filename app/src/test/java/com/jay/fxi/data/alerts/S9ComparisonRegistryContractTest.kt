@@ -177,7 +177,7 @@ class S9ComparisonRegistryContractTest {
             }, orders = orders)
             val order = mutableListOf<String>()
             val inject = AlertFamilyRefresherRegistry(Provider { order += "bank"; bank }, Provider { order += "source"; source },
-                Provider { order += "comparison"; comparison }, coordinator, tokens, Provider { error("unused hook") })
+                Provider { order += "comparison"; comparison }, coordinator, tokens, Provider { error("unused hook") }, Provider { error("OFF resolved tap bus") })
             @Suppress("UNCHECKED_CAST")
             val families = inject.javaClass.getDeclaredField("families").apply { isAccessible = true }.get(inject) as List<() -> AlertLifecycleAdapter>
             assertTrue(order.isEmpty())

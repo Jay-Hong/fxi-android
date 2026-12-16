@@ -48,6 +48,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Headers.Companion.headersOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -248,6 +249,26 @@ class S86SourceDeliveryContractTest {
             r.body()
         } finally {
             r.close()
+        }
+    }
+
+    @Test fun k3bSourceTapAfterAnOrdinaryGetKeepsItsOwnWireGuard() = runTest {
+        rig(this) {
+            val use = checkNotNull(access.acquire())
+            source.authoritative()
+            settle()
+            val gate = com.jay.fxi.admission.DeletionGate()
+            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Empty)
+            val permit = checkNotNull(gate.capture())
+            assertTrue(source.onSourceTap(SourceAlertDelivery("upbit", "usdt-krw", 102, "false"), use, permit))
+            assertEquals(true to false, row(102))
+            beforeWire = {
+                gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Closed)
+                gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Empty)
+            }
+            answerSource(listOf(sourceRow(102)))
+            assertEquals(listOf(0, 1), newGets())
+            assertEquals(true to false, row(102))
         }
     }
 

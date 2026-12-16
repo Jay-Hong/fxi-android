@@ -19,6 +19,8 @@ import com.jay.fxi.admission.ReleaseAdmission
 import com.jay.fxi.data.alerts.AlertFamilyRefresherRegistry
 import com.jay.fxi.data.entitlements.KrxContestSwitch
 import com.jay.fxi.service.AlertTapCaptureResult
+import com.jay.fxi.service.AlertTapCodec
+import com.jay.fxi.service.AlertTapContext
 import com.jay.fxi.service.AlertTapEntry
 import com.jay.fxi.service.AndroidAlertTapExtras
 import com.jay.fxi.service.AlertEvent
@@ -41,7 +43,9 @@ import javax.inject.Provider
 
 internal class DeferredAlertIntents : ViewModel() {
     data class Input(val intent: Intent, val warm: Boolean, val revision: Long, val owner: AuthIdentityFence?,
-                     val savedInstanceState: Bundle?)
+                     val savedInstanceState: Bundle?, val tapContext: AlertTapContext?)
+    data class ColdSlot(val event: AlertEvent.PendingTap, val revision: Long, val owner: AuthIdentityFence?)
+    var changingConfigurationSlot: ColdSlot? = null
     val inputs = ArrayDeque<Input>()
 }
 
@@ -76,20 +80,38 @@ class MainActivity : ComponentActivity() {
         val state = gate.state.value
         gate.observe?.invoke("tap-received")
         val revision = AlertTapEntry.intakeRevision(state)
-        val inputOwner = if (revision == null) null else tokens.get().currentIdentityFence()
+        val tapContext = if (revision == null || !krxContestSwitch.enabled) null else when (state.destination) {
+            DeletionGate.Destination.Reading -> AlertTapContext.unconfirmed(tokens.get().currentIdentityFence())
+            DeletionGate.Destination.Empty -> {
+                val permit = gate.capture()?.takeIf { it.revision == revision } ?: return
+                gate.use(permit) { alertEventBusProvider.get().pendingTapIntake().context() } ?: return
+            }
+            else -> return
+        }
+        val inputOwner = when {
+            tapContext != null -> tapContext.identity
+            revision != null -> tokens.get().currentIdentityFence()
+            else -> null
+        }
         if (revision != null && revision == selectedRevision && state.destination == DeletionGate.Destination.Empty) {
             gate.capture()?.takeIf { it.revision == revision }?.let { permit -> gate.use(permit) {
                 if (tokens.get().currentIdentityFence() != inputOwner) return@use
                 gate.observe?.invoke("tap-intake")
-                if (warm) handleNotificationIntent(intent) else deliverCold(intent, savedInstanceState, inputOwner)
+                if (warm) handleNotificationIntent(intent, tapContext) else deliverCold(intent, savedInstanceState, inputOwner, tapContext)
             } }
             return
         }
         val copy = Intent(intent)
-        clearNotificationExtras(intent)
-        for (key in com.jay.fxi.service.AlertTapCodec.CLASSIFICATION_KEYS) intent.removeExtra(key)
+        if (tapContext != null) {
+            val extras = AndroidAlertTapExtras(intent)
+            AlertTapCodec.clear(extras, extras.readString(AlertTapCodec.CUSTOM_TYPE) == "comparison_alert" ||
+                extras.readString(AlertTapCodec.SERVER_TYPE) == "comparison_alert")
+        } else {
+            clearNotificationExtras(intent)
+            for (key in com.jay.fxi.service.AlertTapCodec.CLASSIFICATION_KEYS) intent.removeExtra(key)
+        }
         if (revision == null) return
-        deferred.inputs.addLast(DeferredAlertIntents.Input(copy, warm, revision, inputOwner, savedInstanceState))
+        deferred.inputs.addLast(DeferredAlertIntents.Input(copy, warm, revision, inputOwner, savedInstanceState, tapContext))
         if (selectedRevision == revision) deliverDeferred(revision)
     }
 
@@ -104,13 +126,18 @@ class MainActivity : ComponentActivity() {
             gate.use(permit) {
                 if (input.owner != tokens.get().currentIdentityFence()) return@use
                 gate.observe?.invoke("tap-intake")
-                if (input.warm) handleNotificationIntent(input.intent) else deliverCold(input.intent, input.savedInstanceState, input.owner)
+                if (input.warm) handleNotificationIntent(input.intent, input.tapContext)
+                else deliverCold(input.intent, input.savedInstanceState, input.owner, input.tapContext)
             }
         }
     }
 
-    private fun deliverCold(intent: Intent, savedInstanceState: Bundle?, owner: AuthIdentityFence?) {
+    private fun deliverCold(intent: Intent, savedInstanceState: Bundle?, owner: AuthIdentityFence?, tapContext: AlertTapContext?) {
         slotOwner = owner
+        if (tapContext != null) {
+            if (ReleaseAdmission.isOpen && savedInstanceState == null) parsePendingAlertEvent(intent, tapContext)
+            return
+        }
         if (ReleaseAdmission.isOpen && savedInstanceState == null) {
             parsePendingAlertEvent(intent)
         }
@@ -137,6 +164,17 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+
+        if (savedInstanceState != null && ReleaseAdmission.isOpen && krxContestSwitch.enabled) {
+            deferred.changingConfigurationSlot?.let { saved ->
+                deferred.changingConfigurationSlot = null
+                if (gate.capture()?.revision == saved.revision && tokens.get().currentIdentityFence() == saved.owner) {
+                    slotRevision = saved.revision
+                    slotOwner = saved.owner
+                    _pendingAlertEvent.value = saved.event
+                }
+            }
+        }
 
         // 알림 탭으로 새 Activity를 열 때 pending 이벤트 저장 (회전/복원 제외)
         if (ReleaseAdmission.isOpen) receive(intent, warm = false, savedInstanceState = savedInstanceState)
@@ -177,6 +215,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        if (isChangingConfigurations && ReleaseAdmission.isOpen && krxContestSwitch.enabled) {
+            deferred.changingConfigurationSlot = (_pendingAlertEvent.value as? AlertEvent.PendingTap)?.let {
+                DeferredAlertIntents.ColdSlot(it, slotRevision, slotOwner)
+            }
+        }
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (!ReleaseAdmission.isOpen) return
@@ -187,11 +234,11 @@ class MainActivity : ComponentActivity() {
     /**
      * 새 Activity 생성 시 Intent에서 AlertEvent 파싱 (Compose 준비 후 처리)
      */
-    private fun parsePendingAlertEvent(intent: Intent?) {
+    private fun parsePendingAlertEvent(intent: Intent?, tapContext: AlertTapContext? = null) {
         if (krxContestSwitch.enabled) {
-            if (intent == null) return
+            if (intent == null || tapContext == null) return
             val result = AlertTapEntry.intakeNew(
-                AndroidAlertTapExtras(intent), false, alertEventBusProvider.get().pendingTapIntake()
+                AndroidAlertTapExtras(intent), false, alertEventBusProvider.get().pendingTapIntake(), tapContext
             )
             if (result is AlertTapCaptureResult.CAPTURED) {
                 _pendingAlertEvent.value = AlertEvent.PendingTap(result.ticket)
@@ -206,12 +253,13 @@ class MainActivity : ComponentActivity() {
     /**
      * 앱 실행 중 알림 탭 Intent 처리 (즉시 emit)
      */
-    private fun handleNotificationIntent(intent: Intent?) {
+    private fun handleNotificationIntent(intent: Intent?, tapContext: AlertTapContext?) {
         if (krxContestSwitch.enabled) {
-            if (intent == null) return
+            if (intent == null || tapContext == null) return
             AlertTapEntry.intakeWarm(
                 extras = AndroidAlertTapExtras(intent),
-                intake = alertEventBusProvider.get().pendingTapIntake()
+                intake = alertEventBusProvider.get().pendingTapIntake(),
+                context = tapContext
             )
         } else {
         val event = parseAlertEventFromIntent(intent) ?: return

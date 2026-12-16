@@ -261,7 +261,7 @@ class AlertN1StructureTest {
         val off = "parseAlertEventFromIntent"
         val removed = editedBody(ACTIVITY, off) { squash(it).swapOnce(COMPARISON_TAP, "") }
         val cold = editedBody(ACTIVITY, "parsePendingAlertEvent", removed) {
-            val anchor = "if (intent == null) return val result = AlertTapEntry.intakeNew("
+            val anchor = "if (intent == null || tapContext == null) return val result = AlertTapEntry.intakeNew("
             squash(it).swapOnce(anchor, "if (intent == null) return " +
                 COMPARISON_TAP.swapOnce("return null", "return") + " val result = AlertTapEntry.intakeNew(")
         }
@@ -802,6 +802,40 @@ class AlertN1StructureTest {
             Triple("binding", FLOOR, "@Binds abstract fun bind(x: X): Y"))) {
             assertCaught("N1-Q $tag in $path", "S6-$tag $path", s6Surfaces(appended(path, source)))
         }
+        assertCaught("N1-Q duplicated bus import", "S6-AlertEventBus $REGISTRY",
+            s6Surfaces(appended(REGISTRY, "import com.jay.fxi.service.AlertEventBus")))
+        val slot = "private val tapBus: Provider<AlertEventBus>? = null"
+        val movedSlot = appended(REGISTRY, slot, editedLiteral(REGISTRY, slot, "private val tapBus: Any? = null"))
+        assertCaught("N1-Q provider moved out of the constructor", "S6-AlertEventBus $REGISTRY", s6Surfaces(movedSlot))
+        assertCaught("N1-Q subscription moved to another function", "S6-events $REGISTRY",
+            s6Surfaces(editedLiteral(REGISTRY, "private fun startTapConsumer()", "private fun elsewhere()")))
+        assertCaught("N1-Q subscription without the ON gate", "S6-events $REGISTRY",
+            s6Surfaces(editedLiteral(REGISTRY, "if (tapEnabled) startTapConsumer()", "startTapConsumer()")))
+        val sync = "fun onSyncAlerts() {"
+        val delegationEnd = "tapBus = bus\n    )"
+        val capturedBus = editedLiteral(REGISTRY, delegationEnd,
+            "$delegationEnd {\n        laterTap = { bus.get().emit(AlertEvent.RefreshNeeded) }\n    }\n\n" +
+                "    private var laterTap: () -> Unit = {}")
+        assertCaught("N1-Q bus captured in the injected constructor body", "S6-AlertEventBus $REGISTRY",
+            s6Surfaces(editedLiteral(REGISTRY, sync, "$sync\n        laterTap()", capturedBus)))
+        for (call in listOf("runCatching { `startTapConsumer`() }", "runCatching { \"\${startTapConsumer()}\" }")) {
+            assertCaught("N1-Q extra tap consumer call in onSyncAlerts: $call", "S6-events $REGISTRY",
+                s6Surfaces(editedLiteral(REGISTRY, sync, "$sync\n        $call")))
+        }
+        for (call in listOf(
+            "tapBus?.get()?.pendingTapIntake()",
+            "tapBus?.get()?.emit(AlertEvent.RefreshNeeded)",
+            "tapBus?.get()?.registerPendingTapConsumer(setOf(AlertFamily.SOURCE))",
+            "scope.launch { with(checkNotNull(tapBus).get()) { events.collect {} } }"
+        )) {
+            assertCaught("N1-Q extra bus use in onSyncAlerts: $call", "S6-AlertEventBus $REGISTRY",
+                s6Surfaces(editedLiteral(REGISTRY, sync, "$sync\n        $call")))
+        }
+        val pending = "if (event is AlertEvent.PendingTap) {"
+        assertCaught("N1-Q extra emission in the tap collector", "S6-events $REGISTRY", s6Surfaces(
+            editedLiteral(REGISTRY, pending, "$pending\n                        bus.emit(AlertEvent.RefreshNeeded)")))
+        assertCaught("N1-Q the same subscription in another file", "S6-events $SOURCE_OWNER",
+            s6Surfaces(appended(SOURCE_OWNER, "fun watch() = bus.events.onSubscription { }")))
         assertEquals("control(N1-Q): names in comments only are not references", emptyList<String>(),
             s6Surfaces(appended(OWNER, "// AlertEventBus .events permission FirebaseMessaging getToken @Module\n/* registerIfNeeded .accessSnapshot */")))
     }
@@ -826,6 +860,7 @@ class AlertN1StructureTest {
         for ((label, tree, tag) in listOf(
             Triple("jitter [0, 1)", editedLiteral(OWNER, "Random.nextDouble(-0.2, 0.2)", "Random.nextDouble()"), "S11-inject $OWNER"),
             Triple("comparison supplier omitted", editedLiteral(REGISTRY, ", { comparison.get() }", ""), "S11-inject $REGISTRY"),
+            Triple("tap bus provider omitted", editedLiteral(REGISTRY, "tapBus = bus", "tapBus = null"), "S11-inject $REGISTRY"),
             Triple("comparison wired to an unguarded reader", editedLiteral(COMPARISON_OWNER, "comparisonSettingsGet(repository), access,",
                 "{ use, _ -> repository.getComparisonAlerts(use.identity) }, access,"), "S11-inject $COMPARISON_OWNER"),
             Triple("comparison identity ignores deletion", editedLiteral(COMPARISON_OWNER, " && protectedAdmission()", ""),
@@ -1579,23 +1614,26 @@ class AlertN1StructureTest {
                 FLOOR to """@Inject constructor() : this(SystemClock::elapsedRealtime)""",
                 REGISTRY to """@Inject constructor(bank: Provider<BankAlertSettingsOwner>, source: Provider<SourceAlertSettingsOwner>,
                     comparison: Provider<ComparisonAlertSettingsOwner>,
-                    coordinator: PremiumAccessCoordinator, tokens: AuthTokenProvider, capability: Provider<NotificationCapabilityMonitor>) :
-                    this(listOf({ bank.get() }, { source.get() }, { comparison.get() }),
+                    coordinator: PremiumAccessCoordinator, tokens: AuthTokenProvider, capability: Provider<NotificationCapabilityMonitor>,
+                    bus: Provider<AlertEventBus>) : this(listOf({ bank.get() }, { source.get() }, { comparison.get() }),
                     { ProcessLifecycleOwner.get().lifecycle },
                     { action -> Handler(Looper.getMainLooper()).post { action() }; Unit }, coordinator.state, tokens::currentIdentityFence,
-                    CoroutineScope(SupervisorJob() + Dispatchers.Main), foregroundHooks = listOf({ capability.get().onForeground() }))"""
+                    CoroutineScope(SupervisorJob() + Dispatchers.Main), foregroundHooks = listOf({ capability.get().onForeground() }),
+                    tapBus = bus)"""
             ).mapValues { squash(it.value) }
         }
 
         /** The one `@Inject constructor(...) : this(...)` of [text], from `@Inject` to the delegation's close; null unless exactly one. */
-        fun injectDelegation(text: String): String? {
+        fun injectDelegation(text: String): String? = injectDelegationRange(text)?.let { text.substring(it) }
+
+        private fun injectDelegationRange(text: String): IntRange? {
             val found = Regex("""@Inject\s+constructor\s*\(""").findAll(text).toList()
             if (found.size != 1) return null
             val open = found.single().range.last
             val close = closing(text, open) ?: return null
             val delegate = Regex("""^\s*:\s*this\s*\(""").find(text.substring(close + 1)) ?: return null
             val end = closing(text, close + 1 + delegate.range.last) ?: return null
-            return text.substring(found.single().range.first, end + 1)
+            return found.single().range.first..end
         }
 
         /**
@@ -1795,6 +1833,13 @@ class AlertN1StructureTest {
             }
             val registry = code[REGISTRY].orEmpty()
             // S8-6. Pin each additional type name to its single approved use in this file.
+            val handoff = bodyRange(registry, "deliverClaimedTap")?.let(registry::substring).orEmpty()
+            for ((method, owner) in mapOf("onBankTap" to OWNER, "onSourceTap" to SOURCE_OWNER,
+                    "onComparisonTap" to COMPARISON_OWNER)) {
+                val token = """\b$method\b"""
+                if (occurrences(code, token) != mapOf(REGISTRY to 1, owner to 1) ||
+                    count(handoff, """\.\s*$method\s*\(""") != 1) v += "A-claimed-owner $method"
+            }
             val bind = bodyRange(registry, "bindSourceUse")
             val binding = "@Inject internal fun bindSourceUse(topic: TopicRuntimeOwner, uses: TopicUseAuthority, access: AlertSettingsAccess)"
             val capture = squash("""
@@ -1805,6 +1850,7 @@ class AlertN1StructureTest {
                 }
                 attachSourceKrx = access::withAvailableKrx
                 krxDelivery = access.krxEnabled
+                tapEnabled = access.krxEnabled
             """)
             if (count(registry, """\bAlertSettingsAccess\b""") != 1 || bind == null ||
                 !squash(registry.substring(0, bind.first)).endsWith("$binding {") ||
@@ -1914,8 +1960,8 @@ class AlertN1StructureTest {
         val K3_KRX_LINES: Map<String, String> by lazy {
             mapOf(
                 ACCESS to "c3dd417be23697dce834ac32957ee43edbb62def0455592d7356e363f13ec543",
-                REGISTRY to "1c6dc884fdaff42ebd89d7cea38cd4b2e9840f1a05d8820e90316f18935bd88a",
-                SOURCE_OWNER to "ee7d8cd2bcfd3b79470577c969979d17a4979f740e600efde96f750ab6b29b9d")
+                REGISTRY to "5eeb315067c9b97e3eef19f4467fe5760033b0688667b306da0f6ca5847c5464",
+                SOURCE_OWNER to "39d26155ee8e5a484816a9945a52f6e4b50fc846f4feab82c2bb1c74dccef693")
         }
 
         /** S5: no KRX in the code and strings of the new files, except K3's pinned lines. */
@@ -1928,10 +1974,69 @@ class AlertN1StructureTest {
             }
         }
 
-        /** S6 / N1-Q: the surfaces the eight files in NEW_FILES never touch. */
+        /** Count type and provider references even in literals. Pin the complete ON consumer to its declaration. */
+        private fun registryBusSurfaces(text: String): List<String> {
+            val code = com.jay.fxi.S6Krx3cShellSourceContract.mask(text)
+            val constructor = Regex("""\bclass\s+AlertFamilyRefresherRegistry\s+internal\s+constructor\s*\(""")
+                .findAll(code).singleOrNull()
+            val primary = constructor?.range?.last?.let { open ->
+                closing(code, open)?.let { end -> squash(code.substring(open + 1, end)) }
+            }.orEmpty()
+            val delegation = injectDelegationRange(code)
+            val injected = delegation?.let { squash(code.substring(it)) }.orEmpty()
+            val hasConstructorBody = delegation?.let { code.substring(it.last + 1).trimStart().startsWith('{') } == true
+            val start = bodyRange(code, "start")?.let { squash(code.substring(it)) }.orEmpty()
+            val consumer = bodyRange(code, "startTapConsumer")?.let { squash(text.substring(it)) }.orEmpty()
+            val expectedConsumer = squash("""
+                val installed = buildSet {
+                    if (adapters.any { it is BankAlertSettingsOwner }) add(AlertFamily.BANK)
+                    if (adapters.any { it is SourceAlertSettingsOwner }) add(AlertFamily.SOURCE)
+                    if (adapters.any { it is ComparisonAlertSettingsOwner }) add(AlertFamily.COMPARISON)
+                }
+                if (installed.isEmpty()) return
+                val bus = checkNotNull(tapBus).get()
+                scope.launch {
+                    var registration: PendingTapRegistration? = null
+                    try {
+                        bus.events.onSubscription {
+                            registration = bus.registerPendingTapConsumer(installed)
+                        }.collect { event ->
+                            if (event is AlertEvent.PendingTap) {
+                                try {
+                                    bus.consumePendingTap(event, checkNotNull(registration), ::deliverClaimedTap)
+                                } catch (failure: Exception) {
+                                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                                    reportFailure()
+                                }
+                            } else {
+                                bus.pendingTapCapacityAvailable()
+                            }
+                        }
+                    } finally {
+                        registration?.close()
+                    }
+                }
+            """)
+            return buildList {
+                if (count(text, """\bAlertEventBus\b""") != 3 || count(text, """\btapBus\b""") != 3 ||
+                    count(code, """(?m)^[ \t]*import[ \t]+com\.jay\.fxi\.service\.AlertEventBus[ \t]*$""") != 1 ||
+                    !primary.endsWith("private val tapBus: Provider<AlertEventBus>? = null, private var tapEnabled: Boolean = false") ||
+                    !injected.contains("capability: Provider<NotificationCapabilityMonitor>, bus: Provider<AlertEventBus>) : this(") ||
+                    !injected.endsWith("tapBus = bus)") || hasConstructorBody) {
+                    add("S6-AlertEventBus $REGISTRY")
+                }
+                if (count(text, """\.\s*events\b""") != 1 || count(text, """\bstartTapConsumer\b""") != 2 ||
+                    !start.contains("if (tapEnabled) startTapConsumer() val process = lifecycle()") ||
+                    consumer != expectedConsumer) add("S6-events $REGISTRY")
+            }
+        }
+
+        /** S6 / N1-Q: the registry's designated ON path is the only bus exception in NEW_FILES. */
         fun s6Surfaces(code: Map<String, String>): List<String> = NEW_FILES.flatMap { path ->
             val text = code[path] ?: return@flatMap listOf("S6-missing $path")
-            FORBIDDEN.filter { (_, pattern) -> Regex(pattern).containsMatchIn(text) }.map { (tag, _) -> "S6-$tag $path" }
+            val forbidden = if (path == REGISTRY) FORBIDDEN.filterNot { it.first in setOf("AlertEventBus", "events") } else FORBIDDEN
+            forbidden.filter { (_, pattern) -> Regex(pattern).containsMatchIn(text) }.map { (tag, _) -> "S6-$tag $path" } +
+                if (path == REGISTRY) registryBusSurfaces(text) else emptyList()
         }
     }
 }

@@ -286,8 +286,9 @@ class S6Krx3cIntegrationContractTest {
         val tap = p.capture(sourceEvent(), if (col == "UNKNOWN") AlertTapMetadata() else source(), context, column = col)
         p.owned(tap, col)
         if (col == "consumer-throw") {
-            try { p.owner.consume(tap, g.snapshot, g.r.identity) { throw IllegalStateException("boundary-input: action rejected") } }
-            catch (_: IllegalStateException) { }
+            val registration = p.bus.registerPendingTapConsumer(setOf(AlertFamily.SOURCE))
+            try { registration.deliver(AlertEvent.PendingTap(tap)) { throw IllegalStateException("boundary-input: action rejected") } }
+            catch (_: IllegalStateException) { } finally { registration.close() }
             p.owned(tap, col)
         }
         val original = p.need(col, old.krxGraphStamp, "raw graph original")

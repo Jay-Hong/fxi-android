@@ -43,6 +43,7 @@ internal object AlertTapCodec {
         val settingId = intId.takeIf { it != -1 }?.toString()
             ?: extras.readString(CUSTOM_ID)
             ?: extras.readString(SERVER_ID)
+        val idKind = extras.kind(CUSTOM_ID)
         val values = CLASSIFICATION_KEYS.associateWith { extras.readString(it) }
         val kinds = CLASSIFICATION_KEYS.associateWith { extras.kind(it) }
         val wrongTypes = kinds.filterValues { it == AlertTapExtraKind.INT || it == AlertTapExtraKind.OTHER }.keys.toMutableSet()
@@ -60,12 +61,19 @@ internal object AlertTapCodec {
                 rightSource = values["right_source"], rightAsset = values["right_asset"],
                 wrongTypeKeys = wrongTypes.toSet(), typeConflict = conflict,
                 presentKeys = kinds.filterValues { it != AlertTapExtraKind.MISSING }.keys.toSet(),
-                rawCustomType = customType, rawType = serverType, rawSettingId = settingId
+                rawCustomType = customType, rawType = serverType, rawSettingId = settingId,
+                isRepeat = extras.readString("is_repeat"), diffType = extras.readString("diff_type"),
+                idKind = idKind, intSettingId = intId.takeIf { idKind == AlertTapExtraKind.INT }
             )
         )
     }
 
-    fun clear(extras: AlertTapExtras) {
+    fun clear(extras: AlertTapExtras, comparison: Boolean) {
+        extras.remove("is_repeat")
+        if (comparison) {
+            for (key in listOf("diff_type", "title", "body", "left_rate", "right_rate", "left_observed_at",
+                    "right_observed_at", "threshold", "operator", "spread")) extras.remove(key)
+        }
         for (key in listOf(CUSTOM_TYPE, CUSTOM_ID, SERVER_TYPE, SERVER_ID) + CLASSIFICATION_KEYS) {
             extras.remove(key)
         }
@@ -80,20 +88,19 @@ internal object AlertTapEntry {
         else -> null
     }
 
-    fun intakeNew(extras: AlertTapExtras, restored: Boolean, intake: AlertTapIntake): AlertTapCaptureResult {
+    fun intakeNew(extras: AlertTapExtras, restored: Boolean, intake: AlertTapIntake, context: AlertTapContext): AlertTapCaptureResult {
         if (restored) return AlertTapCaptureResult.NOT_ALERT
-        val context = intake.context()
         val decoded = AlertTapCodec.read(extras)
         val result = intake.capture(decoded.event, decoded.metadata, context)
         val ticket = (result as? AlertTapCaptureResult.CAPTURED)?.ticket ?: return result
         // Custody, not emission or consumption, authorizes removing the original extras.
-        AlertTapCodec.clear(extras)
+        AlertTapCodec.clear(extras, decoded.metadata.rawType == "comparison_alert" || decoded.metadata.rawCustomType == "comparison_alert")
         intake.classify(ticket)
         return result
     }
 
-    fun intakeWarm(extras: AlertTapExtras, intake: AlertTapIntake): AlertTapCaptureResult {
-        val result = intakeNew(extras, false, intake)
+    fun intakeWarm(extras: AlertTapExtras, intake: AlertTapIntake, context: AlertTapContext): AlertTapCaptureResult {
+        val result = intakeNew(extras, false, intake, context)
         if (result is AlertTapCaptureResult.CAPTURED) intake.forward(AlertEvent.PendingTap(result.ticket))
         return result
     }
@@ -112,6 +119,7 @@ internal object AlertTapEntry {
         if (current == expected) null else current
 
     fun copyForegroundClassification(data: Map<String, String>, sink: AlertTapExtraSink) {
+        if (data["type"] == "comparison_alert") data["diff_type"]?.let { sink.putString("diff_type", it) }
         for (key in AlertTapCodec.CLASSIFICATION_KEYS) {
             if (data.containsKey(key)) sink.putString(key, data.getValue(key))
         }

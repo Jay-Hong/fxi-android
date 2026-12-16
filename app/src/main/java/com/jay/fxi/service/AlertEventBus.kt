@@ -29,8 +29,10 @@ class AlertEventBus() {
     private var snapshot: (() -> TopicAccessSnapshot)? = null
     private var liveIdentity: (() -> AuthIdentityFence?)? = null
     private val pumpLock = Any()
-    private val consumers = linkedSetOf<Long>()
-    private var consumerSequence = 0L
+    private var pumping = false
+    private var pumpRequested = false
+    private var bufferFull = false
+    private var drains = 0L
 
     @Inject
     internal constructor(
@@ -92,10 +94,7 @@ class AlertEventBus() {
         if (revisions != null) scope.launch { revisions.collect { reconcileAndPump() } }
         scope.launch {
             _events.subscriptionCount.collect {
-                synchronized(pumpLock) {
-                    if (_events.subscriptionCount.value == 0) owner.detach()
-                }
-                reconcileAndPump()
+                if (it > 0) reconcileAndPump()
             }
         }
     }
@@ -119,54 +118,57 @@ class AlertEventBus() {
         event: AlertEvent?, metadata: AlertTapMetadata, context: AlertTapContext
     ): AlertTapCaptureResult {
         if (!admitted() || !pendingTapEnabled) return AlertTapCaptureResult.REJECTED
-        return tapOwner?.capture(event, metadata, context) ?: AlertTapCaptureResult.REJECTED
+        return tapOwner?.capture(event, metadata, context, awaitingForward = true) ?: AlertTapCaptureResult.REJECTED
     }
 
     internal fun forwardPendingTap(event: AlertEvent): Boolean {
         if (!admitted() || !pendingTapEnabled || event !is AlertEvent.PendingTap) return false
         val owner = tapOwner ?: return false
-        if (!owner.hasCustody(event.ticket)) return false
+        if (!owner.forward(event.ticket)) return false
         reconcileAndPump()
-        return owner.hasCustody(event.ticket)
+        return true
     }
 
-    /** Registered only from SharedFlow.onSubscription, after collection is actually active. */
-    internal fun registerPendingTapConsumer(): AutoCloseable {
-        if (!admitted() || !pendingTapEnabled || tapOwner == null) return AutoCloseable { }
-        val consumer = synchronized(pumpLock) {
-            check(consumerSequence != Long.MAX_VALUE)
-            (++consumerSequence).also { consumers.add(it) }
-        }
-        pendingTapConsumerReady(consumer)
-        return AutoCloseable { detachPendingTapConsumer(consumer) }
-    }
+    /** The legacy VM consumes ordinary events only. */
+    internal fun registerPendingTapConsumer(): AutoCloseable = AutoCloseable {}
 
-    private fun pendingTapConsumerReady(consumer: Long) {
-        if (synchronized(pumpLock) { consumer in consumers }) reconcileAndPump()
-    }
-
-    private fun detachPendingTapConsumer(consumer: Long) {
-        val detached = synchronized(pumpLock) { consumers.remove(consumer) }
-        if (detached) {
-            synchronized(pumpLock) { tapOwner?.detach() }
+    internal fun registerPendingTapConsumer(families: Set<AlertFamily>): PendingTapRegistration {
+        val handle = PendingTapRegistration(this)
+        if (families.isNotEmpty() && admitted() && pendingTapEnabled) {
+            tapOwner?.register(handle, families)
             reconcileAndPump()
         }
+        return handle
+    }
+
+    internal fun closeRegistration(handle: PendingTapRegistration) {
+        tapOwner?.unregister(handle)
+        reconcileAndPump()
     }
 
     internal fun consumePendingTap(event: AlertEvent, action: (AlertEvent) -> AlertTapReceipt): AlertTapReceipt {
-        if (!admitted()) return AlertTapReceipt.REJECTED
-        if (event !is AlertEvent.PendingTap) {
-            return try { action(event) } finally { reconcileAndPump() }
-        }
-        if (!pendingTapEnabled) return AlertTapReceipt.REJECTED
+        if (!admitted() || event is AlertEvent.PendingTap) return AlertTapReceipt.REJECTED
+        return try { action(event) } finally { reconcileAndPump() }
+    }
+
+    internal fun consumePendingTap(
+        event: AlertEvent.PendingTap,
+        registration: PendingTapRegistration,
+        action: (ClaimedAlertTap) -> AlertTapReceipt
+    ): AlertTapReceipt {
+        if (!admitted() || !pendingTapEnabled || registration.bus !== this) return AlertTapReceipt.REJECTED
         val owner = tapOwner ?: return AlertTapReceipt.REJECTED
-        return try {
-            // Reservation precedes all external reads. The owner retries after contention or
-            // version movement, so a bridge lock cannot hide a queued revocation at final claim.
-            owner.consumeCurrent(event.ticket, ::readAccess, action)
-        } finally {
-            reconcileAndPump()
+        val receipt = owner.consumeCurrent(event.ticket, registration, ::reconcileAndPump, ::readAccess, action)
+        if (receipt != AlertTapReceipt.REJECTED) reconcileAndPump()
+        return receipt
+    }
+
+    internal fun pendingTapCapacityAvailable() {
+        val retry = synchronized(pumpLock) {
+            drains++
+            bufferFull
         }
+        if (retry) reconcileAndPump()
     }
 
     private fun readAccess(): Pair<TopicAccessSnapshot, AuthIdentityFence?> {
@@ -185,16 +187,41 @@ class AlertEventBus() {
         if (!admitted() || !pendingTapEnabled) return
         val owner = tapOwner ?: return
         synchronized(pumpLock) {
-            val read = readAccess()
-            val ready = owner.dispatchable(read.first, read.second)
-            if (consumers.isEmpty() || _events.subscriptionCount.value == 0) return
-            for (ticket in ready) {
-                if (!owner.markQueued(ticket)) continue
-                if (!_events.tryEmit(AlertEvent.PendingTap(ticket))) {
-                    owner.releaseQueued(ticket)
-                    break
-                }
+            if (pumping) {
+                pumpRequested = true
+                return
             }
+            pumping = true
+        }
+        try {
+            do {
+                val drainBefore = synchronized(pumpLock) { bufferFull = false; drains }
+                val read = readAccess()
+                val ready = owner.dispatchable(read.first, read.second)
+                if (_events.subscriptionCount.value > 0) {
+                    for (ticket in ready) {
+                        if (!owner.markQueued(ticket)) continue
+                        if (!_events.tryEmit(AlertEvent.PendingTap(ticket))) {
+                            owner.releaseQueued(ticket)
+                            synchronized(pumpLock) {
+                                bufferFull = true
+                                if (drains != drainBefore) pumpRequested = true
+                            }
+                            break
+                        }
+                    }
+                }
+                synchronized(pumpLock) {
+                    if (!pumpRequested) {
+                        pumping = false
+                        return
+                    }
+                    pumpRequested = false
+                }
+            } while (true)
+        } catch (failure: Throwable) {
+            synchronized(pumpLock) { pumping = false }
+            throw failure
         }
     }
 
@@ -205,6 +232,10 @@ class AlertEventBus() {
         if (!admitted()) return false
         return _events.tryEmit(event)
     }
+}
+
+internal class PendingTapRegistration(internal val bus: AlertEventBus) : AutoCloseable {
+    override fun close() = bus.closeRegistration(this)
 }
 
 /** The three server alert families (FCM `type`: rate_alert / source_rate_alert / comparison_alert). */

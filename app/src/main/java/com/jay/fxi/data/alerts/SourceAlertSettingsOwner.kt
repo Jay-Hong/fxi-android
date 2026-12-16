@@ -1,5 +1,6 @@
 package com.jay.fxi.data.alerts
 
+import com.jay.fxi.admission.DeletionGate
 import android.os.SystemClock
 import com.jay.fxi.data.auth.AuthIdentityChangedException
 import com.jay.fxi.data.auth.AuthIdentityFence
@@ -166,6 +167,8 @@ internal class SourceAlertSettingsOwner internal constructor(
     private val rowOps = mutableMapOf<Int, RowOp>()
     private var reconcileOwed: AuthIdentityFence? = null
     private var pendingDelivery: AlertSettingsUse? = null
+    private class SourceTap(val read: AlertTapRead, val requiresCapability: Boolean)
+    private val pendingTaps = ArrayDeque<SourceTap>()
     private var deliveryMarks = 0L
     private val createOps = mutableMapOf<Any, CreateOp>()
     // Settled, unresolved effects reserve capacity without holding up the reconciling GET.
@@ -264,7 +267,8 @@ internal class SourceAlertSettingsOwner internal constructor(
      * chain is cancelled; its send guard reads it from transport threads, so a guard kept past a background or reset refuses
      * even while the same identity is still admitted.
      */
-    private class Chain(val generation: Long, var automatic: Boolean, var manual: Boolean, var deliveryUse: AlertSettingsUse?) {
+    private class Chain(val generation: Long, var automatic: Boolean, var manual: Boolean, var deliveryUse: AlertSettingsUse?, val tap: SourceTap?) {
+        var ordinaryAfterTap = false
         var servingDelivery: AlertSettingsUse? = null
         @Volatile var retired = false
         var startRevision = 0L
@@ -346,6 +350,10 @@ internal class SourceAlertSettingsOwner internal constructor(
 
     private fun normalChain(): Chain? {
         val chain = active ?: return null
+        if (chain.tap != null) {
+            chain.ordinaryAfterTap = true
+            return chain
+        }
         val use = chain.deliveryUse ?: return chain
         if (!access.admits(use)) {
             abandon()
@@ -360,7 +368,7 @@ internal class SourceAlertSettingsOwner internal constructor(
         val success = lastSuccessAt
         val fresh = reconcileOwed == null && mutableState.value.settings != null && success != null &&
             remaining(addDelay(success, 30_000)) > 0 && scopeCurrent()
-        if (fresh && active?.deliveryUse != null) return
+        if (fresh && (active?.deliveryUse != null || active?.tap != null)) return
         normalChain()?.let {
             it.automatic = true
             return
@@ -376,7 +384,7 @@ internal class SourceAlertSettingsOwner internal constructor(
             begin(automatic = true, manual = false)
         } else {
             chain.automatic = true
-            if (chain.inFetch) chain.dirty = true
+            if (chain.inFetch && chain.tap == null) chain.dirty = true
         }
     }
 
@@ -410,6 +418,7 @@ internal class SourceAlertSettingsOwner internal constructor(
         createOps.clear()
         reconcileOwed = null
         pendingDelivery = null
+        pendingTaps.clear()
         createReservations.clear()
         deleteReservations.clear()
         approvedOrder.clear()
@@ -440,6 +449,7 @@ internal class SourceAlertSettingsOwner internal constructor(
 
     override fun onBackground() {
         foreground = false
+        active?.tap?.let(pendingTaps::addFirst)
         if (pendingDelivery == null) pendingDelivery = active?.servingDelivery
         lifetime.open = false
         rowOps.values.forEach {
@@ -458,6 +468,32 @@ internal class SourceAlertSettingsOwner internal constructor(
 
     fun onSourceDelivery(event: SourceAlertDelivery, use: AlertSettingsUse) {
         if (!access.admits(use) || !SourceAlertKrxPolicy.forKrx(use.krx != null).admits(event.source, event.asset)) return
+        markDelivery(event, use)
+        if (!access.admits(use)) return
+        pendingDelivery = use
+        startPendingDelivery()
+    }
+
+    fun onSourceTap(event: SourceAlertDelivery, use: AlertSettingsUse, permit: DeletionGate.Permit?): Boolean {
+        val tap = SourceTap(AlertTapRead(use, permit), SourceAlertKrxPolicy.isKrx(event.source, event.asset))
+        val admitted = tapUse(tap) ?: return false
+        if (!SourceAlertKrxPolicy.forKrx(admitted.krx != null).admits(event.source, event.asset)) return false
+        val marked = markDelivery(event, admitted, tap)
+        if (tapUse(tap) == null) return marked
+        pendingTaps.addLast(tap)
+        startPendingDelivery()
+        return true
+    }
+
+    private fun tapUse(tap: SourceTap): AlertSettingsUse? {
+        val use = tap.read.use
+        if (!tap.read.current() || !access.admitsGeneral(use)) return null
+        if (use.krx != null && krxOn && access.admitsKrx(use.krx)) return use
+        if (tap.requiresCapability) return null
+        return if (use.krx == null) use else AlertSettingsUse(use.identity, use.fence, use.lifetime)
+    }
+
+    private fun markDelivery(event: SourceAlertDelivery, use: AlertSettingsUse, tap: SourceTap? = null): Boolean {
         val state = mutableState.value
         val id = event.id
         val rows = state.settings
@@ -466,20 +502,28 @@ internal class SourceAlertSettingsOwner internal constructor(
             val index = rows.indexOfFirst {
                 it.id == id && it.userId == use.identity.uid && it.source == event.source && it.asset == event.asset
             }
-            if (index >= 0 && access.admits(use)) {
+            if (index >= 0 && access.admits(use) && tap?.read?.current() != false) {
                 val next = rows.toMutableList()
                 next[index] = next[index].copy(isEnabled = false, triggered = true)
                 deliveryMarks++
                 touchRow(id)
                 mutableState.value = state.copy(settings = next)
+                return true
             }
         }
-        if (!access.admits(use)) return
-        pendingDelivery = use
-        startPendingDelivery()
+        return false
     }
 
     private fun startPendingDelivery() {
+        if (foreground && active == null) {
+            while (pendingTaps.isNotEmpty()) {
+                val tap = pendingTaps.removeFirst()
+                if (tapUse(tap) != null) {
+                    begin(automatic = true, manual = false, tap = tap)
+                    return
+                }
+            }
+        }
         val use = pendingDelivery ?: return
         if (!access.admits(use)) {
             pendingDelivery = null
@@ -1134,8 +1178,8 @@ internal class SourceAlertSettingsOwner internal constructor(
         }
     }
 
-    private fun begin(automatic: Boolean, manual: Boolean, deliveryUse: AlertSettingsUse? = null) {
-        val chain = Chain(generation, automatic, manual, deliveryUse)
+    private fun begin(automatic: Boolean, manual: Boolean, deliveryUse: AlertSettingsUse? = null, tap: SourceTap? = null) {
+        val chain = Chain(generation, automatic, manual, deliveryUse, tap)
         active = chain
         // Publish the handle before running, even with an eager injected dispatcher.
         val next = scope.launch(start = CoroutineStart.LAZY) { runChain(chain) }
@@ -1175,8 +1219,10 @@ internal class SourceAlertSettingsOwner internal constructor(
                 lastFetchKrx = use.krx
                 val marksAtStart = deliveryMarks
                 val deliveryOnly = chain.deliveryUse != null
-                chain.servingDelivery = pendingDelivery?.takeIf(access::admits) ?: chain.servingDelivery?.takeIf(access::admits)
-                pendingDelivery = null
+                if (chain.tap == null) {
+                    chain.servingDelivery = pendingDelivery?.takeIf(access::admits) ?: chain.servingDelivery?.takeIf(access::admits)
+                    pendingDelivery = null
+                }
                 chain.inFetch = true
                 publishManualRefresh()
                 show(if (attempt == 0) AlertLoadPhase.Loading else AlertLoadPhase.Retrying)
@@ -1189,6 +1235,7 @@ internal class SourceAlertSettingsOwner internal constructor(
                     }
                 }
                 if (!current(chain)) return
+                if (chain.tap?.read?.current() == false) return
                 if (!access.admits(use)) {
                     // KRX withdrawn while the full GET ran: its whole answer is dropped, and the list goes on without KRX.
                     if (use.krx != null && access.admitsGeneral(use)) continue
@@ -1217,6 +1264,15 @@ internal class SourceAlertSettingsOwner internal constructor(
                             }
                             return
                         }
+                        val state = mutableState.value
+                        if (chain.tap != null && use.krx == null && state.identity == use.identity &&
+                            state.krx?.let(access::admitsKrx) == true) {
+                            // The exchange-only response cannot settle the full list or its write reservations.
+                            // Keep provisional marks until an ordinary GET settles the list and any joined manual refresh.
+                            lastSuccessAt = null
+                            chain.ordinaryAfterTap = true
+                            return
+                        }
                         chain.servingDelivery = null
                         reconcileOwed = null
                         createReservations.clear()
@@ -1242,7 +1298,7 @@ internal class SourceAlertSettingsOwner internal constructor(
                         finishManual(chain, succeeded = false)
                         // A KRX use granted while this GET without it ran is owed the full GET in its scope, once: the next
                         // use carries it, and what that GET ends with is what the screen shows.
-                        if (use.krx == null && krxNow(use) != null) {
+                        if (chain.tap == null && use.krx == null && krxNow(use) != null) {
                             attempt = 0
                             chain.retryNotBefore = null
                             continue
@@ -1274,7 +1330,12 @@ internal class SourceAlertSettingsOwner internal constructor(
             if (active === chain) {
                 active = null
                 job = null
-                publishManualRefresh()
+                chain.retired = true
+                if (foreground && (chain.ordinaryAfterTap || (chain.tap != null && !scopeCurrent()))) {
+                    begin(automatic = true, manual = chain.manual)
+                } else {
+                    publishManualRefresh()
+                }
                 startPendingDelivery()
             }
         }
@@ -1302,7 +1363,8 @@ internal class SourceAlertSettingsOwner internal constructor(
                 sleep(wait)
                 continue
             }
-            val use = chain.deliveryUse ?: access.acquire()
+            val tap = chain.tap
+            val use = if (tap != null) tapUse(tap) ?: return null else chain.deliveryUse ?: access.acquire()
             if (use == null) {
                 show(AlertLoadPhase.Idle)
                 chain.waitingAccess = true
@@ -1316,7 +1378,7 @@ internal class SourceAlertSettingsOwner internal constructor(
             if (!current(chain)) return null
             if (rowOps.isNotEmpty() || createOps.isNotEmpty()) continue
             if (floor.remainingMillis(AuthenticatedEndpoint.SOURCE_NOTIFICATION_SETTINGS) > 0) continue
-            if (access.admits(use)) return scoped(use)
+            if (access.admits(use)) return if (tap == null) scoped(use) else use
         }
         return null
     }
@@ -1337,8 +1399,8 @@ internal class SourceAlertSettingsOwner internal constructor(
     private suspend fun fetch(chain: Chain, use: AlertSettingsUse): FetchResult {
         val bound = try {
             val all = getAllSettings
-            if (use.krx != null && all != null) all(use.identity) { !chain.retired && access.admits(use) }
-            else getSettings(use.identity) { !chain.retired && access.admits(use) }
+            if (use.krx != null && all != null) all(use.identity) { !chain.retired && chain.tap?.read?.current() != false && access.admits(use) }
+            else getSettings(use.identity) { !chain.retired && chain.tap?.read?.current() != false && access.admits(use) }
         } catch (changed: AuthIdentityChangedException) {
             record(AlertRateLimitEvidence.of(changed.exchanges, changed.statusCode, changed.retryAfter))
             return FetchResult.Silent
@@ -1352,7 +1414,7 @@ internal class SourceAlertSettingsOwner internal constructor(
         }
         // Status/header evidence is independent of the guarded body and survives even a retired chain.
         bound.rateLimitResponseEvidence?.let { record(AlertRateLimitEvidence.of(it)) }
-        if (!current(chain) || !access.admits(use)) return FetchResult.Silent
+        if (!current(chain) || chain.tap?.read?.current() == false || !access.admits(use)) return FetchResult.Silent
         return try {
             bound.fold(
                 onSuccess = { FetchResult.Loaded(it) },

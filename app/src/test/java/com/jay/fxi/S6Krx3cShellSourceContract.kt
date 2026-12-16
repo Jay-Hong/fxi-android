@@ -243,3 +243,24 @@ internal object S6Krx3cShellSourceContract {
             listOf("MISSING", "NULL", "STRING", "INT", "OTHER").all { s.contains("AlertTapExtraKind.$it") }
     }
 }
+
+// S10-38 candidate checks. The frozen O04s capture probe ends immediately before this marker.
+internal fun S6Krx3cShellSourceContract.frozenTapWiring(activity: String, registry: String): Boolean {
+    fun compact(body: String) = mask(body, false).filterNot(Char::isWhitespace)
+    val receive = compact(function(activity, "receive").raw)
+    val deferred = compact(function(activity, "deliverDeferred").raw)
+    val cold = compact(function(activity, "parsePendingAlertEvent").raw)
+    val start = compact(function(registry, "start").raw)
+    val collector = compact(function(registry, "startTapConsumer").raw)
+    return "DeletionGate.Destination.Reading->AlertTapContext.unconfirmed(tokens.get().currentIdentityFence())" in receive &&
+        "gate.use(permit){alertEventBusProvider.get().pendingTapIntake().context()}" in receive &&
+        receive.indexOf("valtapContext") in 0 until receive.indexOf("Intent(intent)") &&
+        "handleNotificationIntent(input.intent,input.tapContext)" in deferred &&
+        "deliverCold(input.intent,input.savedInstanceState,input.owner,input.tapContext)" in deferred &&
+        "pendingTapIntake" !in deferred &&
+        "intakeNew(AndroidAlertTapExtras(intent),false,alertEventBusProvider.get().pendingTapIntake(),tapContext)" in cold &&
+        "if(tapEnabled)startTapConsumer()" in start &&
+        "bus.events.onSubscription{registration=bus.registerPendingTapConsumer(installed)}" in collector &&
+        "bus.consumePendingTap(event,checkNotNull(registration),::deliverClaimedTap)" in collector &&
+        "finally{registration?.close()}" in collector
+}

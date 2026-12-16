@@ -1,5 +1,6 @@
 package com.jay.fxi.data.alerts
 
+import com.jay.fxi.admission.DeletionGate
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -18,6 +19,12 @@ import com.jay.fxi.service.AlertTapCodec
 import com.jay.fxi.service.AlertTapExtraKind
 import com.jay.fxi.service.AlertTapExtras
 import com.jay.fxi.service.AlertEvent
+import com.jay.fxi.service.AlertEventBus
+import com.jay.fxi.service.AlertTapReceipt
+import com.jay.fxi.service.ClaimedAlertTap
+import com.jay.fxi.service.PendingTapRegistration
+import com.jay.fxi.service.tapFamily
+import kotlinx.coroutines.flow.onSubscription
 import com.jay.fxi.service.AlertFamily
 import com.jay.fxi.service.NotificationCapabilityMonitor
 import javax.inject.Inject
@@ -64,7 +71,9 @@ internal class AlertFamilyRefresherRegistry internal constructor(
     private val foregroundHooks: List<() -> Unit> = emptyList(),
     private var captureSourceUse: () -> AlertSettingsUse? = { null },
     /** K3 (S10-37): the captured source use with the KRX use its lifetime has now; unchanged when the switch is off. */
-    private var attachSourceKrx: (AlertSettingsUse) -> AlertSettingsUse = { it }
+    private var attachSourceKrx: (AlertSettingsUse) -> AlertSettingsUse = { it },
+    private val tapBus: Provider<AlertEventBus>? = null,
+    private var tapEnabled: Boolean = false
 ) {
     @Inject constructor(
         bank: Provider<BankAlertSettingsOwner>,
@@ -72,7 +81,8 @@ internal class AlertFamilyRefresherRegistry internal constructor(
         comparison: Provider<ComparisonAlertSettingsOwner>,
         coordinator: PremiumAccessCoordinator,
         tokens: AuthTokenProvider,
-        capability: Provider<NotificationCapabilityMonitor>
+        capability: Provider<NotificationCapabilityMonitor>,
+        bus: Provider<AlertEventBus>
     ) : this(
         listOf({ bank.get() }, { source.get() }, { comparison.get() }),
         { ProcessLifecycleOwner.get().lifecycle },
@@ -80,7 +90,8 @@ internal class AlertFamilyRefresherRegistry internal constructor(
         coordinator.state,
         tokens::currentIdentityFence,
         CoroutineScope(SupervisorJob() + Dispatchers.Main),
-        foregroundHooks = listOf({ capability.get().onForeground() })
+        foregroundHooks = listOf({ capability.get().onForeground() }),
+        tapBus = bus
     )
 
     @Inject
@@ -92,6 +103,7 @@ internal class AlertFamilyRefresherRegistry internal constructor(
         }
         attachSourceKrx = access::withAvailableKrx
         krxDelivery = access.krxEnabled
+        tapEnabled = access.krxEnabled
     }
 
     private var started = false
@@ -110,6 +122,7 @@ internal class AlertFamilyRefresherRegistry internal constructor(
                 reportFailure()
             }
         }
+        if (tapEnabled) startTapConsumer()
         val process = lifecycle()
         process.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -129,6 +142,80 @@ internal class AlertFamilyRefresherRegistry internal constructor(
             }
         }
         setForeground(process.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+
+    private fun startTapConsumer() {
+        val installed = buildSet {
+            if (adapters.any { it is BankAlertSettingsOwner }) add(AlertFamily.BANK)
+            if (adapters.any { it is SourceAlertSettingsOwner }) add(AlertFamily.SOURCE)
+            if (adapters.any { it is ComparisonAlertSettingsOwner }) add(AlertFamily.COMPARISON)
+        }
+        if (installed.isEmpty()) return
+        val bus = checkNotNull(tapBus).get()
+        scope.launch {
+            var registration: PendingTapRegistration? = null
+            try {
+                bus.events.onSubscription {
+                    registration = bus.registerPendingTapConsumer(installed)
+                }.collect { event ->
+                    if (event is AlertEvent.PendingTap) {
+                        try {
+                            bus.consumePendingTap(event, checkNotNull(registration), ::deliverClaimedTap)
+                        } catch (failure: Exception) {
+                            if (failure is kotlinx.coroutines.CancellationException) throw failure
+                            reportFailure()
+                        }
+                    } else {
+                        bus.pendingTapCapacityAvailable()
+                    }
+                }
+            } finally {
+                registration?.close()
+            }
+        }
+    }
+
+    internal fun deliverClaimedTap(tap: ClaimedAlertTap): AlertTapReceipt {
+        val context = tap.context
+        val identity = context.identity ?: return AlertTapReceipt.UNHANDLED
+        if (liveIdentity() != identity) return AlertTapReceipt.REJECTED
+        val raw = tap.metadata
+        val family = tap.event.tapFamily()
+        val fence = context.generalFence
+        val lifetime = context.generalLifetime
+        val use = if (fence != null && lifetime != null) AlertSettingsUse(identity, fence, lifetime,
+            if (family == AlertFamily.SOURCE) context.scope?.use else null) else null
+        val accepted = when (family) {
+            AlertFamily.BANK -> {
+                val bank = adapters.filterIsInstance<BankAlertSettingsOwner>().single()
+                if (use == null && context.userAccessEpoch != null) return AlertTapReceipt.UNHANDLED
+                val trigger = tap.event as? AlertEvent.SettingTriggered
+                bank.onBankTap(trigger?.settingId, trigger?.let { raw.isRepeat }, identity, use, tap.permit)
+            }
+            AlertFamily.SOURCE -> {
+                if (use == null) return AlertTapReceipt.UNHANDLED
+                val event = SourceAlertDelivery(raw.source ?: return AlertTapReceipt.UNHANDLED,
+                    raw.asset ?: return AlertTapReceipt.UNHANDLED, raw.intSettingId ?: raw.rawSettingId?.toIntOrNull(), raw.isRepeat)
+                adapters.filterIsInstance<SourceAlertSettingsOwner>().single().onSourceTap(event, use, tap.permit)
+            }
+            AlertFamily.COMPARISON -> {
+                if (use == null) return AlertTapReceipt.UNHANDLED
+                val pair = ComparisonAlertPair(raw.tab ?: return AlertTapReceipt.UNHANDLED,
+                    raw.diffType ?: return AlertTapReceipt.UNHANDLED,
+                    (raw.leftSource ?: return AlertTapReceipt.UNHANDLED) to (raw.leftAsset ?: return AlertTapReceipt.UNHANDLED),
+                    (raw.rightSource ?: return AlertTapReceipt.UNHANDLED) to (raw.rightAsset ?: return AlertTapReceipt.UNHANDLED))
+                if (!pair.supported()) return AlertTapReceipt.UNHANDLED
+                val id = when (raw.idKind) {
+                    AlertTapExtraKind.MISSING -> null
+                    AlertTapExtraKind.INT -> if (raw.rawCustomType == COMPARISON_ALERT) raw.intSettingId else return AlertTapReceipt.UNHANDLED
+                    AlertTapExtraKind.STRING -> if (raw.rawType == COMPARISON_ALERT) raw.rawSettingId?.toIntOrNull() else return AlertTapReceipt.UNHANDLED
+                    else -> return AlertTapReceipt.UNHANDLED
+                }
+                adapters.filterIsInstance<ComparisonAlertSettingsOwner>().single().onComparisonTap(pair, id, raw.isRepeat, use, tap.permit)
+            }
+            null -> return AlertTapReceipt.UNHANDLED
+        }
+        return if (accepted) AlertTapReceipt.HANDLED else AlertTapReceipt.REJECTED
     }
 
     /** The enqueue itself may throw; the caller's delivery boundary reports that failure. */
@@ -366,6 +453,18 @@ internal class AlertFamilyRefresherRegistry internal constructor(
             } catch (e: Exception) {
                 reportFailure()
             }
+        }
+    }
+}
+
+/** The deletion revision travels with the original protected use through waits and retries. */
+internal class AlertTapRead(val use: AlertSettingsUse, val permit: DeletionGate.Permit?) {
+    fun current(): Boolean = current(permit)
+
+    companion object {
+        fun current(permit: DeletionGate.Permit?): Boolean {
+            val process = DeletionGate.process
+            return DeletionGate.admitted(permit) && (process == null || process === permit?.gate)
         }
     }
 }

@@ -1,10 +1,10 @@
 package com.jay.fxi.service
 
+import com.jay.fxi.data.alerts.verifyColdBankHandoff
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.entitlements.*
 import com.jay.fxi.service.S6PendingAlertTapRig.Companion.source
 import com.jay.fxi.service.S6PendingAlertTapRig.Companion.sourceEvent
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
@@ -53,32 +53,25 @@ class S6PendingTapAuthAttributionTest {
         owner: PendingAlertTapOwner = this.owner): AlertTapReceipt = owner.consume(t, snapshot, live) { delivered += it; AlertTapReceipt.HANDLED }
 
     /** A second, scope-less bus over a fresh owner whose snapshot supplier starts at INITIAL (r2 D-3). */
-    private class ColdBus(val p: S6PendingAlertTapRig, live: AuthIdentityFence) {
+    private class ColdBus(val p: S6PendingAlertTapRig, val live: AuthIdentityFence) {
         val owner = PendingAlertTapOwner()
         var current: TopicAccessSnapshot = TopicAccessSnapshot.INITIAL
         var snapshotReads = 0
         val bus = AlertEventBus(owner, true, { true }, { snapshotReads++; current }, { live })
-        var job: Job? = null
-        var consumer: AutoCloseable? = null
+        var consumer: PendingTapRegistration? = null
         fun ingest(column: String): AlertTapTicket {
-            val result = AlertTapEntry.intakeWarm(S6TypedTapExtras(mapOf("type" to "rate_alert", "setting_id" to "77")), bus.pendingTapIntake())
+            val intake = bus.pendingTapIntake()
+            val result = AlertTapEntry.intakeWarm(S6TypedTapExtras(mapOf("type" to "rate_alert", "setting_id" to "77")), intake, intake.context())
             return p.need(column, (result as? AlertTapCaptureResult.CAPTURED)?.ticket, "real entry captures the INITIAL-context tap")
         }
-        fun startConsumer(test: TestScope) {
-            job = test.backgroundScope.launch(UnconfinedTestDispatcher(test.testScheduler)) {
-                bus.events.collect { event -> bus.consumePendingTap(event, p::bankConsumer) }
-            }
-            test.runCurrent()
-            consumer = bus.registerPendingTapConsumer()
-            test.runCurrent()
-        }
-        fun close() { consumer?.close(); job?.cancel() }
+        fun startConsumer(test: TestScope) = test.verifyColdBankHandoff(bus, live)
+        fun close() { consumer?.close() }
     }
 
     private fun S6PendingAlertTapRig.assertColdCustody(cb: ColdBus, t: AlertTapTicket, column: String): AlertTapContext {
         val held = need(column, inventory(cb.owner)[t], "target is positively owned before the consumer exists")
         eq(column, "raw BANK event retained", bank(), held.event)
-        eq(column, "raw BANK metadata retained", AlertTapMetadata(rawType = "rate_alert", rawSettingId = "77"), held.metadata)
+        eq(column, "raw BANK metadata retained", AlertTapMetadata(rawType = "rate_alert", rawSettingId = "77", idKind = AlertTapExtraKind.STRING), held.metadata)
         eq(column, "ingress revision was INITIAL", 0L, held.context.ingressRevision)
         eq(column, "ingress USER end sequence was INITIAL", 0L, held.context.userEndSequence)
         eq(column, "ingress CAP end sequence was INITIAL", 0L, held.context.capabilityEndSequence)
@@ -102,10 +95,10 @@ class S6PendingTapAuthAttributionTest {
             p.eq(col, "C12a: no unknown context after the record publication", 0, cb.owner.reconcile(base, live).unknownContext)
             p.eq(col, "ingress context is not filled from the later record", ctx, p.need(col, p.inventory(cb.owner)[t], "still owned").context)
             cb.startConsumer(this)
-            p.eq(col, "BANK consumer ran exactly once", listOf<AlertEvent>(bank()), p.delivered)
+            p.eq(col, "legacy callback count", 0, p.delivered.size)
             p.yes(col, "HANDLED tap leaves custody", t !in p.inventory(cb.owner))
             p.eq(col, "a late consume cannot run it again", AlertTapReceipt.REJECTED, p.consumeAt(t, base, live, cb.owner))
-            p.eq(col, "still exactly once", 1, p.delivered.size)
+            p.eq(col, "duplicate ran zero callbacks", 0, p.delivered.size)
         } finally { cb.close() }
     }
 
@@ -117,6 +110,7 @@ class S6PendingTapAuthAttributionTest {
             val ctx = p.assertColdCustody(cb, t, col)
             cb.current = base
             p.eq(col, "C12a: not counted as unknown context", 0, cb.owner.reconcile(base, live).unknownContext)
+            cb.consumer = cb.bus.registerPendingTapConsumer(setOf(AlertFamily.BANK))
             p.eq(col, "C02a: dispatchable after the record publication", listOf(t), cb.owner.dispatchable(base, live))
             val held = p.need(col, p.inventory(cb.owner)[t], "still owned before consumption")
             p.eq(col, "ingress context never completed from the record", ctx, held.context)
@@ -329,7 +323,7 @@ class S6PendingTapAuthAttributionTest {
             p.eq(col, "context epoch and scope stay null", ctx, p.need(col, p.inventory(cb.owner)[t], "still owned").context)
             cb.startConsumer(this)
             p.eq(col, "premise: supplier still INITIAL at consumption", TopicAccessSnapshot.INITIAL, cb.current)
-            p.eq(col, "BANK consumer ran exactly once without a record", listOf<AlertEvent>(bank()), p.delivered)
+            p.eq(col, "no VM callback for the cold handoff", 0, p.delivered.size)
             p.yes(col, "ACK removes the tap", t !in p.inventory(cb.owner))
         } finally { cb.close() }
     }

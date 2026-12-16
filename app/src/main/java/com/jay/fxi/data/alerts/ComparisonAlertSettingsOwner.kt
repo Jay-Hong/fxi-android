@@ -1,5 +1,6 @@
 package com.jay.fxi.data.alerts
 
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.admission.ReleaseAdmission
 import com.jay.fxi.data.auth.AuthIdentityChangedException
 import com.jay.fxi.data.auth.AuthIdentityFence
@@ -169,7 +170,9 @@ internal class ComparisonAlertSettingsOwner internal constructor(
     private val writes = ArrayDeque<Write>()
     private var worker: Job? = null
     private var readOwed = false
-    private class DeliveryRead(val use: AlertSettingsUse)
+    private class DeliveryRead(val use: AlertSettingsUse, val tap: AlertTapRead? = null) {
+        fun current() = tap?.current() != false
+    }
     private var pendingDelivery: DeliveryRead? = null
     internal var writeRevision = 0L
         private set
@@ -383,29 +386,40 @@ internal class ComparisonAlertSettingsOwner internal constructor(
 
     fun admitsDelivery(use: AlertSettingsUse) = access.admits(use)
 
-    fun onComparisonDelivery(pair: ComparisonAlertPair, id: Int?, repeat: String?, use: AlertSettingsUse): Boolean {
-        if (!pair.supported() || !access.admits(use)) return false
+    fun onComparisonDelivery(pair: ComparisonAlertPair, id: Int?, repeat: String?, use: AlertSettingsUse): Boolean =
+        acceptDelivery(pair, id, repeat, DeliveryRead(use))
+
+    fun onComparisonTap(pair: ComparisonAlertPair, id: Int?, repeat: String?, use: AlertSettingsUse,
+                        permit: DeletionGate.Permit?): Boolean =
+        acceptDelivery(pair, id, repeat, DeliveryRead(use, AlertTapRead(use, permit)))
+
+    private fun acceptDelivery(pair: ComparisonAlertPair, id: Int?, repeat: String?, ticket: DeliveryRead): Boolean {
+        val use = ticket.use
+        fun admitted() = ticket.current() && access.admits(use)
+        var marked = false
+        if (!pair.supported() || !admitted()) return false
         updateSession()
-        if (session != use.identity || !access.admits(use)) return false
+        if (session != use.identity || !admitted()) return false
         val rows = confirmed?.rows
         if (repeat == "false" && id != null && rows != null && state.value.identity == use.identity &&
             writes.none { it.change.id == id || it.newId == id }) {
             val hit = rows.indexOfFirst { it.userId == use.identity.uid && it.id == id && pair.matches(it.pair()) }
-            if (hit >= 0 && access.admits(use)) {
+            if (hit >= 0 && admitted()) {
                 val next = rows.toMutableList()
                 next[hit] = next[hit].copy(triggered = true, isEnabled = false)
+                marked = true
                 commitRows(use.identity, ComparisonAlertRowPolicy.Adopted(next))
             }
         }
-        if (!access.admits(use)) return false
-        pendingDelivery = DeliveryRead(use)
+        if (!admitted()) return marked && ticket.tap != null
+        pendingDelivery = ticket
         resumeDelivery()
         return true
     }
 
     private fun liveDelivery(): DeliveryRead? {
         val ticket = pendingDelivery ?: return null
-        if (access.admits(ticket.use)) return ticket
+        if (ticket.current() && access.admits(ticket.use)) return ticket
         pendingDelivery = null
         return null
     }
@@ -531,6 +545,7 @@ internal class ComparisonAlertSettingsOwner internal constructor(
     }
 
     private suspend fun runChain(chain: Chain) {
+        var attempted: DeliveryRead? = null
         try {
             val use = awaitUse(chain) ?: return
             val guard = { !chain.retired && access.admits(use) }
@@ -542,7 +557,8 @@ internal class ComparisonAlertSettingsOwner internal constructor(
                 val ticket = liveDelivery()
                 if (ticket == null && !chain.ordinary) return
                 val requestUse = ticket?.use ?: use
-                val send = { guard() && access.admits(requestUse) }
+                attempted = ticket
+                val send = { guard() && ticket?.current() != false && access.admits(requestUse) }
                 val revision = writeRevision
                 val bound = fetch(requestUse, send)
                 chain.fetching = false
@@ -591,6 +607,9 @@ internal class ComparisonAlertSettingsOwner internal constructor(
                     reset()
                 } else if (chain.use?.let { !access.admits(it) } == true) {
                     withdrawUse()
+                } else if (pendingDelivery != null && pendingDelivery !== attempted) {
+                    // An earlier HTTP request may have ended under a superseded permit.
+                    resumeDelivery()
                 }
             }
         }

@@ -2203,6 +2203,46 @@
         "src/main/java/com/jay/fxi/data/alerts/SourceAlertKrxPolicy.kt": "09ecb84f3be3529ef169618ce59ce2561701f0db13d8dedcf04c3c81e49e9f48",
         "src/main/java/com/jay/fxi/ui/alert/SourceAlertTabScope.kt": "9f307867a4c3ab68a9cb21fdfb277b7d4f87451f2002722f31479f70ac4d8397"
       }
+    },
+    {
+      "id": "S10-38",
+      "source_parent": "6911ab927b0a33f7b72dba79f4eddd2e336b065e",
+      "approval_record_sha256": "acdfde527c555aead876e4b1efa5543a4b21ec57c843567202a765481e30637e",
+      "changed": {
+        "src/main/java/com/jay/fxi/MainActivity.kt": {
+          "from": "00942fe7305f0f010d713045d45dc4d89ad951d7c2b9deb5ca1c1b7fd9aa3a96",
+          "to": "f646f08d1cc55797e6712d02a41c7de498b05cabb15aa9451f080deaf7533690"
+        },
+        "src/main/java/com/jay/fxi/data/alerts/AlertFamilyRefresherRegistry.kt": {
+          "from": "18bbb0b124929ac671fc323019a85a9e3cae5ecd351eb42256813cc04bce079b",
+          "to": "d410f17548a67b1972a34c9e60aa70d38c09836c4f0f7e96924d2cff46dd87cf"
+        },
+        "src/main/java/com/jay/fxi/data/alerts/BankAlertSettingsOwner.kt": {
+          "from": "c1b861daa1e4458198210d69cb7b6dc42b677de509a6b7a759a1625bc705ede5",
+          "to": "9cb2f0b600725e88081b0cc3e794156bdc99c963799600741415383df160dac9"
+        },
+        "src/main/java/com/jay/fxi/data/alerts/ComparisonAlertSettingsOwner.kt": {
+          "from": "84ef50acffc7f83ed7198a64add70c24324736bb6d393c72dbb4cc951d1f9eb5",
+          "to": "0d41dd0d431935d5940ea3a4bf33ee8e1567f9c13b63b7d6c39b5ffd11cb281f"
+        },
+        "src/main/java/com/jay/fxi/data/alerts/SourceAlertSettingsOwner.kt": {
+          "from": "82a146010db9f1ecdc0b43cf274e36d70a985dfe90794102f098835671765836",
+          "to": "267ffb877dc4f2630296207a14622c729d36710e4065a2738960d250aa3f3edf"
+        },
+        "src/main/java/com/jay/fxi/service/AlertEventBus.kt": {
+          "from": "134978c796ec28e29e3e0c4e8fd92c67e10d221f9198efbeee0fdfd5f2335f39",
+          "to": "c1c011c6846adb3492aea28d8dddc8678269404c251b962fcd4b9e5f41d30ce4"
+        },
+        "src/main/java/com/jay/fxi/service/AlertTapEntry.kt": {
+          "from": "6f92cb2a92bb83fa2dc655e1840559ec0cb07a7e0fefd3a366af4b3d2c431c1e",
+          "to": "ac3a2cf6e006d050c3d71935f24892cf07424e13ff88a7192067fc1a6ebdebb4"
+        },
+        "src/main/java/com/jay/fxi/service/PendingAlertTapOwner.kt": {
+          "from": "da01e932bcd45dbca4f82cd61aed6a4786e49f2397d8b50aae55f119dc6e9518",
+          "to": "2acb10765fe80e7798c22a334190b1eb461f02fdf241e2d0e17688ce444148cd"
+        }
+      },
+      "added": {}
     }
   ]
 }

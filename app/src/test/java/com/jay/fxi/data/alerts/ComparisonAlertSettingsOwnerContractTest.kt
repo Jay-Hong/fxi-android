@@ -183,6 +183,93 @@ class ComparisonAlertSettingsOwnerContractTest {
         try { rig.body() } finally { rig.close() }
     }
 
+    @Test fun k3bComparisonRevokedAfterMarkIsHandledWithoutASecondGet() = runTest {
+        rig {
+            front()
+            val original = row(7)
+            reply(ok(original))
+            val request = checkNotNull(access.acquire())
+            val gate = com.jay.fxi.admission.DeletionGate()
+            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Empty)
+            val permit = checkNotNull(gate.capture())
+            var marks = 0
+            val observer = CoroutineScope(parent + UnconfinedTestDispatcher(testScheduler)).launch {
+                owner.state.collect { value ->
+                    if (value.adopted?.rows?.singleOrNull()?.triggered == true) {
+                        marks++
+                        gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Closed)
+                    }
+                }
+            }
+            val pair = ComparisonAlertPair(original.tab, original.diffType, original.rightSource to original.rightAsset,
+                original.leftSource to original.leftAsset)
+            assertTrue(owner.onComparisonTap(pair, 7, "false", request, permit))
+            drain()
+            assertEquals(1, marks)
+            count(1)
+            observer.cancel()
+        }
+    }
+
+    @Test fun k3bNewComparisonTapSurvivesAnOlderPermitsLateResponse() = runTest {
+        rig {
+            front()
+            val original = row(7)
+            reply(ok(original))
+            val request = checkNotNull(access.acquire())
+            val pair = ComparisonAlertPair(original.tab, original.diffType, original.leftSource to original.leftAsset,
+                original.rightSource to original.rightAsset)
+            val gate = com.jay.fxi.admission.DeletionGate()
+            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Empty)
+            val old = checkNotNull(gate.capture())
+            assertTrue(owner.onComparisonTap(pair, null, null, request, old))
+            drain()
+            count(2)
+            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Closed)
+            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Empty)
+            val fresh = checkNotNull(gate.capture())
+            assertTrue(owner.onComparisonTap(pair, null, null, request, fresh))
+            assertFalse(calls[1].guard())
+            reply(ok(row(99)), 1)
+            count(3)
+            assertTrue(calls[2].guard())
+            assertEquals(listOf(7), state.adopted?.rows?.map { it.id })
+            reply(ok(row(8)), 2)
+            assertEquals(listOf(8), state.adopted?.rows?.map { it.id })
+        }
+    }
+
+    @Test fun k3bNewComparisonPushSurvivesAnOlderTapPermitsLateResponse() = runTest {
+        rig {
+            front()
+            val original = row(7)
+            reply(ok(original))
+            val request = checkNotNull(access.acquire())
+            val pair = ComparisonAlertPair(original.tab, original.diffType, original.rightSource to original.rightAsset,
+                original.leftSource to original.leftAsset)
+            val gate = com.jay.fxi.admission.DeletionGate()
+            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Empty)
+            val old = checkNotNull(gate.capture())
+            assertTrue(owner.onComparisonTap(pair, null, null, request, old))
+            drain()
+            count(2)
+            assertTrue(owner.onComparisonDelivery(pair, 7, "false", request))
+            drain()
+            assertEquals(true, state.adopted?.rows?.single()?.triggered)
+            count(2)
+            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Closed)
+            assertFalse(calls[1].guard())
+            reply(ok(row(99)), 1)
+            count(3)
+            assertTrue(calls[2].guard())
+            assertEquals(listOf(7), state.adopted?.rows?.map { it.id })
+            assertEquals(true, state.adopted?.rows?.single()?.triggered)
+            reply(ok(row(8)), 2)
+            assertEquals(listOf(8), state.adopted?.rows?.map { it.id })
+            count(3)
+        }
+    }
+
     @Test fun A01_fullGet() = runTest {
         val tokens = object : AuthTokenSource {
             override fun currentIdentity() = AuthIdentity(alice.uid, alice.authGeneration)
@@ -710,7 +797,7 @@ class ComparisonAlertSettingsOwnerContractTest {
                     !flat.contains("):this(comparisonSettingsGet(repository),access,") ||
                     !flat.contains("{use,guard->repository.getComparisonAlerts(use.identity,tab=null,useAdmitted=guard)}") ||
                     !flat.contains("valguard={!chain.retired&&access.admits(use)}") ||
-                    !flat.contains("valsend={guard()&&access.admits(requestUse)}") ||
+                    !flat.contains("valsend={guard()&&ticket?.current()!=false&&access.admits(requestUse)}") ||
                     !flat.contains("valbound=fetch(requestUse,send)") || !flat.contains("getSettings(use,guard)")) add("delegation")
                 if (Regex("""\bgetSettings\s*(?:\.\s*invoke\s*)?\(""").findAll(src).count() != 1) add("get-start")
                 if (Regex("""\bAlertLoadPhase\s*\.\s*Ready\b""").findAll(src).count() != 1 ||

@@ -185,7 +185,7 @@ class S6PendingAlertTapContractTest {
         val extras = S6TypedTapExtras(mapOf("type" to "source_rate_alert", "setting_id" to "7") + raw(source()))
         val before = extras.values.toMap(); var captures = 0
         val intake = p.intake(capture = { e, m, c -> captures++; if (col == "rejected") AlertTapCaptureResult.REJECTED else p.owner.capture(e, m, c) })
-        val result = AlertTapEntry.intakeNew(extras, col == "restored", intake)
+        val result = AlertTapEntry.intakeNew(extras, col == "restored", intake, intake.context())
         if (col == "restored" || col == "rejected") {
             p.eq(col, "restoration never recaptures", if (col == "restored") 0 else 1, captures)
             p.eq(col, "no custody retains extras", before, extras.values)
@@ -226,7 +226,7 @@ class S6PendingAlertTapContractTest {
         if (col == "FULL" || col == "cancel") {
             val gate = CompletableDeferred<Unit>()
             val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { p.bus.events.collect { gate.await() } }
-            val lease = p.bus.registerPendingTapConsumer()
+            val lease = p.bus.registerPendingTapConsumer(allTapFamilies)
             try {
                 var full = false
                 repeat(32) { if (!p.bus.emit(AlertEvent.SettingTriggered(100 + it))) full = true }
@@ -238,12 +238,13 @@ class S6PendingAlertTapContractTest {
         }
         if (col == "retired") {
             val gate = CompletableDeferred<Unit>()
+            val registered = CompletableDeferred<PendingTapRegistration>()
             val queued = mutableListOf<AlertEvent>()
             val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                p.bus.events.collect { event -> queued += event; gate.await(); p.bus.consumePendingTap(event, p::bankConsumer) }
+                p.bus.events.collect { event -> queued += event; gate.await(); registered.await().deliver(event, p::bankConsumer) }
             }
             runCurrent()
-            val lease = p.bus.registerPendingTapConsumer(); runCurrent()
+            val lease = p.bus.registerPendingTapConsumer(allTapFamilies); registered.complete(lease); runCurrent()
             try {
                 p.yes(col, "retired target is actually emitted and suspended at a collector before claim", carrier in queued)
                 p.owned(t, col)
@@ -254,22 +255,23 @@ class S6PendingAlertTapContractTest {
         }
         if (col == "throw" || col == "callback-cancel") {
             var receipt: AlertTapReceipt? = null
-            try { receipt = p.bus.consumePendingTap(carrier) {
+            val handle = p.bus.registerPendingTapConsumer(allTapFamilies)
+            try { receipt = handle.deliver(carrier) {
                 if (col == "throw") throw IllegalStateException("boundary-input: consumer throw")
                 else throw CancellationException("boundary-input: consumer cancelled")
-            } } catch (_: IllegalStateException) { }
+            } } catch (_: IllegalStateException) { } finally { handle.close() }
             p.yes(col, "consumer exception is never HANDLED", receipt != AlertTapReceipt.HANDLED)
             p.owned(t, col)
         }
         val previous = p.delivered.size
         p.collect(); runCurrent()
         if (col == "retired") {
-            p.eq(col, "retired queued carrier cannot unwrap", AlertTapReceipt.REJECTED, p.bus.consumePendingTap(carrier, p::bankConsumer))
+            p.eq(col, "retired queued carrier cannot unwrap", AlertTapReceipt.REJECTED, p.consumers.last().deliver(carrier, p::bankConsumer))
             p.eq(col, "retired consumer executes zero", previous, p.delivered.size)
         } else {
             p.eq(col, "ready replays unacknowledged intent exactly once", previous + 1, p.delivered.size)
             p.eq(col, "HANDLED retires intent", 0, p.inventory().size)
-            p.eq(col, "late duplicate rejected", AlertTapReceipt.REJECTED, p.bus.consumePendingTap(carrier, p::bankConsumer))
+            p.eq(col, "late duplicate rejected", AlertTapReceipt.REJECTED, p.consumers.last().deliver(carrier, p::bankConsumer))
         }
     }
 
@@ -327,12 +329,19 @@ class S6PendingAlertTapContractTest {
                 }
                 val original = extras.values.toMap(); var contextBeforeRead = false
                 val intake = p.intake(context = { contextBeforeRead = extras.calls.none { it.startsWith("string:") || it.startsWith("int:") }; p.context() })
-                val result = if (route.endsWith("warm")) AlertTapEntry.intakeWarm(extras, intake) else AlertTapEntry.intakeNew(extras, false, intake)
+                val result = if (route.endsWith("warm")) AlertTapEntry.intakeWarm(extras, intake, intake.context()) else AlertTapEntry.intakeNew(extras, false, intake, intake.context())
                 val ticket = p.need(col, (result as? AlertTapCaptureResult.CAPTURED)?.ticket, "pure entry owner custody")
                 p.yes(col, "context is captured before raw reads", contextBeforeRead)
                 val held = p.owned(ticket, col)
                 p.eq(col, "typed raw metadata transported", metadata(fields).copy(rawType = if (custom) null else type,
-                    rawCustomType = if (custom) type else null, rawSettingId = if (id is Int && id != -1) id.toString() else id as? String), held.metadata)
+                    rawCustomType = if (custom) type else null, rawSettingId = if (id is Int && id != -1) id.toString() else id as? String,
+                    intSettingId = id as? Int, idKind = when (id) {
+                        Unit -> AlertTapExtraKind.MISSING
+                        null -> AlertTapExtraKind.NULL
+                        is Int -> AlertTapExtraKind.INT
+                        is String -> AlertTapExtraKind.STRING
+                        else -> AlertTapExtraKind.OTHER
+                    }), held.metadata)
                 val expectedId = if (id is Int && id != -1) id.toString() else id as? String
                 p.eq(col, "legacy id and routing preserved", AlertPushRouting.route(type, expectedId)?.event, held.event)
                 p.yes(col, "int getter before string id fallback", extras.calls.indexOf("int:setting_id:-1") >= 0 &&
@@ -346,7 +355,7 @@ class S6PendingAlertTapContractTest {
             "type-other" to mapOf("type" to true),
             "type-unregistered" to mapOf("type" to "new_alert"))) {
             val extras = S6TypedTapExtras(envelope + mapOf("setting_id" to "7") + raw(source()))
-            val result = AlertTapEntry.intakeNew(extras, false, p.intake())
+            val result = AlertTapEntry.intakeNew(extras, false, p.intake(), p.context())
             val ticket = p.need(label, (result as? AlertTapCaptureResult.CAPTURED)?.ticket, "invalid envelope is quarantined, not discarded")
             p.eq(label, "invalid type never becomes known nonKRX", AlertTapClassification.UNKNOWN, p.owner.classify(ticket))
             p.owned(ticket, label)
@@ -354,13 +363,13 @@ class S6PendingAlertTapContractTest {
         val irrelevant = S6TypedTapExtras(mapOf("title" to "krx usd-krw-futures", "body" to "source_rate_alert"))
         val irrelevantBefore = irrelevant.values.toMap()
         p.eq("NOT_ALERT", "no type/routed event is not fabricated from title/body", AlertTapCaptureResult.NOT_ALERT,
-            AlertTapEntry.intakeNew(irrelevant, false, p.intake()))
+            AlertTapEntry.intakeNew(irrelevant, false, p.intake(), p.context()))
         p.eq("NOT_ALERT", "unrelated extras preserved", irrelevantBefore, irrelevant.values)
         val ingress = p.context()
         val racing = S6TypedTapExtras(mapOf("type" to "source_rate_alert", "setting_id" to 7) + raw(source()))
         var changed = false
         racing.beforeRead = { if (!changed) { changed = true; p.g.r.identity = AuthIdentityFence("next-owner", 99) } }
-        val result = AlertTapEntry.intakeNew(racing, false, p.intake(context = { ingress }))
+        val result = AlertTapEntry.intakeNew(racing, false, p.intake(), ingress)
         val ticket = p.need("read-race", (result as? AlertTapCaptureResult.CAPTURED)?.ticket, "raw read race still captures original ingress context")
         p.eq("read-race", "raw read cannot replace original identity with latest", ingress, p.owned(ticket).context)
         p.eq("read-race", "final live mismatch blocks consumer", AlertTapReceipt.REJECTED, p.consume(ticket))
@@ -390,17 +399,19 @@ class S6PendingAlertTapContractTest {
         if (col.startsWith("exclude-")) { s63cFifoExcludedPredecessor(p, col); return@s63cTest }
         if (col.startsWith("CLAIMED-")) { s63cFifoClaimedPredecessor(p, col == "CLAIMED-UNHANDLED"); return@s63cTest }
         val gate = CompletableDeferred<Unit>()
+        val registered = CompletableDeferred<PendingTapRegistration>()
         val blocked = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            p.bus.events.collect { event -> gate.await(); p.bus.consumePendingTap(event, p::bankConsumer) }
+            p.bus.events.collect { event -> gate.await(); registered.await().deliver(event, p::bankConsumer) }
         }
         runCurrent()
-        val ready = p.bus.registerPendingTapConsumer()
+        val ready = p.bus.registerPendingTapConsumer(allTapFamilies)
+        registered.complete(ready)
         val expected = mutableListOf<AlertEvent>(); val tickets = mutableListOf<AlertTapTicket>()
         repeat(14) { n ->
             val unknown = n == 3 || n == 8
             val e = if (unknown) sourceEvent() else AlertEvent.SettingTriggered(if (n < 2) 77 else n)
             val extras = S6TypedTapExtras(mapOf("type" to if (unknown) "source_rate_alert" else "rate_alert", "setting_id" to (if (n < 2) 77 else n).toString()))
-            val result = if (n % 2 == 0) AlertTapEntry.intakeNew(extras, false, p.intake()) else AlertTapEntry.intakeWarm(extras, p.intake())
+            val result = if (n % 2 == 0) AlertTapEntry.intakeNew(extras, false, p.intake(), p.context()) else AlertTapEntry.intakeWarm(extras, p.intake(), p.context())
             val t = p.need("tap-$n", (result as? AlertTapCaptureResult.CAPTURED)?.ticket, "each cold/warm ingress captures one ticket")
             tickets += t; if (!unknown) expected += e
             p.owned(t, "tap-$n")

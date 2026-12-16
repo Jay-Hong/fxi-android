@@ -268,6 +268,61 @@ class BankAlertSettingsOwnerContractTest {
     // ---- N1-M / N1-O: construction, the foreground gate, the adapter ----
 
     /** N1-M (owner): the constructor subscribes and waits; only the registry's foreground starts the first GET. */
+    @Test fun k3bBankTapBindsMarkReadAndResultToOriginalPermit() = runTest {
+        for (repeat in listOf("false", "true", null)) rig(this) {
+            foreground()
+            answer(ok(7))
+            val gate = com.jay.fxi.admission.DeletionGate()
+            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Empty)
+            val permit = checkNotNull(gate.capture())
+            val use = checkNotNull(access.acquire())
+            assertTrue(owner.onBankTap(7, repeat, alice, use, permit))
+            assertEquals(repeat == "false", settings!!.single().triggered)
+            settle()
+            assertEquals(2, calls.size)
+            val call = calls.last()
+            assertTrue(call.admitted())
+            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Closed)
+            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Empty)
+            assertFalse(call.admitted())
+            answer(ok(99))
+            assertEquals(7, settings!!.single().id)
+            assertFalse(owner.onBankTap(7, "false", alice, use, permit))
+        }
+    }
+
+    @Test fun k3bBankRowBeingWrittenDoesNotTakeOnceMark() = runTest {
+        rig(this) {
+            foreground()
+            answer(ok(7))
+            val use = checkNotNull(access.acquire())
+            owner.setEnabled(7, false)
+            assertTrue(owner.onBankTap(7, "false", alice, use, null))
+            assertFalse(settings!!.single().triggered)
+            owner.reset()
+        }
+    }
+
+    @Test fun k3bColdBankInvalidatesOnlyItsOwnersFreshness() = runTest {
+        rig(this) {
+            foreground()
+            answer(ok(7))
+            assertTrue(owner.onBankTap(7, "false", bob, null, null))
+            owner.ensure()
+            settle()
+            assertEquals(1, calls.size)
+
+            assertTrue(owner.onBankTap(7, "false", alice, null, null))
+            settle()
+            assertFalse(settings!!.single().triggered)
+            assertEquals(1, calls.size)
+            owner.ensure()
+            settle()
+            assertEquals(2, calls.size)
+            answer(ok(8))
+        }
+    }
+
     @Test fun `S7N1_M01 constructing the owner sends nothing until it is told the foreground`() = runTest {
         rig(this) {
             assertNotNull("premise: every access input stands, so a GET could be sent", access.acquire())

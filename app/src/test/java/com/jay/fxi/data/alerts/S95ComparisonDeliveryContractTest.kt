@@ -24,6 +24,7 @@ import com.jay.fxi.domain.model.AlertSetting
 import com.jay.fxi.domain.model.ComparisonAlertSetting
 import com.jay.fxi.domain.model.SourceAlertSetting
 import com.jay.fxi.service.AlertEvent
+import com.jay.fxi.service.consume
 import com.jay.fxi.service.AlertTapEntry
 import com.jay.fxi.service.AlertTapExtraKind
 import com.jay.fxi.service.AlertTapExtras
@@ -676,7 +677,7 @@ class S95ComparisonDeliveryContractTest {
                 assertEquals(allowed && name == absolute, flags(103)?.first)
                 assertEquals(false to true, flags(106)); quietOther()
                 if (allowed) {
-                    assertFalse("diff_type is OFF-only", "diff_type" in intent)
+                    assertEquals(payload(name, true)["diff_type"], intent["diff_type"])
                     assertEquals(payload(name, true)["left_asset"], intent["left_asset"])
                 }
             }
@@ -687,9 +688,9 @@ class S95ComparisonDeliveryContractTest {
                 val extras = if (app) custom(data) else Extras(data)
                 val preserved = extras.values.toMap()
                 val intake = p.intake(context = { assertEquals(preserved, extras.values); p.context() })
-                assertEquals(com.jay.fxi.service.AlertTapCaptureResult.NOT_ALERT, AlertTapEntry.intakeNew(extras, true, intake))
+                assertEquals(com.jay.fxi.service.AlertTapCaptureResult.NOT_ALERT, AlertTapEntry.intakeNew(extras, true, intake, intake.context()))
                 assertEquals(preserved, extras.values)
-                val result = if (mode == "cold") AlertTapEntry.intakeNew(extras, false, intake) else AlertTapEntry.intakeWarm(extras, intake)
+                val result = if (mode == "cold") AlertTapEntry.intakeNew(extras, false, intake, intake.context()) else AlertTapEntry.intakeWarm(extras, intake, intake.context())
                 assertTrue(result is com.jay.fxi.service.AlertTapCaptureResult.CAPTURED)
                 val ticket = (result as com.jay.fxi.service.AlertTapCaptureResult.CAPTURED).ticket
                 assertTrue(ticket in p.inventory())
@@ -701,13 +702,13 @@ class S95ComparisonDeliveryContractTest {
                 payload(signed, true) + ("notification_type" to "rate_alert"))
             for (data in quarantined) {
                 val extras = Extras(data)
-                val result = if (mode == "cold") AlertTapEntry.intakeNew(extras, false, p.intake())
-                    else AlertTapEntry.intakeWarm(extras, p.intake())
+                val result = if (mode == "cold") AlertTapEntry.intakeNew(extras, false, p.intake(), p.context())
+                    else AlertTapEntry.intakeWarm(extras, p.intake(), p.context())
                 assertTrue(result is com.jay.fxi.service.AlertTapCaptureResult.CAPTURED)
                 val ticket = (result as com.jay.fxi.service.AlertTapCaptureResult.CAPTURED).ticket
                 assertEquals(com.jay.fxi.service.AlertTapClassification.UNKNOWN, p.owner.classify(ticket))
             }
-            val added = AlertTapEntry.intakeNew(Extras(payload(absolute)), false, p.intake())
+            val added = AlertTapEntry.intakeNew(Extras(payload(absolute)), false, p.intake(), p.context())
             val krx = (added as com.jay.fxi.service.AlertTapCaptureResult.CAPTURED).ticket
             val collector = p.collect()
             p.bus.forwardPendingTap(AlertEvent.PendingTap(krx))
