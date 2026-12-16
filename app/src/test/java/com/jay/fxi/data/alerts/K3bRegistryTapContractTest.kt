@@ -81,13 +81,14 @@ class K3bRegistryTapContractTest {
                     r.tap(fields, cold); runCurrent()
                     r.tap(fields + ("is_repeat" to "true"), cold)
                     runCurrent()
-                    assertEquals(listOf(endpoint, endpoint), r.reads)
-                    assertEquals(listOf(true, false), marks)
+                    val oneTap = if (endpoint == "comparison") listOf(endpoint, "comparison[krx]") else listOf(endpoint)
+                    assertEquals(oneTap + oneTap, r.reads)
+                    assertEquals(List(oneTap.size) { true } + List(oneTap.size) { false }, marks)
                     for (change in listOf(fields - "is_repeat", fields + ("setting_id" to "99"), fields - "setting_id")) {
                         marks.clear(); r.reads.clear()
                         r.tap(change, cold); runCurrent()
-                        assertEquals(listOf(endpoint), r.reads)
-                        assertEquals(listOf(false), marks)
+                        assertEquals(oneTap, r.reads)
+                        assertEquals(List(oneTap.size) { false }, marks)
                     }
                 }
             }
@@ -275,26 +276,35 @@ class K3bRegistryTapContractTest {
         return AlertEvent.PendingTap(captured.ticket)
     }
 
+    private val regrantReads = listOf("source", "comparison[krx]")
+
     @Test fun queuedTetherTapKeepsTheAdmittedFuturesRow() = runTest {
         val r = owners()
         val ticket = captureColdTetherTap(r, repeat = "true")
         val full = CompletableDeferred<Unit>()
         val narrow = CompletableDeferred<Unit>()
-        r.awaitResponse = { if (it == "source") full.await() else narrow.await() }
+        r.awaitResponse = { endpoint ->
+            when (endpoint) {
+                "source" -> full.await()
+                "source?asset=usdt-krw" -> narrow.await()
+                "comparison[krx]" -> Unit
+                else -> error("Unexpected GET: $endpoint")
+            }
+        }
         r.snapshot = r.granted.copy(revision = 2L)
         r.revisions.value = 2L
         runCurrent()
-        assertEquals(listOf("source"), r.reads)
+        assertEquals(regrantReads, r.reads)
         assertTrue(AlertTapEntry.forwardRoot(ticket, r.bus::forwardPendingTap) {})
         runCurrent()
         assertEquals("the registry claimed the ticket during the ordinary GET", 0, r.bus.pendingTapReport().retainedNonKrx)
-        assertEquals(listOf("source"), r.reads)
+        assertEquals(regrantReads, r.reads)
         full.complete(Unit)
         runCurrent()
         val adopted = r.source.state.value
         assertNotNull(adopted.krx)
         assertTrue(adopted.settings.orEmpty().any { it.id == 12 })
-        assertEquals(listOf("source", "source?asset=usdt-krw"), r.reads)
+        assertEquals(regrantReads + "source?asset=usdt-krw", r.reads)
 
         // Observe each publication, including a transient loss followed immediately by recovery.
         val visible = mutableListOf<Boolean>()
@@ -308,7 +318,7 @@ class K3bRegistryTapContractTest {
         observer.cancel()
         assertTrue("the admitted futures row stayed visible in every state: $visible", visible.isNotEmpty() && visible.all { it })
         assertEquals(adopted, r.source.state.value)
-        assertEquals(listOf("source", "source?asset=usdt-krw", "source"), r.reads)
+        assertEquals(regrantReads + listOf("source?asset=usdt-krw", "source"), r.reads)
         val create = r.source.addAlert(SourceAlertDraft("upbit", AlertCondition.ABOVE, 1500.0, true, null))
         assertEquals("the full list still admits a create", SourceAlertSaveOutcome.Pending, create.outcome.value)
         r.source.reset() // Cancel the admitted write before the fixture's remote is entered.
@@ -323,7 +333,7 @@ class K3bRegistryTapContractTest {
         r.snapshot = r.granted.copy(revision = 2L)
         r.revisions.value = 2L
         runCurrent()
-        assertEquals(listOf("source"), r.reads)
+        assertEquals(regrantReads, r.reads)
         assertNotNull(r.source.state.value.krx)
         val serverRow = r.source.state.value.settings.orEmpty().single { it.id == 7 }
         assertTrue(serverRow.isEnabled)
@@ -339,7 +349,7 @@ class K3bRegistryTapContractTest {
         assertTrue(AlertTapEntry.forwardRoot(ticket, r.bus::forwardPendingTap) {})
         runCurrent()
         assertTrue(r.marked("source", 7))
-        assertEquals(listOf("source", "source?asset=usdt-krw"), r.reads)
+        assertEquals(regrantReads + "source?asset=usdt-krw", r.reads)
         r.source.ensure() // The mounted section sees a fresh list while the tap is in flight.
         return r
     }
@@ -357,7 +367,7 @@ class K3bRegistryTapContractTest {
         val row = r.source.state.value.settings.orEmpty().single { it.id == 7 }
         assertTrue(row.isEnabled)
         assertFalse(row.triggered)
-        assertEquals(listOf("source", "source?asset=usdt-krw", "source"), r.reads)
+        assertEquals(regrantReads + listOf("source?asset=usdt-krw", "source"), r.reads)
     }
 
     @Test fun manualOnSkippedTapReportsRecoveryFailure() = runTest {
@@ -371,7 +381,7 @@ class K3bRegistryTapContractTest {
         r.source.manual()
         narrow.complete(Unit)
         runCurrent()
-        assertEquals(listOf("source", "source?asset=usdt-krw", "source"), r.reads)
+        assertEquals(regrantReads + listOf("source?asset=usdt-krw", "source"), r.reads)
         assertManualRecoveryFailure(r, recovery, outcomes)
     }
 
@@ -445,8 +455,9 @@ class K3bRegistryTapContractTest {
             assertNull(r.source.state.value.krx)
             narrow.complete(Unit)
             runCurrent()
-            assertEquals("one full GET with or without an access notification",
-                listOf("source?asset=usdt-krw", "source"), r.reads)
+            val expectedReads = if (publishDuringTap) listOf("source?asset=usdt-krw", "comparison[krx]", "source")
+                else listOf("source?asset=usdt-krw", "source")
+            assertEquals("one full source GET with or without an access notification", expectedReads, r.reads)
             assertNotNull(r.source.state.value.krx)
             assertTrue(r.source.state.value.settings.orEmpty().any { it.id == 12 })
         }
@@ -488,16 +499,18 @@ class K3bRegistryTapContractTest {
             (server + mapOf("left_source" to "krx", "left_asset" to "usd-krw-futures")) to 0)) {
             r.reads.clear()
             r.tap(data + mapOf("title" to "krx", "body" to "quoted", "threshold" to "123")); runCurrent()
-            assertEquals(data.toString(), List(expected) { "comparison" }, r.reads)
+            val expectedReads = if (expected == 1) listOf("comparison", "comparison[krx]") else emptyList()
+            assertEquals(data.toString(), expectedReads, r.reads)
         }
-        var markedMinusOne = false
-        r.beforeRead = { markedMinusOne = r.marked(it, -1) }
+        val marksMinusOne = mutableListOf<Boolean>()
+        r.beforeRead = { marksMinusOne += r.marked(it, -1) }
         val extras = S6TypedTapExtras(custom + ("setting_id" to -1) + ("other" to true))
         val decoded = AlertTapCodec.read(extras)
         assertEquals(-1, decoded.metadata.intSettingId)
         AlertTapEntry.intakeWarm(extras, r.bus.pendingTapIntake(), r.bus.pendingTapIntake().context())
         runCurrent()
-        assertTrue(markedMinusOne)
+        assertEquals(listOf(true, true), marksMinusOne)
+        assertFalse(r.marked("comparison", -1))
         assertEquals(mapOf("other" to true), extras.values)
         val capture = AlertTapEntry.intakeWarm(extras, r.bus.pendingTapIntake(), r.bus.pendingTapIntake().context())
         assertEquals(AlertTapCaptureResult.NOT_ALERT, capture)
@@ -581,7 +594,9 @@ private class JourneyOwners(
         access, floor, AlertRetryPolicy(), now, { 0.0 }, scope, { delay(it) }, premium, revisions,
         { _, _, _ -> error("create") }, { _, _, _, _ -> error("edit") }, { _, _, _ -> error("delete") },
         getAllSettings = { _, guard -> read("source", guard, sourceRows) })
-    val comparison = ComparisonAlertSettingsOwner({ _, guard -> read("comparison", guard, comparisons) },
+    val comparison = ComparisonAlertSettingsOwner({ use, guard ->
+        read(if (use.krx == null) "comparison" else "comparison[krx]", guard, comparisons)
+    },
         access, { identity }, premium, revisions, scope, { delay(it) }, { 0.0 }, post = { _, _, _ -> error("create") },
         put = { _, _, _, _ -> error("edit") }, remove = { _, _, _ -> error("delete") })
     var resolves = 0

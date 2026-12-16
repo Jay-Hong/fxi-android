@@ -1,0 +1,756 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/data/alerts/AlertFamilyRefresherRegistry.kt": [
+   [
+    333,
+    334,
+    [
+     "            val pair = comparisonPair(data::get) ?: return"
+    ]
+   ],
+   [
+    326,
+    327,
+    [
+     "            return ComparisonAlertPair(tab, kind, left, right).takeIf { it.supported() }"
+    ]
+   ],
+   [
+    320,
+    322,
+    [
+     "        private fun comparisonPair(field: (String) -> String?): ComparisonAlertPair? {"
+    ]
+   ],
+   [
+    239,
+    244,
+    [
+     "        if (!pair.supported()) return",
+     "        val use = captureSourceUse() ?: return"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/alerts/ComparisonAlertRowPolicy.kt": [
+   [
+    60,
+    61,
+    [
+     "            admits(it.tab, it.diffType, it.leftSource to it.leftAsset, it.rightSource to it.rightAsset)"
+    ]
+   ],
+   [
+    56,
+    58,
+    [
+     "        items: List<ComparisonAlertHistoryItem>"
+    ]
+   ],
+   [
+    49,
+    50,
+    [
+     "                admits(it.tab, it.diffType, it.leftSource to it.leftAsset, it.rightSource to it.rightAsset)"
+    ]
+   ],
+   [
+    45,
+    46,
+    [
+     "    fun adopt(uid: String, rows: List<ComparisonAlertSetting>): Adopted {"
+    ]
+   ],
+   [
+    35,
+    36,
+    []
+   ],
+   [
+    26,
+    27,
+    [
+     "        return when (diffType) {"
+    ]
+   ],
+   [
+    21,
+    23,
+    [
+     "        right: Pair<String, String>"
+    ]
+   ],
+   [
+    5,
+    13,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/alerts/ComparisonAlertSettingsOwner.kt": [
+   [
+    769,
+    775,
+    []
+   ],
+   [
+    749,
+    751,
+    []
+   ],
+   [
+    722,
+    723,
+    []
+   ],
+   [
+    715,
+    721,
+    []
+   ],
+   [
+    708,
+    709,
+    []
+   ],
+   [
+    697,
+    707,
+    [
+     "                    val adopted = ComparisonAlertRowPolicy.adopt(use.identity.uid, rows)"
+    ]
+   ],
+   [
+    679,
+    688,
+    [
+     "                if (revision != writeRevision || !current(chain) || !send()) return"
+    ]
+   ],
+   [
+    672,
+    674,
+    [
+     "                val requestUse = ticket?.use ?: use"
+    ]
+   ],
+   [
+    661,
+    662,
+    []
+   ],
+   [
+    618,
+    619,
+    [
+     "        val use = ticket?.use ?: access.acquire()?.takeIf { it.identity == identity }"
+    ]
+   ],
+   [
+    600,
+    601,
+    [
+     "            if (writes.any { !access.admits(it.use) }) withdrawUse() else {"
+    ]
+   ],
+   [
+    572,
+    573,
+    []
+   ],
+   [
+    559,
+    560,
+    []
+   ],
+   [
+    545,
+    546,
+    [
+     "            chain.use = ticket.use"
+    ]
+   ],
+   [
+    543,
+    544,
+    [
+     "            startChain(ticket.use.identity, ticket.use, ordinary = false)"
+    ]
+   ],
+   [
+    530,
+    535,
+    [
+     "        pendingDelivery = null",
+     "        return null"
+    ]
+   ],
+   [
+    517,
+    522,
+    []
+   ],
+   [
+    502,
+    503,
+    [
+     "        if (!pair.supported() || !admitted()) return false"
+    ]
+   ],
+   [
+    487,
+    490,
+    []
+   ],
+   [
+    476,
+    479,
+    [
+     "        if (authoritative) this.authoritative() else ensure()"
+    ]
+   ],
+   [
+    469,
+    471,
+    []
+   ],
+   [
+    465,
+    466,
+    [
+     "            writes.any { !access.admits(it.use) } -> withdrawUse()"
+    ]
+   ],
+   [
+    406,
+    408,
+    []
+   ],
+   [
+    398,
+    400,
+    [
+     "            if (row.userId != use.identity.uid || !row.pair().supported() || !pair.matches(row.pair()) ||"
+    ]
+   ],
+   [
+    339,
+    343,
+    [
+     "        if (!access.admits(write.use)) withdrawUse()"
+    ]
+   ],
+   [
+    327,
+    328,
+    [
+     "        publishState(ComparisonAlertSettingsState(AlertLoadPhase.Ready, identity, adopted))"
+    ]
+   ],
+   [
+    247,
+    315,
+    []
+   ],
+   [
+    245,
+    246,
+    [
+     "        if (worker == null) {",
+     "            worker = scope.launch(start = CoroutineStart.LAZY) { drainWrites() }",
+     "            worker?.start()",
+     "        }"
+    ]
+   ],
+   [
+    227,
+    237,
+    []
+   ],
+   [
+    225,
+    226,
+    [
+     "        val use = access.acquire()?.takeIf { it.identity == identity && access.admits(it) }"
+    ]
+   ],
+   [
+    218,
+    219,
+    [
+     "                if (!change.origin.supported() || !change.draft.supported() ||"
+    ]
+   ],
+   [
+    212,
+    215,
+    [
+     "                if (!change.draft.supported()) return reject(ComparisonAlertNotSentReason.UNSUPPORTED)"
+    ]
+   ],
+   [
+    208,
+    210,
+    []
+   ],
+   [
+    202,
+    203,
+    [
+     "        if (writes.any { !access.admits(it.use) }) withdrawUse()"
+    ]
+   ],
+   [
+    181,
+    184,
+    []
+   ],
+   [
+    173,
+    177,
+    []
+   ],
+   [
+    74,
+    76,
+    [
+     "    fun supported() = pair.supported() && operator in setOf(\"gte\", \"lte\") && threshold.isFinite() &&"
+    ]
+   ],
+   [
+    59,
+    60,
+    [
+     "    fun supported() = ComparisonAlertRowPolicy.admits(tab, diffType, left, right)"
+    ]
+   ],
+   [
+    49,
+    51,
+    [
+     "    val adopted: ComparisonAlertRowPolicy.Adopted? = null"
+    ]
+   ],
+   [
+    45,
+    46,
+    []
+   ],
+   [
+    9,
+    10,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertDraftRules.kt": [
+   [
+    282,
+    283,
+    [
+     "            row.operator, row.repeatIntervalSec, row.diffType == \"signed\" && abs(row.threshold) > 100)"
+    ]
+   ],
+   [
+    280,
+    281,
+    [
+     "        fun restore(row: ComparisonAlertSetting) = ComparisonFields(row.tab, row.diffType, true,"
+    ]
+   ],
+   [
+    272,
+    276,
+    [
+     "        fun create(tab: String, kind: String, quotes: ComparisonQuotes): ComparisonFields {",
+     "            if (kind != \"signed\") return ComparisonFields(tab, kind, false, emptyList(), 2.0)",
+     "            val seed = ComparisonFields(tab, kind, false, listOf(\"bithumb\" to \"usdt-krw\", \"investing\" to \"usd-krw\"), 0.0)"
+    ]
+   ],
+   [
+    263,
+    264,
+    [
+     "        return ComparisonAlertDraft(target, operator, threshold, repeat).takeIf { it.supported() }"
+    ]
+   ],
+   [
+    206,
+    207,
+    [
+     "        if (next.size == 2 && updated.pair?.supported() != true) return this"
+    ]
+   ],
+   [
+    191,
+    193,
+    []
+   ],
+   [
+    171,
+    173,
+    [
+     "        val a = comparisonName(p.left.first)",
+     "        val b = comparisonName(p.right.first)"
+    ]
+   ],
+   [
+    156,
+    157,
+    []
+   ],
+   [
+    152,
+    153,
+    [
+     "    }.filter { it.supported() }"
+    ]
+   ],
+   [
+    132,
+    141,
+    []
+   ],
+   [
+    130,
+    131,
+    []
+   ],
+   [
+    96,
+    98,
+    [
+     "        val a = comparisonName(p.left.first)",
+     "        val b = comparisonName(p.right.first)"
+    ]
+   ],
+   [
+    91,
+    94,
+    []
+   ],
+   [
+    64,
+    65,
+    [
+     "    val wide: Boolean = false, val manual: Boolean = false"
+    ]
+   ],
+   [
+    46,
+    54,
+    []
+   ],
+   [
+    4,
+    5,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertEditor.kt": [
+   [
+    243,
+    244,
+    [
+     "        if (current(token.row) != null) rowResult(source.delete(identity, token.row.id), \"알림을 삭제하지 못했습니다.\")"
+    ]
+   ],
+   [
+    235,
+    238,
+    [
+     "        if (current(row) != null && modalFree) confirm = ComparisonConfirmation(row)"
+    ]
+   ],
+   [
+    199,
+    200,
+    [
+     "        if (!canSave(token)) return"
+    ]
+   ],
+   [
+    192,
+    194,
+    [
+     "        return editor === token && !token.pending && !token.latched && token.fields != token.unsupported && token.fields.draft() != null &&"
+    ]
+   ],
+   [
+    177,
+    178,
+    [
+     "        if (active() && editor === token && !token.pending) token.fields = update(token.fields, quotes())"
+    ]
+   ],
+   [
+    155,
+    156,
+    [
+     "        confirm?.let { if (current(it.row) == null) dismiss(it) }"
+    ]
+   ],
+   [
+    151,
+    154,
+    [
+     "            if (!token.pending && (snapshot() == null || token.original?.let { current(it) == null } == true)) dismiss(token)"
+    ]
+   ],
+   [
+    129,
+    133,
+    [
+     "        if (modalFree) editor = ComparisonOpening(target, ComparisonFields.restore(target))"
+    ]
+   ],
+   [
+    122,
+    123,
+    [
+     "                if (addAvailable && modalFree) editor = ComparisonOpening(null, ComparisonFields.create(tab, kind, quotes()))"
+    ]
+   ],
+   [
+    81,
+    114,
+    []
+   ],
+   [
+    78,
+    80,
+    [
+     "        it.tab == tab && it.diffType == kind && it.id == row.id && it.originalPair().matches(row.originalPair())"
+    ]
+   ],
+   [
+    73,
+    77,
+    []
+   ],
+   [
+    29,
+    31,
+    [
+     "internal class ComparisonConfirmation(val row: ComparisonAlertSetting)"
+    ]
+   ],
+   [
+    19,
+    21,
+    [
+     "internal class ComparisonOpening(val original: ComparisonAlertSetting?, initial: ComparisonFields) {"
+    ]
+   ],
+   [
+    10,
+    11,
+    []
+   ],
+   [
+    6,
+    7,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertEditorSheet.kt": [
+   [
+    110,
+    113,
+    [
+     "                    fields.candidates(right).map { ComparisonGridItem(it, it in fields.selection, fields.caption(it, quotes)) },"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertHistorySession.kt": [
+   [
+    172,
+    173,
+    [
+     "            val kept = ComparisonAlertRowPolicy.adoptHistory(tab, diffType, items)"
+    ]
+   ],
+   [
+    148,
+    149,
+    []
+   ],
+   [
+    146,
+    147,
+    []
+   ],
+   [
+    5,
+    6,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertHistorySheet.kt": [
+   [
+    70,
+    71,
+    [
+     "        detail, leg(item.rightSource, item.rightRate, if (signed) 2 else decimals),"
+    ]
+   ],
+   [
+    68,
+    69,
+    [
+     "        leg(item.leftSource, item.leftRate, decimals),"
+    ]
+   ],
+   [
+    59,
+    61,
+    [
+     "    fun leg(code: String, rate: Double, places: Int) = ComparisonHistoryLeg(code,",
+     "        Exchange.fromCode(code)?.displayName ?: Bank.fromCode(code)?.shortName ?: code, fixed(rate, places))"
+    ]
+   ],
+   [
+    21,
+    21,
+    [
+     "import com.jay.fxi.domain.model.Bank",
+     "import com.jay.fxi.domain.model.Exchange"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertSection.kt": [
+   [
+    397,
+    398,
+    [
+     "                SourceIcon(row.rightSource, comparisonName(row.rightSource), Modifier.size(18.dp), decorative = true)"
+    ]
+   ],
+   [
+    395,
+    396,
+    [
+     "                SourceIcon(row.leftSource, comparisonName(row.leftSource), Modifier.size(18.dp), decorative = true)"
+    ]
+   ],
+   [
+    304,
+    306,
+    [
+     "        holder.confirm?.let { token ->"
+    ]
+   ],
+   [
+    298,
+    300,
+    [
+     "        holder.editor?.let { token ->"
+    ]
+   ],
+   [
+    292,
+    293,
+    [
+     "            state.body(owner.identity, serverTab, kind)"
+    ]
+   ],
+   [
+    223,
+    228,
+    [
+     "        when {",
+     "            !slot.matches(ui.owner, ui.selectedTab) -> emptyMap()",
+     "            ui.comparisonQuotes == displayedQuotes -> displayedQuotes",
+     "            else -> ui.comparisonQuotes"
+    ]
+   ],
+   [
+    219,
+    220,
+    []
+   ],
+   [
+    162,
+    164,
+    [
+     "    fun name(code: String) = Exchange.fromCode(code)?.displayName ?: Bank.fromCode(code)?.shortName ?: code",
+     "    val left = name(leftSource)",
+     "    val right = name(rightSource)"
+    ]
+   ],
+   [
+    135,
+    143,
+    [
+     "internal fun ComparisonAlertSettingsState.body(identityNow: AuthIdentityFence, tab: String, kind: String): ComparisonSectionBody {",
+     "    if (identity == identityNow && adopted != null) return ComparisonSectionBody.Loaded(adopted.project(tab, kind))"
+    ]
+   ],
+   [
+    117,
+    118,
+    []
+   ],
+   [
+    100,
+    102,
+    []
+   ],
+   [
+    64,
+    65,
+    [
+     "import com.jay.fxi.domain.model.Exchange"
+    ]
+   ],
+   [
+    63,
+    63,
+    [
+     "import com.jay.fxi.domain.model.Bank"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonSourceGrid.kt": [
+   [
+    175,
+    176,
+    [
+     "        OneLineFitText(comparisonName(code), name, textModifier = line)"
+    ]
+   ],
+   [
+    131,
+    132,
+    [
+     "        val spoken = listOfNotNull(comparisonName(code), item.caption).joinToString(\", \")"
+    ]
+   ],
+   [
+    52,
+    56,
+    [
+     "internal class ComparisonGridItem(val leg: ComparisonLeg, val selected: Boolean, val caption: String?)"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicPresenter.kt": [
+   [
+    115,
+    116,
+    []
+   ],
+   [
+    72,
+    80,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicUiState.kt": [
+   [
+    38,
+    40,
+    []
+   ]
+  ]
+ },
+ "parent": "e8980ea83dae57261bc4d3be76bfab7db5be1721",
+ "schema": 1
+}

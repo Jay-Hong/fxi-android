@@ -2243,6 +2243,65 @@
         }
       },
       "added": {}
+    },
+    {
+      "id": "S10-39",
+      "source_parent": "e8980ea83dae57261bc4d3be76bfab7db5be1721",
+      "approval_record_sha256": "4f6b84c3c6b5afd0af6c5bd32f200ae574c77de8e3931067ee92adaa2136fa12",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/alerts/AlertFamilyRefresherRegistry.kt": {
+          "from": "d410f17548a67b1972a34c9e60aa70d38c09836c4f0f7e96924d2cff46dd87cf",
+          "to": "310e047908e2ce05a455c7b536d886d11ceecb4eaeec1b241a7df6690a552641"
+        },
+        "src/main/java/com/jay/fxi/data/alerts/ComparisonAlertRowPolicy.kt": {
+          "from": "36f0f92224b68abc6c60099c207476fe81239514efb844a6e1a378df602f8c17",
+          "to": "93aa0a8925b64cf8ce069a3c04cd047f06ce521bd3c37f7defae77106f88fd35"
+        },
+        "src/main/java/com/jay/fxi/data/alerts/ComparisonAlertSettingsOwner.kt": {
+          "from": "0d41dd0d431935d5940ea3a4bf33ee8e1567f9c13b63b7d6c39b5ffd11cb281f",
+          "to": "15ae7e6a8a4d048fdf9a4513eee6061b06a9bd14ba0e60265ad2e2fcd909aa68"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertDraftRules.kt": {
+          "from": "80ac49d02f9354f93af8057abe4b3a085074210c18ecb268f0a84c94fe1e0593",
+          "to": "0b155db0fa23d460087ca9f1b443b92d66dfbf23c1d09102f8a2db04da0414f2"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertEditor.kt": {
+          "from": "57f40c4e59f43dbee4a1799471a921c97396a490184f72375e2ca5a7160ae914",
+          "to": "52cb49f6db8d7fe6e09bd58ff8428f85638bfd5e620b8e45b4f7b7cb65263101"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertEditorSheet.kt": {
+          "from": "291c5eb4f8ae89988f095a08bb02f17b050278d46f65d1440ac963b15de1aba2",
+          "to": "e23572fed97276a7ed7dbd684c953ca04c4862e3b0f7d6c9307f475b960e8f80"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertHistorySession.kt": {
+          "from": "123526bee7a4cfa8c993bb5bf6e2b1a7f2b20728f456d94b757b71752981f186",
+          "to": "20c55eb422a5a6c0c45557f554448b00694193ef8a406d736d215e7a6d478a5e"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertHistorySheet.kt": {
+          "from": "75e88450879ed1147a3ad6fdc0f76164c4c95917b54a6b8c7a02c474474fc0eb",
+          "to": "c536fc052065c942441919d5fd9e8128ce85d997f29653f04314b6750eea357f"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertSection.kt": {
+          "from": "c18da35c476ff6969abcabb27ad0bd30ba54ab8283eab40b5e72e04b49b5cbbb",
+          "to": "dd374a217f70d8cbf6d750b9e6ed5b38c2d265b9062e2d802153d91e2874f28d"
+        },
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonSourceGrid.kt": {
+          "from": "326349b5a2ad8c0d9678c1aac412c61ccb4ff40104fbba1db3a52d2d3bbc26b5",
+          "to": "31506c33b647f0ab3470aa0a82b5610f7da0d406172dd1cf63ce66816d10c54b"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicPresenter.kt": {
+          "from": "082dd782b687198a627a856e830f3b31692fe1e3cc8c16e35fe92fbdcb874b11",
+          "to": "102efd2069d89185828157772f3a24a2b9a541b866c4812fb06d52a223f5b209"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicUiState.kt": {
+          "from": "15e5354f817329628ca57e476696e6f8aa84d498cb3a769c82ebb0b7dea8d488",
+          "to": "4fb7e57a33b45f0bf2214a996003fcb7bd9485e927dc22e608b3bb0b796b3e76"
+        }
+      },
+      "added": {
+        "src/main/java/com/jay/fxi/data/alerts/ComparisonAlertKrxPolicy.kt": "f640e17cc88d2b991b9044c1731855fd070cc64a401af5208e5aed30d9fdfe20",
+        "src/main/java/com/jay/fxi/ui/alert/ComparisonKrxDisplay.kt": "89293c480bd22376b24a3f148b9df53d65f68babf929d4b91223365a7a3c6114"
+      }
     }
   ]
 }

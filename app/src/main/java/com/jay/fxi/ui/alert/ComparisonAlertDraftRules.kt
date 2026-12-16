@@ -2,6 +2,7 @@ package com.jay.fxi.ui.alert
 
 import com.jay.fxi.data.alerts.ComparisonAlertDraft
 import com.jay.fxi.data.alerts.ComparisonAlertPair
+import com.jay.fxi.data.alerts.ComparisonPairExtension
 import com.jay.fxi.domain.model.Bank
 import com.jay.fxi.domain.model.ComparisonAlertSetting
 import com.jay.fxi.domain.model.Exchange
@@ -43,6 +44,14 @@ private fun general(value: Double, signed: Boolean = false): String {
 internal fun ComparisonQuotes.price(leg: ComparisonLeg) =
     get(TopicQuoteKey(leg.first, leg.second))?.takeIf { it.isFinite() && it > 0.0 }
 
+/**
+ * K4: a leg a premium editor may offer beyond the general candidates, with the policy that admits its pairs and how it is shown.
+ * Pure values the caller picks; the free preview, and an editor without them, keep the general candidates and policy.
+ */
+internal data class ComparisonExtraLeg(
+    val leg: ComparisonLeg, val name: String, val digits: Int, val extension: ComparisonPairExtension
+)
+
 internal enum class ComparisonTone { Up, Down, Neutral }
 internal enum class ComparisonCondition(val label: String) {
     Above("△ 이상"), Below("▽ 이하"), Unknown("조건 선택")
@@ -53,7 +62,7 @@ internal fun nextOperator(current: String) = if (current == "gte") "lte" else "g
 internal data class ComparisonFields(
     val tab: String, val kind: String, val editing: Boolean, val selection: List<ComparisonLeg>,
     val threshold: Double, val operator: String = "gte", val repeatSeconds: Int? = null,
-    val wide: Boolean = false, val manual: Boolean = false
+    val wide: Boolean = false, val manual: Boolean = false, val extra: ComparisonExtraLeg? = null
 ) {
     val signed get() = kind == "signed"
     val title get() = (if (signed) "김프 알림" else "비교 알림") + if (editing) " 수정" else ""
@@ -80,10 +89,13 @@ internal data class ComparisonFields(
         else -> fixed(threshold, 1)
     }
     val exactText get() = threshold.toString().takeIf { editing && fieldText.toDoubleOrNull() != threshold && threshold.isFinite() }
+    /** The name [leg] is shown under: the extra leg's own, else its source's. */
+    fun name(leg: ComparisonLeg) = extra?.takeIf { it.leg == leg }?.name ?: comparisonName(leg.first)
+
     val summary: String? get() {
         val p = pair ?: return null
-        val a = comparisonName(p.left.first)
-        val b = comparisonName(p.right.first)
+        val a = name(p.left)
+        val b = name(p.right)
         val above = operator == "gte"
         if (!above && operator != "lte") return null
         val text = if (signed) {
@@ -116,7 +128,17 @@ internal data class ComparisonFields(
         else -> ComparisonTone.Down
     }
 
+    /** The side's choices: the extra leg first where its policy pairs it with one of the other side's general choices. */
     fun candidates(right: Boolean = false): List<ComparisonLeg> {
+        val extraLeg = extra?.takeIf { e ->
+            generalCandidates(!right).any { other ->
+                ComparisonAlertPair(tab, kind, if (right) other else e.leg, if (right) e.leg else other).supported(e.extension)
+            }
+        }?.leg
+        return listOfNotNull(extraLeg) + generalCandidates(right)
+    }
+
+    private fun generalCandidates(right: Boolean): List<ComparisonLeg> {
         val asset = RateSourceSets.TAB_ASSETS[tab] ?: return emptyList()
         if (signed && tab != "tether" || kind !in setOf("signed", "absolute")) return emptyList()
         return when {
@@ -128,10 +150,11 @@ internal data class ComparisonFields(
 
     fun pairs() = candidates().flatMap { left ->
         candidates(right = true).map { right -> ComparisonAlertPair(tab, kind, left, right) }
-    }.filter { it.supported() }
+    }.filter { it.supported(extra?.extension) }
 
     fun caption(leg: ComparisonLeg, quotes: ComparisonQuotes): String? = quotes.price(leg)?.let {
         fixed(it, when {
+            extra != null && leg == extra.leg -> extra.digits
             signed && leg.second == "usd-krw" -> 2
             tab == "tether" -> 0
             else -> 1
@@ -146,8 +169,8 @@ internal data class ComparisonFields(
     fun current(quotes: ComparisonQuotes): List<String> {
         val p = pair ?: return emptyList()
         val difference = difference(quotes) ?: return emptyList()
-        val a = comparisonName(p.left.first)
-        val b = comparisonName(p.right.first)
+        val a = name(p.left)
+        val b = name(p.right)
         return if (signed) listOf("지금 $a-$b", fixed(difference, 1, true) + "원",
             fixed(difference / quotes.price(p.right)!! * 100, 2, true) + "%")
         else listOf("지금 $a↔$b", fixed(abs(difference), if (tab == "tether") 0 else 1) + "원")
@@ -166,6 +189,8 @@ internal data class ComparisonFields(
 
     private fun suggest(quotes: ComparisonQuotes): ComparisonFields {
         val diff = difference(quotes)
+        // K4: a pair with the extra leg makes no suggestion without both prices; the threshold stays as it is.
+        if (diff == null && extra != null && extra.leg in selection) return this
         val target = if (signed) diff?.let { nearest(it.coerceIn(low, high)) } ?: threshold
             else ((units(abs(diff ?: 0.0).coerceAtMost(high)) + 1.0) / scale).coerceAtMost(high)
         return copy(threshold = target, manual = false)
@@ -179,7 +204,7 @@ internal data class ComparisonFields(
             else -> selection.takeLast(1) + leg
         }
         val updated = copy(selection = next)
-        if (next.size == 2 && updated.pair?.supported() != true) return this
+        if (next.size == 2 && updated.pair?.supported(extra?.extension) != true) return this
         return if (editing) updated else updated.suggest(quotes)
     }
 
@@ -236,7 +261,7 @@ internal data class ComparisonFields(
         val repeat = RepeatInterval.from(repeatSeconds)
         if (repeatSeconds != null && repeat == null) return null
         if (abs(threshold) > 10000.0) return null
-        return ComparisonAlertDraft(target, operator, threshold, repeat).takeIf { it.supported() }
+        return ComparisonAlertDraft(target, operator, threshold, repeat).takeIf { it.supported(extra?.extension) }
     }
 
     fun duplicate(rows: List<ComparisonAlertSetting>, self: Int?) = rows.any { row ->
@@ -245,15 +270,16 @@ internal data class ComparisonFields(
     }
 
     companion object {
-        fun create(tab: String, kind: String, quotes: ComparisonQuotes): ComparisonFields {
-            if (kind != "signed") return ComparisonFields(tab, kind, false, emptyList(), 2.0)
-            val seed = ComparisonFields(tab, kind, false, listOf("bithumb" to "usdt-krw", "investing" to "usd-krw"), 0.0)
+        fun create(tab: String, kind: String, quotes: ComparisonQuotes, extra: ComparisonExtraLeg? = null): ComparisonFields {
+            if (kind != "signed") return ComparisonFields(tab, kind, false, emptyList(), 2.0, extra = extra)
+            val seed = ComparisonFields(tab, kind, false, listOf("bithumb" to "usdt-krw", "investing" to "usd-krw"), 0.0,
+                extra = extra)
             val diff = seed.difference(quotes) ?: return seed
             return seed.copy(wide = abs(diff) > 100).suggest(quotes)
         }
 
-        fun restore(row: ComparisonAlertSetting) = ComparisonFields(row.tab, row.diffType, true,
+        fun restore(row: ComparisonAlertSetting, extra: ComparisonExtraLeg? = null) = ComparisonFields(row.tab, row.diffType, true,
             listOf(row.leftSource to row.leftAsset, row.rightSource to row.rightAsset), row.threshold,
-            row.operator, row.repeatIntervalSec, row.diffType == "signed" && abs(row.threshold) > 100)
+            row.operator, row.repeatIntervalSec, row.diffType == "signed" && abs(row.threshold) > 100, extra = extra)
     }
 }

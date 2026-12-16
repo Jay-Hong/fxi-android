@@ -70,6 +70,14 @@ internal object PremiumTopicPresenter {
                 .filter { it.value.isFinite() && it.value > 0.0 }
                 .associate { it.id to it.value }
         } else emptyMap()
+        // K4 (S10-39): the 달러선물 comparison quote on the dollar and tether tabs, under the same rule; [comparisonQuotes] stays
+        // without it, and only the dollar-tab difference and the tether kimchi sections add it.
+        val krxComparisonQuote = if (gate.visible && (tab == FreeTab.USD || tab == FreeTab.TETHER)) {
+            val list = if (tab == FreeTab.USD) RateRowList.FX_BANKS else RateRowList.TETHER_EXCHANGES
+            display.rates.premiumEditableRostersFor(tab, gate)[list].orEmpty()
+                .firstOrNull { it.id == SourceAlertKrxPolicy.SOURCE && it.asset == SourceAlertKrxPolicy.ASSET }
+                ?.value?.takeIf { it.isFinite() && it > 0.0 }
+        } else null
         val comparisonQuotes = buildMap {
             for (quote in rosters.values.flatten()) {
                 val asset = quote.asset ?: continue
@@ -105,6 +113,7 @@ internal object PremiumTopicPresenter {
             alertQuotes = alertQuotes,
             krxAlertQuotes = krxAlertQuotes,
             comparisonQuotes = comparisonQuotes,
+            krxComparisonQuote = krxComparisonQuote,
             tableQuotesArrived = tableQuotesArrived,
             rowAccess = rowAccess
         )

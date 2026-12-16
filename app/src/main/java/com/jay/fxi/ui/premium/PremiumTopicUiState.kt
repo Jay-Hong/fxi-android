@@ -36,6 +36,8 @@ internal data class PremiumTopicUiState(
     /** K3 (S10-37): the 달러선물 alert quote by source code, on the dollar tab under [rowAccess] only; empty otherwise. */
     val krxAlertQuotes: Map<String, Double> = emptyMap(),
     val comparisonQuotes: Map<TopicQuoteKey, Double> = emptyMap(),
+    /** K4 (S10-39): the 달러선물 comparison quote on the dollar and tether tabs under [rowAccess] only; null otherwise. */
+    val krxComparisonQuote: Double? = null,
     /**
      * P-69: a merged or restored price for this tab's table asset exists, even one the list does not draw (Citi on the FX tabs).
      * An empty list with one is out of data, not still loading; the dollar index and KRX futures are other assets and do not count.

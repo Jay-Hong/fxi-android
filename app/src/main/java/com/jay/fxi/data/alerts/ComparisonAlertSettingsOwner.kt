@@ -7,6 +7,7 @@ import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.auth.AuthUnavailableException
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
+import com.jay.fxi.data.entitlements.KrxUseLifetime
 import com.jay.fxi.data.entitlements.OwnedPremiumAccess
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
 import com.jay.fxi.data.entitlements.confirmsPremiumFor
@@ -42,10 +43,12 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 
+/** K4 (S10-39): [krx] is the KRX use the adopted rows were read with; only then may they hold a 달러선물 row. */
 internal data class ComparisonAlertSettingsState(
     val phase: AlertLoadPhase = AlertLoadPhase.Idle,
     val identity: AuthIdentityFence? = null,
-    val adopted: ComparisonAlertRowPolicy.Adopted? = null
+    val adopted: ComparisonAlertRowPolicy.Adopted? = null,
+    val krx: KrxUseLifetime? = null
 )
 
 internal data class ComparisonAlertPair(
@@ -54,7 +57,7 @@ internal data class ComparisonAlertPair(
     val left: Pair<String, String>,
     val right: Pair<String, String>
 ) {
-    fun supported() = ComparisonAlertRowPolicy.admits(tab, diffType, left, right)
+    fun supported(extension: ComparisonPairExtension? = null) = ComparisonAlertRowPolicy.admits(tab, diffType, left, right, extension)
     fun matches(other: ComparisonAlertPair) = tab == other.tab && diffType == other.diffType &&
         ((left == other.left && right == other.right) ||
             (diffType == "absolute" && left == other.right && right == other.left))
@@ -69,7 +72,8 @@ internal data class ComparisonAlertDraft(
     val threshold: Double,
     val repeat: RepeatInterval?
 ) {
-    fun supported() = pair.supported() && operator in setOf("gte", "lte") && threshold.isFinite() &&
+    fun supported(extension: ComparisonPairExtension? = null) = pair.supported(extension) && operator in setOf("gte", "lte") &&
+        threshold.isFinite() &&
         (pair.diffType == "signed" || threshold >= 0)
 
     fun createRequest() = ComparisonAlertRequest(pair.tab, pair.left.first, pair.left.second,
@@ -167,10 +171,17 @@ internal class ComparisonAlertSettingsOwner internal constructor(
     }
 
     private var confirmed: ComparisonAlertRowPolicy.Adopted? = null
+    /** K4: the KRX use [confirmed] was read with; null for a list read without KRX, which never holds a 달러선물 row. */
+    private var confirmedKrx: KrxUseLifetime? = null
+    /** K4: the KRX use the last GET started under; forgotten on a withdrawal and when the chain is abandoned. */
+    private var lastFetchKrx: KrxUseLifetime? = null
     private val writes = ArrayDeque<Write>()
     private var worker: Job? = null
     private var readOwed = false
     private class DeliveryRead(val use: AlertSettingsUse, val tap: AlertTapRead? = null) {
+        val chainUse = if (use.krx == null) use else AlertSettingsUse(use.identity, use.fence, use.lifetime)
+        var previousGeneral: DeliveryRead? = null
+
         fun current() = tap?.current() != false
     }
     private var pendingDelivery: DeliveryRead? = null
@@ -189,27 +200,41 @@ internal class ComparisonAlertSettingsOwner internal constructor(
         updateSession()
         if (identity != session) return reject(ComparisonAlertNotSentReason.UNADMITTED)
         if (!foreground) return reject(ComparisonAlertNotSentReason.BACKGROUND)
-        if (writes.any { !access.admits(it.use) }) withdrawUse()
+        if (generalEnded()) withdrawUse()
         val rows = confirmed?.rows ?: return reject(ComparisonAlertNotSentReason.NOT_READY)
         val id = change.id
         if (id != null && writes.any { it.change.id == id || it.newId == id }) return reject(ComparisonAlertNotSentReason.BUSY)
         val origin = rows.firstOrNull { it.id == id }?.pair()
         if (id != null && origin == null) return reject(ComparisonAlertNotSentReason.NOT_READY)
+        val structural = ComparisonAlertKrxPolicy.forKrx(krxOn)
+        val acquired = access.acquire()
         when (change) {
             is Change.Add -> {
-                if (!change.draft.supported()) return reject(ComparisonAlertNotSentReason.UNSUPPORTED)
+                if (!change.draft.supported(structural)) return reject(ComparisonAlertNotSentReason.UNSUPPORTED)
+                // The cap counts every tab's rows: until the list is read in the scope a GET would use now, no tab adds.
+                if (!scopeCurrent(acquired)) return reject(ComparisonAlertNotSentReason.NOT_READY)
                 if (rows.size + writes.count { it.change is Change.Add } >= 30) return reject(ComparisonAlertNotSentReason.CAP)
             }
             is Change.Edit -> {
-                if (!change.origin.supported() || !change.draft.supported() ||
+                if (!change.origin.supported(structural) || !change.draft.supported(structural) ||
                     change.origin.tab != change.draft.pair.tab || change.origin.diffType != change.draft.pair.diffType)
                     return reject(ComparisonAlertNotSentReason.UNSUPPORTED)
                 if (origin?.matches(change.origin) != true) return reject(ComparisonAlertNotSentReason.NOT_READY)
             }
             else -> Unit
         }
-        val use = access.acquire()?.takeIf { it.identity == identity && access.admits(it) }
+        val general = acquired?.takeIf { it.identity == identity && access.admits(it) }
             ?: return reject(ComparisonAlertNotSentReason.UNADMITTED)
+        val touchesKrx = when (change) {
+            is Change.Add -> ComparisonAlertKrxPolicy.involves(change.draft.pair)
+            is Change.Edit -> ComparisonAlertKrxPolicy.involves(change.origin) || ComparisonAlertKrxPolicy.involves(change.draft.pair)
+            else -> origin?.let(ComparisonAlertKrxPolicy::involves) == true
+        }
+        // A write touching the 달러선물 leg runs only under a KRX use, and only under the very use the list was read with (by
+        // value: a regrant is another generation, whose list is read before any write on its rows).
+        val use = if (!touchesKrx) general
+            else access.withAvailableKrx(general).takeIf { it.krx != null && it.krx == confirmedKrx }
+                ?: return reject(ComparisonAlertNotSentReason.UNADMITTED)
         val write = Write(change, use, origin)
         writeRevision++
         if (active != null) {
@@ -218,11 +243,76 @@ internal class ComparisonAlertSettingsOwner internal constructor(
         }
         writes.addLast(write)
         if (change is Change.Toggle || change is Change.Delete) publish(identity)
-        if (worker == null) {
-            worker = scope.launch(start = CoroutineStart.LAZY) { drainWrites() }
-            worker?.start()
-        }
+        if (worker == null) startWorker()
         return write.handle
+    }
+
+    private fun startWorker() {
+        worker = scope.launch(start = CoroutineStart.LAZY) { drainWrites() }
+        worker?.start()
+    }
+
+    /** K4: whether this owner may ask about the 달러선물 leg at all. OFF reads no KRX access. */
+    private val krxOn: Boolean get() = access.krxEnabled
+
+    /** The KRX use a GET under [use] would read with now; null without one, and always while the switch is off. */
+    private fun krxNow(use: AlertSettingsUse?): KrxUseLifetime? = if (krxOn) use?.let(access::withAvailableKrx)?.krx else null
+
+    /**
+     * Whether the adopted rows were read in the scope a GET under [use] (captured once by the caller) would use now: both
+     * without KRX, or both under the same KRX use, compared by value, so a regrant is another generation not read yet.
+     */
+    private fun scopeCurrent(use: AlertSettingsUse? = if (krxOn) access.acquire() else null): Boolean = confirmedKrx == krxNow(use)
+
+    /**
+     * K4, on an access publication in the foreground: whether the list is owed a GET in the KRX scope a GET would use now.
+     * Not when the last GET already started under that grant (it serves the grant, so no second full GET is asked for).
+     */
+    private fun krxScopeOwed(): Boolean {
+        val wanted = krxNow(if (krxOn) access.acquire() else null)
+        if (wanted == null) lastFetchKrx = null
+        return confirmedKrx != wanted && (wanted == null || wanted != lastFetchKrx)
+    }
+
+    /**
+     * K4: a KRX withdrawal with the general use still standing ends only what the KRX use carried: the adopted 달러선물 rows and
+     * the KRX scope in one publication, and the writes under it. A running one is cancelled and the list is read again once
+     * the queue drains (its request may have reached the server); the general writes behind it go on.
+     */
+    private fun endKrx() {
+        val ended = writes.filter { it.use.krx != null && !access.admits(it.use) && access.admitsGeneral(it.use) }
+        val rowsEnded = confirmedKrx?.let { !access.admitsKrx(it) } == true
+        if (ended.isEmpty() && !rowsEnded) return
+        if (rowsEnded) {
+            confirmedKrx = null
+            confirmed = confirmed?.let { adopted ->
+                ComparisonAlertRowPolicy.Adopted(adopted.rows.filterNot { ComparisonAlertKrxPolicy.involves(it.pair()) })
+            }
+        }
+        val running = writes.firstOrNull()?.takeIf { it in ended && worker != null }
+        ended.forEach {
+            it.retired = true
+            writes.remove(it)
+        }
+        if (running != null) {
+            readOwed = true
+            val previousWorker = worker
+            worker = null
+            previousWorker?.cancel()
+        }
+        session?.takeIf { it == state.value.identity }?.let(::publish)
+        ended.forEach { it.handle.finish(ComparisonAlertOutcome.Withdrawn) }
+        if (running == null || worker != null) return
+        if (writes.isNotEmpty()) startWorker() else if (readOwed) {
+            readOwed = false
+            authoritative()
+        }
+    }
+
+    /** Whether a write's general use has ended, after [endKrx] took what only a KRX withdrawal ends. */
+    private fun generalEnded(): Boolean {
+        endKrx()
+        return writes.any { !access.admits(it.use) }
     }
 
     private fun publish(identity: AuthIdentityFence) {
@@ -235,7 +325,7 @@ internal class ComparisonAlertSettingsOwner internal constructor(
                 else -> row
             }
         })
-        publishState(ComparisonAlertSettingsState(AlertLoadPhase.Ready, identity, adopted))
+        publishState(ComparisonAlertSettingsState(AlertLoadPhase.Ready, identity, adopted, confirmedKrx))
     }
 
     private fun commitRows(identity: AuthIdentityFence, adopted: ComparisonAlertRowPolicy.Adopted) {
@@ -247,7 +337,10 @@ internal class ComparisonAlertSettingsOwner internal constructor(
         if (write.retired || writes.firstOrNull() !== write) return false
         updateSession()
         if (write.retired) return false
-        if (!access.admits(write.use)) withdrawUse()
+        if (!access.admits(write.use)) {
+            endKrx()
+            if (!write.retired) withdrawUse()
+        }
         return !write.retired
     }
 
@@ -303,13 +396,16 @@ internal class ComparisonAlertSettingsOwner internal constructor(
             val pair = draft?.pair ?: requireNotNull(write.origin)
             val rows = requireNotNull(confirmed).rows
             val existing = rows.firstOrNull { it.id == row.id }
-            if (row.userId != use.identity.uid || !row.pair().supported() || !pair.matches(row.pair()) ||
+            if (row.userId != use.identity.uid || !row.pair().supported(ComparisonAlertKrxPolicy.forKrx(use.krx != null)) ||
+                !pair.matches(row.pair()) ||
                 (!create && row.id != id) || (create && row.id == id) ||
                 (create && (row.operator != draft?.operator || row.threshold != draft?.threshold)) ||
                 (existing != null && !pair.matches(existing.pair()))) {
                 return ComparisonAlertOutcome.Failed(AlertRepositoryException("Invalid comparison alert response",
                     failureKind = AlertRepositoryFailureKind.DECODE))
             }
+            // A list read without KRX never shows a 달러선물 row, even one a write on it would bring back after a withdrawal.
+            if (confirmedKrx == null && ComparisonAlertKrxPolicy.involves(row.pair())) return ComparisonAlertOutcome.Withdrawn
             val next = if (existing == null) listOf(row) + rows else rows.map { if (it.id == row.id) row else it }
             write.newId = row.id
             commitRows(use.identity, ComparisonAlertRowPolicy.Adopted(next))
@@ -367,16 +463,20 @@ internal class ComparisonAlertSettingsOwner internal constructor(
         val chain = active
         val use = chain?.use
         when {
-            writes.any { !access.admits(it.use) } -> withdrawUse()
+            generalEnded() -> withdrawUse()
             changed && foreground && session != null -> ensure()
             use != null && !access.admits(use) -> withdrawUse()
             chain != null && use == null -> chain.hints.trySend(Unit)
+            // K4: a grant over a list read without KRX asks for the list in the new scope, once; a withdrawal reads nothing.
+            foreground && session != null && krxScopeOwed() -> authoritative()
         }
     }
 
     override fun onForeground(authoritative: Boolean) {
         foreground = true
-        if (authoritative) this.authoritative() else ensure()
+        val wanted = if (!authoritative && krxOn && confirmed != null) krxNow(access.acquire()) else null
+        val grantOwed = wanted != null && wanted != confirmedKrx && wanted != lastFetchKrx
+        demand(force = authoritative || grantOwed)
     }
 
     override fun onBackground() {
@@ -385,6 +485,9 @@ internal class ComparisonAlertSettingsOwner internal constructor(
     }
 
     fun admitsDelivery(use: AlertSettingsUse) = access.admits(use)
+
+    /** K4: whether the KRX use [krx] (the one [state] was read with) may still be drawn and acted on, checked now. */
+    fun krxStands(krx: KrxUseLifetime) = access.admitsKrx(krx)
 
     fun onComparisonDelivery(pair: ComparisonAlertPair, id: Int?, repeat: String?, use: AlertSettingsUse): Boolean =
         acceptDelivery(pair, id, repeat, DeliveryRead(use))
@@ -397,7 +500,7 @@ internal class ComparisonAlertSettingsOwner internal constructor(
         val use = ticket.use
         fun admitted() = ticket.current() && access.admits(use)
         var marked = false
-        if (!pair.supported() || !admitted()) return false
+        if (!pair.supported(ComparisonAlertKrxPolicy.forKrx(use.krx != null)) || !admitted()) return false
         updateSession()
         if (session != use.identity || !admitted()) return false
         val rows = confirmed?.rows
@@ -412,6 +515,11 @@ internal class ComparisonAlertSettingsOwner internal constructor(
             }
         }
         if (!admitted()) return marked && ticket.tap != null
+        if (use.krx != null) {
+            ticket.previousGeneral = pendingDelivery?.let { previous ->
+                if (previous.use.krx == null) previous else previous.previousGeneral
+            }
+        }
         pendingDelivery = ticket
         resumeDelivery()
         return true
@@ -420,8 +528,11 @@ internal class ComparisonAlertSettingsOwner internal constructor(
     private fun liveDelivery(): DeliveryRead? {
         val ticket = pendingDelivery ?: return null
         if (ticket.current() && access.admits(ticket.use)) return ticket
-        pendingDelivery = null
-        return null
+        val previous = ticket.previousGeneral?.takeIf {
+            access.admitsGeneral(ticket.use) && it.current() && access.admits(it.use)
+        }
+        pendingDelivery = previous
+        return previous
     }
 
     private fun resumeDelivery() {
@@ -430,9 +541,9 @@ internal class ComparisonAlertSettingsOwner internal constructor(
         val chain = active
         if (chain == null || chain.use?.let { !access.admits(it) } == true) {
             if (chain != null) retireChain()
-            startChain(ticket.use.identity, ticket.use, ordinary = false)
+            startChain(ticket.use.identity, ticket.chainUse, ordinary = false)
         } else if (chain.use == null) {
-            chain.use = ticket.use
+            chain.use = ticket.chainUse
             chain.hints.trySend(Unit)
         }
     }
@@ -446,6 +557,7 @@ internal class ComparisonAlertSettingsOwner internal constructor(
         pendingDelivery = null
         abandon(restoreSnapshot = false)
         confirmed = null
+        confirmedKrx = null
         publishState(ComparisonAlertSettingsState())
     }
 
@@ -458,6 +570,7 @@ internal class ComparisonAlertSettingsOwner internal constructor(
     }
 
     private fun abandon(restoreSnapshot: Boolean = true) {
+        lastFetchKrx = null
         generation++
         retireChain()
         readOwed = false
@@ -485,7 +598,7 @@ internal class ComparisonAlertSettingsOwner internal constructor(
         val identity = session ?: return
         if (!foreground) return
         if (writes.isNotEmpty()) {
-            if (writes.any { !access.admits(it.use) }) withdrawUse() else {
+            if (generalEnded()) withdrawUse() else {
                 if (force) readOwed = true
                 return
             }
@@ -503,7 +616,7 @@ internal class ComparisonAlertSettingsOwner internal constructor(
         val ticket = liveDelivery()
         val ordinary = force || !hasSnapshot(identity)
         if (!ordinary && ticket == null) return
-        val use = ticket?.use ?: access.acquire()?.takeIf { it.identity == identity }
+        val use = ticket?.chainUse ?: access.acquire()?.takeIf { it.identity == identity }
         startChain(identity, use, ordinary)
     }
 
@@ -546,6 +659,7 @@ internal class ComparisonAlertSettingsOwner internal constructor(
 
     private suspend fun runChain(chain: Chain) {
         var attempted: DeliveryRead? = null
+        var ordinaryAfterTap = false
         try {
             val use = awaitUse(chain) ?: return
             val guard = { !chain.retired && access.admits(use) }
@@ -556,13 +670,22 @@ internal class ComparisonAlertSettingsOwner internal constructor(
                 if (attempt == 0) show(AlertLoadPhase.Loading)
                 val ticket = liveDelivery()
                 if (ticket == null && !chain.ordinary) return
-                val requestUse = ticket?.use ?: use
+                val requestUse = ticket?.tap?.use ?: access.withAvailableKrx(ticket?.use ?: use)
+                lastFetchKrx = requestUse.krx
                 attempted = ticket
                 val send = { guard() && ticket?.current() != false && access.admits(requestUse) }
                 val revision = writeRevision
                 val bound = fetch(requestUse, send)
                 chain.fetching = false
-                if (revision != writeRevision || !current(chain) || !send()) return
+                if (revision != writeRevision || !current(chain)) return
+                if (!send()) {
+                    // KRX withdrawn while the full GET ran: its whole answer is dropped, and the list goes on without KRX.
+                    if (requestUse.krx != null && guard() && ticket?.current() != false && access.admitsGeneral(requestUse)) {
+                        attempt = 0
+                        continue
+                    }
+                    return
+                }
                 val result = bound.fold({ Result.success(it) }, { Result.failure(it) })
                 val failure = result.exceptionOrNull()
                 if (failure == null) {
@@ -572,15 +695,32 @@ internal class ComparisonAlertSettingsOwner internal constructor(
                     }
                     val rows = result.getOrThrow()
                     pendingDelivery = null
-                    val adopted = ComparisonAlertRowPolicy.adopt(use.identity.uid, rows)
+                    if (ticket?.tap != null && requestUse.krx == null) {
+                        if (confirmedKrx?.let(access::admitsKrx) == true) {
+                            ordinaryAfterTap = true
+                            return
+                        }
+                        ordinaryAfterTap = chain.dirty || krxNow(requestUse) != null
+                    }
+                    val adopted = ComparisonAlertRowPolicy.adopt(use.identity.uid, rows,
+                        ComparisonAlertKrxPolicy.forKrx(requestUse.krx != null))
+                    confirmedKrx = requestUse.krx
                     commitRows(use.identity, adopted)
+                    if (ordinaryAfterTap) return
                     if (!chain.dirty) return
                     attempt = 0
                 } else {
                     when (val decision = policy.decide(classify(failure), attempt, jitter)) {
                         AlertRetryDecision.Silent, is AlertRetryDecision.Terminal -> {
                             if (pendingDelivery !== ticket) { attempt = 0; continue }   // S86_J5b parity: the later event keeps its own GET
+                            // K4: a KRX use granted while this GET without it ran is owed the full GET in its scope, once: the
+                            // next one carries it, and what that GET ends with is what the list shows.
+                            if (ticket?.tap != null) {
+                                val wanted = krxNow(requestUse)
+                                ordinaryAfterTap = chain.dirty || (wanted != null && wanted != confirmedKrx)
+                            } else if (requestUse.krx == null && krxNow(ticket?.use ?: use) != null) { attempt = 0; continue }
                             pendingDelivery = null
+                            if (ordinaryAfterTap) return
                             if (decision is AlertRetryDecision.Terminal) show(AlertLoadPhase.TerminalError(decision.failure))
                             return
                         }
@@ -607,6 +747,8 @@ internal class ComparisonAlertSettingsOwner internal constructor(
                     reset()
                 } else if (chain.use?.let { !access.admits(it) } == true) {
                     withdrawUse()
+                } else if (foreground && (ordinaryAfterTap || (chain.ordinary && attempted?.tap?.current() == false))) {
+                    authoritative()
                 } else if (pendingDelivery != null && pendingDelivery !== attempted) {
                     // An earlier HTTP request may have ended under a superseded permit.
                     resumeDelivery()
@@ -625,6 +767,12 @@ internal class ComparisonAlertSettingsOwner internal constructor(
     private suspend fun fetch(use: AlertSettingsUse, guard: () -> Boolean): AuthBoundResult<List<ComparisonAlertSetting>> {
         return try {
             getSettings(use, guard)
+        } catch (withheld: TopicUseWithheldException) {
+            // K4 r1c: a send withheld because only the KRX half of [use] was withdrawn while the general use stands (a KRX use
+            // withdrawn, or withdrawn and granted again, while a 401's refresh ran) is a failed GET, not the chain's end: runChain's
+            // !send() branch drops it and reads on in the scope the use has now. Any other withholding ends the chain as before.
+            if (access.admits(use) || !access.admitsGeneral(use)) throw withheld
+            AuthBoundResult({}, Result.failure(withheld))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

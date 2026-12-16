@@ -713,7 +713,7 @@ class ComparisonAlertSettingsOwnerContractTest {
                     !ui.contains("overridefunensure()=settingsOwner.ensure()") ||
                     !ui.contains("overridefunauthoritative()=settingsOwner.authoritative()") ||
                     Regex("""\b(?:catch|runCatching)\b""").containsMatchIn(tree.getValue(section))) add("factory")
-                if (!ui.contains("returnComparisonSectionBody.Loaded(adopted.project(tab,kind))") ||
+                if (!ui.contains("returnComparisonSectionBody.Loaded(adopted.project(tab,kind).filter{standing||!ComparisonKrxDisplay.involves(it)})") ||
                     Regex("""\.(?:take|distinct|sorted)\w*\b""").containsMatchIn(tree.getValue(section))) add("project")
                 val sectionSource = tree.getValue(section)
                 val editor = base + "ui/alert/ComparisonAlertEditor.kt"
@@ -801,8 +801,8 @@ class ComparisonAlertSettingsOwnerContractTest {
                     !flat.contains("valbound=fetch(requestUse,send)") || !flat.contains("getSettings(use,guard)")) add("delegation")
                 if (Regex("""\bgetSettings\s*(?:\.\s*invoke\s*)?\(""").findAll(src).count() != 1) add("get-start")
                 if (Regex("""\bAlertLoadPhase\s*\.\s*Ready\b""").findAll(src).count() != 1 ||
-                    !flat.contains("publishState(ComparisonAlertSettingsState(AlertLoadPhase.Ready,identity,adopted))") ||
-                    !flat.contains("ComparisonAlertRowPolicy.adopt(use.identity.uid,rows)commitRows(use.identity,adopted)") ||
+                    !flat.contains("publishState(ComparisonAlertSettingsState(AlertLoadPhase.Ready,identity,adopted,confirmedKrx))") ||
+                    !flat.contains("ComparisonAlertRowPolicy.adopt(use.identity.uid,rows,ComparisonAlertKrxPolicy.forKrx(requestUse.krx!=null))confirmedKrx=requestUse.krxcommitRows(use.identity,adopted)") ||
                     !flat.contains("commitRows(use.identity,ComparisonAlertRowPolicy.Adopted(next))"))
                     add("ready-publication")
                 if (!tree.getValue(registry).filterNot(Char::isWhitespace)

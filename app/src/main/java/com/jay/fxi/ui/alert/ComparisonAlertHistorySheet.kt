@@ -19,8 +19,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.jay.fxi.data.remote.dto.ComparisonAlertHistoryItem
-import com.jay.fxi.domain.model.Bank
-import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.theme.*
 import java.math.BigDecimal
@@ -59,8 +57,8 @@ private fun threshold(value: Double, signed: Boolean): String {
 internal fun comparisonHistoryRow(item: ComparisonAlertHistoryItem): ComparisonHistoryRow {
     val signed = item.diffType == "signed"
     val decimals = if (item.tab == "tether") 0 else 2
-    fun leg(code: String, rate: Double, places: Int) = ComparisonHistoryLeg(code,
-        Exchange.fromCode(code)?.displayName ?: Bank.fromCode(code)?.shortName ?: code, fixed(rate, places))
+    fun leg(code: String, asset: String, rate: Double, places: Int) = ComparisonHistoryLeg(code, ComparisonKrxDisplay.name(code, asset),
+        fixed(rate, if (ComparisonKrxDisplay.isKrx(code, asset)) ComparisonKrxDisplay.DIGITS else places))
     val detail = when {
         !signed -> "↔"
         item.rightRate == 0.0 -> null
@@ -68,9 +66,9 @@ internal fun comparisonHistoryRow(item: ComparisonAlertHistoryItem): ComparisonH
     }
     val local = item.sentAt.toLocalDateTime(TimeZone.of("Asia/Seoul"))
     return ComparisonHistoryRow(
-        leg(item.leftSource, item.leftRate, decimals),
+        leg(item.leftSource, item.leftAsset, item.leftRate, decimals),
         if (signed) fixed(item.spread, 1, true) else fixed(abs(item.spread), decimals),
-        detail, leg(item.rightSource, item.rightRate, if (signed) 2 else decimals),
+        detail, leg(item.rightSource, item.rightAsset, item.rightRate, if (signed) 2 else decimals),
         signed && item.spread < 0, threshold(item.threshold, signed),
         if (item.operator == "gte") "△ 이상" else "▽ 이하",
         String.format(Locale.ROOT, "%02d-%02d", local.monthNumber, local.dayOfMonth),

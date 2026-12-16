@@ -661,9 +661,19 @@ class AlertN1StructureTest {
         assertCaught("the KRX use not taken from the access (K3)", "A-source-access",
             aReach(editedLiteral(REGISTRY, "attachSourceKrx = access::withAvailableKrx", "attachSourceKrx = { it }")))
         assertCaught("a 달러선물 delivery without its KRX use (K3)", "A-source-krx",
-            aReach(editedLiteral(REGISTRY, ".takeIf { it.krx != null }", "")))
+            aReach(editedBody(REGISTRY, "deliverSource") { it.replaceFirst(".takeIf { it.krx != null }", "") }))
         assertCaught("every source delivery under the general use (K3)", "A-source-krx",
             aReach(editedLiteral(REGISTRY, "if (!SourceAlertKrxPolicy.isKrx(event.source, event.asset)) general", "if (true) general")))
+        assertCaught("a comparison 달러선물 delivery without its KRX use (K4)", "A-comparison-krx",
+            aReach(editedBody(REGISTRY, "deliverComparison") { it.replaceFirst(".takeIf { it.krx != null }", "") }))
+        assertCaught("every comparison delivery under the general use (K4)", "A-comparison-krx",
+            aReach(editedLiteral(REGISTRY, "if (!ComparisonAlertKrxPolicy.involves(pair)) general", "if (true) general")))
+        assertCaught("the comparison delivery guard with the KRX pairs always admitted (K4)", "A-comparison-krx", aReach(editedLiteral(REGISTRY,
+            "pair.supported(ComparisonAlertKrxPolicy.forKrx(krxDelivery))", "pair.supported(ComparisonAlertKrxPolicy.forKrx(true))")))
+        assertCaught("a push parsed with the KRX pairs always (K4)", "A-comparison-krx", aReach(editedLiteral(REGISTRY,
+            "comparisonPair(data::get, ComparisonAlertKrxPolicy.forKrx(krxDelivery))", "comparisonPair(data::get, ComparisonAlertKrxPolicy.forKrx(true))")))
+        assertCaught("a tap parsed with the KRX pairs (K4)", "A-comparison-krx", aReach(editedLiteral(REGISTRY,
+            "comparisonPair(::string)", "comparisonPair(::string, ComparisonAlertKrxPolicy.forKrx(krxDelivery))")))
         assertCaught("the KRX policy named elsewhere in the registry (K3)", "A-source-policy",
             aReach(appended(REGISTRY, "private val bypass = SourceAlertKrxPolicy.EXCHANGES_AND_KRX")))
         assertCaught("access named elsewhere in the registry", "A-source-access",
@@ -1795,8 +1805,9 @@ class AlertN1StructureTest {
                 "SourceAlertRowPolicy" to setOf(ROW_POLICY, SOURCE_OWNER, KRX_POLICY, TAB_SCOPE, BASE + "ui/alert/SourceAlertEditor.kt",
                     BASE + "ui/free/FreeSourceAlertPreviewQuotes.kt", BASE + "ui/free/FreeSourceAlertPreviewSession.kt",
                     BASE + "ui/free/FreeSourceAlertPreviewSheet.kt"),
+                // K4 (S10-39): the comparison policy takes its 달러선물 leg from the KRX policy, the one place that names the pair.
                 "SourceAlertKrxPolicy" to setOf(KRX_POLICY, SOURCE_OWNER, REGISTRY, TAB_SCOPE, BASE + "ui/alert/SourceHistorySheet.kt",
-                    BASE + "ui/premium/PremiumTopicPresenter.kt"),
+                    BASE + "ui/premium/PremiumTopicPresenter.kt", BASE + "data/alerts/ComparisonAlertKrxPolicy.kt"),
                 "AlertFamilyRefresherRegistry" to setOf(REGISTRY, APP, FCM, ACTIVITY))) {
                 val named = files(code, """\b$name\b""")
                 if (named != expected) v += "A-reach $name ${named.sorted()}"
@@ -1872,7 +1883,23 @@ class AlertN1StructureTest {
                     else attachSourceKrx(general).takeIf { it.krx != null } ?: return
             """)
             if (deliver == null || !squash(registry.substring(deliver)).startsWith(krxUse) ||
-                count(registry, """\battachSourceKrx\b""") != 3 || count(registry, """\bkrxDelivery\b""") != 3) v += "A-source-krx"
+                count(registry, """\battachSourceKrx\b""") != 4 || count(registry, """\bkrxDelivery\b""") != 5) v += "A-source-krx"
+            // K4 (S10-39): a push parses the 달러선물 comparison pairs only when the injected switch is on and a tap never does (counted
+            // above: one more KRX use attachment, two more switch reads); a delivery of such a pair runs only under the KRX use
+            // attached to the captured use, or not at all.
+            val comparisonDeliver = bodyRange(registry, "deliverComparison")
+            val comparisonKrxUse = squash("""
+                if (!pair.supported(ComparisonAlertKrxPolicy.forKrx(krxDelivery))) return
+                val general = captureSourceUse() ?: return
+                val use = if (!ComparisonAlertKrxPolicy.involves(pair)) general
+                    else attachSourceKrx(general).takeIf { it.krx != null } ?: return
+            """)
+            val push = bodyRange(registry, "deliverComparisonPush")
+            val tap = bodyRange(registry, "consumeComparisonTap")
+            if (comparisonDeliver == null || !squash(registry.substring(comparisonDeliver)).startsWith(comparisonKrxUse) || push == null ||
+                count(registry.substring(push), Regex.escape("comparisonPair(data::get, ComparisonAlertKrxPolicy.forKrx(krxDelivery))")) != 1 ||
+                tap == null || count(registry.substring(tap), Regex.escape("comparisonPair(::string)")) != 1 ||
+                count(registry, """\bComparisonAlertKrxPolicy\b""") != 3 || count(registry, """\bcomparisonPair\s*\(""") != 3) v += "A-comparison-krx"
             if (count(registry, """\bstart\s*\(\s*\)""") != 1) v += "A-self-start"
             val provider = Regex("""\b(\w+)\s*:\s*Provider\s*<\s*BankAlertSettingsOwner\s*>""").findAll(registry).toList()
             val name = provider.singleOrNull()?.groupValues?.get(1)
@@ -1956,12 +1983,15 @@ class AlertN1StructureTest {
         /**
          * K3 (S10-37): the three N1 files that carry the 달러선물 alert, each pinned to its reviewed comment-free KRX lines
          * ([PostS6ApprovedDelta.krxLinesSha256]); any other KRX line, or any KRX in another new file, still fails S5.
+         * K4 (S10-39): the registry's comparison delivery and the comparison owner carry the 달러선물 comparison leg; the row
+         * policy still names none (its KRX pairs live in `ComparisonAlertKrxPolicy`, outside these files).
          */
         val K3_KRX_LINES: Map<String, String> by lazy {
             mapOf(
                 ACCESS to "c3dd417be23697dce834ac32957ee43edbb62def0455592d7356e363f13ec543",
-                REGISTRY to "5eeb315067c9b97e3eef19f4467fe5760033b0688667b306da0f6ca5847c5464",
-                SOURCE_OWNER to "39d26155ee8e5a484816a9945a52f6e4b50fc846f4feab82c2bb1c74dccef693")
+                REGISTRY to "2407a376decb0c730d291de1f75f671ac95d90f6bb9285c1d4a2807757c916e6",
+                SOURCE_OWNER to "39d26155ee8e5a484816a9945a52f6e4b50fc846f4feab82c2bb1c74dccef693",
+                COMPARISON_OWNER to "a3e317dd5cd87a6a5ee5073d8440fcc4b0297b4cbaf214a72aeb5d9a1003beab")
         }
 
         /** S5: no KRX in the code and strings of the new files, except K3's pinned lines. */

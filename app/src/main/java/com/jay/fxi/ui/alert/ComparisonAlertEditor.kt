@@ -4,9 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.jay.fxi.data.alerts.ComparisonAlertHandle
+import com.jay.fxi.data.alerts.ComparisonAlertKrxPolicy
 import com.jay.fxi.data.alerts.ComparisonAlertNotSentReason
 import com.jay.fxi.data.alerts.ComparisonAlertOutcome
 import com.jay.fxi.data.auth.AuthIdentityFence
+import com.jay.fxi.data.entitlements.KrxUseLifetime
 import com.jay.fxi.domain.model.ComparisonAlertSetting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
@@ -15,7 +17,8 @@ import kotlinx.coroutines.launch
 internal const val comparisonCap = "최대 30개까지 설정할 수 있습니다"
 internal const val comparisonDuplicate = "이미 등록된 알림이에요. 목록에서 켜서 사용하세요."
 
-internal class ComparisonOpening(val original: ComparisonAlertSetting?, initial: ComparisonFields) {
+/** [krx] (K4): the KRX use the opening offers 달러선물 under; cleared once that use ended for an opening without the leg. */
+internal class ComparisonOpening(val original: ComparisonAlertSetting?, initial: ComparisonFields, var krx: KrxUseLifetime? = null) {
     var fields by mutableStateOf(initial)
     var pending by mutableStateOf(false)
     var latched by mutableStateOf(false)
@@ -24,7 +27,8 @@ internal class ComparisonOpening(val original: ComparisonAlertSetting?, initial:
     var handle: ComparisonAlertHandle? = null
 }
 
-internal class ComparisonConfirmation(val row: ComparisonAlertSetting)
+/** [krx] (K4): the KRX use a 달러선물 row's confirmation was asked under; null for any other row, which no KRX use ends. */
+internal class ComparisonConfirmation(val row: ComparisonAlertSetting, val krx: KrxUseLifetime?)
 
 /** All entry points, including terminal callbacks, run on Main. */
 internal class ComparisonAlertSectionHolder(
@@ -67,9 +71,47 @@ internal class ComparisonAlertSectionHolder(
     val remainingCount get() = count()?.let { (30 - it).coerceAtLeast(0) }
     val modalFree get() = editor == null && confirm == null && !historyOpen()
 
+    /** K4 (S10-39): the KRX use the shown list was read with, while it still stands now; only this slot's two kinds use it. */
+    private fun krx() = source.state.value.takeIf { it.identity == identity && ComparisonAlertKrxPolicy.offers(tab, kind) }
+        ?.krx?.takeIf(source::krxStands)
+
     private fun current(row: ComparisonAlertSetting) = snapshot()?.rows?.firstOrNull {
-        it.tab == tab && it.diffType == kind && it.id == row.id && it.originalPair().matches(row.originalPair())
+        it.tab == tab && it.diffType == kind && it.id == row.id && it.originalPair().matches(row.originalPair()) &&
+            (!ComparisonKrxDisplay.involves(it) || krx() != null)
     }
+
+    private fun opening(original: ComparisonAlertSetting?): ComparisonOpening {
+        val krx = krx()
+        val extra = krx?.let { ComparisonKrxDisplay.EXTRA }
+        val fields = if (original == null) ComparisonFields.create(tab, kind, quotes(), extra) else ComparisonFields.restore(original, extra)
+        return ComparisonOpening(original, fields, krx)
+    }
+
+    private fun holdsKrxLeg(token: ComparisonOpening) = token.original?.let(ComparisonKrxDisplay::involves) == true ||
+        token.fields.selection.any { ComparisonKrxDisplay.isKrx(it.first, it.second) }
+
+    /** K4: whether [token] may still be drawn: its KRX use stands, or it carries no 달러선물 leg. Pure; [settle] acts on it. */
+    fun standing(token: ComparisonOpening) = token.krx.let { it == null || krx() == it } || !holdsKrxLeg(token)
+
+    /**
+     * K4: once the KRX use [token] was opened under ended (withdrawn, or another generation granted), an opening whose original
+     * or selection has 달러선물 closes, pending or not, so its late answer lands nowhere; any other keeps its input and only
+     * loses the 달러선물 choice.
+     */
+    private fun settle(token: ComparisonOpening): Boolean {
+        val krx = token.krx ?: return true
+        if (krx() == krx) return true
+        if (holdsKrxLeg(token)) {
+            dismiss(token)
+            return false
+        }
+        token.krx = null
+        token.fields = token.fields.copy(extra = null)
+        return true
+    }
+
+    /** K4: a 달러선물 row's confirmation stands only under the KRX use it was asked under; a regrant reading the row again ends it. */
+    fun standing(token: ComparisonConfirmation) = current(token.row) != null && token.krx.let { it == null || krx() == it }
 
     fun add() {
         if (!addAvailable || !modalFree) return
@@ -78,14 +120,17 @@ internal class ComparisonAlertSectionHolder(
         permission {
             if (grantToken === token) {
                 grantToken = null
-                if (addAvailable && modalFree) editor = ComparisonOpening(null, ComparisonFields.create(tab, kind, quotes()))
+                if (addAvailable && modalFree) editor = opening(null)
             }
         }
     }
 
     fun edit(row: ComparisonAlertSetting) {
         val target = current(row) ?: return
-        if (modalFree) editor = ComparisonOpening(target, ComparisonFields.restore(target))
+        if (!modalFree) return
+        val token = opening(target)
+        if (ComparisonKrxDisplay.involves(target) && token.krx == null) return
+        editor = token
     }
 
     fun dismiss(token: ComparisonOpening) {
@@ -104,9 +149,11 @@ internal class ComparisonAlertSectionHolder(
 
     fun reconcile() {
         editor?.let { token ->
-            if (!token.pending && (snapshot() == null || token.original?.let { current(it) == null } == true)) dismiss(token)
+            if (settle(token) && !token.pending && (snapshot() == null || token.original?.let { current(it) == null } == true)) {
+                dismiss(token)
+            }
         }
-        confirm?.let { if (current(it.row) == null) dismiss(it) }
+        confirm?.let { if (!standing(it)) dismiss(it) }
     }
 
     fun expand(value: Boolean) {
@@ -128,7 +175,7 @@ internal class ComparisonAlertSectionHolder(
     }
 
     fun change(token: ComparisonOpening, update: (ComparisonFields, ComparisonQuotes) -> ComparisonFields) {
-        if (active() && editor === token && !token.pending) token.fields = update(token.fields, quotes())
+        if (active() && editor === token && !token.pending && settle(token)) token.fields = update(token.fields, quotes())
     }
 
     fun message(token: ComparisonOpening): String? = when {
@@ -143,13 +190,14 @@ internal class ComparisonAlertSectionHolder(
     fun canSave(token: ComparisonOpening): Boolean {
         val rows = snapshot() ?: return false
         val original = token.original
-        return editor === token && !token.pending && !token.latched && token.fields != token.unsupported && token.fields.draft() != null &&
+        return editor === token && standing(token) && !token.pending && !token.latched && token.fields != token.unsupported &&
+            token.fields.draft() != null &&
             (if (original == null) addAvailable else current(original) != null) &&
             !token.fields.duplicate(rows.rows, original?.id)
     }
 
     fun save(token: ComparisonOpening) {
-        if (!canSave(token)) return
+        if (!canSave(token) || !settle(token)) return
         val draft = token.fields.draft() ?: return
         val original = token.original
         token.error = null
@@ -185,13 +233,15 @@ internal class ComparisonAlertSectionHolder(
     }
 
     fun askDelete(row: ComparisonAlertSetting) {
-        if (current(row) != null && modalFree) confirm = ComparisonConfirmation(row)
+        if (current(row) == null || !modalFree) return
+        val use = if (ComparisonKrxDisplay.involves(row)) krx() ?: return else null
+        confirm = ComparisonConfirmation(row, use)
     }
 
     fun delete(token: ComparisonConfirmation) {
         if (token !== confirm) return
         confirm = null
-        if (current(token.row) != null) rowResult(source.delete(identity, token.row.id), "알림을 삭제하지 못했습니다.")
+        if (standing(token)) rowResult(source.delete(identity, token.row.id), "알림을 삭제하지 못했습니다.")
     }
 
     private fun rowResult(handle: ComparisonAlertHandle, failure: String) {

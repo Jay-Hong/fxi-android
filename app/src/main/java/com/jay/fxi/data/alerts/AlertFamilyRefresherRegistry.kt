@@ -237,8 +237,11 @@ internal class AlertFamilyRefresherRegistry internal constructor(
     }
 
     private fun deliverComparison(pair: ComparisonAlertPair, id: Int?, repeat: String?, publish: ((() -> Boolean) -> Unit)?) {
-        if (!pair.supported()) return
-        val use = captureSourceUse() ?: return
+        if (!pair.supported(ComparisonAlertKrxPolicy.forKrx(krxDelivery))) return
+        val general = captureSourceUse() ?: return
+        // K4: a pair with a 달러선물 leg is handled only under the session's KRX use, captured here and rechecked up to the banner.
+        val use = if (!ComparisonAlertKrxPolicy.involves(pair)) general
+            else attachSourceKrx(general).takeIf { it.krx != null } ?: return
         val deliver: () -> Unit = action@{
             try {
                 val owner = adapters.filterIsInstance<ComparisonAlertSettingsOwner>().singleOrNull() ?: return@action
@@ -315,19 +318,20 @@ internal class AlertFamilyRefresherRegistry internal constructor(
          */
         @Volatile internal var krxDelivery = false
 
-        private fun comparisonPair(field: (String) -> String?): ComparisonAlertPair? {
+        /** [extension]: the KRX pairs a push may carry ([krxDelivery]); a tap parses with the general policy only. */
+        private fun comparisonPair(field: (String) -> String?, extension: ComparisonPairExtension? = null): ComparisonAlertPair? {
             val tab = field("tab") ?: return null
             val kind = field("diff_type") ?: return null
             val left = (field("left_source") ?: return null) to (field("left_asset") ?: return null)
             val right = (field("right_source") ?: return null) to (field("right_asset") ?: return null)
-            return ComparisonAlertPair(tab, kind, left, right).takeIf { it.supported() }
+            return ComparisonAlertPair(tab, kind, left, right).takeIf { it.supported(extension) }
         }
 
         fun deliverComparisonPush(
             data: Map<String, String>, resolve: () -> AlertFamilyRefresherRegistry, publish: (() -> Boolean) -> Unit
         ) {
             if (data["type"] != COMPARISON_ALERT || data["notification_type"]?.let { it != COMPARISON_ALERT } == true) return
-            val pair = comparisonPair(data::get) ?: return
+            val pair = comparisonPair(data::get, ComparisonAlertKrxPolicy.forKrx(krxDelivery)) ?: return
             try {
                 resolve().deliverComparison(pair, data["setting_id"]?.toIntOrNull(), data["is_repeat"], publish)
             } catch (failure: Exception) {

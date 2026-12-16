@@ -108,7 +108,9 @@ internal fun ComparisonAlertEditorFields(fields: ComparisonFields, quotes: Compa
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (signed) ComparisonSectionLabel(if (right) "비교" else "기준")
                 ComparisonSourceGrid(
-                    fields.candidates(right).map { ComparisonGridItem(it, it in fields.selection, fields.caption(it, quotes)) },
+                    fields.candidates(right).map {
+                        ComparisonGridItem(it, it in fields.selection, fields.caption(it, quotes), fields.name(it))
+                    },
                     // iOS: the kimchi base fills one row; the FX nine wrap 5+4 and the kimchi counter's three sit in five columns.
                     columnsBasis = if (signed && !right) null else 5,
                     enabled = enabled,

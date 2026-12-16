@@ -34,7 +34,7 @@ class S7E5B2B1StructureTest {
                 count(holder, """\baction\s*\.\s*run\b""") == 0 &&
                 count(holder, CONTINUATION) == 1 && count(add, CONTINUATION) == 1 &&
                 count(add.replace(continuation(add), ""), """\beditor\s*=(?!=)""") == 0 &&
-                "if (addAvailable && modalFree) editor = ComparisonOpening" in squash(continuation(add))
+                "if (addAvailable && modalFree) editor = opening(null)" in squash(continuation(add))
         }
         assertTrue(wired(code))
         for (injected in listOf(editor to "rememberNotificationPermissionAction()", COMPARISON to "action.run {}",

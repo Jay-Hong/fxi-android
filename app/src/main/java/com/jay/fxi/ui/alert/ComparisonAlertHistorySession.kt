@@ -3,6 +3,7 @@ package com.jay.fxi.ui.alert
 import android.content.Context
 import com.jay.fxi.data.alerts.AlertSettingsAccess
 import com.jay.fxi.data.alerts.AlertSettingsUse
+import com.jay.fxi.data.alerts.ComparisonAlertKrxPolicy
 import com.jay.fxi.data.alerts.ComparisonAlertRowPolicy
 import com.jay.fxi.data.auth.AuthIdentityChangedException
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
@@ -143,7 +144,9 @@ internal class ComparisonAlertHistorySession(
             close()
             return
         }
+        // K4 (S10-39): the two slots with a 달러선물 leg read under the session's KRX use when there is one; its end closes the sheet.
         val use = wiring.access.acquire()
+            ?.let { if (ComparisonAlertKrxPolicy.offers(tab, diffType)) wiring.access.withAvailableKrx(it) else it }
         if (use == null || use.identity != owner.identity || ended) {
             close()
             return
@@ -167,7 +170,7 @@ internal class ComparisonAlertHistorySession(
             }
             if (!owns(request)) return
             val items = bound.fold(onSuccess = { it }, onFailure = { throw it })
-            val kept = ComparisonAlertRowPolicy.adoptHistory(tab, diffType, items)
+            val kept = ComparisonAlertRowPolicy.adoptHistory(tab, diffType, items, ComparisonAlertKrxPolicy.forKrx(request.use.krx != null))
             if (owns(request)) {
                 body.value = if (kept.isEmpty()) ComparisonHistoryBody.Empty else ComparisonHistoryBody.Loaded(kept)
             }

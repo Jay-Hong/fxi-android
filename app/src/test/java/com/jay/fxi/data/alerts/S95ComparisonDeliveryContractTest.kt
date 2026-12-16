@@ -291,6 +291,9 @@ class S95ComparisonDeliveryContractTest {
     }
 
     @Test fun S95_P01_leftAndRightOriginalNeverEscape() = runTest {
+        // K4 (S10-39): the 달러선물 goldens never escape with the KRX switch off, the process's default; ON they are delivered only
+        // under the session's KRX use (`ComparisonAlertKrxK4DeliveryTest`).
+        assertFalse("premise(K4): the KRX switch is off", AlertFamilyRefresherRegistry.krxDelivery)
         for (name in listOf(absolute, signed)) {
             val side = if (name == absolute) "left" else "right"
             val original = payload(name)
@@ -622,7 +625,7 @@ class S95ComparisonDeliveryContractTest {
             assertEquals(false to true, flags(103)); assertEquals(0, gets)
         }
         val chain = ownerBody("runChain")
-        assertTrue(chain.contains("val ticket = liveDelivery() if (ticket == null && !chain.ordinary) return val requestUse = ticket?.use ?: use"))
+        assertTrue(chain.contains("val ticket = liveDelivery() if (ticket == null && !chain.ordinary) return val requestUse = ticket?.tap?.use ?: access.withAvailableKrx(ticket?.use ?: use)"))
         assertTrue(chain.indexOf("val requestUse =") in 0 until chain.indexOf("val bound = fetch(requestUse, send)"))
     }
 

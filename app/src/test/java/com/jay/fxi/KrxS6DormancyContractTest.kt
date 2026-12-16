@@ -135,7 +135,7 @@ class KrxS6DormancyContractTest {
     @Test fun Z03_projectionIsCalledOnlyByThePresenter() {
         for (name in listOf("premiumDisplayFor", "premiumEditableRostersFor", "premiumEntriesFor", "KrxRowGate", "KRX_ROW_LABEL")) {
             // Positive control: the declaring file itself is found.
-            val expected = if (name == "KRX_ROW_LABEL") setOf(PROJECTION, HISTORY_SHEET, TAB_SCOPE) else setOf(PROJECTION, "${M}ui/premium/PremiumTopicPresenter.kt")
+            val expected = if (name == "KRX_ROW_LABEL") setOf(PROJECTION, HISTORY_SHEET, TAB_SCOPE, COMPARISON_DISPLAY) else setOf(PROJECTION, "${M}ui/premium/PremiumTopicPresenter.kt")
             assertEquals("\\b$name\\b — $Z03_WIRING_NOTE", expected, files(Regex("""\b$name\b""")))
         }
         // K3 (S10-37): the dollar tab's alert scope shows the row's label as its fixed source name (one import, one use), and the
@@ -148,12 +148,21 @@ class KrxS6DormancyContractTest {
         assertEquals("K3: the history sheet's label references", 2, Regex("""\bKRX_ROW_LABEL\b""").findAll(sheet).count())
         assertEquals("K3: the label only for the 달러선물 pair", 1, Regex("""\bif\s*\(\s*SourceAlertKrxPolicy\.isKrx\(\s*item\.source\s*,\s*""" +
             """item\.asset\s*\)\s*\)\s*KRX_ROW_LABEL\b""").findAll(sheet).count())
+        // K4 (S10-39): the comparison screens name a 달러선물 leg through one display object (one import and two uses): the premium
+        // editor's extra leg, and a stored leg's name for the exact tuple only.
+        val display = code.getValue(COMPARISON_DISPLAY)
+        assertEquals("K4: the comparison display's label references", 3, Regex("""\bKRX_ROW_LABEL\b""").findAll(display).count())
+        assertEquals("K4: the label as the extra leg's name", 1, Regex("""\bComparisonExtraLeg\(\s*ComparisonAlertKrxPolicy\.LEG\s*,\s*""" +
+            """KRX_ROW_LABEL\s*,""").findAll(display).count())
+        assertEquals("K4: the label only for the exact tuple", 1,
+            Regex("""\bif\s*\(\s*isKrx\(\s*source\s*,\s*asset\s*\)\s*\)\s*KRX_ROW_LABEL\b""").findAll(display).count())
     }
 
     private val HISTORY_SHEET = "${M}ui/alert/SourceHistorySheet.kt"
     private val TAB_SCOPE = "${M}ui/alert/SourceAlertTabScope.kt"
+    private val COMPARISON_DISPLAY = "${M}ui/alert/ComparisonKrxDisplay.kt"
 
-    private val Z03_WIRING_NOTE = "K1 wired KRX rows through PremiumTopicPresenter only (K3: and the alert scope and history sheet name the label). Another caller, or KRX_ROW_LABEL outside the " +
+    private val Z03_WIRING_NOTE = "K1 wired KRX rows through PremiumTopicPresenter only (K3: and the alert scope and history sheet name the label; K4: and the comparison display). Another caller, or KRX_ROW_LABEL outside the " +
         "projection, is a new KRX wiring and needs its own review (S7 decision 4)."
 
     /**

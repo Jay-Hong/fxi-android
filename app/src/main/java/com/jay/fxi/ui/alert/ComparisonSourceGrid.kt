@@ -50,7 +50,10 @@ import com.jay.fxi.ui.theme.PrimaryText
 import com.jay.fxi.ui.theme.SecondaryText
 
 /** One candidate of a comparison or kimchi grid: its leg, whether it is chosen and its price caption (null when missing). */
-internal class ComparisonGridItem(val leg: ComparisonLeg, val selected: Boolean, val caption: String?)
+/** [name]: the cell's name, its source's unless the editor names the leg itself (K4). */
+internal class ComparisonGridItem(
+    val leg: ComparisonLeg, val selected: Boolean, val caption: String?, val name: String = comparisonName(leg.first)
+)
 
 /** Past this width a grid that wraps is laid out on one row (iOS `SourceSegmentGrid.columnsPerRow`). */
 internal const val COMPARISON_GRID_WIDE_DP = 500
@@ -126,7 +129,7 @@ private fun ComparisonCell(item: ComparisonGridItem, side: Dp, enabled: Boolean,
             Box(Modifier.fillMaxSize().padding(3.dp).border(2.5.dp, tint, RoundedCornerShape(6.dp)))
         }
         val icon = side * 0.68f
-        val spoken = listOfNotNull(comparisonName(code), item.caption).joinToString(", ")
+        val spoken = listOfNotNull(item.name, item.caption).joinToString(", ")
         SourceIcon(code, spoken, Modifier.size(icon).scale(scale).clip(RoundedCornerShape(icon * 0.18f)),
             highRes = true, selected = item.selected)
     }
@@ -170,7 +173,7 @@ private fun ComparisonCaption(item: ComparisonGridItem, widthPx: Int, rateOnTop:
     ) {
         val line = Modifier.oneLineHeight(CAPTION.lineHeight, CAPTION_BASELINE).semantics { hideFromAccessibility() }
         if (rateOnTop) item.caption?.let { OneLineFitText(it, rate, textModifier = line) }
-        OneLineFitText(comparisonName(code), name, textModifier = line)
+        OneLineFitText(item.name, name, textModifier = line)
         if (!rateOnTop) item.caption?.let { OneLineFitText(it, rate, textModifier = line) }
     }
 }

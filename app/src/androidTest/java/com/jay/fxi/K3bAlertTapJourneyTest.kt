@@ -21,6 +21,9 @@ class K3bAlertTapJourneyTest : K3bTapActivityFixture() {
         { error("posted tap handoff") }, r.premium, { r.identity }, r.scope, reportFailure = { r.failures++ },
         tapBus = Provider { r.resolves++; r.bus }, tapEnabled = true)
 
+    private fun expectedTapReads(endpoint: String?): List<String> =
+        if (endpoint == "comparison") listOf("comparison", "comparison") else listOfNotNull(endpoint)
+
     @Test fun coldAndWarmServerAndPostedNotificationKeepTabAndDeliverOneRead() {
         val cases = listOf(
             owners.fields("rate_alert") to "bank", owners.fields("source_rate_alert") to "source",
@@ -45,12 +48,15 @@ class K3bAlertTapJourneyTest : K3bTapActivityFixture() {
                 val selection = selected.get()
                 val remembered = writes.get()
                 send()
-                until("tap reached its family owner ($fields, cold=$cold, appNotification=$appNotification)") { main { owners.reads.isNotEmpty() && owners.inFlight == 0 } }
+                val expected = expectedTapReads(endpoint)
+                until("tap reached its family owner ($fields, cold=$cold, appNotification=$appNotification)") {
+                    main { owners.reads.size >= expected.size && owners.inFlight == 0 }
+                }
                 instrumentation.waitForIdleSync()
                 main {
                     assertEquals(previous + 1, intakes)
-                    assertEquals(listOf(endpoint), owners.reads)
-                    assertEquals(listOf(true), marks)
+                    assertEquals(expected, owners.reads)
+                    assertEquals(List(expected.size) { true }, marks)
                     assertEquals(tab, consumer.currentState().ui.selectedTab)
                     assertEquals(0, owners.bus.pendingTapReport().let { it.retainedNonKrx + it.retainedKrx })
                 }
@@ -88,15 +94,16 @@ class K3bAlertTapJourneyTest : K3bTapActivityFixture() {
                 val selections = selected.get()
                 val remembers = writes.get()
                 start(input.orEmpty())
+                val expected = expectedTapReads(endpoint)
                 until("delivery or no-tap control settled") { main {
                     (if (cold) rootSelections > oldRoots else newIntents > oldWarm) &&
-                        (endpoint == null || owners.reads.isNotEmpty()) && owners.inFlight == 0
+                        owners.reads.size >= expected.size && owners.inFlight == 0
                 } }
                 instrumentation.waitForIdleSync()
                 main {
                     assertEquals(oldIntakes + if (endpoint == null) 0 else 1, intakes)
-                    assertEquals(listOfNotNull(endpoint), owners.reads)
-                    assertEquals(listOfNotNull(endpoint?.let { false }), marks)
+                    assertEquals(expected, owners.reads)
+                    assertEquals(List(expected.size) { false }, marks)
                     assertEquals(tab, consumer.currentState().ui.selectedTab)
                 }
                 assertEquals(tab, runBlocking { tabs.lastTab(owners.identity.uid) })

@@ -61,9 +61,8 @@ import com.jay.fxi.data.alerts.ComparisonAlertSettingsState
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.remote.TopicDisplayOwner
 import com.jay.fxi.data.repository.AlertRepositoryFailureKind
-import com.jay.fxi.domain.model.Bank
 import com.jay.fxi.domain.model.ComparisonAlertSetting
-import com.jay.fxi.domain.model.Exchange
+import com.jay.fxi.data.entitlements.KrxUseLifetime
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.RepeatInterval
 import com.jay.fxi.ui.components.SourceIcon
@@ -99,6 +98,8 @@ internal interface ComparisonAlertSectionSource {
     fun edit(identity: AuthIdentityFence, oldId: Int, originPair: ComparisonAlertPair, draft: ComparisonAlertDraft): ComparisonAlertHandle
     fun setEnabled(identity: AuthIdentityFence, id: Int, enabled: Boolean): ComparisonAlertHandle
     fun delete(identity: AuthIdentityFence, id: Int): ComparisonAlertHandle
+    /** K4 (S10-39): whether [krx], the KRX use [state] was read with, still stands now; none does by default. */
+    fun krxStands(krx: KrxUseLifetime): Boolean = false
 }
 
 internal fun interface ComparisonAlertSectionSourceFactory {
@@ -114,6 +115,7 @@ internal class OwnerComparisonSectionSource(owner: ComparisonAlertSettingsOwner)
     override fun edit(identity: AuthIdentityFence, oldId: Int, originPair: ComparisonAlertPair, draft: ComparisonAlertDraft) = settingsOwner.edit(identity, oldId, originPair, draft)
     override fun setEnabled(identity: AuthIdentityFence, id: Int, enabled: Boolean) = settingsOwner.setEnabled(identity, id, enabled)
     override fun delete(identity: AuthIdentityFence, id: Int) = settingsOwner.delete(identity, id)
+    override fun krxStands(krx: KrxUseLifetime) = settingsOwner.krxStands(krx)
 }
 
 internal object ProductionComparisonAlertSectionSourceFactory : ComparisonAlertSectionSourceFactory {
@@ -131,8 +133,14 @@ internal sealed interface ComparisonSectionBody {
     }
 }
 
-internal fun ComparisonAlertSettingsState.body(identityNow: AuthIdentityFence, tab: String, kind: String): ComparisonSectionBody {
-    if (identity == identityNow && adopted != null) return ComparisonSectionBody.Loaded(adopted.project(tab, kind))
+internal fun ComparisonAlertSettingsState.body(
+    identityNow: AuthIdentityFence, tab: String, kind: String, krxStands: (KrxUseLifetime) -> Boolean = { false }
+): ComparisonSectionBody {
+    if (identity == identityNow && adopted != null) {
+        // K4 (S10-39): the 달러선물 rows only while the KRX use they were read with still stands, rechecked at every draw.
+        val standing = krx?.let(krxStands) == true
+        return ComparisonSectionBody.Loaded(adopted.project(tab, kind).filter { standing || !ComparisonKrxDisplay.involves(it) })
+    }
     val error = phase as? AlertLoadPhase.TerminalError ?: return ComparisonSectionBody.Loading
     if (identity != null && identity != identityNow) return ComparisonSectionBody.Loading
     val message = when (val failure = error.failure) {
@@ -152,9 +160,8 @@ internal data class ComparisonRowText(
 )
 
 internal fun ComparisonAlertSetting.rowText(): ComparisonRowText {
-    fun name(code: String) = Exchange.fromCode(code)?.displayName ?: Bank.fromCode(code)?.shortName ?: code
-    val left = name(leftSource)
-    val right = name(rightSource)
+    val left = ComparisonKrxDisplay.name(leftSource, leftAsset)
+    val right = ComparisonKrxDisplay.name(rightSource, rightAsset)
     val signed = diffType == "signed"
     val pattern = if (tab == "tether") "0.##" else "0.0"
     val number = DecimalFormat(pattern, DecimalFormatSymbols(Locale.ROOT)).apply {
@@ -210,13 +217,15 @@ internal fun ComparisonAlertSection(
     val published by consumer.state.collectAsState()
     if (!slot.matches(published.ui.owner, published.ui.selectedTab)) return
     val displayedQuotes = published.ui.comparisonQuotes
+    val krxSlot = (tab == FreeTab.USD && kind == "absolute") || (tab == FreeTab.TETHER && kind == "signed")
     ComparisonSectionMountContent(tab, kind, owner, sourceFactory, current, {
         // Observe the publication for rendering and recheck the consumer at the time of every input.
         val ui = consumer.currentState().ui
-        when {
-            !slot.matches(ui.owner, ui.selectedTab) -> emptyMap()
-            ui.comparisonQuotes == displayedQuotes -> displayedQuotes
-            else -> ui.comparisonQuotes
+        if (!slot.matches(ui.owner, ui.selectedTab)) emptyMap() else {
+            val general = if (ui.comparisonQuotes == displayedQuotes) displayedQuotes else ui.comparisonQuotes
+            // K4 (S10-39): the 달러선물 quote joins only these two slots, under the KRX access the model was drawn under, now.
+            val krxQuote = ui.krxComparisonQuote?.let { quote -> if (krxSlot && ui.rowAccess?.invoke() == true) quote else null }
+            ComparisonKrxDisplay.withQuote(general, krxQuote)
         }
     }, historyWiring) { end ->
         consumer.addScreenListener { published ->
@@ -281,18 +290,20 @@ internal fun ComparisonSectionMountContent(
         }
         val body = if (attached) {
             val state by source.state.collectAsState()
-            state.body(owner.identity, serverTab, kind)
+            state.body(owner.identity, serverTab, kind, source::krxStands)
         } else ComparisonSectionBody.Loading
         SideEffect { holder.reconcile() }
         ComparisonCard(kind, serverTab, body, holder, holder.addAvailable, holder.remaining, open) {
             mount.runShown(source::authoritative)
         }
-        holder.editor?.let { token ->
+        val editing = holder.editor?.let { token -> if (holder.standing(token)) token else null }
+        editing?.let { token ->
             ComparisonAlertEditorSheet(token.fields, quotes(), token.pending, holder.canSave(token), holder.message(token),
                 { update -> holder.change(token, update) }, { holder.save(token) }, { holder.dismiss(token) },
                 remaining = if (token.original == null) holder.remainingCount else null)
         }
-        holder.confirm?.let { token ->
+        val confirming = holder.confirm?.let { token -> if (holder.standing(token)) token else null }
+        confirming?.let { token ->
             AlertDialog(onDismissRequest = { holder.dismiss(token) },
                 title = { Text(if (kind == "signed") "김프 알림을 삭제할까요?" else "비교 알림을 삭제할까요?") },
                 confirmButton = { TextButton(onClick = { holder.delete(token) }) { Text("삭제") } },
@@ -382,9 +393,9 @@ private fun ComparisonRow(row: ComparisonAlertSetting, holder: ComparisonAlertSe
             .clickable(onClickLabel = "${text.description} 알림 수정") { holder.edit(row) }
             .semantics { contentDescription = text.description }) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                SourceIcon(row.leftSource, comparisonName(row.leftSource), Modifier.size(18.dp), decorative = true)
+                SourceIcon(row.leftSource, ComparisonKrxDisplay.name(row.leftSource, row.leftAsset), Modifier.size(18.dp), decorative = true)
                 Text(text.pair, color = PrimaryText, modifier = Modifier.weight(1f, fill = false))
-                SourceIcon(row.rightSource, comparisonName(row.rightSource), Modifier.size(18.dp), decorative = true)
+                SourceIcon(row.rightSource, ComparisonKrxDisplay.name(row.rightSource, row.rightAsset), Modifier.size(18.dp), decorative = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(text.value, color = PrimaryText)
