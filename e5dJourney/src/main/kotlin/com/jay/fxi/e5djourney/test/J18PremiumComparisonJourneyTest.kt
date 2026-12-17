@@ -349,10 +349,13 @@ class J18PremiumComparisonJourneyTest {
         selector: BySelector,
         label: String = selector.toString(),
         accept: (UiObject2) -> Boolean = { true },
+        preferredTag: String? = null,
         read: (UiObject2) -> T
     ): T {
         fun matches(sheet: UiObject2): List<T> {
-            val nodes = within(sheet, selector, accept)
+            val tagged = preferredTag?.let { within(sheet, By.res(it)) }.orEmpty()
+            if (preferredTag != null) sample.put("tagExposed", tagged.size)
+            val nodes = tagged.ifEmpty { within(sheet, selector, accept) }
             sample.put("selector", label).put("matches", nodes.size)
             if (nodes.size > 1) unreadable("시트 항목 식별 $label")
             return nodes.map(read)
@@ -397,13 +400,13 @@ class J18PremiumComparisonJourneyTest {
 
     private fun configure() {
         // Selections are scoped to the modal. The repeat menu is a separate popup.
-        select("업비트") { it.startsWith("업비트") }
-        select("하나") { it.startsWith("하나") }
-        select("△ 이상")
+        pick("업비트")
+        pick("하나")
+        condition("△", "이상")
         select("한번만")
         chooseRepeatInterval()
         select("5분", click = false)
-        select("▽ 이하", click = false)
+        condition("▽", "이하", click = false)
         field(By.desc("−")) { it }
 
         var value = reading(null)
@@ -481,6 +484,49 @@ class J18PremiumComparisonJourneyTest {
             found
         }
         if (click) clickInput(text, node)
+    }
+
+    /**
+     * A source in the editor's grid (S10-28): each cell is one clickable node whose icon speaks "<name>, <price>", and the
+     * grid's caption lines are kept out of accessibility, so no text reads the name. The icon is found in the editor by that
+     * description; its nearest clickable ancestor, the cell, is read and clicked once.
+     */
+    private fun pick(name: String) {
+        val cell = field(By.descStartsWith("$name, ").pkg(E5dJourneyRun.APP_PACKAGE), name) { found ->
+            val owner = clickable(found)
+            sample.put("node", describe(found)).put("cell", owner?.let(::describe) ?: JSONObject.NULL)
+            if (owner == null) unreadable("격자 칸 식별 $name")
+            result(INPUT, name, owner.isEnabled)
+            owner
+        }
+        clickInput(name, cell)
+    }
+
+    /**
+     * The kimchi condition button (`comparison-condition`): since S10-31 its symbol and its word are two texts in one clickable
+     * row, so no single text reads "△ 이상". When the sheet's window exposes the row's tag, the tagged node is the button and
+     * must hold the one word and the one symbol; otherwise (the tag's exposure is recorded) the word is found in the editor
+     * and the nearest clickable ancestor of the word and of the window's one symbol must be one and the same node. That node
+     * is the button read (and clicked once); a button that cannot be named this way is the journey's unreadable failure.
+     */
+    private fun condition(symbol: String, word: String, click: Boolean = true) {
+        val label = "$symbol $word"
+        val words = By.text(word).pkg(E5dJourneyRun.APP_PACKAGE)
+        val button = field(words, label, preferredTag = CONDITION_TAG) { found ->
+            val tagged = found.resourceName == CONDITION_TAG
+            val scope = if (tagged) found else root(found)
+            val wordNode = if (tagged) within(scope, words).singleOrNull() else found
+            val symbols = within(scope, By.text(symbol).pkg(E5dJourneyRun.APP_PACKAGE))
+            val owner = wordNode?.let(::clickable)
+            sample.put("node", describe(found)).put("button", owner?.let(::describe) ?: JSONObject.NULL)
+                .put("symbols", symbols.size)
+            if (owner == null || (tagged && owner != found) || symbols.singleOrNull()?.let(::clickable) != owner) {
+                unreadable("조건 버튼 식별 $label")
+            }
+            result(INPUT, label, owner.isEnabled)
+            owner
+        }
+        if (click) clickInput(label, button)
     }
 
     private fun reading(previous: BigDecimal?): BigDecimal {
@@ -625,6 +671,8 @@ class J18PremiumComparisonJourneyTest {
         const val HISTORY = "/api/comparison-notification-logs"
         const val COLD = "GET $SETTINGS q= -> comparison alerts list n=0"
         const val SHEET = "J18 김프 추가 시트"
+        /** The condition button's test tag; recorded whether the sheet's window exposes it as a resource id. */
+        const val CONDITION_TAG = "comparison-condition"
         const val INPUT = "J18 테더 signed 저장 입력"
         const val POST = "J18 signed POST 1"
         const val EARLY = "J18 수동 전 목록 GET 0"

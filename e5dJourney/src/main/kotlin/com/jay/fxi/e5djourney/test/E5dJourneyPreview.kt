@@ -47,7 +47,7 @@ internal class E5dJourneyPreview(private val run: E5dJourneyRun) {
         }
         clear()
         run.waitText("달러", timeoutMillis = COLD_START_MILLIS)
-        run.reveal(By.text(SCREEN_TITLE), SCREEN_TITLE, Direction.UP)
+        run.node(FREE_ROOT_TAG, COLD_START_MILLIS)
     }
 
     /** Closes a sheet or a paywall an earlier case left open: one Back at a time, each followed by the wait for the sheet to be gone. */
@@ -73,7 +73,7 @@ internal class E5dJourneyPreview(private val run: E5dJourneyRun) {
         Thread.sleep(SAVE_SETTLE_MILLIS)
         endProcess()
         run.launch()
-        run.waitText(SCREEN_TITLE, timeoutMillis = COLD_START_MILLIS)
+        run.node(FREE_ROOT_TAG, COLD_START_MILLIS)
         val now = run.discover()
         assertTrue("새 process", now.getString("nonce") != old.getString("nonce") && now.getInt("pid") != old.getInt("pid"))
         firstSelected(tab)
@@ -105,7 +105,24 @@ internal class E5dJourneyPreview(private val run: E5dJourneyRun) {
         pageShown(other)
         tapTab(target)
         pageShown(target)
-        if (target != NEWS && target != TETHER) run.waitText("정상")
+        if (target != NEWS) fresh()
+    }
+
+    /**
+     * A data page's first line shows its snapshot as current: the free header (`FreeSnapshotTags.HEADER`) with its basis time
+     * ("… 기준") and no 업데이트 지연 beside it. The header is the list's first item, so the page is scrolled to its top first.
+     */
+    fun fresh(timeoutMillis: Long = 30_000) {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (true) {
+            var steps = 0
+            while (steps++ < E5dJourneyRun.MAX_SCROLLS && run.scrollPage(Direction.UP)) Unit
+            val header = runCatching { run.onScreen(By.res(HEADER_TAG)).singleOrNull() }.getOrNull()
+            val timed = runCatching { header?.hasObject(By.textEndsWith(" 기준")) == true }.getOrDefault(false)
+            if (timed && run.onScreen(By.text(DELAYED_TEXT)).isEmpty()) return
+            check(System.currentTimeMillis() < deadline) { "free header 가 최신으로 오지 않았다. 화면: ${run.describeScreen()}" }
+            Thread.sleep(500)
+        }
     }
 
     /** Taps [name] in the tab row: the topmost node with that text, since a page below may show the same word (테더). */
@@ -119,36 +136,25 @@ internal class E5dJourneyPreview(private val run: E5dJourneyRun) {
         }
     }
 
-    /**
-     * [tab]'s page is shown: a data page's heading (`<tab> · …`); for 테더, whose heading is the bare word, that word twice —
-     * the tab row and the page; for 뉴스, which has no heading, the fixture's empty news page.
-     */
+    /** [tab]'s page is shown: a data page's [heading] marker; for 뉴스, which has none, the fixture's empty news page. */
     fun pageShown(tab: String) = when (tab) {
         NEWS -> run.waitText(NEWS_EMPTY, timeoutMillis = COLD_START_MILLIS)
-        TETHER -> {
-            val deadline = System.currentTimeMillis() + COLD_START_MILLIS
-            while (true) {
-                // The heading is the list's first item: the page is scrolled to its top, then the word must show twice.
-                var steps = 0
-                while (steps++ < E5dJourneyRun.MAX_SCROLLS && run.scrollPage(Direction.UP)) Unit
-                if (run.onScreen(By.text(TETHER)).size == 2) break
-                check(System.currentTimeMillis() < deadline) { "'$TETHER' page 가 오지 않았다. 화면: ${run.describeScreen()}" }
-                Thread.sleep(500)
-            }
-        }
         else -> heading(tab)
     }
 
     /**
-     * The page heading for [tab], scrolled back into view: it is the list's first item, and a page scrolled down by an earlier
-     * step — or restored scrolled down — has it off screen, so the list is scrolled up until it shows or the top is reached.
-     * Tried again until [COLD_START_MILLIS] for a page that is still coming up.
+     * [tab]'s page is shown, told by the one text in [PAGE_MARKERS] that only that page draws on the journey fixture. The free
+     * page no longer has a "<tab> · …" heading and the tab row exposes no selection, and the data pages share one layout, so
+     * the marker is the yen table's unit, the tether table's title, or a rate only that page's fixture lists (`q1d1` dump).
+     * Looked for from the page's top down, since a page scrolled by an earlier step — or restored scrolled — may have it off
+     * screen; tried again until [COLD_START_MILLIS] for a page that is still coming up.
      */
     fun heading(tab: String) {
+        val marker = PAGE_MARKERS.getValue(tab)
         val deadline = System.currentTimeMillis() + COLD_START_MILLIS
         while (true) {
-            if (runCatching { run.reveal(By.textStartsWith("$tab · "), "$tab · ", Direction.UP, bothWays = false) }.isSuccess) return
-            check(System.currentTimeMillis() < deadline) { "'$tab · ' 제목이 오지 않았다. 화면: ${run.describeScreen()}" }
+            if (runCatching { run.reveal(By.text(marker), marker, Direction.UP) }.isSuccess) return
+            check(System.currentTimeMillis() < deadline) { "'$tab' page 표지 '$marker' 이(가) 오지 않았다. 화면: ${run.describeScreen()}" }
             Thread.sleep(500)
         }
     }
@@ -288,7 +294,9 @@ internal class E5dJourneyPreview(private val run: E5dJourneyRun) {
     }
 
     companion object {
-        const val SCREEN_TITLE = "무료 · 시간별 스냅샷"
+        /** The free Root: its tab row's settings button (`FreeSnapshotTags.SETTINGS`), shown on every free page and gone under
+         *  the chart's fullscreen. The old title "무료 · 시간별 스냅샷" left the app in f7b74c45. */
+        const val FREE_ROOT_TAG = "free-settings"
         const val PAYWALL_TEXT = "환율 동향을 한눈에"
         const val COLD_START_MILLIS = 60_000L
         const val LATE_MILLIS = 3_000L
@@ -300,6 +308,14 @@ internal class E5dJourneyPreview(private val run: E5dJourneyRun) {
         const val CTA_TEXT = "구독 혜택 보기"
         const val NEWS = "뉴스"
         const val TETHER = "테더"
+        /** The free header (`FreeSnapshotTags.HEADER`) and the badge it shows beside the time once the snapshot is late. */
+        const val HEADER_TAG = "free-header"
+        const val DELAYED_TEXT = "업데이트 지연"
+        /**
+         * Each data page's marker (see [heading]): 달러 and 유로 by a rate only their fixture lists (신한 1388.2, 하나 10.41),
+         * 엔화 by its table's unit (`JPY_UNIT_CAPTION`), 테더 by its table's title.
+         */
+        val PAGE_MARKERS = mapOf("달러" to "1388.20", "엔화" to "단위: 원 (100엔)", "유로" to "10.41", TETHER to "테더 시세")
         const val NEWS_EMPTY = "뉴스가 없습니다"
         const val PREMIUM_MARKER = "premium_settings"
         private val MOUNT = Regex("""set (\d+) mount (?:bound )?host=(\d+) mount=(\d+) tab=(\w+)""")

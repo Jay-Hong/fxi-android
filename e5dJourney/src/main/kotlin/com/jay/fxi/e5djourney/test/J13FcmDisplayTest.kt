@@ -67,7 +67,7 @@ class J13FcmDisplayTest {
         notifications.allow()
         preview.endProcess()
         run.launch()
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE, timeoutMillis = E5dJourneyPreview.COLD_START_MILLIS)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, E5dJourneyPreview.COLD_START_MILLIS)
     }
 
     /** After the start premise succeeds, clean up the listener and app and verify the setting is still 1. Always close the control client. */

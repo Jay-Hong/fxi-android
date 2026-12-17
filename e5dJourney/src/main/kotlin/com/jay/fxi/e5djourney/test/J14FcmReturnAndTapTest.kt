@@ -77,7 +77,7 @@ class J14FcmReturnAndTapTest {
         notifications.allow()
         preview.endProcess()
         run.launch()
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE, timeoutMillis = E5dJourneyPreview.COLD_START_MILLIS)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, E5dJourneyPreview.COLD_START_MILLIS)
     }
 
     /** A case may end with the shade open or the app behind: Home first, so that neither is left for the next case. */

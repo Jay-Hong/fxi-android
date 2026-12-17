@@ -6,7 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import com.jay.fxi.e5djourney.test.E5dJourneyPreview.Companion.LATE_MILLIS
 import com.jay.fxi.e5djourney.test.E5dJourneyPreview.Companion.PAYWALL_TEXT
-import com.jay.fxi.e5djourney.test.E5dJourneyPreview.Companion.SCREEN_TITLE
+import com.jay.fxi.e5djourney.test.E5dJourneyPreview.Companion.FREE_ROOT_TAG
 import com.jay.fxi.e5djourney.test.E5dJourneyRun.Companion.after
 import com.jay.fxi.e5djourney.test.E5dJourneyRun.Companion.texts
 import com.jay.fxi.e5djourney.test.E5dJourneyTraffic.Rule
@@ -136,7 +136,7 @@ class J10ProductionJourneyTest {
             val jpy = Phase(nonce, "jpy-first", PERIODS.map { snapshot("jpy", it) })
             preview.tapTab("엔화")
             preview.heading("엔화")
-            run.waitText("정상")
+            preview.fresh()
             run.awaitRecord(nonce, "엔화 warm-up", timeoutMillis = 30_000) { lines ->
                 val http = texts(after(lines, jpy.mark), "http")
                 PERIODS.all { p -> http.any { it.endsWith("-> free-snapshot jpy $p") } }
@@ -281,7 +281,7 @@ class J10ProductionJourneyTest {
 
     private fun logout(pending: Boolean) = run.run { nonce ->
         preview.choose("유로", "달러")
-        val before = access(nonce).getJSONObject("ownedAfter")
+        val before = awaitOwned(nonce) { it.optString("state") == "FreeConfirmed" }
         assertEquals("premise: FreeConfirmed", "FreeConfirmed", before.getString("state"))
         val token = preview.open()
         val initial = preview.initialThreshold()
@@ -311,7 +311,7 @@ class J10ProductionJourneyTest {
 
         val back = preview.phase(nonce, "sign-in")
         run.client.ack("sign-in", nonce)
-        run.waitText(SCREEN_TITLE, timeoutMillis = 30_000)
+        run.node(FREE_ROOT_TAG, 30_000)
         run.awaitRecord(nonce, "sign-in 처리", timeoutMillis = 30_000) { lines ->
             val later = after(lines, back)
             // The identity records the account it signed in (S10-6).

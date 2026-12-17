@@ -38,6 +38,7 @@ class J00StartTest {
     private val run = E5dJourneyRun()
     private val device get() = run.device
     private val client get() = run.client
+    private val preview = E5dJourneyPreview(run)
 
     @After
     fun close() {
@@ -55,14 +56,14 @@ class J00StartTest {
     fun J00_theFixtureIsSelected_productionRunsOnIt_andTheObserversAreReady() {
         launch()
         // A cold start on a loaded emulator has taken over 30 seconds to its first frame (`e5dj_j2a_dev5_INFRA_NOTE.md`).
-        waitText("무료 · 시간별 스냅샷", timeoutMillis = COLD_START_MILLIS)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, COLD_START_MILLIS)
         // Once the nonce is known, the record is collected and checked at the end whatever the outcome (`E5dJourneyRun.run`).
         run.run { nonce -> journey(nonce) }
     }
 
     private fun journey(nonce: String) {
-        // The free header can appear before tab restoration. The USD page heading follows hook selection.
-        waitText("달러 · USD/KRW", timeoutMillis = COLD_START_MILLIS)
+        // The free header can appear before tab restoration. The USD page's marker follows hook selection.
+        preview.heading("달러")
         val start = client.ack("start", nonce)
         for ((key, want) in listOf(
             "buildType" to "e5dJourney",
@@ -101,8 +102,8 @@ class J00StartTest {
         assertTrue("Activity observer ack $start", start.getInt("activityAcks") >= 1)
         assertEquals("응답은 free 로 시작한다 $start", "free rev=0", start.getString("answer"))
 
-        waitText("달러 · USD/KRW")
-        waitText("정상")
+        preview.heading("달러")
+        preview.fresh()
         val first = awaitRecord(nonce, "free snapshot 수신") { lines -> stream(lines, "http").any { "free-snapshot usd 1d" in it } }
         val http = stream(first, "http")
         assertTrue("entitlements 실제 수신 $http", http.any { "GET /api/entitlements" in it && "entitlements free rev=0" in it })
@@ -140,7 +141,7 @@ class J00StartTest {
         val back = client.ack("phase", nonce) { putExtra("arg", "back") }.getInt("sequence")
         assertTrue("phase watermark 는 앞의 기록 뒤다", back > away.size)
         launch()
-        waitText("무료 · 시간별 스냅샷")
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         val returned = awaitRecord(nonce, "foreground 이력") { lines -> roundTrip(lines, back, "back", baseline, task, "started", "ON_START") }
         assertTrue("기록은 이어진다", returned.size > away.size && returned.take(away.size) == away)
         assertEquals("같은 process", nonce, run.discover().getString("nonce"))

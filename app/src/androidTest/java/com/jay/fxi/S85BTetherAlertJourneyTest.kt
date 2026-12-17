@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.alerts.AlertLoadPhase
 import com.jay.fxi.data.alerts.AlertRateLimitFloor
 import com.jay.fxi.data.alerts.AlertRetryPolicy
@@ -43,6 +44,7 @@ import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.auth.AuthTokenSource
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
+import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.OwnedPremiumAccess
 import com.jay.fxi.data.entitlements.PremiumAccessState
 import com.jay.fxi.data.entitlements.SnapshotTopicUseAuthority
@@ -142,6 +144,15 @@ import retrofit2.Retrofit
  * disabled row's cancel and re-enable, an exchange with no quote, the once/every round trip and a failed switch's rollback.
  */
 class S85BTetherAlertJourneyTest {
+    /**
+     * The process's deletion gate. App-owned services are off in this instrumentation process, so the application never
+     * reads the deletion record and the gate stays `Reading`, which refuses every authenticated request. For this test only, a
+     * gate already at Empty stands in — set as the first property, before anything below can capture it — and the process gate
+     * is put back after the test (as in SourceAlertKrxK3DeviceTest).
+     */
+    private val gateField = DeletionGate::class.java.getDeclaredField("process").apply { isAccessible = true }
+    private val processGate: Any? = gateField.get(null)
+    init { gateField.set(null, DeletionGate().also { it.restored(DeletionSnapshot.Empty) }) }
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val t = Instant.parse("2026-11-22T00:00:00Z")
@@ -282,7 +293,13 @@ class S85BTetherAlertJourneyTest {
             NotificationCapability.GRANTED, readNotificationCapability(context))
     }
 
-    @After fun tearDown() = scopes.forEach { it.cancel() }
+    @After fun tearDown() {
+        try {
+            scopes.forEach { it.cancel() }
+        } finally {
+            gateField.set(null, processGate)
+        }
+    }
 
     private fun start(vararg seeded: JsonObject) {
         server.seed(*seeded)

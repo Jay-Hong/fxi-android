@@ -102,7 +102,7 @@ class S106DeletionRecoveryJourneyTest {
         s105("absent")
         s106("configure") { putExtra("identity", "u1") }
         restart()
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
     }
 
     @After fun cleanup() {
@@ -322,7 +322,7 @@ class S106DeletionRecoveryJourneyTest {
         arm("s106-drained")
         startFromSettings()
         relaunchAfterDeath("s106-drained")
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         until("confirmed empty") { inspect().let { it.getString("destination") == "Empty" && it.getString("snapshot") == "Empty" } }
         SystemClock.sleep(2_000)
         assertFalse("the normal root", shown("계정 삭제 대기 중"))
@@ -339,7 +339,7 @@ class S106DeletionRecoveryJourneyTest {
         relaunchAfterDeath("s106-drain-waiting")
         server.release.countDown()
         assertTrue("the held POST committed", server.committed.await(10, TimeUnit.SECONDS))
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         until("confirmed empty") { inspect().let { it.getString("destination") == "Empty" && it.getString("snapshot") == "Empty" } }
         SystemClock.sleep(2_000)
         val answer = inspect()
@@ -477,7 +477,7 @@ class S106DeletionRecoveryJourneyTest {
         assertEquals(0, server.deleteRequests())
         run.tapText("취소")
         until("confirmed empty") { inspect().let { it.getString("destination") == "Empty" && it.getString("snapshot") == "Empty" } }
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         assertEquals("the same A", "u1", inspect().optString("identity"))
         // The producer is open again: a new registration of the same A reaches the ledger and commits.
         premium()
@@ -1192,6 +1192,8 @@ class S106DeletionRecoveryJourneyTest {
         until("the normal root and free service run", 30_000) {
             s105("inspect").let { it.optInt("normal-root") > 0 && it.optInt("free-start") > 0 }
         }
+        // The free Root's own tag seen in this test before the negative check below can mean anything.
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         s106("seed-journal")
         val seeded = journal()
         assertTrue("premise: the real store journalled the seeded rows", seeded.optBoolean("present") && seeded.getInt("rows") >= 2)
@@ -1252,7 +1254,7 @@ class S106DeletionRecoveryJourneyTest {
         assertEquals("Active", after.getString("destination"))
         assertEquals("the deferred clear, not a completion", "CleanupPending", after.optString("notice"))
         untilShown("계정 삭제를 마무리하고 있습니다")
-        assertFalse("no normal root", shown(E5dJourneyPreview.SCREEN_TITLE))
+        assertTrue("no normal root", run.absent(E5dJourneyPreview.FREE_ROOT_TAG))
         assertEquals("no final sign-out", 0, points(after).optInt("s106-final-sign-out-entered"))
         assertEquals("no final clear", 0, points(after).optInt("s106-finalize-entered"))
         val journalAfter = journal(after)

@@ -19,12 +19,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.alerts.AlertLoadPhase
 import com.jay.fxi.data.alerts.AlertSettingsAccess
 import com.jay.fxi.data.alerts.BankAlertSettingsState
 import com.jay.fxi.data.alerts.ManualRefreshState
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
+import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.OwnedPremiumAccess
 import com.jay.fxi.data.entitlements.PremiumAccessState
 import com.jay.fxi.data.entitlements.SnapshotTopicUseAuthority
@@ -92,6 +94,15 @@ import org.junit.Test
  * delivers, draws nothing; a revision under a valid use keeps the sheet; a click kept past the tab reads nothing.
  */
 class SourceHistoryEntryRouteTest {
+    /**
+     * The process's deletion gate. App-owned services are off in this instrumentation process, so the application never
+     * reads the deletion record and the gate stays `Reading`, which refuses every authenticated request. For this test only, a
+     * gate already at Empty stands in — set as the first property, before anything below can capture it — and the process gate
+     * is put back after the test (as in SourceAlertKrxK3DeviceTest).
+     */
+    private val gateField = DeletionGate::class.java.getDeclaredField("process").apply { isAccessible = true }
+    private val processGate: Any? = gateField.get(null)
+    init { gateField.set(null, DeletionGate().also { it.restored(DeletionSnapshot.Empty) }) }
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val t = Instant.parse("2026-10-01T01:00:00Z")
@@ -153,8 +164,12 @@ class SourceHistoryEntryRouteTest {
         }, BankHistoryRead { _, _, _ -> awaitCancellation() }, MutableStateFlow(0L), MutableStateFlow(0L))
     }
     @After fun tearDown() {
-        history.reads.forEach { it.release() }
-        scope.cancel()
+        try {
+            history.reads.forEach { it.release() }
+            scope.cancel()
+        } finally {
+            gateField.set(null, processGate)
+        }
     }
 
     private fun show(newsItems: List<NewsItem> = emptyList()) {

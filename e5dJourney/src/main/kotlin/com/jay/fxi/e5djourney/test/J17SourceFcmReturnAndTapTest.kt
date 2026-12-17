@@ -76,7 +76,7 @@ class J17SourceFcmReturnAndTapTest {
         premise("새 프로세스와 첫 화면") {
             preview.endProcess()
             run.launch()
-            run.waitText(E5dJourneyPreview.SCREEN_TITLE, E5dJourneyPreview.COLD_START_MILLIS)
+            run.node(E5dJourneyPreview.FREE_ROOT_TAG, E5dJourneyPreview.COLD_START_MILLIS)
             val discovered = run.discover()
             nonce = discovered.getString("nonce")
             pid = discovered.getInt("pid")

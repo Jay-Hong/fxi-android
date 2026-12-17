@@ -59,6 +59,8 @@ class J19ComparisonDeliveryJourneyTest {
     private class FiredReadingFailure(message: String) : AssertionError(message)
     private lateinit var window: E5dJourneyNotifications.Window
     private val pairKeys = listOf("tab", "diff_type", "left_source", "left_asset", "right_source", "right_asset")
+    /** The keys the app takes off a held intent besides the routing ones (`AlertTapCodec.CLASSIFICATION_KEYS`, S10-5). */
+    private val classified = listOf("source", "asset", "tab", "left_source", "left_asset", "right_source", "right_asset")
     private val extraKeys = pairKeys + listOf("notification_type", "type", "setting_id", "is_repeat", "source", "asset",
         "title", "body", "left_rate", "right_rate", "left_observed_at", "right_observed_at", "threshold", "operator", "spread")
     private val paths = listOf("/api/notification-settings", "/api/source-notification-settings", "/api/comparison-alerts")
@@ -214,7 +216,7 @@ class J19ComparisonDeliveryJourneyTest {
                     checkProviderOnly()
                     run.launch()
                 }
-                run.waitText(E5dJourneyPreview.SCREEN_TITLE, E5dJourneyPreview.COLD_START_MILLIS)
+                run.node(E5dJourneyPreview.FREE_ROOT_TAG, E5dJourneyPreview.COLD_START_MILLIS)
                 sameProcess()
                 val start = run.client.ack("start", nonce)
                 ready = true
@@ -590,9 +592,13 @@ class J19ComparisonDeliveryJourneyTest {
                 (if (create) Intent.FLAG_ACTIVITY_CLEAR_TOP else Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val slotSample = texts(lines, "comparison-slot-sample")
             val destroyed = texts(lines, "activity").any { it.startsWith("MainActivity#$old destroyed ") }
+            // S10-5 (MainActivity.receive): a new activity has chosen no deletion revision yet, so its intent is held as a copy
+            // and the live intent loses the classification keys with the routing ones; a warm intent under the chosen
+            // revision is taken at once and loses only the routing keys.
+            val kept = if (create) sentinels - classified else sentinels
             val ok = matched(pair) && transition(pair[0], kind, old, activity(all)) && (!create || destroyed) &&
                 (pair[0].getInt("flags") and requiredFlags) == requiredFlags &&
-                (if (create) slotSample.size == 1 else slotSample.isEmpty()) && extrasMatch(pair[0], expected) && extrasMatch(pair[1], sentinels) &&
+                (if (create) slotSample.size == 1 else slotSample.isEmpty()) && extrasMatch(pair[0], expected) && extrasMatch(pair[1], kept) &&
                 slots == (if (create) listOf("null", event, "null") else emptyList()) && bus == listOf(event)
             log("bank-$kind", JSONArray(lines.map { "${it.sequence} ${it.stream} ${it.text}" }), expected.toString(), ok)
             check(ok)
@@ -1282,15 +1288,24 @@ class J19ComparisonDeliveryJourneyTest {
         val appFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         val input = validEntry && pre != null && (sdk || (pre.getInt("flags") and appFlags) == appFlags) && extrasMatch(pre, expected)
         val consumedPost = seenTap.posts.isEmpty() && seenTap.active.length() == 0 && seenTap.types.isEmpty()
-        val cleared = matched(pair) && extrasMatch(pair[1], emptyMap())
+        // S10-5 (MainActivity.receive): a tap that creates the activity comes before a deletion revision is chosen, so its
+        // intent is held as a copy that is consumed whole; with KRX off the live intent loses only the routing and
+        // classification keys, so the comparison payload it arrived with stays on it, unread (no type key). A warm tap is
+        // consumed in place.
+        val retainedOnCreate = setOf(
+            "diff_type", "title", "body", "left_rate", "right_rate",
+            "left_observed_at", "right_observed_at", "threshold", "operator", "spread"
+        )
+        val expectedPost = if (kind == "create") expected.filterKeys { it in retainedOnCreate } else emptyMap()
+        val cleared = matched(pair) && extrasMatch(pair[1], expectedPost)
         val raw = seenTap.raw().put("savedPost", posted).put("nav", nav).put("ordinary", ordinary?.let { JSONArray(it) })
         if (forbidden) {
             result("실제 SDK 입력·게시 소비", raw, "original SDK extras, post consumed", input && consumedPost)
-            result("금지 extras 단회 소비", raw, "one matching pre/post, extras absent", cleared)
+            result("금지 extras 단회 소비", raw, "one matching pre/post, post extras=${JSONObject(expectedPost)}", cleared)
         } else {
             result("게시 소비 1", raw, "removed, no repost", consumedPost)
             result("실제 입구와 extras 값·형", raw, JSONObject(expected), input)
-            result("단회 소비·generic 0", raw, "all absent, slot and bus quiet", cleared && noGeneric(lines))
+            result("단회 소비·generic 0", raw, "post extras=${JSONObject(expectedPost)}, slot and bus quiet", cleared && noGeneric(lines))
         }
         val expectedGets = ordinary?.mapIndexed { i, n -> n + if (!forbidden && i == 2) 1 else 0 }
         val getsOk = counts(lines) == expectedGets

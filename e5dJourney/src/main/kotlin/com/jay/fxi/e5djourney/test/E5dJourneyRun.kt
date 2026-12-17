@@ -140,7 +140,12 @@ internal class E5dJourneyRun {
                 val edge = (device.displayHeight * EDGE_FRACTION).toInt()
                 val inner = bounds.height() / 10
                 val top = maxOf(inner, edge - bounds.top)
-                val bottom = maxOf(inner, bounds.bottom - (device.displayHeight - edge))
+                // Since S10-22 (f7b74c45) the free pages' subscribe bar floats over the bottom of the page's list, and a swipe
+                // that starts on it moves nothing. The edge margin alone clears it in portrait but starts on it in landscape
+                // (`q2_measure/j09diag`), so a page's swipe also starts a little above the bar.
+                val bar = if (scope != null) null else onScreen(By.res(FREE_SUBSCRIBE).pkg(APP_PACKAGE))
+                    .map { it.visibleBounds.top }.filter { it > bounds.top && it < bounds.bottom }.minOrNull()
+                val bottom = maxOf(inner, bounds.bottom - (device.displayHeight - edge), bar?.let { bounds.bottom - it + BAR_GAP } ?: 0)
                 if (bounds.height() - top - bottom < bounds.height() * 3 / 10) continue
                 candidate.setGestureMargins(bounds.width() / 10, top, bounds.width() / 10, bottom)
                 candidate.scroll(direction, 0.5f)
@@ -279,6 +284,9 @@ internal class E5dJourneyRun {
         const val RECORD_TAG = "E5dJourneyRecord"
         const val APP_PACKAGE = E5dJourneyControlClient.PACKAGE
         const val EDGE_FRACTION = 0.15
+        /** The free pages' floating subscribe bar (`FreeSnapshotTags.SUBSCRIBE`) and how far above it a page swipe starts (px). */
+        const val FREE_SUBSCRIBE = "free-subscribe"
+        const val BAR_GAP = 24
         const val MAX_SCROLLS = 40
         const val ISOLATION_MILLIS = 10_000L
         const val QUIET_MILLIS = 3_000L

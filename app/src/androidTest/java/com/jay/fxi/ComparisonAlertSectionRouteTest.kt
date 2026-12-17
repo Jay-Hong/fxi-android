@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.filters.SdkSuppress
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.alerts.*
 import com.jay.fxi.data.alerts.AlertLoadFailure
 import com.jay.fxi.data.alerts.AlertLoadPhase
@@ -24,6 +25,7 @@ import com.jay.fxi.data.alerts.ManualRefreshState
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthSnapshot
 import com.jay.fxi.data.entitlements.*
+import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.TopicAccessSnapshot
 import com.jay.fxi.data.graph.GraphKey
 import com.jay.fxi.data.graph.GraphOwnerSource
@@ -152,6 +154,16 @@ internal fun comparisonTestFactory(consumer: PremiumTopicConsumer) = remember(co
 }
 
 class ComparisonAlertSectionRouteTest {
+    /**
+     * The process's deletion gate. App-owned services are off in this instrumentation process, so the application never
+     * reads the deletion record and the gate stays `Reading`, which refuses every authenticated request. For this test only, a
+     * gate already at Empty stands in — set as the first property, before anything below can capture it — and the process gate
+     * is put back after the test (as in SourceAlertKrxK3DeviceTest). ComparisonAlertEditorRouteTest builds this class as its
+     * first property and ends it through [tearDown], so the editor's tests run under the same gate.
+     */
+    private val gateField = DeletionGate::class.java.getDeclaredField("process").apply { isAccessible = true }
+    private val processGate: Any? = gateField.get(null)
+    init { gateField.set(null, DeletionGate().also { it.restored(DeletionSnapshot.Empty) }) }
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val t = Instant.parse("2026-10-01T01:00:00Z")
@@ -222,8 +234,12 @@ class ComparisonAlertSectionRouteTest {
         try {
             assertEquals(emptyList<String>(), factory.unexpectedWrites)
         } finally {
-            scope.cancel()
-            hostScopes.forEach { it.cancel() }
+            try {
+                scope.cancel()
+                hostScopes.forEach { it.cancel() }
+            } finally {
+                gateField.set(null, processGate)
+            }
         }
     }
 

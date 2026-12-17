@@ -42,7 +42,7 @@ class J01ChannelTest {
     fun J01_0_aCallerWithoutThePermissionIsRefused() {
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { "premise: a shell command's stderr needs API 31" }
         run.launch()
-        run.waitText(SCREEN_TITLE, timeoutMillis = COLD_START_MILLIS)
+        run.node(FREE_ROOT_TAG, COLD_START_MILLIS)
         run.run { _ ->
             val (out, err) = shell("content call --uri ${E5dJourneyControlClient.URI} --method ${E5dJourneyControlClient.DISCOVER}")
             assertTrue("SecurityException 으로 거절된다: out=$out err=$err", "SecurityException" in err && CONTROL in err)
@@ -53,7 +53,7 @@ class J01ChannelTest {
     @Test
     fun J01_1_aCallGivenUpOnSpoilsTheClient_andItsProcessIsNotReadAgain() {
         run.launch()
-        run.waitText(SCREEN_TITLE, timeoutMillis = COLD_START_MILLIS)
+        run.node(FREE_ROOT_TAG, COLD_START_MILLIS)
         val nonce = run.discover().getString("nonce")
         val impatient = E5dJourneyControlClient(run.instrumentation.context, timeoutMillis = 0)
         try {
@@ -68,7 +68,7 @@ class J01ChannelTest {
             impatient.close()
         }
         run.launch()
-        run.waitText(SCREEN_TITLE, timeoutMillis = COLD_START_MILLIS)
+        run.node(FREE_ROOT_TAG, COLD_START_MILLIS)
         assertFalse("격리가 끝났다", E5dJourneyControlClient.isolationOwed)
         assertTrue("force-stop 한 process 로 남았다", nonce in E5dJourneyControlClient.isolated && nonce !in E5dJourneyControlClient.spoiled)
         val renewed = run.discover().getString("nonce")
@@ -78,7 +78,7 @@ class J01ChannelTest {
     @Test
     fun J01_2_aFirstDiscoveryGivenUpOnStillIsolatesThePackage() {
         run.launch()
-        run.waitText(SCREEN_TITLE, timeoutMillis = COLD_START_MILLIS)
+        run.node(FREE_ROOT_TAG, COLD_START_MILLIS)
         // The nonce is kept by an observer; the client that times out has asked nothing before and knows no process.
         val observed = run.discover().getString("nonce")
         val impatient = E5dJourneyControlClient(run.instrumentation.context, timeoutMillis = 0)
@@ -93,7 +93,7 @@ class J01ChannelTest {
         val refused = runCatching { run.discover() }.exceptionOrNull()
         assertTrue("격리 전에는 앱에 보내지 않는다: $refused", refused is IllegalStateException && "premise" in refused.message.orEmpty())
         run.launch()
-        run.waitText(SCREEN_TITLE, timeoutMillis = COLD_START_MILLIS)
+        run.node(FREE_ROOT_TAG, COLD_START_MILLIS)
         assertFalse("격리가 끝났다", E5dJourneyControlClient.isolationOwed)
         val renewed = run.discover().getString("nonce")
         assertNotEquals("새 process", observed, renewed)
@@ -135,7 +135,7 @@ class J01ChannelTest {
     }
 
     private companion object {
-        const val SCREEN_TITLE = "무료 · 시간별 스냅샷"
+        const val FREE_ROOT_TAG = E5dJourneyPreview.FREE_ROOT_TAG
         const val COLD_START_MILLIS = 60_000L
         const val CONTROL = "com.jay.fxi.e5djourney.permission.CONTROL"
         const val REQUEST = "e5d-journey-j01-request"

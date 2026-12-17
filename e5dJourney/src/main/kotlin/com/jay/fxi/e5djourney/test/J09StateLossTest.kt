@@ -178,7 +178,7 @@ class J09StateLossTest {
             run.device.executeShellCommand("pidof ${E5dJourneyControlClient.PACKAGE}").isBlank())
         val activityManager = run.instrumentation.context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         activityManager.moveTaskToFront(task.toInt(), 0)
-        run.waitText(SCREEN_TITLE, timeoutMillis = COLD_START_MILLIS)
+        run.node(FREE_ROOT_TAG, COLD_START_MILLIS)
         run.run { renewed ->
             assertNotEquals("새 process", nonce, renewed)
             val start = run.client.ack("start", renewed)
@@ -255,7 +255,7 @@ class J09StateLossTest {
 
     private companion object {
         const val TAG = "E5dJourneyJ09"
-        const val SCREEN_TITLE = E5dJourneyPreview.SCREEN_TITLE
+        const val FREE_ROOT_TAG = E5dJourneyPreview.FREE_ROOT_TAG
         const val PAYWALL_TEXT = E5dJourneyPreview.PAYWALL_TEXT
         const val COLD_START_MILLIS = E5dJourneyPreview.COLD_START_MILLIS
         const val LATE_MILLIS = E5dJourneyPreview.LATE_MILLIS

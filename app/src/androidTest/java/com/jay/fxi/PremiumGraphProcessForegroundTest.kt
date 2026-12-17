@@ -5,6 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.alerts.AlertLoadPhase
 import com.jay.fxi.data.alerts.BankAlertSettingsState
 import com.jay.fxi.data.alerts.ManualRefreshState
@@ -14,6 +15,7 @@ import com.jay.fxi.data.auth.AuthFenceStream
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthSnapshot
 import com.jay.fxi.data.entitlements.AccessFence
+import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.EntitlementsIdentity
 import com.jay.fxi.data.entitlements.SnapshotTopicUseAuthority
 import com.jay.fxi.data.entitlements.TopicAccessFacts
@@ -104,6 +106,15 @@ import org.junit.Test
  * foreground assertions are unchanged. The implementation thread reads but does not edit this file.
  */
 class PremiumGraphProcessForegroundTest {
+    /**
+     * The process's deletion gate. App-owned services are off in this instrumentation process, so the application never
+     * reads the deletion record and the gate stays `Reading`, which refuses every authenticated request. For this test only, a
+     * gate already at Empty stands in — set as the first property, before anything below can capture it — and the process gate
+     * is put back after the test (as in SourceAlertKrxK3DeviceTest).
+     */
+    private val gateField = DeletionGate::class.java.getDeclaredField("process").apply { isAccessible = true }
+    private val processGate: Any? = gateField.get(null)
+    init { gateField.set(null, DeletionGate().also { it.restored(DeletionSnapshot.Empty) }) }
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val a1 = AuthIdentityFence("A", 1L)
@@ -169,9 +180,13 @@ class PremiumGraphProcessForegroundTest {
     private val showFromLifecycle = Collections.synchronizedList(mutableListOf<Boolean>())
 
     @After fun tearDown() {
-        disposed = true
-        seedGate.countDown()
-        scopes.forEach { it.cancel() }
+        try {
+            disposed = true
+            seedGate.countDown()
+            scopes.forEach { it.cancel() }
+        } finally {
+            gateField.set(null, processGate)
+        }
     }
 
     private val socket = object : WebSocket {

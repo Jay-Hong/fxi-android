@@ -6,6 +6,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -559,8 +561,10 @@ class ComparisonAlertEditorRouteTest {
         val actual = result.layoutInput.style
         assertEquals("$label color", color, actual.color)
         assertEquals("$label size", size.sp, actual.fontSize)
-        assertEquals("$label weight", weight, actual.fontWeight)
-        assertEquals("$label family", family, actual.fontFamily)
+        // A weight or family the text leaves unset is drawn with Compose's default (FontWeight.Normal, FontFamily.Default); the
+        // shared repeat card sets neither, so an unset value is compared as the one it is drawn with.
+        assertEquals("$label weight", weight, actual.fontWeight ?: FontWeight.Normal)
+        assertEquals("$label family", family, actual.fontFamily ?: FontFamily.Default)
         if (digits) assertEquals(label, "tnum", actual.fontFeatureSettings)
         return result
     }
@@ -574,6 +578,12 @@ class ComparisonAlertEditorRouteTest {
     }
 
     private fun box(tag: String) = bounds(hasTestTag("comparison-$tag"))
+    /** The height of the tagged composable's node with all its modifiers (its semantics bounds can be an inner node's). */
+    private fun nodeHeight(tag: String): Float {
+        val nodes = rule.onAllNodes(inEditor and hasTestTag("comparison-$tag"), true).fetchSemanticsNodes()
+        assertEquals(tag, 1, nodes.size)
+        return nodes.single().layoutInfo.height.toFloat()
+    }
     private fun near(a: Float, b: Float) = assertEquals(a, b, 1f)
     private fun rates(vararg prices: Triple<String, String, Double>) {
         val quotes = prices.map { (code, asset, value) -> TopicQuote(code, asset, value, old.createdAt) }
@@ -728,7 +738,9 @@ class ComparisonAlertEditorRouteTest {
         edit(signed.id)
         val normal = "\"빗썸 김프가 국민 대비 +0원 이상으로 오르면 알려드려요\""
         val firstLayout = headline(normal)
-        fun slot(result: TextLayoutResult) = Triple(result, box("left").top - box("headline").top, box("headline").height)
+        // The slot is the headline's whole node, modifiers included: the text's minLines replaces heightIn's minimum with its
+        // own Latin two-line height (Compose's MinLinesConstrainer), so the text's own bounds can sit inside a taller slot.
+        fun slot(result: TextLayoutResult) = Triple(result, box("left").top - box("headline").top, nodeHeight("headline"))
         val normalSlot = slot(firstLayout)
         rule.onNodeWithTag("comparison-save", true).assertIsEnabled()
         val saved = kept("comparison-save")
@@ -760,7 +772,16 @@ class ComparisonAlertEditorRouteTest {
                 assertEquals(2, two.first.lineCount)
                 assertEquals("UI08 signed headline picker Δy (px)", one.second, two.second, 4f * single.layoutInput.density.density)
             } else {
-                assertTrue(one.third + 1 >= 2 * (single.getLineBottom(0) - single.getLineTop(0)))
+                // No two-line headline to compare (all three fit one line at 14sp): the slot must hold two lines of Hangul.
+                // A one-line layout's line carries the fixed line-height mode's outer padding above and below, so twice it
+                // counts that padding twice; the same style's "가\n가" is two Hangul lines laid out together.
+                val twoHangul = rule.runOnIdle {
+                    val input = single.layoutInput
+                    TextMeasurer(createFontFamilyResolver(rule.activity), input.density, input.layoutDirection)
+                        .measure("가\n가", input.style).size.height
+                }
+                android.util.Log.i("UI08", "headline slot=${one.third} text=${box("headline").height} twoHangul=$twoHangul")
+                assertTrue("UI08 headline slot ${one.third} < two Hangul lines $twoHangul", one.third + 1 >= twoHangul)
             }
         }
         val delete = hold("DELETE")

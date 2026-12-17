@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthIdentity
 import com.jay.fxi.data.auth.AuthIdentityFence
@@ -15,6 +16,7 @@ import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.auth.AuthTokenSource
 import com.jay.fxi.data.entitlements.AccessFence
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
+import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.EntitlementsIdentity
 import com.jay.fxi.data.entitlements.OwnedPremiumAccess
 import com.jay.fxi.data.entitlements.PremiumAccessState
@@ -64,6 +66,15 @@ import retrofit2.Retrofit
  * implementation thread reads but does not edit this file.
  */
 class AlertFamilyLifecycleDeviceTest {
+    /**
+     * The process's deletion gate. App-owned services are off in this instrumentation process, so the application never
+     * reads the deletion record and the gate stays `Reading`, which refuses every authenticated request. For this test only, a
+     * gate already at Empty stands in — set as the first property, before anything below can capture it — and the process gate
+     * is put back after the test (as in SourceAlertKrxK3DeviceTest).
+     */
+    private val gateField = DeletionGate::class.java.getDeclaredField("process").apply { isAccessible = true }
+    private val processGate: Any? = gateField.get(null)
+    init { gateField.set(null, DeletionGate().also { it.restored(DeletionSnapshot.Empty) }) }
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val a1 = AuthIdentityFence("A", 1L)
@@ -96,8 +107,12 @@ class AlertFamilyLifecycleDeviceTest {
     private lateinit var registry: AlertFamilyRefresherRegistry
 
     @After fun cancelScopes() {
-        // A registry stays an observer of the process lifecycle; with its scopes gone it starts nothing in a later test.
-        scopes.forEach { it.cancel() }
+        try {
+            // A registry stays an observer of the process lifecycle; with its scopes gone it starts nothing in a later test.
+            scopes.forEach { it.cancel() }
+        } finally {
+            gateField.set(null, processGate)
+        }
     }
 
     /** The assembly, built on Main as production builds it; nothing is started. */

@@ -11,12 +11,14 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import com.jay.fxi.FXiApplication
+import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthIdentity
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.auth.AuthTokenSource
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
+import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.OwnedPremiumAccess
 import com.jay.fxi.data.entitlements.PremiumAccessState
 import com.jay.fxi.data.entitlements.SnapshotTopicUseAuthority
@@ -91,6 +93,15 @@ import retrofit2.Retrofit
  * background/foreground return then reaches no hook, no provider and no GET.
  */
 class S84ARegistrationProbeAndroidTest {
+    /**
+     * The process's deletion gate. App-owned services are off in this instrumentation process, so the application never
+     * reads the deletion record and the gate stays `Reading`, which refuses every authenticated request. For this test only, a
+     * gate already at Empty stands in — set as the first property, before anything below can capture it — and the process gate
+     * is put back after the test (as in SourceAlertKrxK3DeviceTest).
+     */
+    private val gateField = DeletionGate::class.java.getDeclaredField("process").apply { isAccessible = true }
+    private val processGate: Any? = gateField.get(null)
+    init { gateField.set(null, DeletionGate().also { it.restored(DeletionSnapshot.Empty) }) }
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FXiApplication
@@ -99,7 +110,13 @@ class S84ARegistrationProbeAndroidTest {
     private val scopes = mutableListOf<CoroutineScope>()
     private val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
-    @After fun cancelScopes() = scopes.forEach { it.cancel() }
+    @After fun cancelScopes() {
+        try {
+            scopes.forEach { it.cancel() }
+        } finally {
+            gateField.set(null, processGate)
+        }
+    }
 
     private fun <T> onMain(block: () -> T): T {
         var result: Any? = null

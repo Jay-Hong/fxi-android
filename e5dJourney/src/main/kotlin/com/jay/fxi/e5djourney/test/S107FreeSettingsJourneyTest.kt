@@ -80,7 +80,7 @@ class S107FreeSettingsJourneyTest {
         preview.endProcess()
         run.launch()
         adopt()
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
     }
 
     @After fun cleanup() {
@@ -135,9 +135,9 @@ class S107FreeSettingsJourneyTest {
         assertEquals("the page kept its place", before, run.onScreen(By.res(E5dJourneyPreview.TOGGLE)).single().visibleBounds.top)
         preview.pageShown("엔화")
 
-        run.reveal(By.text("전체화면"), "전체화면", Direction.UP).click()
-        until("fullscreen") { run.absent(FREE_SETTINGS) && shown("닫기") }
-        run.tapText("닫기")
+        run.reveal(By.res(GRAPH_EXPAND), GRAPH_EXPAND, Direction.UP).click()
+        until("fullscreen") { run.absent(FREE_SETTINGS) && !run.absent(GRAPH_CLOSE) }
+        run.node(GRAPH_CLOSE, 20_000).click()
         run.node(FREE_SETTINGS, 20_000)
         assertTrue("settings stayed closed", !shown(SETTINGS_MAIN_MARKER))
     }
@@ -200,7 +200,7 @@ class S107FreeSettingsJourneyTest {
         until("A's settings and dialog are gone without a tap") {
             !shown(LOGOUT_QUESTION) && !shown(SETTINGS_MAIN_MARKER) && !shown("계정")
         }
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         assertEquals("B is the owner and was not signed out", OTHER, inspect().optString("fenceUid"))
         SystemClock.sleep(2_000)
         assertTrue("settings did not come back", !shown(SETTINGS_MAIN_MARKER))
@@ -228,13 +228,13 @@ class S107FreeSettingsJourneyTest {
         run.tapText(E5dJourneyPreview.CTA_TEXT)
         until("paywall") { preview.paywallShown() }
         preview.closePaywall()
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         SystemClock.sleep(1_000)
         assertTrue("no settings after the paywall", !shown(SETTINGS_MAIN_MARKER))
 
         // Settings open: the page's own preview and subscribe buttons, tapped at their places, reach nothing under the settings.
         tapUnderSettings("the preview open button") { revealPreviewOpen() }
-        tapUnderSettings("the subscribe button") { run.reveal(By.text(SUBSCRIBE), SUBSCRIBE) }
+        tapUnderSettings("the subscribe button") { run.node(SUBSCRIBE_TAG, 20_000) }
 
         // B signed out by the fixture while B's sign-out confirmation is open, then signed in again: the login screen takes the
         // confirmation away, and the free screen after it has nothing open.
@@ -245,7 +245,7 @@ class S107FreeSettingsJourneyTest {
         run.waitText(LOGIN_MARKER, 30_000)
         assertTrue("the confirmation went with the sign-out", !shown(LOGOUT_QUESTION))
         s106("session") { putExtra("uid", OTHER) }
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE, 30_000)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         assertEquals("B is signed in again", OTHER, inspect().optString("fenceUid"))
         SystemClock.sleep(2_000)
         assertTrue("no settings after signing in again", !shown(SETTINGS_MAIN_MARKER) && !shown("계정"))
@@ -382,6 +382,10 @@ class S107FreeSettingsJourneyTest {
         const val FIRST_QUESTION_PREFIX = "계정을 삭제하면 모든 데이터가 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
         const val SECOND_QUESTION = "정말 삭제하시겠습니까?"
         const val LOGIN_MARKER = "Google로 계속하기"
-        const val SUBSCRIBE = "프리미엄 구독"
+        /** The free pager's floating subscribe capsule (`FreeSnapshotTags.SUBSCRIBE`); its title names a trial if one is offered. */
+        const val SUBSCRIBE_TAG = "free-subscribe"
+        /** The free chart's fullscreen button and the fullscreen's close (`FreeSnapshotTags.GRAPH_EXPAND`, `GRAPH_CLOSE`). */
+        const val GRAPH_EXPAND = "free-graph-expand"
+        const val GRAPH_CLOSE = "free-graph-close"
     }
 }

@@ -51,7 +51,7 @@ class S105AdmissionJourneyTest {
         command("resume")
         command("absent")
         restart()
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         until("confirmed absence starts the free producer") { command("inspect").optInt("free-apply") > 0 }
     }
 
@@ -169,7 +169,7 @@ class S105AdmissionJourneyTest {
                 state.optInt("tap-received") == receivedWhileHeld + 1
         }
         command("cancel")
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         assertEquals(2, command("inspect").optInt("tap-intake"))
     }
 
@@ -197,7 +197,7 @@ class S105AdmissionJourneyTest {
     @Test fun independentControlConfirmedEmptyRestoresFree() {
         command("seed-empty")
         restart()
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         until("free fetch control") { command("inspect").optInt("free-apply") > 0 }
         assertEquals("Empty", command("inspect").getString("destination"))
     }
@@ -414,7 +414,7 @@ class S105AdmissionJourneyTest {
         restart()
         server.release.countDown()
         assertTrue(server.committed.await(10, TimeUnit.SECONDS))
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         assertEquals("Empty", command("inspect").getString("destination"))
         assertEquals(0, server.deletes.get())
         assertTrue("B" in server.rows())
@@ -424,7 +424,7 @@ class S105AdmissionJourneyTest {
         assertTrue(command("probe").getBoolean("public"))
         command("hold")
         restart()
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         assertEquals(0, server.deletes.get())
         command("seed-q")
         restart(tap = true)
@@ -467,7 +467,7 @@ class S105AdmissionJourneyTest {
         run.waitText("다시 읽기")
         command("absent")
         run.device.findObject(By.text("다시 읽기")).click()
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         command("io-failure")
         command("retry")
         run.waitText("삭제 상태를 확인할 수 없습니다")
@@ -484,7 +484,7 @@ class S105AdmissionJourneyTest {
     @Test fun newPidCannotSettleAnUnknownRegistration() {
         lost(false, false)
         restart()
-        run.waitText(E5dJourneyPreview.SCREEN_TITLE)
+        run.node(E5dJourneyPreview.FREE_ROOT_TAG, 30_000)
         command("hold")
         drain()
         assertFalse(command("joined").getBoolean("allowed"))
