@@ -123,6 +123,11 @@ class J15PremiumTetherAlertTest {
             stage("J15 발급 id의 POST 가격 1450.00") {
                 check(posted == rowTokens("1450")) { "id=${created.id} row=$posted body=${created.returned}" }
             }
+            // 12-19 (iOS): the row draws no 켜짐 line, so the issued id's own switch beside the row carries the armed state.
+            val postedSwitch = stage(ROW) { readSwitch(created.id) }
+            stage("J15 발급 id의 스위치 하나가 켜짐") {
+                check(postedSwitch == armedSwitch) { "id=${created.id} switch=$postedSwitch body=${created.returned}" }
+            }
             stage(TAP) { overlayFree(run.reveal("source_alert_refresh")).also { check(it.isEnabled) } }
             stage(ROOT) { run.settle(nonce) }
             val r = boundary("refresh")
@@ -152,6 +157,10 @@ class J15PremiumTetherAlertTest {
             val adopted = stage(ROW) { readRow(created.id, "1460") }
             stage("J15 같은 id 화면이 정본 가격 1460.00을 채택") {
                 check(adopted == rowTokens("1460")) { "id=${created.id} row=$adopted body=$body" }
+            }
+            val adoptedSwitch = stage(ROW) { readSwitch(created.id) }
+            stage("J15 같은 id 스위치가 정본의 켜짐을 유지") {
+                check(adoptedSwitch == armedSwitch) { "id=${created.id} switch=$adoptedSwitch body=$body" }
             }
             stage(TAP) { overlayFree(run.reveal("source-history-entry")).also { check(it.isEnabled) } }
             val early = observed().server(0).requests(HISTORY)
@@ -331,6 +340,48 @@ class J15PremiumTetherAlertTest {
             SystemClock.sleep(200)
         } while (SystemClock.elapsedRealtime() < until)
         return last ?: error("id=$id 행을 읽을 수 없다 화면=${run.describeScreen()}")
+    }
+
+    /**
+     * The issued id's switch, read as J17 reads row 102's: how many nodes carry its tag, the single one's checkable and checked
+     * flags, and whether it shares the row's parent (the switch is the row's sibling, outside its open target).
+     */
+    private data class SwitchReading(val toggles: Int, val checkable: Boolean?, val checked: Boolean?, val sibling: Boolean)
+
+    /** Both POST and the canonical row are `is_enabled: true`, so the expected reading is the same at both points. */
+    private val armedSwitch = SwitchReading(toggles = 1, checkable = true, checked = true, sibling = true)
+
+    /**
+     * Reads the issued id's switch, found anew on every reading, until it is [armedSwitch] or 5 s pass, and returns the last
+     * reading. The row itself not being found is a premise failure (thrown), as in [readRow]; a missing, doubled, unchecked or
+     * detached switch beside a found row is returned, so the caller's result assertion reports it.
+     */
+    private fun readSwitch(id: Int): SwitchReading {
+        val open = "source_alert_row_open_$id"
+        val toggle = "source_alert_toggle_$id"
+        run.reveal(open)
+        var last: SwitchReading? = null
+        val until = SystemClock.elapsedRealtime() + 5_000
+        do {
+            val read = try {
+                val row = run.onScreen(By.res(open)).singleOrNull()
+                val toggles = run.onScreen(By.res(toggle))
+                val switch = toggles.singleOrNull()
+                row?.let {
+                    SwitchReading(toggles.size, switch?.isCheckable, switch?.isChecked,
+                        switch != null && it.parent != null && it.parent == switch.parent)
+                }
+            } catch (_: StaleObjectException) {
+                null
+            }
+            if (read != null) last = read
+            if (read == armedSwitch) {
+                Log.i(TAG, "phase=$phase seq=$mark id=$id switch=$read")
+                return read
+            }
+            SystemClock.sleep(200)
+        } while (SystemClock.elapsedRealtime() < until)
+        return last ?: error("id=$id 행을 찾지 못해 스위치를 읽을 수 없다 화면=${run.describeScreen()}")
     }
 
     /** A tap target with no sheet over it: the editor is gone and no history sheet is open. */
