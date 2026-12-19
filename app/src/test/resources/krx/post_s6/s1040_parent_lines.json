@@ -1,0 +1,1516 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/ui/alert/AlertSection.kt": [
+   [
+    550,
+    553,
+    [
+     "            Row(",
+     "                Modifier.weight(1f).alpha(if (setting.isEnabled) 1f else 0.5f),",
+     "                verticalAlignment = Alignment.CenterVertically",
+     "            ) {",
+     "                Text(",
+     "                    text = setting.formattedThreshold,",
+     "                    color = PrimaryText,",
+     "                    fontSize = 15.sp,",
+     "                    fontWeight = FontWeight.SemiBold,",
+     "                    maxLines = 1,",
+     "                    overflow = TextOverflow.Ellipsis,",
+     "                    softWrap = false",
+     "                )",
+     "                Spacer(Modifier.width(4.dp))",
+     "                Text(",
+     "                    text = if (setting.condition == AlertCondition.ABOVE) \"△\" else \"▽\",",
+     "                    color = conditionColor,",
+     "                    fontSize = metrics.alertConditionSymbolFontSize,",
+     "                    fontWeight = FontWeight.Black",
+     "                )",
+     "                Spacer(Modifier.width(2.dp))",
+     "                Text(",
+     "                    text = setting.condition.displayText,",
+     "                    color = conditionColor,",
+     "                    fontSize = 14.sp,",
+     "                    maxLines = 1,",
+     "                    overflow = TextOverflow.Ellipsis,",
+     "                    softWrap = false",
+     "                )",
+     "            }"
+    ]
+   ],
+   [
+    529,
+    530,
+    [
+     "                Modifier.width(metrics.alertBankNameWidth)"
+    ]
+   ],
+   [
+    527,
+    528,
+    []
+   ],
+   [
+    524,
+    525,
+    []
+   ],
+   [
+    516,
+    517,
+    [
+     "            .padding(horizontal = metrics.horizontalPadding, vertical = metrics.alertRowVerticalPadding),"
+    ]
+   ],
+   [
+    503,
+    503,
+    [
+     "    val conditionColor = if (setting.condition == AlertCondition.ABOVE) PositiveColor else NegativeColor"
+    ]
+   ],
+   [
+    498,
+    499,
+    []
+   ],
+   [
+    482,
+    487,
+    [
+     "                Text(\"최대 30개까지 설정할 수 있습니다\", color = SecondaryText, fontSize = 12.sp)"
+    ]
+   ],
+   [
+    475,
+    477,
+    [
+     "                    .padding(horizontal = metrics.horizontalPadding)",
+     "                    .padding(top = 12.dp, bottom = 4.dp)"
+    ]
+   ],
+   [
+    461,
+    467,
+    [
+     "                    Text(\"(${availability.remaining}개 남음)\", color = SecondaryText, fontSize = 12.sp)"
+    ]
+   ],
+   [
+    454,
+    460,
+    [
+     "                Text(\"알림 추가\", color = Primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)"
+    ]
+   ],
+   [
+    445,
+    446,
+    [
+     "                    .clip(RoundedCornerShape(8.dp))"
+    ]
+   ],
+   [
+    442,
+    444,
+    [
+     "                    .padding(horizontal = metrics.horizontalPadding)",
+     "                    .padding(top = 12.dp, bottom = 4.dp)"
+    ]
+   ],
+   [
+    433,
+    435,
+    [
+     "    metrics: RateLayoutMetrics,"
+    ]
+   ],
+   [
+    426,
+    430,
+    []
+   ],
+   [
+    394,
+    395,
+    [
+     "                        BankAlertAddArea(addAvailability, metrics, onAdd)"
+    ]
+   ],
+   [
+    387,
+    388,
+    [
+     "                                        modifier = Modifier.padding(start = metrics.horizontalPadding),"
+    ]
+   ],
+   [
+    372,
+    373,
+    []
+   ],
+   [
+    365,
+    367,
+    []
+   ],
+   [
+    351,
+    357,
+    []
+   ],
+   [
+    349,
+    350,
+    [
+     "                                    Text(\"알림 권한을 설정해주세요\", color = SecondaryText, fontSize = 12.sp)"
+    ]
+   ],
+   [
+    347,
+    348,
+    [
+     "                                        fontSize = 13.sp,",
+     "                                        fontWeight = FontWeight.SemiBold"
+    ]
+   ],
+   [
+    342,
+    344,
+    [
+     "                                Spacer(Modifier.width(8.dp))",
+     "                                Column(Modifier.weight(1f)) {"
+    ]
+   ],
+   [
+    339,
+    341,
+    [
+     "                                    tint = StatusError,",
+     "                                    modifier = Modifier.size(20.dp)"
+    ]
+   ],
+   [
+    337,
+    338,
+    [
+     "                                    imageVector = Icons.Default.Notifications,"
+    ]
+   ],
+   [
+    333,
+    334,
+    [
+     "                                    .padding(horizontal = metrics.horizontalPadding, vertical = 12.dp),"
+    ]
+   ],
+   [
+    327,
+    332,
+    []
+   ],
+   [
+    326,
+    326,
+    [
+     "                                    .testTag(BankAlertSectionTags.NOTIFY_BANNER)"
+    ]
+   ],
+   [
+    321,
+    323,
+    []
+   ],
+   [
+    317,
+    318,
+    [
+     "                            BankAlertAddArea(addAvailability, metrics, onAdd)"
+    ]
+   ],
+   [
+    309,
+    316,
+    [
+     "                                Text(\"설정된 알림이 없습니다\", color = SecondaryText, fontSize = 12.sp)"
+    ]
+   ],
+   [
+    307,
+    308,
+    [
+     "                                    tint = SecondaryText.copy(alpha = 0.5f),",
+     "                                    modifier = Modifier.size(28.dp)"
+    ]
+   ],
+   [
+    305,
+    306,
+    [
+     "                                    painter = painterResource(R.drawable.ic_bell_slash),"
+    ]
+   ],
+   [
+    300,
+    301,
+    [
+     "                                    .padding(vertical = metrics.sectionPadding),"
+    ]
+   ],
+   [
+    295,
+    296,
+    []
+   ],
+   [
+    288,
+    292,
+    [
+     "                                    Text(\"알림 권한 설정하기\")"
+    ]
+   ],
+   [
+    285,
+    287,
+    [
+     "                                    )"
+    ]
+   ],
+   [
+    279,
+    282,
+    [
+     "                                    modifier = Modifier.testTag(BankAlertSectionTags.NOTIFY_PROMPT_BUTTON),"
+    ]
+   ],
+   [
+    274,
+    275,
+    [
+     "                                    fontSize = 12.sp,"
+    ]
+   ],
+   [
+    272,
+    273,
+    []
+   ],
+   [
+    267,
+    268,
+    [
+     "                                    fontSize = 15.sp,",
+     "                                    fontWeight = FontWeight.SemiBold,"
+    ]
+   ],
+   [
+    265,
+    266,
+    []
+   ],
+   [
+    260,
+    262,
+    [
+     "                                    tint = Primary,",
+     "                                    modifier = Modifier.size(28.dp)"
+    ]
+   ],
+   [
+    258,
+    259,
+    [
+     "                                    imageVector = Icons.Default.Notifications,"
+    ]
+   ],
+   [
+    255,
+    256,
+    [
+     "                                verticalArrangement = Arrangement.spacedBy(8.dp)"
+    ]
+   ],
+   [
+    252,
+    254,
+    [
+     "                                    .padding(horizontal = metrics.horizontalPadding, vertical = 12.dp),"
+    ]
+   ],
+   [
+    245,
+    247,
+    []
+   ],
+   [
+    232,
+    233,
+    [
+     "                                .padding(horizontal = 12.dp, vertical = 12.dp),"
+    ]
+   ],
+   [
+    206,
+    207,
+    [
+     "                    color = SecondaryText.copy(alpha = 0.2f),",
+     "                    thickness = 0.5.dp"
+    ]
+   ],
+   [
+    193,
+    194,
+    [
+     "                    tint = SecondaryText,",
+     "                    modifier = Modifier.size(16.dp)"
+    ]
+   ],
+   [
+    188,
+    189,
+    [
+     "                    .size(32.dp)"
+    ]
+   ],
+   [
+    183,
+    184,
+    []
+   ],
+   [
+    159,
+    160,
+    []
+   ],
+   [
+    144,
+    157,
+    [
+     "                Text(",
+     "                    text = \"환율 알림\",",
+     "                    color = PrimaryText,",
+     "                    fontSize = metrics.sectionTitleFontSize,",
+     "                    fontWeight = FontWeight.SemiBold",
+     "                )",
+     "                if (state.activeCount > 0) {",
+     "                    Spacer(Modifier.width(8.dp))",
+     "                    Box(",
+     "                        modifier = Modifier",
+     "                            .size(18.dp)",
+     "                            .clip(CircleShape)",
+     "                            .background(Primary),",
+     "                        contentAlignment = Alignment.Center",
+     "                    ) {",
+     "                        Text(",
+     "                            text = state.activeCount.toString(),",
+     "                            color = Color.White,",
+     "                            fontSize = 10.sp,",
+     "                            fontWeight = FontWeight.Medium,",
+     "                            style = TextStyle(",
+     "                                lineHeightStyle = LineHeightStyle(",
+     "                                    alignment = LineHeightStyle.Alignment.Center,",
+     "                                    trim = LineHeightStyle.Trim.Both",
+     "                                ),",
+     "                                platformStyle = PlatformTextStyle(includeFontPadding = false)",
+     "                            )",
+     "                        )",
+     "                    }"
+    ]
+   ],
+   [
+    129,
+    143,
+    [
+     "            Row(",
+     "                modifier = Modifier",
+     "                    .weight(1f)",
+     "                    .clickable(onClick = onToggleExpanded),",
+     "                verticalAlignment = Alignment.CenterVertically",
+     "            ) {",
+     "                Icon(",
+     "                    imageVector = Icons.Default.Notifications,",
+     "                    contentDescription = null,",
+     "                    tint = SecondaryText,",
+     "                    modifier = Modifier.size(16.dp)",
+     "                )"
+    ]
+   ],
+   [
+    125,
+    127,
+    [
+     "                .padding(horizontal = metrics.horizontalPadding),"
+    ]
+   ],
+   [
+    120,
+    121,
+    [
+     "            .padding(vertical = metrics.sectionPadding)"
+    ]
+   ],
+   [
+    114,
+    116,
+    []
+   ],
+   [
+    108,
+    112,
+    []
+   ],
+   [
+    101,
+    103,
+    [
+     "    metrics: RateLayoutMetrics = LocalRateLayoutMetrics.current"
+    ]
+   ],
+   [
+    79,
+    79,
+    [
+     "import com.jay.fxi.ui.theme.NegativeColor",
+     "import com.jay.fxi.ui.theme.PositiveColor"
+    ]
+   ],
+   [
+    74,
+    76,
+    []
+   ],
+   [
+    64,
+    65,
+    []
+   ],
+   [
+    62,
+    62,
+    [
+     "import androidx.compose.ui.text.style.LineHeightStyle"
+    ]
+   ],
+   [
+    61,
+    61,
+    [
+     "import androidx.compose.ui.text.PlatformTextStyle",
+     "import androidx.compose.ui.text.TextStyle"
+    ]
+   ],
+   [
+    40,
+    41,
+    []
+   ],
+   [
+    32,
+    33,
+    []
+   ],
+   [
+    30,
+    31,
+    []
+   ],
+   [
+    25,
+    26,
+    []
+   ],
+   [
+    23,
+    24,
+    []
+   ],
+   [
+    19,
+    20,
+    []
+   ],
+   [
+    11,
+    12,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/BankAlertSection.kt": [
+   [
+    310,
+    312,
+    [
+     "            modifier = modifier"
+    ]
+   ],
+   [
+    233,
+    235,
+    [
+     "    alertQuotes: Map<String, Double> = emptyMap()"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/BankHistoryEntry.kt": [
+   [
+    176,
+    177,
+    []
+   ],
+   [
+    153,
+    160,
+    [
+     "    Row(",
+     "        modifier = Modifier.fillMaxWidth().testTag(BankHistoryTags.ENTRY)",
+     "            .clickable(role = Role.Button) {",
+     "                val current = controller ?: BankHistoryController(owner, tab, wiring(), shown, listen, scope).also {",
+     "                    controller = it",
+     "                }",
+     "                current.open()",
+     "            }.padding(horizontal = 16.dp, vertical = 12.dp),",
+     "        horizontalArrangement = Arrangement.spacedBy(12.dp),",
+     "        verticalAlignment = Alignment.CenterVertically",
+     "    ) {",
+     "        Icon(Icons.Default.History, contentDescription = null)",
+     "        Text(\"알림 히스토리\", style = MaterialTheme.typography.bodyMedium)"
+    ]
+   ],
+   [
+    145,
+    147,
+    [
+     ") {",
+     "    if (bankHistoryCurrency(tab) == null) return"
+    ]
+   ],
+   [
+    11,
+    11,
+    [
+     "import androidx.compose.ui.Alignment",
+     "import androidx.compose.ui.Modifier",
+     "import androidx.compose.ui.platform.testTag",
+     "import androidx.compose.ui.semantics.Role",
+     "import androidx.compose.ui.unit.dp"
+    ]
+   ],
+   [
+    3,
+    3,
+    [
+     "import androidx.compose.foundation.clickable",
+     "import androidx.compose.foundation.layout.Arrangement",
+     "import androidx.compose.foundation.layout.Row",
+     "import androidx.compose.foundation.layout.fillMaxWidth",
+     "import androidx.compose.foundation.layout.padding",
+     "import androidx.compose.material.icons.Icons",
+     "import androidx.compose.material.icons.filled.History",
+     "import androidx.compose.material3.Icon",
+     "import androidx.compose.material3.MaterialTheme",
+     "import androidx.compose.material3.Text"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertEditorSheet.kt": [
+   [
+    71,
+    72,
+    [
+     "            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {"
+    ]
+   ],
+   [
+    59,
+    63,
+    [
+     "                Text(fields.title, Modifier.testTag(\"comparison-title\"), color = PrimaryText, fontSize = 17.sp,",
+     "                    fontWeight = FontWeight.SemiBold)"
+    ]
+   ],
+   [
+    52,
+    54,
+    [
+     "        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {"
+    ]
+   ],
+   [
+    29,
+    31,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertSection.kt": [
+   [
+    512,
+    540,
+    []
+   ],
+   [
+    504,
+    508,
+    [
+     "        })",
+     "        IconButton({ holder.askDelete(row) }, Modifier.testTag(\"comparison-delete-${row.id}\")) {",
+     "            Icon(Icons.Default.Delete, \"${text.description} 삭제\")"
+    ]
+   ],
+   [
+    502,
+    503,
+    [
+     "            modifier = Modifier.testTag(\"comparison-toggle-${row.id}\").semantics {"
+    ]
+   ],
+   [
+    500,
+    501,
+    []
+   ],
+   [
+    497,
+    499,
+    [
+     "            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {",
+     "                Text(text.value, color = PrimaryText)",
+     "                Text(text.direction, color = if (row.operator == \"gte\") PositiveColor else NegativeColor)",
+     "            }",
+     "            text.note?.let { Text(it, color = if (row.triggered) StatusConnecting else Primary) }"
+    ]
+   ],
+   [
+    490,
+    496,
+    [
+     "            .semantics { contentDescription = text.description }) {",
+     "            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {",
+     "                SourceIcon(row.leftSource, ComparisonKrxDisplay.name(row.leftSource, row.leftAsset), Modifier.size(18.dp), decorative = true)",
+     "                Text(text.pair, color = PrimaryText, modifier = Modifier.weight(1f, fill = false))",
+     "                SourceIcon(row.rightSource, ComparisonKrxDisplay.name(row.rightSource, row.rightAsset), Modifier.size(18.dp), decorative = true)"
+    ]
+   ],
+   [
+    487,
+    488,
+    [
+     "        Column(Modifier.weight(1f).alpha(if (row.isEnabled) 1f else 0.5f)"
+    ]
+   ],
+   [
+    480,
+    486,
+    [
+     "    Row(Modifier.fillMaxWidth().testTag(\"comparison-row-${row.id}\").padding(vertical = 6.dp),"
+    ]
+   ],
+   [
+    461,
+    479,
+    [
+     "private fun ComparisonRow(row: ComparisonAlertSetting, holder: ComparisonAlertSectionHolder) {"
+    ]
+   ],
+   [
+    455,
+    460,
+    []
+   ],
+   [
+    431,
+    450,
+    [
+     "                    TextButton(onClick = holder::add, modifier = Modifier.testTag(\"comparison-$kind-add\")) { Text(\"$title 추가\") }",
+     "                    remaining?.let { Text(it) }",
+     "                } else Text(comparisonCap)"
+    ]
+   ],
+   [
+    418,
+    430,
+    [
+     "                holder.rowMessage?.let { Text(it) }"
+    ]
+   ],
+   [
+    407,
+    417,
+    [
+     "                if (body.rows.isEmpty()) Text(when {",
+     "                    signed -> \"거래소 시세와 환율의 차이(김프/역프) 알림\"",
+     "                    tab == \"tether\" -> \"거래소 간 가격 차이 알림\"",
+     "                    else -> \"소스 간 가격 차이 알림\"",
+     "                }, color = SecondaryText)",
+     "                body.rows.forEachIndexed { index, row ->",
+     "                    if (index > 0) HorizontalDivider(Modifier.padding(start = 12.dp).testTag(\"comparison-$kind-divider\"),",
+     "                        color = SecondaryText.copy(alpha = 0.2f))",
+     "                    ComparisonRow(row, holder)"
+    ]
+   ],
+   [
+    399,
+    405,
+    [
+     "            is ComparisonSectionBody.Error -> {",
+     "                Text(body.message, color = SecondaryText)",
+     "                TextButton(refresh, Modifier.testTag(\"comparison-$kind-retry\")) { Text(\"다시 시도\") }"
+    ]
+   ],
+   [
+    394,
+    398,
+    [
+     "            ComparisonSectionBody.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {",
+     "                CircularProgressIndicator(Modifier.size(18.dp))",
+     "                Text(\"불러오는 중...\", Modifier.padding(start = 8.dp), color = SecondaryText)"
+    ]
+   ],
+   [
+    391,
+    393,
+    []
+   ],
+   [
+    388,
+    389,
+    [
+     "                    \"$title \" + if (expanded) \"접기\" else \"펼치기\")"
+    ]
+   ],
+   [
+    381,
+    387,
+    [
+     "            IconButton(refresh, Modifier.testTag(\"comparison-$kind-refresh\")) { Icon(Icons.Default.Refresh, \"$title 새로고침\") }",
+     "            IconButton({ holder.expand(!holder.expanded) }, Modifier.testTag(\"comparison-$kind-expand\")) {"
+    ]
+   ],
+   [
+    375,
+    379,
+    [
+     "            Text(title, Modifier.padding(start = 8.dp), color = PrimaryText)",
+     "            if (body is ComparisonSectionBody.Loaded && body.enabledCount > 0) {",
+     "                Text(body.enabledCount.toString(), Modifier.padding(start = 6.dp).testTag(\"comparison-$kind-count\")",
+     "                    .background(Primary, CircleShape).padding(horizontal = 6.dp), color = Color.White)",
+     "            }",
+     "            IconButton(open, Modifier.testTag(\"comparison-$kind-history\")) {",
+     "                Icon(Icons.Default.History, \"$title 히스토리\", Modifier.background(Primary.copy(alpha = 0.15f),",
+     "                    RoundedCornerShape(6.dp)).padding(3.dp), tint = Primary)"
+    ]
+   ],
+   [
+    374,
+    374,
+    [
+     "            } else {",
+     "                Icon(Icons.Default.SwapHoriz, null, Modifier.testTag(\"comparison-swap-icon\"), tint = Primary)"
+    ]
+   ],
+   [
+    361,
+    373,
+    [
+     "    Column(Modifier.fillMaxWidth().testTag(\"comparison-$kind\").padding(8.dp)",
+     "        .background(CardBackground, RoundedCornerShape(12.dp)).padding(12.dp)) {",
+     "        Row(Modifier.testTag(\"comparison-$kind-header\"), verticalAlignment = Alignment.CenterVertically) {",
+     "            if (signed) {",
+     "                Box(Modifier.testTag(\"comparison-won-icon\").size(24.dp).border(1.dp, Primary, CircleShape), contentAlignment = Alignment.Center) {",
+     "                    Text(\"₩\", Modifier.clearAndSetSemantics {}, color = Primary)"
+    ]
+   ],
+   [
+    356,
+    358,
+    []
+   ],
+   [
+    347,
+    353,
+    []
+   ],
+   [
+    332,
+    333,
+    [
+     "                confirmButton = { TextButton(onClick = { holder.delete(token) }) { Text(\"삭제\") } },"
+    ]
+   ],
+   [
+    181,
+    184,
+    []
+   ],
+   [
+    96,
+    97,
+    []
+   ],
+   [
+    90,
+    92,
+    [
+     "import com.jay.fxi.ui.theme.NegativeColor",
+     "import com.jay.fxi.ui.theme.PositiveColor"
+    ]
+   ],
+   [
+    88,
+    89,
+    []
+   ],
+   [
+    84,
+    87,
+    [
+     "import com.jay.fxi.ui.components.SourceIcon"
+    ]
+   ],
+   [
+    72,
+    73,
+    []
+   ],
+   [
+    65,
+    71,
+    []
+   ],
+   [
+    59,
+    60,
+    []
+   ],
+   [
+    55,
+    57,
+    []
+   ],
+   [
+    37,
+    38,
+    []
+   ],
+   [
+    27,
+    29,
+    []
+   ],
+   [
+    22,
+    24,
+    []
+   ],
+   [
+    16,
+    17,
+    []
+   ],
+   [
+    14,
+    15,
+    []
+   ],
+   [
+    5,
+    6,
+    []
+   ],
+   [
+    4,
+    4,
+    [
+     "import androidx.compose.material.icons.filled.Delete"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertEditorSheet.kt": [
+   [
+    214,
+    216,
+    [
+     "            textColor = if (input.thresholdText.isNotEmpty() &&",
+     "                (check.threshold == null || check.duplicate || check.noQuote || check.outOfRange)",
+     "            ) NegativeColor else PrimaryText,"
+    ]
+   ],
+   [
+    128,
+    132,
+    [
+     "                        fontWeight = FontWeight.SemiBold"
+    ]
+   ],
+   [
+    123,
+    126,
+    [
+     "                        text = if (mode == SourceAlertEditorMode.Add) SourceAlertEditor.Copy.ADD_TITLE else SourceAlertEditor.Copy.EDIT_TITLE,",
+     "                        modifier = Modifier.testTag(SourceAlertEditorSheetTags.TITLE),"
+    ]
+   ],
+   [
+    120,
+    122,
+    []
+   ],
+   [
+    45,
+    45,
+    [
+     "import com.jay.fxi.ui.theme.NegativeColor"
+    ]
+   ],
+   [
+    35,
+    37,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertSection.kt": [
+   [
+    993,
+    994,
+    [
+     "            Icon(Icons.Default.Delete, contentDescription = \"삭제\", tint = SecondaryText, modifier = Modifier.size(18.dp))"
+    ]
+   ],
+   [
+    991,
+    992,
+    []
+   ],
+   [
+    986,
+    990,
+    [
+     "            modifier = Modifier.testTag(SourceAlertSectionTags.toggle(setting.id))"
+    ]
+   ],
+   [
+    981,
+    982,
+    [
+     "            Text(",
+     "                ExchangeRate.formatRate(setting.threshold, setting.asset).replace(\"원\", \"\"),",
+     "                color = PrimaryText,",
+     "                fontSize = 15.sp,",
+     "                fontWeight = FontWeight.SemiBold,",
+     "                maxLines = 1",
+     "            )",
+     "            Spacer(Modifier.width(4.dp))",
+     "            Text(setting.condition.symbol, color = conditionColor, fontSize = 12.sp, fontWeight = FontWeight.Black)",
+     "            Spacer(Modifier.width(2.dp))",
+     "            Text(setting.condition.displayText, color = conditionColor, fontSize = 14.sp, maxLines = 1)"
+    ]
+   ],
+   [
+    976,
+    976,
+    [
+     "                Text(if (setting.isEnabled) \"켜짐\" else \"꺼짐\", color = SecondaryText, fontSize = 11.sp)"
+    ]
+   ],
+   [
+    967,
+    970,
+    [
+     "            SourceIcon(setting.source, name, Modifier.size(18.dp), decorative = true)",
+     "            Spacer(Modifier.width(4.dp))",
+     "            Column(Modifier.width(74.dp)) {",
+     "                // S10-28: shrunk to fit — at 1.1× `디지털엑스` is wider than the column and used to end as `디지털…`."
+    ]
+   ],
+   [
+    964,
+    965,
+    []
+   ],
+   [
+    958,
+    959,
+    [
+     "            .padding(horizontal = 16.dp, vertical = 6.dp),"
+    ]
+   ],
+   [
+    951,
+    954,
+    [
+     "    val conditionColor = when (setting.condition) {",
+     "        AlertCondition.ABOVE -> PositiveColor",
+     "        AlertCondition.BELOW -> NegativeColor",
+     "    }"
+    ]
+   ],
+   [
+    944,
+    946,
+    []
+   ],
+   [
+    932,
+    939,
+    []
+   ],
+   [
+    920,
+    930,
+    [
+     "        surfaces.atCap -> Text(",
+     "            SourceAlertEditor.Copy.ADD_AT_CAP,",
+     "            color = SecondaryText,",
+     "            fontSize = 12.sp,",
+     "            modifier = Modifier.testTag(SourceAlertSectionTags.ADD_AT_CAP).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),",
+     "            textAlign = TextAlign.Center",
+     "        )"
+    ]
+   ],
+   [
+    916,
+    918,
+    [
+     "                Spacer(Modifier.width(4.dp))",
+     "                Text(it, color = SecondaryText, fontSize = 12.sp)"
+    ]
+   ],
+   [
+    912,
+    915,
+    [
+     "            Text(\"알림 추가\", color = Primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)"
+    ]
+   ],
+   [
+    905,
+    910,
+    [
+     "            modifier = Modifier.testTag(SourceAlertSectionTags.ADD_BUTTON).fillMaxWidth().clickable(enabled = surfaces.addEnabled, onClick = onAdd)",
+     "                .padding(horizontal = 16.dp, vertical = 12.dp),",
+     "            horizontalArrangement = Arrangement.Center,"
+    ]
+   ],
+   [
+    902,
+    903,
+    [
+     "private fun SourceAlertAddArea(surfaces: SourceAlertSurfaces, onAdd: () -> Unit) {"
+    ]
+   ],
+   [
+    897,
+    901,
+    []
+   ],
+   [
+    873,
+    874,
+    [
+     "                        content.rows.forEach { row ->",
+     "                            SourceAlertRow(row, tabScope, onEdit = { onEdit(row) }, onToggle = { onToggle(row, it) }, onDelete = { onDelete(row) })",
+     "                        }",
+     "                        SourceAlertAddArea(surfaces, onAdd)"
+    ]
+   ],
+   [
+    855,
+    870,
+    [
+     "                                Icon(Icons.Default.Notifications, contentDescription = null, tint = StatusError, modifier = Modifier.size(20.dp))",
+     "                                Spacer(Modifier.width(8.dp))",
+     "                                Column(Modifier.weight(1f)) {",
+     "                                    Text(\"알림을 받을 수 없습니다\", color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)",
+     "                                    Text(\"알림 권한을 설정해주세요\", color = SecondaryText, fontSize = 12.sp)"
+    ]
+   ],
+   [
+    851,
+    853,
+    [
+     "                                    .clickable(onClick = onEnableNotifications).padding(horizontal = 16.dp, vertical = 12.dp),"
+    ]
+   ],
+   [
+    847,
+    849,
+    []
+   ],
+   [
+    833,
+    844,
+    [
+     "                        Text(",
+     "                            tabScope.emptyText,",
+     "                            color = SecondaryText,",
+     "                            fontSize = 13.sp,",
+     "                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)",
+     "                        )",
+     "                        SourceAlertAddArea(surfaces, onAdd)"
+    ]
+   ],
+   [
+    820,
+    831,
+    [
+     "                                modifier = Modifier.testTag(SourceAlertSectionTags.NOTIFY_PROMPT_BUTTON),",
+     "                                colors = ButtonDefaults.buttonColors(containerColor = Primary, contentColor = Color.White)",
+     "                            ) { Text(\"알림 권한 설정하기\") }"
+    ]
+   ],
+   [
+    812,
+    817,
+    [
+     "                            Text(\"${tabScope.sectionTitle}을 받으려면\\n알림 권한이 필요합니다\", color = PrimaryText, fontSize = 15.sp,",
+     "                                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)"
+    ]
+   ],
+   [
+    810,
+    811,
+    [
+     "                            verticalArrangement = Arrangement.spacedBy(8.dp)"
+    ]
+   ],
+   [
+    807,
+    809,
+    [
+     "                            modifier = Modifier.testTag(SourceAlertSectionTags.NOTIFY_PROMPT).fillMaxWidth().padding(16.dp),"
+    ]
+   ],
+   [
+    804,
+    806,
+    []
+   ],
+   [
+    795,
+    796,
+    [
+     "                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),"
+    ]
+   ],
+   [
+    784,
+    786,
+    [
+     "                    Text(it, color = SecondaryText, fontSize = 12.sp,",
+     "                        modifier = Modifier.testTag(SourceAlertSectionTags.NOTICE).padding(horizontal = 16.dp, vertical = 4.dp))"
+    ]
+   ],
+   [
+    781,
+    783,
+    [
+     "            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {"
+    ]
+   ],
+   [
+    776,
+    777,
+    [
+     "                    tint = SecondaryText,",
+     "                    modifier = Modifier.size(16.dp)"
+    ]
+   ],
+   [
+    771,
+    772,
+    [
+     "                modifier = Modifier.testTag(SourceAlertSectionTags.TOGGLE_EXPANDED).size(32.dp)"
+    ]
+   ],
+   [
+    768,
+    769,
+    []
+   ],
+   [
+    750,
+    751,
+    []
+   ],
+   [
+    740,
+    748,
+    [
+     "                Text(tabScope.sectionTitle, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)",
+     "                if (state.activeCount > 0) {",
+     "                    Spacer(Modifier.width(8.dp))",
+     "                    Box(",
+     "                        modifier = Modifier.testTag(SourceAlertSectionTags.ACTIVE_COUNT).size(18.dp).clip(CircleShape).background(Primary),",
+     "                        contentAlignment = Alignment.Center",
+     "                    ) {",
+     "                        Text(state.activeCount.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)",
+     "                    }"
+    ]
+   ],
+   [
+    731,
+    739,
+    [
+     "        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {",
+     "            Row(Modifier.weight(1f).clickable { isExpanded = !isExpanded }, verticalAlignment = Alignment.CenterVertically) {",
+     "                Icon(Icons.Default.Notifications, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(16.dp))"
+    ]
+   ],
+   [
+    724,
+    725,
+    []
+   ],
+   [
+    717,
+    722,
+    []
+   ],
+   [
+    713,
+    715,
+    [
+     "    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER"
+    ]
+   ],
+   [
+    665,
+    667,
+    [
+     "            tabScope = tabScope"
+    ]
+   ],
+   [
+    609,
+    611,
+    [
+     "    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER"
+    ]
+   ],
+   [
+    92,
+    92,
+    [
+     "import com.jay.fxi.ui.theme.NegativeColor",
+     "import com.jay.fxi.ui.theme.PositiveColor"
+    ]
+   ],
+   [
+    88,
+    88,
+    [
+     "import com.jay.fxi.domain.model.ExchangeRate"
+    ]
+   ],
+   [
+    76,
+    77,
+    []
+   ],
+   [
+    71,
+    75,
+    []
+   ],
+   [
+    67,
+    68,
+    []
+   ],
+   [
+    51,
+    52,
+    []
+   ],
+   [
+    47,
+    48,
+    []
+   ],
+   [
+    45,
+    46,
+    []
+   ],
+   [
+    39,
+    42,
+    []
+   ],
+   [
+    36,
+    37,
+    [
+     "import androidx.compose.foundation.shape.CircleShape"
+    ]
+   ],
+   [
+    29,
+    30,
+    []
+   ],
+   [
+    17,
+    22,
+    [
+     "import com.jay.fxi.ui.components.SourceIcon"
+    ]
+   ],
+   [
+    7,
+    8,
+    []
+   ],
+   [
+    4,
+    4,
+    [
+     "import androidx.compose.material.icons.filled.Delete"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceHistoryEntry.kt": [
+   [
+    225,
+    226,
+    []
+   ],
+   [
+    201,
+    208,
+    [
+     "    Row(",
+     "        modifier = Modifier.fillMaxWidth().testTag(SourceHistoryTags.ENTRY)",
+     "            .clickable(role = Role.Button) {",
+     "                val current = controller?.takeIf { it.live } ?: SourceHistoryController(owner, wiring(), shown, listen, scope, tabScope).also {",
+     "                    controller = it",
+     "                }",
+     "                current.open()",
+     "            }.padding(horizontal = 16.dp, vertical = 12.dp),",
+     "        horizontalArrangement = Arrangement.spacedBy(12.dp),",
+     "        verticalAlignment = Alignment.CenterVertically",
+     "    ) {",
+     "        Icon(Icons.Default.History, contentDescription = null)",
+     "        Text(tabScope.historyTitle, style = MaterialTheme.typography.bodyMedium)"
+    ]
+   ],
+   [
+    193,
+    195,
+    [
+     ") {",
+     "    if (tab != tabScope.tab) return"
+    ]
+   ],
+   [
+    11,
+    11,
+    [
+     "import androidx.compose.ui.Alignment",
+     "import androidx.compose.ui.Modifier",
+     "import androidx.compose.ui.platform.testTag",
+     "import androidx.compose.ui.semantics.Role",
+     "import androidx.compose.ui.unit.dp"
+    ]
+   ],
+   [
+    3,
+    3,
+    [
+     "import androidx.compose.foundation.clickable",
+     "import androidx.compose.foundation.layout.Arrangement",
+     "import androidx.compose.foundation.layout.Row",
+     "import androidx.compose.foundation.layout.fillMaxWidth",
+     "import androidx.compose.foundation.layout.padding",
+     "import androidx.compose.material.icons.Icons",
+     "import androidx.compose.material.icons.filled.History",
+     "import androidx.compose.material3.Icon",
+     "import androidx.compose.material3.MaterialTheme",
+     "import androidx.compose.material3.Text"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicRoute.kt": [
+   [
+    351,
+    353,
+    [
+     "                                            liveQuotes = liveQuotes"
+    ]
+   ],
+   [
+    327,
+    328,
+    [
+     "                                    SourceHistoryEntry("
+    ]
+   ],
+   [
+    314,
+    316,
+    [
+     "                                    alertQuotes = screen.ui.alertQuotes"
+    ]
+   ],
+   [
+    304,
+    305,
+    [
+     "                                BankHistoryEntry("
+    ]
+   ],
+   [
+    299,
+    300,
+    []
+   ],
+   [
+    266,
+    282,
+    [
+     "                                    // requires the same access still granted.",
+     "                                    key(krxAccess) {",
+     "                                        SourceHistoryEntry(",
+     "                                            tab = tab,",
+     "                                            owner = owner,",
+     "                                            shown = {",
+     "                                                consumer.state.value.ui.let {",
+     "                                                    if (it.rowAccess == krxAccess && krxAccess()) it.owner to it.selectedTab else null to null",
+     "                                                }",
+     "                                            },",
+     "                                            listen = consumer::addScreenListener,",
+     "                                            wiring = { sourceHistoryWiring.create(context) { consumer.state.value.ui.owner } },",
+     "                                            tabScope = SourceAlertTabScope.USD_KRX",
+     "                                        )",
+     "                                    }"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/view/PremiumTopicScreen.kt": [
+   [
+    461,
+    464,
+    [
+     "            Box(Modifier.fillMaxWidth().testTag(PremiumTopicTags.BELOW_RATES).windowInsetsPadding(WindowInsets.navigationBars)) { content() }"
+    ]
+   ],
+   [
+    453,
+    454,
+    [
+     "            ui.dollarIndex?.let { dxy ->",
+     "                Text(\"달러 인덱스 (DXY) · ${RateDisplay.format(dxy.rate)}\", Modifier.testTag(PremiumTopicTags.DXY),",
+     "                    style = MaterialTheme.typography.bodyMedium)",
+     "            }"
+    ]
+   ],
+   [
+    80,
+    80,
+    [
+     "import com.jay.fxi.ui.rates.RateDisplay"
+    ]
+   ]
+  ]
+ },
+ "parent": "b2a90a9e56a864932048860d337f868619a2210b",
+ "schema": 1
+}

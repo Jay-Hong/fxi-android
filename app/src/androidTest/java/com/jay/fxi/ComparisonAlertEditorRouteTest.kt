@@ -185,7 +185,7 @@ class ComparisonAlertEditorRouteTest {
         start(listOf(old,absolute,fx))
         add()
         sheet(1)
-        rule.onNode(hasAnyAncestor(hasTestTag("comparison-editor")) and hasText("김프 알림"),true).assertExists()
+        rule.onNode(hasAnyAncestor(hasTestTag("comparison-editor")) and hasText("김프 알림 추가"),true).assertExists()
         text("기준"); text("비교"); text("+0")
         pick("bithumb")
         rule.onNodeWithTag("comparison-pick-bithumb",true).assertIsSelected()

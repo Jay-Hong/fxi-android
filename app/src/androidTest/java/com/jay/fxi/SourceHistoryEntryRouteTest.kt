@@ -5,7 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasAnyAncestor
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.jay.fxi.admission.DeletionGate
@@ -259,16 +262,30 @@ class SourceHistoryEntryRouteTest {
     // ---- placement -----------------------------------------------------------------------------------------------------
 
     /**
-     * S8_4B_T01: the tether tab draws one entry in its slot, above its section; USD, JPY, EUR and NEWS draw none; settings, the
+     * S8_4B_T01: the tether tab draws one entry in its slot, in its section's header (S10-40; above it before); USD, JPY, EUR and NEWS draw none; settings, the
      * rate fullscreen and a news detail over the tether tab draw none. Nothing is made or read without a click.
      */
     @Test fun s84b_t01_oneEntryOnTheTetherTabOnly_aboveItsSection_andNothingMadeWithoutAClick() {
         show(listOf(NewsItem("n1", "fixture news", "https://example.invalid/n1", "fixture", "external_link", t)))
         await("tether: the entry is drawn in the slot") { inSlot(SourceHistoryTags.ENTRY) == 1 }
         await("tether: and the section") { inSlot(SourceAlertSectionTags.ROOT) == 1 }
-        val entry = rule.onNodeWithTag(SourceHistoryTags.ENTRY).fetchSemanticsNode().boundsInRoot
+        val entryNode = rule.onNode(hasTestTag(SourceHistoryTags.ENTRY) and hasAnyAncestor(hasTestTag(SourceAlertSectionTags.ROOT)))
+            .fetchSemanticsNode()
+        val entry = entryNode.boundsInRoot
         val section = rule.onNodeWithTag(SourceAlertSectionTags.ROOT).fetchSemanticsNode().boundsInRoot
-        assertTrue("the section ($section) is below the entry ($entry)", section.top >= entry.bottom - 0.5f)
+        // S10-40 (paid parity, Unit B): the entry is the section header's history button, left of its refresh button.
+        val refresh = rule.onNodeWithTag(SourceAlertSectionTags.REFRESH).fetchSemanticsNode().boundsInRoot
+        assertTrue("the entry ($entry) is inside the section ($section)", entry.left >= section.left - 0.5f &&
+            entry.right <= section.right + 0.5f && entry.top >= section.top - 0.5f && entry.bottom <= section.bottom + 0.5f)
+        assertEquals("the entry is on the header line", refresh.center.y, entry.center.y, 1f)
+        assertTrue("the entry ($entry) is left of the refresh button ($refresh)", entry.right <= refresh.left + 0.5f)
+        assertEquals("the entry is a button", Role.Button, entryNode.config[SemanticsProperties.Role])
+        assertEquals("the entry's name", listOf("알림 히스토리"), entryNode.config[SemanticsProperties.ContentDescription])
+        assertTrue("the entry opens on a click", entryNode.config.contains(SemanticsActions.OnClick))
+        with(rule.density) {
+            assertEquals("the entry's width", 32.dp.toPx(), entryNode.size.width.toFloat(), 1f)
+            assertEquals("the entry's height", 32.dp.toPx(), entryNode.size.height.toFloat(), 1f)
+        }
         for (tab in listOf(FreeTab.USD, FreeTab.JPY, FreeTab.EUR, FreeTab.NEWS)) {
             select(tab)
             assertEquals("$tab: no tether history entry", 0, tags(SourceHistoryTags.ENTRY))

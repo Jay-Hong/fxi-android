@@ -323,7 +323,9 @@ class J18PremiumComparisonJourneyTest {
     private fun editor(): UiObject2? {
         sample = JSONObject()
         val windows = run.onScreen(By.text("저장").pkg(E5dJourneyRun.APP_PACKAGE)).map(::root).distinct()
-            .filter { within(it, By.text("취소")).isNotEmpty() && within(it, By.text("김프 알림")).isNotEmpty() }
+            // J18 opens the kimchi add sheet. Its title is distinct from the card heading and the edit title.
+            .filter { within(it, By.text("취소")).isNotEmpty() &&
+                within(it, By.text("김프 알림 추가")).isNotEmpty() }
         sample.put("windows", JSONArray(windows.map(::describe)))
         return windows.singleOrNull()
     }
@@ -589,7 +591,8 @@ class J18PremiumComparisonJourneyTest {
     }
 
     private fun verifyRow(id: Int, value: String, label: String) {
-        val expected = listOf("업비트-하나", value, "▽ 이하", "5분마다")
+        // 12-19 (iOS's row): the pair with its note under it, then the condition column.
+        val expected = listOf("업비트-하나", "5분마다", value, "▽ 이하")
         val description = "업비트 vs 하나 김프 ${value}원 이하"
         val edit = "comparison-edit-$id"
         val toggle = "comparison-toggle-$id"

@@ -78,7 +78,6 @@ import com.jay.fxi.ui.premium.PremiumTopicScreenState
 import com.jay.fxi.ui.premium.PremiumTopicUiState
 import com.jay.fxi.ui.premium.graph.GraphV2Fullscreen
 import com.jay.fxi.ui.premium.graph.GraphV2Section
-import com.jay.fxi.ui.rates.RateDisplay
 import com.jay.fxi.ui.rates.RateRowsView
 import com.jay.fxi.ui.rates.view.RateBarRow
 import com.jay.fxi.ui.rates.view.RateRowCustomizeSheet
@@ -452,10 +451,7 @@ private fun PremiumTopicRates(
                     }
                 }
             }
-            ui.dollarIndex?.let { dxy ->
-                Text("달러 인덱스 (DXY) · ${RateDisplay.format(dxy.rate)}", Modifier.testTag(PremiumTopicTags.DXY),
-                    style = MaterialTheme.typography.bodyMedium)
-            }
+            // No 달러 인덱스 line under the rates, as on iOS: it is not a rate the list compares. The graph keeps it.
         }
         if (pinned) {
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) { rates(maxHeight, Modifier) }
@@ -463,7 +459,9 @@ private fun PremiumTopicRates(
             rates(null, if (!pageScrolls) Modifier.weight(1f) else Modifier)
         }
         belowRates?.let { content ->
-            Box(Modifier.fillMaxWidth().testTag(PremiumTopicTags.BELOW_RATES).windowInsetsPadding(WindowInsets.navigationBars)) { content() }
+            // Paid parity (iOS `TetherTabView`/`CurrencyTabView`): the alert cards keep the page's side inset, as the rate rows above.
+            Box(Modifier.fillMaxWidth().testTag(PremiumTopicTags.BELOW_RATES).windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = metrics.horizontalPadding, end = metrics.horizontalPadding, bottom = metrics.sectionSpacing)) { content() }
         }
     }
 }

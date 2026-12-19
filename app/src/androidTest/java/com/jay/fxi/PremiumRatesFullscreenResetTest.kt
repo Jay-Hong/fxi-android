@@ -157,14 +157,15 @@ class PremiumRatesFullscreenResetTest {
         val shown = rows(inLayer).toMap()
         val first = shown.getValue(page[0].first)
         val second = shown.getValue(page[1].first)
-        val dxy = bounds(hasTestTag(PremiumTopicTags.DXY) and inLayer)
+        // The list ends with its last row: no dollar index line follows it (12-19 user decision, as on iOS).
+        val lastBottom = shown.values.maxOf { it.bottom }
         val list = viewport()
         val close = bounds(hasTestTag(PremiumTopicTags.FULLSCREEN_CLOSE) and inLayer)
 
         assertEquals("R5-30-03 $tab the page's row spacing", pageGap, second.top - first.bottom, 1f)
         assertTrue("R5-30-03 $tab the header stays above the list: $close / $list", close.bottom <= list.top + 0.5f)
         val above = first.top - list.top
-        val below = list.bottom - navBottom - dxy.bottom
+        val below = list.bottom - navBottom - lastBottom
         assertEquals("R5-30-03 $tab centred under the header (above=$above below=$below)", above, below, 1f)
         assertTrue("R5-30-03 $tab not drawn from the top: $above", above > px(8f) + 1f)
     }

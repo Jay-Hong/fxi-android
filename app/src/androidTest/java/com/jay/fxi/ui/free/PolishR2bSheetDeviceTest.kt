@@ -34,7 +34,6 @@ import com.jay.fxi.ui.alert.SourceAlertEditorSheet
 import com.jay.fxi.ui.alert.SourceAlertEditorSheetTags
 import com.jay.fxi.ui.alert.ThresholdStepTags
 import com.jay.fxi.ui.theme.FXiTheme
-import com.jay.fxi.ui.theme.NegativeColor
 import com.jay.fxi.ui.theme.PrimaryText
 import com.jay.fxi.ui.theme.SecondaryText
 import com.jay.fxi.ui.theme.StatusConnecting
@@ -247,13 +246,13 @@ class PolishR2bSheetDeviceTest {
         check(message, colorOf(node(SourceAlertEditorSheetTags.CURRENT_RATE)) == SecondaryText &&
             colorOf(node(SourceAlertEditorSheetTags.RANGE)) == SecondaryText && count(SourceAlertEditorSheetTags.HINT) == 0 &&
             colorOf(node(SourceAlertEditorSheetTags.THRESHOLD)) == PrimaryText)
-        // Premium, out of range: the range turns the bank sheet's orange, the hint red, the price the warning colour.
+        // Premium, out of range: the range turns orange, the hint red, and the price stays PrimaryText.
         compose.onNodeWithTag(SourceAlertEditorSheetTags.THRESHOLD, useUnmergedTree = true).performTextReplacement("5000")
         compose.waitForIdle()
         check(message, colorOf(node(SourceAlertEditorSheetTags.RANGE)) == StatusConnecting &&
             node(SourceAlertEditorSheetTags.HINT).own() == SourceAlertEditor.Copy.OUT_OF_RANGE &&
             colorOf(node(SourceAlertEditorSheetTags.HINT)) == StatusError &&
-            colorOf(node(SourceAlertEditorSheetTags.THRESHOLD)) == NegativeColor)
+            colorOf(node(SourceAlertEditorSheetTags.THRESHOLD)) == PrimaryText)
         // Premium edit of a price kept on an exchange with no quote: the kept-price note is neutral, and there is no range.
         show(Scene.Premium(SourceAlertEditorMode.Edit(setting("coinone", 1400.0)), remaining = null))
         check(message, node(SourceAlertEditorSheetTags.CURRENT_RATE).own() == "현재 시세를 확인할 수 없습니다" &&

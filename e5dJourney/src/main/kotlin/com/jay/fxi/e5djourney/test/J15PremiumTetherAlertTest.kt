@@ -119,9 +119,9 @@ class J15PremiumTetherAlertTest {
             stage("J15 저장 시트 닫힘") {
                 await { true.takeIf { editorOrNull() == null && run.device.currentPackageName == E5dJourneyRun.APP_PACKAGE } }
             }
-            val posted = stage(ROW) { readRow(created.id, "1450.00") }
+            val posted = stage(ROW) { readRow(created.id, "1450") }
             stage("J15 발급 id의 POST 가격 1450.00") {
-                check(posted == rowTokens("1450.00")) { "id=${created.id} row=$posted body=${created.returned}" }
+                check(posted == rowTokens("1450")) { "id=${created.id} row=$posted body=${created.returned}" }
             }
             stage(TAP) { overlayFree(run.reveal("source_alert_refresh")).also { check(it.isEnabled) } }
             stage(ROOT) { run.settle(nonce) }
@@ -138,7 +138,7 @@ class J15PremiumTetherAlertTest {
             val reads = gets.filter { it.sequence > r }
             if (reads.size != 1) {
                 // The row is read as a premise first, so an unreadable row never becomes this count's result.
-                val seen = stage(ROW) { readRow(created.id, "1450.00") }
+                val seen = stage(ROW) { readRow(created.id, "1450") }
                 stage("J15 새로고침 뒤 source GET 정확히 1") { error("GET n=${reads.size} ${summary(reads)} id=${created.id} row=$seen") }
             }
             val read = reads.single()
@@ -149,9 +149,9 @@ class J15PremiumTetherAlertTest {
                 equalJson(envelope("settings", created.stored), actual)
                 actual
             }
-            val adopted = stage(ROW) { readRow(created.id, "1460.00") }
+            val adopted = stage(ROW) { readRow(created.id, "1460") }
             stage("J15 같은 id 화면이 정본 가격 1460.00을 채택") {
-                check(adopted == rowTokens("1460.00")) { "id=${created.id} row=$adopted body=$body" }
+                check(adopted == rowTokens("1460")) { "id=${created.id} row=$adopted body=$body" }
             }
             stage(TAP) { overlayFree(run.reveal("source-history-entry")).also { check(it.isEnabled) } }
             val early = observed().server(0).requests(HISTORY)
@@ -274,7 +274,8 @@ class J15PremiumTetherAlertTest {
         if (marker != null) return rootOf(marker)
         // Scrolling the fields can clip their marker. The fixed header still identifies the modal window.
         return run.onScreen(By.text("저장")).map(::rootOf).filter {
-            it.hasObject(By.text("알림 추가")) && it.hasObject(By.text("취소"))
+            // 12-19: the add sheet's title is the free sheet's, "테더 알림 추가".
+            it.hasObject(By.text("테더 알림 추가")) && it.hasObject(By.text("취소"))
         }.singleOrNull()
     }
 
@@ -300,8 +301,11 @@ class J15PremiumTetherAlertTest {
         node.text.orEmpty().split('\n', ',').map { it.trim() }.filter { it.isNotEmpty() } +
             run.visible(node.children).flatMap(::fields)
 
-    /** The once row as SourceAlertSection draws it, in its order: exchange, state, price, direction, condition. */
-    private fun rowTokens(price: String) = listOf("빗썸", "켜짐", price, "△", "이상")
+    /**
+     * The once row as SourceAlertSection draws it, in its order: exchange, price, direction, condition. 12-19 (iOS): no 켜짐
+     * line, the switch says its state, and the price at the tether tab's digits (`1450`); the stage names keep their old text.
+     */
+    private fun rowTokens(price: String) = listOf("빗썸", price, "△", "이상")
 
     /**
      * Reads the issued id's row, found anew on every reading, until it is exactly [rowTokens] of [price] or 5 s pass, and returns

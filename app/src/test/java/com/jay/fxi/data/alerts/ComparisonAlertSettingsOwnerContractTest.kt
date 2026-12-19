@@ -729,13 +729,15 @@ class ComparisonAlertSettingsOwnerContractTest {
                     add("factory")
                 if (listOf(fields, sheet).any { Regex("""\b(?:ComparisonAlertSectionSource|ComparisonAlertHandle)\b""")
                         .containsMatchIn(tree.getValue(it)) }) add("surface")
-                if (listOf("IconButton" to 4, "TextButton" to 4, "Switch" to 1, "clickable" to 1,
+                // clickable 2: the row's edit, and the heading that folds the card from anywhere on it (S10-40, the free card's).
+                if (listOf("IconButton" to 4, "TextButton" to 4, "Switch" to 1, "clickable" to 2,
                         "rememberNotificationPermissionAction" to 1).any { (name, count) ->
                         Regex("""\b$name\s*[({]""").findAll(sectionSource).count() != count
                     } || listOf(
                         ".testTag(\"comparison-edit-\${row.id}\").clickable(onClickLabel=\"\${text.description}알림수정\"){holder.edit(row)}",
                         "Switch(checked=row.isEnabled,onCheckedChange={enabled->holder.toggle(row,enabled)}",
                         "IconButton({holder.askDelete(row)}", "if(addAvailable){TextButton(onClick=holder::add,",
+                        ".testTag(\"comparison-\$kind-header\").fillMaxWidth().clickable{holder.expand(!holder.expanded)}",
                         "confirmButton={TextButton(onClick={holder.delete(token)})", "dismissButton={TextButton(onClick={holder.dismiss(token)})",
                         "permission={granted->action.run{granted()}}"
                     ).any { it !in ui }) add("surface")

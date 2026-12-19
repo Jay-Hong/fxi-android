@@ -11,14 +11,21 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -89,6 +96,7 @@ import com.jay.fxi.service.NotificationCapability
 import com.jay.fxi.service.readNotificationCapability
 import com.jay.fxi.ui.alert.BankAlertSectionSource
 import com.jay.fxi.ui.alert.BankAlertSectionSourceFactory
+import com.jay.fxi.ui.alert.BankAlertSectionTags
 import com.jay.fxi.ui.alert.BankHistoryRead
 import com.jay.fxi.ui.alert.BankHistoryWiring
 import com.jay.fxi.ui.alert.BankHistoryWiringFactory
@@ -107,6 +115,7 @@ import com.jay.fxi.ui.alert.SourceHistoryWiringFactory
 import com.jay.fxi.ui.alert.productionSourceHistoryRead
 import com.jay.fxi.ui.premium.PremiumTopicConsumer
 import com.jay.fxi.ui.premium.view.PremiumTopicRoute
+import com.jay.fxi.ui.theme.RateLayoutMetrics
 import com.jay.fxi.ui.viewmodel.NewsViewModel
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -452,6 +461,24 @@ class SourceAlertKrxK3DeviceTest {
     private fun threshold(): String = rule.onNodeWithTag(SourceAlertEditorSheetTags.THRESHOLD, useUnmergedTree = true)
         .fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
     private fun sheetOpen() = count(SourceAlertEditorSheetTags.SAVE) == 1
+    /**
+     * 12-19 (paid sheets on the free frame): the sheet's title — the free sheet's less "(미리보기)" — read exactly, on one line,
+     * whole and centred on its own window, as PaidSectionsParityDeviceTest p09 measures the tether and comparison ones.
+     */
+    private fun sheetTitle(expected: String) {
+        val node = rule.onNodeWithTag(SourceAlertEditorSheetTags.TITLE, useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.runOnUiThread { checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action).invoke(layouts) }
+        val layout = layouts.single()
+        assertEquals("the sheet's title", expected, layout.layoutInput.text.text)
+        val need = layout.multiParagraph.intrinsics.maxIntrinsicWidth
+        assertTrue("$expected: one line, no ellipsis, whole (needs $need px in ${node.size.width} px)",
+            layout.lineCount == 1 && !layout.isLineEllipsized(0) && need <= node.size.width + 1f)
+        val window = rule.onNode(isRoot() and hasAnyDescendant(hasTestTag(SourceAlertEditorSheetTags.TITLE)), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val middle = node.boundsInRoot.left + (layout.getLineLeft(0) + layout.getLineRight(0)) / 2
+        assertEquals("$expected: centred on its sheet", window.center.x, middle, with(rule.density) { 1.dp.toPx() })
+    }
     /** A read that must not happen: a second of quiet after the screen settles, and the GET count is still [before]. */
     private fun noRead(label: String, before: Int) {
         rule.waitForIdle()
@@ -506,6 +533,21 @@ class SourceAlertKrxK3DeviceTest {
         await("its row is drawn") { count(SourceAlertSectionTags.rowOpen(2)) == 1 }
         assertEquals("the exchange row is not on the dollar tab", 0, count(SourceAlertSectionTags.rowOpen(1)))
         assertTrue("the section names itself", texts("달러선물 알림") >= 1)
+        // S10-40 (paid parity, Unit B): the 달러선물 history is its card header's clock, and the bank card keeps the section gap.
+        val krxEntry = rule.onNode(hasTestTag(SourceHistoryTags.ENTRY) and hasAnyAncestor(hasTestTag(SourceAlertSectionTags.ROOT)))
+            .fetchSemanticsNode()
+        assertEquals("the 달러선물 history's name", listOf("달러선물 알림 히스토리"), krxEntry.config[SemanticsProperties.ContentDescription])
+        val krxRefresh = rule.onNodeWithTag(SourceAlertSectionTags.REFRESH).fetchSemanticsNode().boundsInRoot
+        assertEquals("the 달러선물 history is on the header line", krxRefresh.center.y, krxEntry.boundsInRoot.center.y, 1f)
+        assertTrue("and left of refresh", krxEntry.boundsInRoot.right <= krxRefresh.left + 0.5f)
+        with(rule.density) {
+            val width = rule.onRoot().fetchSemanticsNode().boundsInRoot.width.toDp().value
+            assertTrue("premise: a phone-width window ($width dp) draws the Phone metrics", width >= 375f && width < 600f)
+            val gap = rule.onNodeWithTag(BankAlertSectionTags.ROOT).fetchSemanticsNode().boundsInRoot.top -
+                rule.onNodeWithTag(SourceAlertSectionTags.ROOT).fetchSemanticsNode().boundsInRoot.bottom
+            assertEquals("the bank card keeps the section gap below the 달러선물 card", RateLayoutMetrics.Phone.sectionSpacing.value,
+                gap.toDp().value, 1f)
+        }
 
         // The add: no picker, the 0.1-grid price seeded from the 달러선물 quote, one POST of the 달러선물 pair.
         tap(SourceAlertSectionTags.ADD_BUTTON)
@@ -540,6 +582,7 @@ class SourceAlertKrxK3DeviceTest {
         assertEquals("a withdrawal sends no write", 1, server.writes().size)
         assertEquals("and deletes nothing on the server", setOf(1, 2, added), server.ids())
         assertEquals("the 달러선물 add button is gone with it", 0, count(SourceAlertSectionTags.ADD_BUTTON))
+        assertEquals("and its history button (S10-40)", 0, count(SourceHistoryTags.ENTRY))
         // K3_O04: the exchange rows were read in the full scope and stay current, so the withdrawal itself reads nothing.
         noRead("a withdrawal reads nothing (K3_O04)", gets)
 
@@ -598,6 +641,8 @@ class SourceAlertKrxK3DeviceTest {
         // POST, once: the price as typed on the 0.1 grid.
         tap(SourceAlertSectionTags.ADD_BUTTON)
         assertTrue("the add opened", sheetOpen())
+        assertEquals("the futures add title", 1, texts("달러선물 알림 추가"))
+        sheetTitle("달러선물 알림 추가")
         type("1400.1")
         tapInSheet(SourceAlertEditorSheetTags.SAVE)
         await("the add settled") { !sheetOpen() && shownIds().size == 2 }
@@ -612,6 +657,8 @@ class SourceAlertKrxK3DeviceTest {
         await("its row is drawn") { count(SourceAlertSectionTags.rowOpen(id)) == 1 }
         tap(SourceAlertSectionTags.rowOpen(id))
         assertTrue("the edit opened", sheetOpen())
+        assertEquals("the futures edit title", 1, texts("달러선물 알림 수정"))
+        sheetTitle("달러선물 알림 수정")
         assertEquals("the row's price on the 0.1 grid", "1400.1", threshold())
         repeat(RepeatInterval.FIVE_MINUTES)
         tapInSheet(SourceAlertEditorSheetTags.SAVE)

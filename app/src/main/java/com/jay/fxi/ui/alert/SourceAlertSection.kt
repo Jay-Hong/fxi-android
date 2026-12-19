@@ -2,10 +2,10 @@ package com.jay.fxi.ui.alert
 
 import android.content.Context
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.ui.text.style.TextAlign
 import com.jay.fxi.data.alerts.SourceAlertSaveOutcome
@@ -15,7 +15,11 @@ import com.jay.fxi.data.alerts.SourceAlertEdit
 import com.jay.fxi.data.local.LastSelectedSourceMemory
 import com.jay.fxi.data.local.SourceSelectionSnapshot
 import com.jay.fxi.ui.components.OneLineFitText
-import com.jay.fxi.ui.components.SourceIcon
+import com.jay.fxi.ui.components.oneLineHeight
+import com.jay.fxi.ui.free.FreePreviewText
+import com.jay.fxi.R
+import com.jay.fxi.ui.theme.InputBackground
+import com.jay.fxi.ui.theme.LocalRateLayoutMetrics
 import com.jay.fxi.ui.theme.StatusError
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -23,22 +27,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,10 +65,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.data.alerts.AlertLoadFailure
@@ -69,13 +86,10 @@ import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.remote.TopicDisplayOwner
 import com.jay.fxi.data.repository.AlertRepositoryFailureKind
 import com.jay.fxi.domain.model.AlertCondition
-import com.jay.fxi.domain.model.ExchangeRate
 import com.jay.fxi.domain.model.RepeatInterval
 import com.jay.fxi.domain.model.SourceAlertSetting
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.ui.theme.CardBackground
-import com.jay.fxi.ui.theme.NegativeColor
-import com.jay.fxi.ui.theme.PositiveColor
 import com.jay.fxi.ui.theme.Primary
 import com.jay.fxi.ui.theme.PrimaryText
 import com.jay.fxi.ui.theme.SecondaryText
@@ -593,7 +607,8 @@ internal fun SourceAlertSection(
     sourceFactory: SourceAlertSectionSourceFactory = ProductionSourceAlertSectionSourceFactory,
     quotes: Map<String, Double> = emptyMap(),
     liveQuotes: () -> Map<String, Double>? = { quotes },
-    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER
+    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER,
+    onHistory: (() -> Unit)? = null
 ) {
     if (tab != tabScope.tab) return
     val notificationAction = rememberNotificationPermissionAction()
@@ -648,7 +663,8 @@ internal fun SourceAlertSection(
             onDeleteConfirm = { holder.confirmDelete(prompt) },
             onDeleteCancel = { holder.cancelDelete(prompt) },
             modifier = modifier,
-            tabScope = tabScope
+            tabScope = tabScope,
+            onHistory = onHistory
         )
         val open = holder.editor
         if (open != null) {
@@ -695,32 +711,44 @@ private fun SourceAlertSectionView(
     onDeleteConfirm: () -> Unit,
     onDeleteCancel: () -> Unit,
     modifier: Modifier = Modifier,
-    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER
+    tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER,
+    onHistory: (() -> Unit)? = null
 ) {
     var isExpanded by remember { mutableStateOf(true) }
+    // The free 테더 card's frame (`FreeSourceAlertPreviewSection`): its corner, padding, 16dp inset, heading, rule, notice block
+    // and add button, in the paid page's side inset and gap. The paid parts — the count, the history, the refresh, the rows, the
+    // permission prompt and banner — are iOS `SourceAlertSection`'s, in the free card's text sizes.
+    val metrics = LocalRateLayoutMetrics.current
+    val inset = 16.dp
     Column(
         modifier = modifier
+            .padding(top = metrics.sectionSpacing)
             .testTag(SourceAlertSectionTags.ROOT)
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(CardBackground)
             .padding(vertical = 12.dp)
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).clickable { isExpanded = !isExpanded }, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Notifications, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(16.dp))
+        Row(
+            Modifier.fillMaxWidth().clickable { isExpanded = !isExpanded }.padding(horizontal = inset),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.Notifications, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(tabScope.sectionTitle, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            if (state.activeCount > 0) {
                 Spacer(Modifier.width(8.dp))
-                Text(tabScope.sectionTitle, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                if (state.activeCount > 0) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier.testTag(SourceAlertSectionTags.ACTIVE_COUNT).size(18.dp).clip(CircleShape).background(Primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(state.activeCount.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                    }
+                ActiveCountBadge(state.activeCount, Modifier.testTag(SourceAlertSectionTags.ACTIVE_COUNT))
+            }
+            // iOS: the history opens from a small tinted clock right after the title.
+            onHistory?.let { open ->
+                Spacer(Modifier.width(8.dp))
+                IconButton(onClick = open, modifier = Modifier.testTag(SourceHistoryTags.ENTRY).size(32.dp)) {
+                    Icon(Icons.Default.History, contentDescription = tabScope.historyTitle, tint = Primary,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Primary.copy(alpha = 0.15f)).padding(6.dp).size(14.dp))
                 }
             }
+            Spacer(Modifier.weight(1f))
             IconButton(
                 onClick = onRefresh,
                 enabled = state.refreshEnabled,
@@ -738,23 +766,24 @@ private fun SourceAlertSectionView(
                 }
             }
             Spacer(Modifier.width(12.dp))
+            // The free card's 24dp chevron, kept a button of its own for its label.
             IconButton(
                 onClick = { isExpanded = !isExpanded },
-                modifier = Modifier.testTag(SourceAlertSectionTags.TOGGLE_EXPANDED).size(32.dp)
+                modifier = Modifier.testTag(SourceAlertSectionTags.TOGGLE_EXPANDED).size(24.dp)
             ) {
                 Icon(
                     if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                     contentDescription = if (isExpanded) "접기" else "펼치기",
-                    tint = SecondaryText,
-                    modifier = Modifier.size(16.dp)
+                    tint = SecondaryText
                 )
             }
         }
         AnimatedVisibility(visible = isExpanded) {
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Column(Modifier.fillMaxWidth()) {
+                HorizontalDivider(Modifier.padding(top = 10.dp), color = SecondaryText.copy(alpha = 0.2f))
                 notice?.let {
-                    Text(it, color = SecondaryText, fontSize = 12.sp,
-                        modifier = Modifier.testTag(SourceAlertSectionTags.NOTICE).padding(horizontal = 16.dp, vertical = 4.dp))
+                    Text(it, color = SecondaryText, style = LocalTextStyle.current.merge(FreePreviewText.Notice),
+                        modifier = Modifier.testTag(SourceAlertSectionTags.NOTICE).padding(horizontal = inset).padding(top = 8.dp, bottom = 4.dp))
                 }
                 when (val content = state.content) {
                     SourceAlertSectionState.Content.Loading -> Box(
@@ -764,7 +793,7 @@ private fun SourceAlertSectionView(
                         CircularProgressIndicator(color = Primary, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                     }
                     is SourceAlertSectionState.Content.Error -> Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(content.message, color = SecondaryText, fontSize = 13.sp)
@@ -773,48 +802,76 @@ private fun SourceAlertSectionView(
                         }
                     }
                     SourceAlertSectionState.Content.Empty -> if (surfaces.permissionCard) {
+                        // iOS `permissionPromptView`, a paid-only block: the 32dp badged bell 8dp down, the line and a full-width
+                        // button, 12dp apart.
                         Column(
-                            modifier = Modifier.testTag(SourceAlertSectionTags.NOTIFY_PROMPT).fillMaxWidth().padding(16.dp),
+                            modifier = Modifier.testTag(SourceAlertSectionTags.NOTIFY_PROMPT).fillMaxWidth().padding(vertical = 16.dp)
+                                .padding(horizontal = inset),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("${tabScope.sectionTitle}을 받으려면\n알림 권한이 필요합니다", color = PrimaryText, fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                            Icon(painterResource(R.drawable.ic_bell_badge), contentDescription = null, tint = StatusConnecting,
+                                modifier = Modifier.padding(top = 8.dp).size(32.dp))
+                            Text("${tabScope.sectionTitle}을 받으려면\n알림 권한이 필요합니다", color = PrimaryText,
+                                style = LocalTextStyle.current.merge(AlertCardText.Prompt),
+                                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                             Button(
                                 onClick = onAdd,
                                 enabled = surfaces.addEnabled,
-                                modifier = Modifier.testTag(SourceAlertSectionTags.NOTIFY_PROMPT_BUTTON),
-                                colors = ButtonDefaults.buttonColors(containerColor = Primary, contentColor = Color.White)
-                            ) { Text("알림 권한 설정하기") }
+                                modifier = Modifier.testTag(SourceAlertSectionTags.NOTIFY_PROMPT_BUTTON).fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Primary, contentColor = Color.White,
+                                    disabledContainerColor = Primary.copy(alpha = 0.4f), disabledContentColor = Color.White),
+                                contentPadding = PaddingValues(vertical = 12.dp)
+                            ) {
+                                Icon(Icons.Default.Notifications, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("알림 권한 설정하기", Modifier.oneLineHeight(FreePreviewText.AddButton.lineHeight),
+                                    style = LocalTextStyle.current.merge(FreePreviewText.AddButton))
+                            }
                         }
                     } else {
-                        Text(
-                            tabScope.emptyText,
-                            color = SecondaryText,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                        SourceAlertAddArea(surfaces, onAdd)
+                        // The free notice block, with the paid line.
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = SecondaryText.copy(alpha = 0.6f))
+                            Text(tabScope.emptyText, Modifier.fillMaxWidth().padding(horizontal = inset), color = SecondaryText,
+                                style = LocalTextStyle.current.merge(FreePreviewText.Notice), textAlign = TextAlign.Center)
+                        }
+                        SourceAlertAddArea(surfaces, onAdd, inset, top = 4.dp)
                     }
                     is SourceAlertSectionState.Content.Rows -> Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         if (surfaces.banner) {
+                            // iOS `permissionWarningBanner` (tether): the orange warning sign, one line and 설정 at the end; the
+                            // whole line is the one way to the permission.
                             Row(
                                 modifier = Modifier.testTag(SourceAlertSectionTags.NOTIFY_BANNER).fillMaxWidth()
-                                    .clickable(onClick = onEnableNotifications).padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .clickable(onClick = onEnableNotifications).padding(horizontal = inset).padding(top = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Notifications, contentDescription = null, tint = StatusError, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("알림을 받을 수 없습니다", color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("알림 권한을 설정해주세요", color = SecondaryText, fontSize = 12.sp)
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = StatusConnecting, modifier = Modifier.size(14.dp))
+                                Text("알림 권한이 꺼져 있어 푸시를 받을 수 없습니다", Modifier.weight(1f), color = SecondaryText,
+                                    style = LocalTextStyle.current.merge(FreePreviewText.Notice))
+                                Text("설정", color = Primary,
+                                    style = LocalTextStyle.current.merge(FreePreviewText.Notice).copy(fontWeight = FontWeight.Medium))
+                            }
+                        }
+                        val conditionWidth = conditionColumnWidth(content.rows.map { it.conditionText(tabScope) })
+                        // iOS `alertListView`, as the bank list draws it: 8dp over the rows, a faint rule from the inset between two.
+                        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            content.rows.forEachIndexed { index, row ->
+                                SourceAlertRow(row, tabScope, inset, conditionWidth, onEdit = { onEdit(row) }, onToggle = { onToggle(row, it) }, onDelete = { onDelete(row) })
+                                if (index < content.rows.lastIndex) {
+                                    HorizontalDivider(Modifier.padding(start = inset), thickness = 0.5.dp,
+                                        color = SecondaryText.copy(alpha = 0.1f))
                                 }
                             }
                         }
-                        content.rows.forEach { row ->
-                            SourceAlertRow(row, tabScope, onEdit = { onEdit(row) }, onToggle = { onToggle(row, it) }, onDelete = { onDelete(row) })
-                        }
-                        SourceAlertAddArea(surfaces, onAdd)
+                        SourceAlertAddArea(surfaces, onAdd, inset, top = 12.dp)
                     }
                 }
             }
@@ -838,91 +895,103 @@ private fun SourceAlertSectionView(
     }
 }
 
+/**
+ * The free card's add button (its corner, tint, padding and label), with iOS's remaining count inside it; [top] is the free
+ * card's 4dp under the notice block, or iOS's 12 under the rows.
+ */
 @Composable
-private fun SourceAlertAddArea(surfaces: SourceAlertSurfaces, onAdd: () -> Unit) {
+private fun SourceAlertAddArea(surfaces: SourceAlertSurfaces, onAdd: () -> Unit, inset: Dp, top: Dp) {
     when {
         surfaces.addButton -> Row(
-            modifier = Modifier.testTag(SourceAlertSectionTags.ADD_BUTTON).fillMaxWidth().clickable(enabled = surfaces.addEnabled, onClick = onAdd)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = inset).padding(top = top).fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp)).background(InputBackground)
+                .testTag(SourceAlertSectionTags.ADD_BUTTON).clickable(enabled = surfaces.addEnabled, role = Role.Button, onClick = onAdd)
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("알림 추가", color = Primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Icon(Icons.Default.AddCircle, contentDescription = null, tint = Primary, modifier = Modifier.size(16.dp))
+            Text("알림 추가", Modifier.oneLineHeight(FreePreviewText.AddButton.lineHeight), color = Primary,
+                style = LocalTextStyle.current.merge(FreePreviewText.AddButton))
             surfaces.remainingNote?.let {
-                Spacer(Modifier.width(4.dp))
-                Text(it, color = SecondaryText, fontSize = 12.sp)
+                Text(it, Modifier.oneLineHeight(FreePreviewText.Notice.lineHeight), color = SecondaryText,
+                    style = LocalTextStyle.current.merge(FreePreviewText.Notice))
             }
         }
-        surfaces.atCap -> Text(
-            SourceAlertEditor.Copy.ADD_AT_CAP,
-            color = SecondaryText,
-            fontSize = 12.sp,
-            modifier = Modifier.testTag(SourceAlertSectionTags.ADD_AT_CAP).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            textAlign = TextAlign.Center
-        )
+        surfaces.atCap -> Row(
+            modifier = Modifier.testTag(SourceAlertSectionTags.ADD_AT_CAP).fillMaxWidth().padding(horizontal = inset)
+                .padding(top = top).padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(14.dp))
+            Text(SourceAlertEditor.Copy.ADD_AT_CAP, color = SecondaryText, style = LocalTextStyle.current.merge(FreePreviewText.Notice),
+                textAlign = TextAlign.Center)
+        }
     }
 }
+
+/**
+ * iOS's row condition (`SourceAlertSetting.formattedThreshold`): the threshold at its tab's digits, as the editor seeds it —
+ * `1475` on the tether tab, `1508.4` on the dollar futures' — then the mark and the word.
+ */
+private fun SourceAlertSetting.conditionText(scope: SourceAlertTabScope): AlertConditionText =
+    condition.conditionText(SourceAlertEditor.formatThreshold(threshold, scope.digits))
 
 @Composable
 private fun SourceAlertRow(
     setting: SourceAlertSetting,
     tabScope: SourceAlertTabScope,
+    inset: Dp,
+    conditionWidth: Dp,
     onEdit: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit
 ) {
     val name = tabScope.name(setting.source)
-    val conditionColor = when (setting.condition) {
-        AlertCondition.ABOVE -> PositiveColor
-        AlertCondition.BELOW -> NegativeColor
-    }
+    // Paid parity (iOS `SourceAlertRowView`, the form of the four lists): the name in the bank row's column with its note under
+    // it, the list's condition column, then iOS's toggle and red bin. No exchange mark and no 켜짐/꺼짐 line, as iOS draws
+    // none; the switch says its state.
     Row(
         modifier = Modifier
             .testTag(SourceAlertSectionTags.ROW)
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = inset, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             modifier = Modifier.weight(1f).testTag(SourceAlertSectionTags.rowOpen(setting.id)).clickable(onClick = onEdit)
                 .alpha(if (setting.isEnabled) 1f else 0.5f).padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SourceIcon(setting.source, name, Modifier.size(18.dp), decorative = true)
-            Spacer(Modifier.width(4.dp))
-            Column(Modifier.width(74.dp)) {
-                // S10-28: shrunk to fit — at 1.1× `디지털엑스` is wider than the column and used to end as `디지털…`.
+            // The bank row's name column, which gives way on a narrow window at large text so the condition stays whole.
+            Column(Modifier.weight(1f, fill = false).widthIn(max = LocalRateLayoutMetrics.current.alertBankNameWidth).fillMaxWidth()) {
+                // S10-28: shrunk to fit — at 1.1× `디지털엑스` can be wider than the column and used to end as `디지털…`.
                 OneLineFitText(
                     text = name,
                     color = PrimaryText,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Text(if (setting.isEnabled) "켜짐" else "꺼짐", color = SecondaryText, fontSize = 11.sp)
                 if (setting.triggered) Text("알림 발송됨", color = StatusConnecting, fontSize = 11.sp)
                 // P-32: the actual interval, as the bank and comparison rows and iOS print it — "5분마다", not "반복".
                 else if (setting.repeatIntervalSec != null) Text(
                     RepeatInterval.from(setting.repeatIntervalSec)?.everyLabel ?: "반복 알림", color = Primary, fontSize = 11.sp)
             }
-            Text(
-                ExchangeRate.formatRate(setting.threshold, setting.asset).replace("원", ""),
-                color = PrimaryText,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(setting.condition.symbol, color = conditionColor, fontSize = 12.sp, fontWeight = FontWeight.Black)
-            Spacer(Modifier.width(2.dp))
-            Text(setting.condition.displayText, color = conditionColor, fontSize = 14.sp, maxLines = 1)
+            AlertConditionCell(setting.conditionText(tabScope), setting.condition == AlertCondition.ABOVE, conditionWidth)
         }
         Switch(
             checked = setting.isEnabled,
             onCheckedChange = onToggle,
-            modifier = Modifier.testTag(SourceAlertSectionTags.toggle(setting.id))
+            modifier = Modifier.testTag(SourceAlertSectionTags.toggle(setting.id)).scale(ALERT_ROW_SWITCH_SCALE)
+                .semantics { stateDescription = if (setting.isEnabled) "켜짐" else "꺼짐" },
+            thumbContent = { AlertRowSwitchThumb() },
+            colors = alertRowSwitchColors()
         )
+        Spacer(Modifier.width(4.dp))
         IconButton(onClick = onDelete, modifier = Modifier.testTag(SourceAlertSectionTags.delete(setting.id)).size(32.dp)) {
-            Icon(Icons.Default.Delete, contentDescription = "삭제", tint = SecondaryText, modifier = Modifier.size(18.dp))
+            AlertRowTrash("삭제")
         }
     }
 }

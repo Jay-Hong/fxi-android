@@ -662,8 +662,10 @@ class J19ComparisonDeliveryJourneyTest {
             .put("fields", JSONArray(fields)).put("descriptions", JSONArray(descriptions))
             .put("editBounds", editBounds ?: JSONObject.NULL).put("addVisible", addVisible)
         if (case == "J19_3" && switches.length() == 1) ui.put("toggleBounds", toggleBounds?.flattenToString())
-        val labels = (if (id == 103) listOf("국민↔하나", "8.0", "△ 이상") else listOf("업비트-하나", "-5", "▽ 이하")) +
-            if (fired) listOf("알림 발송됨") else if (id == 106) listOf("5분마다") else emptyList()
+        // 12-19 (iOS's row): the pair with its note under it, then the condition column.
+        val (pair, condition) = if (id == 103) "국민↔하나" to listOf("8.0", "△ 이상") else "업비트-하나" to listOf("-5", "▽ 이하")
+        val labels = listOf(pair) + (if (fired) listOf("알림 발송됨") else if (id == 106) listOf("5분마다") else emptyList()) +
+            condition
         val desc = if (id == 103) "국민−하나 차이 8.0원 이상 벌어지면" else "업비트 vs 하나 김프 -5원 이하"
         if (incomplete || cards != 1 || edits != 1 || switches.length() != 1 || fields.size < 3 || descriptions.isEmpty()) return null
         if (id == 106 && (!addVisible || fields.size < 4)) return null

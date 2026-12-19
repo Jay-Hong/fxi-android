@@ -264,21 +264,22 @@ internal fun PremiumTopicRoute(
                                 val krxAccess = screen.ui.rowAccess
                                 if (tab == FreeTab.USD && krxAccess != null) {
                                     // The history of this access only: another access ends it (key), and every fresh read
-                                    // requires the same access still granted.
-                                    key(krxAccess) {
-                                        SourceHistoryEntry(
-                                            tab = tab,
-                                            owner = owner,
-                                            shown = {
-                                                consumer.state.value.ui.let {
-                                                    if (it.rowAccess == krxAccess && krxAccess()) it.owner to it.selectedTab else null to null
-                                                }
-                                            },
-                                            listen = consumer::addScreenListener,
-                                            wiring = { sourceHistoryWiring.create(context) { consumer.state.value.ui.owner } },
-                                            tabScope = SourceAlertTabScope.USD_KRX
-                                        )
-                                    }
+                                    // requires the same access still granted. Its button is drawn in the section's header.
+                                    val futuresHistory =
+                                        key(krxAccess) {
+                                            SourceHistoryEntry(
+                                                tab = tab,
+                                                owner = owner,
+                                                shown = {
+                                                    consumer.state.value.ui.let {
+                                                        if (it.rowAccess == krxAccess && krxAccess()) it.owner to it.selectedTab else null to null
+                                                    }
+                                                },
+                                                listen = consumer::addScreenListener,
+                                                wiring = { sourceHistoryWiring.create(context) { consumer.state.value.ui.owner } },
+                                                tabScope = SourceAlertTabScope.USD_KRX
+                                            )
+                                        }
                                     val ticket = krxEpoch
                                     key(ticket, krxAccess) {
                                         val krxQuotes: () -> Map<String, Double>? = {
@@ -296,11 +297,12 @@ internal fun PremiumTopicRoute(
                                             sourceFactory = sourceAlertSectionSourceFactory,
                                             quotes = screen.ui.krxAlertQuotes,
                                             liveQuotes = krxQuotes,
+                                            onHistory = futuresHistory,
                                             tabScope = SourceAlertTabScope.USD_KRX
                                         )
                                     }
                                 }
-                                BankHistoryEntry(
+                                val bankHistory = BankHistoryEntry(
                                     tab = tab,
                                     owner = owner,
                                     shown = { consumer.state.value.ui.let { it.owner to it.selectedTab } },
@@ -310,7 +312,8 @@ internal fun PremiumTopicRoute(
                                 BankAlertSection(
                                     tab = tab,
                                     sourceFactory = bankAlertSectionSourceFactory,
-                                    alertQuotes = screen.ui.alertQuotes
+                                    alertQuotes = screen.ui.alertQuotes,
+                                    onHistory = bankHistory
                                 )
                                 ComparisonAlertSection(
                                     tab, "absolute", owner, consumer, comparisonAlertSectionSourceFactory, comparisonHistoryWiring,
@@ -322,7 +325,7 @@ internal fun PremiumTopicRoute(
                         { tab, overlayClearNow ->
                             if (tab == FreeTab.TETHER) {
                                 Column {
-                                    SourceHistoryEntry(
+                                    val tetherHistory = SourceHistoryEntry(
                                         tab = tab,
                                         owner = owner,
                                         shown = { consumer.state.value.ui.let { it.owner to it.selectedTab } },
@@ -346,7 +349,8 @@ internal fun PremiumTopicRoute(
                                             isShown = { liveQuotes() != null },
                                             sourceFactory = sourceAlertSectionSourceFactory,
                                             quotes = screen.ui.alertQuotes,
-                                            liveQuotes = liveQuotes
+                                            liveQuotes = liveQuotes,
+                                            onHistory = tetherHistory
                                         )
                                         ComparisonAlertSection(
                                             tab, "signed", owner, consumer, comparisonAlertSectionSourceFactory, comparisonHistoryWiring,

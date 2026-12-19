@@ -579,10 +579,10 @@ class BankAlertSectionStructureTest {
         val addClick = """\.clickable\(onClick = onAdd\)"""
         val openClick = """\.clickable\(onClick = onOpen\)"""
         for ((label, tree, tag) in listOf(
-            Triple("the add area under the blocked prompt", edited(SECTION, """Text\("알림 권한 설정하기"\)\s*\}""", "\$0\nBankAlertAddArea(addAvailability, metrics, onAdd)"), "Q-add-place"),
-            Triple("the add area in the loading view", atSectionTag("LOADING", "BankAlertAddArea(addAvailability, metrics, onAdd) "), "Q-add-place"),
+            Triple("the add area under the blocked prompt", edited(SECTION, """Text\("알림 권한 설정하기",[^}]*\}""", "\$0\nBankAlertAddArea(addAvailability, inset, 4.dp, onAdd)"), "Q-add-place"),
+            Triple("the add area in the loading view", atSectionTag("LOADING", "BankAlertAddArea(addAvailability, inset, 4.dp, onAdd) "), "Q-add-place"),
             Triple("no add area after the empty text", edited(SECTION,
-                """(\n\s*)BankAlertAddArea\(addAvailability, metrics, onAdd\)(?=\s*\}\s*\}\s*is Content\.Rows)""", ""), "Q-add-place"),
+                """(\n\s*)BankAlertAddArea\(addAvailability, inset, 4\.dp, onAdd\)(?=\s*\}\s*\}\s*is Content\.Rows)""", ""), "Q-add-place"),
             Triple("the add button asking for the permission", edited(SECTION, addClick, ".clickable(onClick = onEnableNotifications)"), "Q-add-click"),
             Triple("a lambda add click", edited(SECTION, addClick, ".clickable { onAdd() }"), "Q-add-click"),
             Triple("a second add click", edited(SECTION, addClick, ".clickable(onClick = onAdd).clickable(onClick = onAdd)"), "Q-add-click"),
@@ -1089,13 +1089,13 @@ class BankAlertSectionStructureTest {
             Triple("the call in another file", routeWith { t, c -> t.replaceRange(c, "Unit") }.let {
                 withFile(BYPASS_KT, "@Composable fun S7e5a1Bypass($p: FreeTab) { ${callText(route, sectionCall(route)!!)} }", it)
             }, "P-calls"),
-            Triple("no factory passed", routeWith { t, c -> t.replaceRange(c, "BankAlertSection(tab = $p)") }, "P-args"),
+            Triple("no factory passed", routeWith { t, c -> t.replaceRange(c, "BankAlertSection(tab = $p, alertQuotes = screen.ui.alertQuotes, onHistory = bankHistory)") }, "P-args"),
             Triple("the production factory passed directly",
-                routeWith { t, c -> t.replaceRange(c, "BankAlertSection(tab = $p, sourceFactory = ProductionBankAlertSectionSourceFactory)") }, "P-args"),
-            Triple("another tab passed", routeWith { t, c -> t.replaceRange(c, "BankAlertSection(tab = FreeTab.USD, alertQuotes = screen.ui.alertQuotes, sourceFactory = $f)") }, "P-args"),
+                routeWith { t, c -> t.replaceRange(c, "BankAlertSection(tab = $p, alertQuotes = screen.ui.alertQuotes, sourceFactory = ProductionBankAlertSectionSourceFactory, onHistory = bankHistory)") }, "P-args"),
+            Triple("another tab passed", routeWith { t, c -> t.replaceRange(c, "BankAlertSection(tab = FreeTab.USD, alertQuotes = screen.ui.alertQuotes, sourceFactory = $f, onHistory = bankHistory)") }, "P-args"),
             // S7 E5b3b: the quotes are the screen's own, passed once.
-            Triple("other quotes passed", routeWith { t, c -> t.replaceRange(c, "BankAlertSection(tab = $p, alertQuotes = emptyMap(), sourceFactory = $f)") }, "P-args"),
-            Triple("no quotes passed", routeWith { t, c -> t.replaceRange(c, "BankAlertSection(tab = $p, sourceFactory = $f)") }, "P-args"),
+            Triple("other quotes passed", routeWith { t, c -> t.replaceRange(c, "BankAlertSection(tab = $p, alertQuotes = emptyMap(), sourceFactory = $f, onHistory = bankHistory)") }, "P-args"),
+            Triple("no quotes passed", routeWith { t, c -> t.replaceRange(c, "BankAlertSection(tab = $p, sourceFactory = $f, onHistory = bankHistory)") }, "P-args"),
             Triple("an alias import", routeWith(withImport(ROUTE, "import com.jay.fxi.ui.alert.BankAlertSection as Section")) { t, c ->
                 t.replaceRange(c, callText(t, c).replaceFirst("BankAlertSection", "Section"))
             }, "P-alias"),
@@ -1169,26 +1169,42 @@ class BankAlertSectionStructureTest {
                 """wiring\s*=\s*\{\s*sourceHistoryWiring\.create\(""", "wiring = { ProductionSourceHistoryWiring.create("), "P-tether-history-args"),
             Triple("the history entry told another tab (S8-4b)", editedLast(ROUTE,
                 """SourceHistoryEntry\(\s*tab\s*=\s*tab""", "SourceHistoryEntry(tab = FreeTab.TETHER"), "P-tether-history-args"),
+            // S10-40 (Unit B): the tether header button opens the tether entry only.
+            Triple("the tether entry's open not handed over", edited(ROUTE, """onHistory\s*=\s*tetherHistory""", "onHistory = null"), "P-tether-args"),
+            Triple("the tether entry's open dropped", edited(ROUTE, """\bval\s+tetherHistory\s*=\s*SourceHistoryEntry\(""", "SourceHistoryEntry("),
+                "P-tether-history-handle"),
+            Triple("the tether entry's open reshaped", routeWith { t, _ ->
+                val close = closing(t, t.indexOf('(', SOURCE_HISTORY_CALL.findAll(t).last().range.first))!!
+                t.substring(0, close + 1) + ".let { null }" + t.substring(close + 1)
+            }, "P-tether-history-handle"),
             Triple("a wider slot", routeWith { t, _ ->
                 t.replaceRange(belowRates(t)!!.condition, "screen.ui.selectedTab != FreeTab.NEWS && !settingsOpen && detailUrl == null")
             }, "P-condition"),
             Triple("the history entry's arguments changed", routeWith { t, _ ->
                 val open = t.indexOf('(', HISTORY_CALL.find(t)!!.range.first)
                 t.replaceRange(open + 1, closing(t, open)!!, "tab = $p, owner = owner")
-            }, "P-history-entry"))) {
+            }, "P-history-entry"),
+            // S10-40 (Unit B): the header button opens the route's own entry, and nothing else.
+            Triple("the entry's open not handed over", edited(ROUTE, """onHistory\s*=\s*bankHistory""", "onHistory = null"), "P-args"),
+            Triple("the entry's open dropped", edited(ROUTE, """\bval\s+bankHistory\s*=\s*BankHistoryEntry\(""", "BankHistoryEntry("), "P-history-handle"),
+            Triple("the entry's open read twice", appended(ROUTE, "private fun s1040(bankHistory: () -> Unit) = bankHistory"), "P-history-handle"),
+            Triple("the entry's open reshaped", routeWith { t, _ ->
+                val close = closing(t, t.indexOf('(', HISTORY_CALL.find(t)!!.range.first))!!
+                t.substring(0, close + 1) + ".let { null }" + t.substring(close + 1)
+            }, "P-history-handle"))) {
             assertCaught("R3 P $label", tag, routeMount(tree))
         }
         val unimported = Regex("""(?m)^[ \t]*import[ \t]+com\.jay\.fxi\.ui\.alert\.BankAlertSection[ \t]*\r?\n""")
         for ((label, tree) in listOf(
             "comments only" to appended(ROUTE, "// BankAlertSection(tab = tab)\n/* ::BankAlertSection $f.create(context) BankAlertSettingsOwner */\nprivate val s7e5a1Control = 1"),
             "named arguments swapped and reformatted" to routeWith { t, c ->
-                t.replaceRange(c, "BankAlertSection(\n    sourceFactory = $f,\n    alertQuotes = screen.ui.alertQuotes,\n    tab = $p,\n)")
+                t.replaceRange(c, "BankAlertSection(\n    onHistory = bankHistory,\n    sourceFactory = $f,\n    alertQuotes = screen.ui.alertQuotes,\n    tab = $p,\n)")
             },
             "a positional tab and a modifier" to routeWith { t, c ->
-                t.replaceRange(c, "BankAlertSection($p, alertQuotes = screen.ui.alertQuotes, modifier = Modifier, sourceFactory = $f)")
+                t.replaceRange(c, "BankAlertSection($p, alertQuotes = screen.ui.alertQuotes, modifier = Modifier, sourceFactory = $f, onHistory = bankHistory)")
             },
             "one qualified call without an import" to routeWith(code + (ROUTE to unimported.replace(route, ""))) { t, c ->
-                t.replaceRange(c, "com.jay.fxi.ui.alert.BankAlertSection(tab = $p, alertQuotes = screen.ui.alertQuotes, sourceFactory = $f)")
+                t.replaceRange(c, "com.jay.fxi.ui.alert.BankAlertSection(tab = $p, alertQuotes = screen.ui.alertQuotes, sourceFactory = $f, onHistory = bankHistory)")
             })) {
             assertClean("R3 P, $label", routeMount(tree))
         }
@@ -1215,8 +1231,12 @@ class BankAlertSectionStructureTest {
                 "ui.krxAlertQuotes"), "P-krx-block"),
             Triple("the exchange quotes", edited(ROUTE, """quotes\s*=\s*screen\.ui\.krxAlertQuotes""", "quotes = screen.ui.alertQuotes"),
                 "P-krx-block"),
-            Triple("the section without its scope", edited(ROUTE, """liveQuotes\s*=\s*krxQuotes,\s*tabScope\s*=\s*SourceAlertTabScope\.USD_KRX""",
-                "liveQuotes = krxQuotes"), "P-krx-block"),
+            Triple("the section without its scope", edited(ROUTE, """onHistory\s*=\s*futuresHistory,\s*tabScope\s*=\s*SourceAlertTabScope\.USD_KRX""",
+                "onHistory = futuresHistory"), "P-krx-block"),
+            // S10-40 (Unit B): the 달러선물 header button opens this access's history only.
+            Triple("the futures history not handed over", edited(ROUTE, """onHistory\s*=\s*futuresHistory,""", ""), "P-krx-block"),
+            Triple("the futures history dropped", edited(ROUTE, """\bval\s+futuresHistory\s*=\s*key\(krxAccess\)""", "key(krxAccess)"),
+                "P-krx-block"),
             Triple("the history in the exchange scope", edited(ROUTE, """SourceAlertTabScope\.USD_KRX""", "SourceAlertTabScope.TETHER"),
                 "P-krx-block"),
             Triple("the production factory passed directly", edited(ROUTE, """sourceFactory\s*=\s*sourceAlertSectionSourceFactory""",
@@ -1379,7 +1399,9 @@ class BankAlertSectionStructureTest {
             "notificationsBlocked: Boolean", "onEnableNotifications: () -> Unit",
             // S7 E5b3b (API r2 D5)
             "addAvailability: BankAlertAddAvailability", "onAdd: () -> Unit", "onEdit: (Int) -> Unit",
-            "modifier: Modifier = Modifier", "metrics: RateLayoutMetrics = LocalRateLayoutMetrics.current")
+            "modifier: Modifier = Modifier", "metrics: RateLayoutMetrics = LocalRateLayoutMetrics.current",
+            // S10-40 (paid parity, Unit B): the header's history button; the route's entry hands it the open.
+            "onHistory: (() -> Unit)? = null")
 
         /** S7 E5b2b2 (start agreement D10): the holder's one helper call, the only `permission` name the holder may hold. */
         val HELPER_CALL = Regex("""\brememberNotificationPermissionAction\s*\(\s*\)""")
@@ -1476,7 +1498,7 @@ class BankAlertSectionStructureTest {
          */
         fun krxBlock(tab: String, live: String) = squash("""val krxAccess = screen.ui.rowAccess
             if ($tab == FreeTab.USD && krxAccess != null) {
-                key(krxAccess) {
+                val futuresHistory = key(krxAccess) {
                     SourceHistoryEntry(tab = $tab, owner = owner,
                         shown = { consumer.state.value.ui.let { if (it.rowAccess == krxAccess && krxAccess()) it.owner to it.selectedTab else null to null } },
                         listen = consumer::addScreenListener,
@@ -1494,7 +1516,7 @@ class BankAlertSectionStructureTest {
                     }
                     SourceAlertSection(tab = $tab, owner = owner, isShown = { krxQuotes() != null },
                         sourceFactory = sourceAlertSectionSourceFactory, quotes = screen.ui.krxAlertQuotes, liveQuotes = krxQuotes,
-                        tabScope = SourceAlertTabScope.USD_KRX)
+                        onHistory = futuresHistory, tabScope = SourceAlertTabScope.USD_KRX)
                 }
             }""")
         const val SOURCE_FACTORY_PARAMETER =
@@ -2896,9 +2918,9 @@ class BankAlertSectionStructureTest {
                     return false
                 }
             }
-            // S7 E5b3b (API r2 D4): the screen's own alert quotes, one argument.
-            return named.keys - setOf("modifier") == setOf("tab", "alertQuotes", "sourceFactory") && named["tab"] == tab &&
-                named["alertQuotes"] == "screen.ui.alertQuotes" && named["sourceFactory"] == factory
+            // S7 E5b3b (API r2 D4): the screen's own alert quotes, one argument. S10-40 (Unit B): the entry's open, as `bankHistory`.
+            return named.keys - setOf("modifier") == setOf("tab", "alertQuotes", "sourceFactory", "onHistory") && named["tab"] == tab &&
+                named["alertQuotes"] == "screen.ui.alertQuotes" && named["sourceFactory"] == factory && named["onHistory"] == "bankHistory"
         }
 
         /** P: the route's mount of the section, and the section's call inventory over every root. */
@@ -2938,9 +2960,18 @@ class BankAlertSectionStructureTest {
             val entryClose = closing(body, entryOpen) ?: return v + "P-history-entry unclosed"
             val entryArgs = topLevelArgs(body.substring(entryOpen + 1, entryClose))
             if (entryArgs != historyArgs(slot.param)) v += "P-history-entry $entryArgs"
+            // S10-40 (Unit B): the entry's open is held as `bankHistory` and read once, by the section call.
+            if (!Regex("""\bval\s+bankHistory\s*=\s*$""").containsMatchIn(body.substring(0, entries.single().range.first)) ||
+                count(route, """\bbankHistory\b""") != 2) v += "P-history-handle"
             val inside = CALL.findAll(body).toList()
             if (inside.size != 1) return v + "P-lambda ${inside.size}"
-            if (inside.single().range.first < entryClose) v += "P-order"
+            if (inside.single().range.first < entryClose) {
+                v += "P-order"
+            } else {
+                // S10-40 (Unit B): the opener reaches the section as returned; nothing stands between the entry and the call.
+                val between = body.substring(entryClose + 1, inside.single().range.first).trim()
+                if (between !in setOf("", "com.jay.fxi.ui.alert.")) v += "P-history-handle"
+            }
             val open = body.indexOf('(', inside.single().range.first)
             val close = closing(body, open) ?: return v + "P-args unclosed"
             val args = topLevelArgs(body.substring(open + 1, close))
@@ -2962,7 +2993,8 @@ class BankAlertSectionStructureTest {
             val column = Regex("""^\s*Column\s*\{""").find(body) ?: return v + "P-krx-slot"
             val entry = HISTORY_CALL.find(body) ?: return v + "P-krx-slot"
             val block = squash(body.substring(column.range.last + 1, entry.range.first)).trim()
-            if (block != krxBlock(slot.param, slot.live).trim()) v += "P-krx-block $block"
+            // S10-40 (Unit B): the window ends at the bank entry, which is held as `bankHistory`.
+            if (block != krxBlock(slot.param, slot.live).trim() + " val bankHistory =") v += "P-krx-block $block"
             return v
         }
 
@@ -2995,6 +3027,9 @@ class BankAlertSectionStructureTest {
             if (guardBody.substring(columnClose + 1).isNotBlank()) v += "P-tether-column"
             val histories = SOURCE_HISTORY_CALL.findAll(guardBody).toList()
             if (histories.size != 1) return v + "P-tether-history ${histories.size}"
+            // S10-40 (Unit B): the entry's open is held as `tetherHistory` and read once, by the tether section.
+            if (!Regex("""\bval\s+tetherHistory\s*=\s*$""").containsMatchIn(guardBody.substring(0, histories.single().range.first)) ||
+                count(route, """\btetherHistory\b""") != 2) v += "P-tether-history-handle"
             val historyOpen = guardBody.indexOf('(', histories.single().range.first)
             val historyClose = closing(guardBody, historyOpen) ?: return v + "P-tether-history unclosed"
             val historyArgs = topLevelArgs(guardBody.substring(historyOpen + 1, historyClose)).associate { a ->
@@ -3002,7 +3037,12 @@ class BankAlertSectionStructureTest {
             }
             if (historyArgs != sourceHistoryArgs(slot.param)) v += "P-tether-history-args $historyArgs"
             val firstSection = SOURCE_CALL.find(guardBody)?.range?.first ?: -1
-            if (firstSection < historyClose || firstSection > columnClose) v += "P-tether-order"
+            if (firstSection < historyClose || firstSection > columnClose) {
+                v += "P-tether-order"
+            } else if (squash(guardBody.substring(historyClose + 1, firstSection)) != tetherSession(slot.live)) {
+                // S10-40 (Unit B): only the session stands between the entry and the section; the opener is not reshaped.
+                v += "P-tether-history-handle"
+            }
             val inside = SOURCE_CALL.findAll(body).toList()
             if (inside.size != 1) return v + "P-tether-lambda ${inside.size}"
             val open = body.indexOf('(', inside.single().range.first)
@@ -3018,7 +3058,8 @@ class BankAlertSectionStructureTest {
             if (count(squash(body), Regex.escape(tetherSession(slot.live))) != 1) v += "P-tether-session"
             if (count(route, """\btetherEpoch\s*\+\+""") != 4 || TETHER_ENDS.any { count(squash(route), Regex.escape(it)) != 1 }) v += "P-tether-epoch"
             if (named != mapOf("tab" to slot.param, "owner" to "owner", "isShown" to "{ liveQuotes() != null }",
-                    "sourceFactory" to "sourceAlertSectionSourceFactory", "quotes" to "screen.ui.alertQuotes", "liveQuotes" to "liveQuotes")) {
+                    "sourceFactory" to "sourceAlertSectionSourceFactory", "quotes" to "screen.ui.alertQuotes", "liveQuotes" to "liveQuotes",
+                    "onHistory" to "tetherHistory")) {
                 v += "P-tether-args $named"
             }
             return v

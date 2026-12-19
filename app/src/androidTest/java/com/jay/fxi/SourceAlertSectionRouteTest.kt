@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
@@ -650,12 +651,19 @@ class SourceAlertSectionRouteTest {
         for ((exchange, state) in listOf("upbit" to "켜짐", "bithumb" to "꺼짐", "coinone" to "켜짐")) {
             val name = checkNotNull(Exchange.fromCode(exchange)).displayName
             val other = if (state == "켜짐") "꺼짐" else "켜짐"
+            // 12-19 (paid parity, iOS `SourceAlertRowView`): no 켜짐/꺼짐 line is drawn; the row's switch says its state.
             assertEquals("$exchange's row reads $state", 1, rule.onAllNodes(hasTestTag(SourceAlertSectionTags.ROW) and
-                hasAnyDescendant(hasText(name)) and hasAnyDescendant(hasText(state)), useUnmergedTree = true).fetchSemanticsNodes().size)
+                hasAnyDescendant(hasText(name)) and hasAnyDescendant(hasStateDescription(state)), useUnmergedTree = true)
+                .fetchSemanticsNodes().size)
             assertEquals("$exchange's row does not read $other", 0, rule.onAllNodes(hasTestTag(SourceAlertSectionTags.ROW) and
-                hasAnyDescendant(hasText(name)) and hasAnyDescendant(hasText(other)), useUnmergedTree = true).fetchSemanticsNodes().size)
+                hasAnyDescendant(hasText(name)) and hasAnyDescendant(hasStateDescription(other)), useUnmergedTree = true)
+                .fetchSemanticsNodes().size)
+            for (label in listOf(state, other)) {
+                assertEquals("$exchange's row draws no $label line", 0, rule.onAllNodes(hasTestTag(SourceAlertSectionTags.ROW) and
+                    hasAnyDescendant(hasText(name)) and hasAnyDescendant(hasText(label)), useUnmergedTree = true).fetchSemanticsNodes().size)
+            }
         }
-        assertEquals("the badge reads 2", 1, rule.onAllNodes(hasText("2") and hasAnyAncestor(hasTestTag(SourceAlertSectionTags.ACTIVE_COUNT)),
+        assertEquals("the badge reads 2", 1, rule.onAllNodes(hasText("2") and hasTestTag(SourceAlertSectionTags.ACTIVE_COUNT),
             useUnmergedTree = true).fetchSemanticsNodes().size)
 
         for ((id, enabled) in listOf(1 to true, 2 to false, 3 to true)) {
@@ -683,10 +691,13 @@ class SourceAlertSectionRouteTest {
     }
 
     /**
-     * S10-28: the row's name column is 74dp, and `디지털엑스` at 15sp is wider than that at the app's 1.1× — the user's phone, 360dp
-     * at the system's 1.15× — where it used to end as `디지털…`. It is one line, whole to its fifth character, inside the column,
-     * at `0.80..1.00` of 15sp: below 15sp there and at 2.75 with 1.1×, at 15sp at 1.0× where it fitted before. `업비트` beside
-     * it keeps 15sp throughout.
+     * S10-28: `디지털엑스` at 15sp could be wider than the row's name column at the app's 1.1× — the user's phone, 360dp at the
+     * system's 1.15× — where it used to end as `디지털…`. It is one line, whole to its fifth character, inside the column, at
+     * `0.80..1.00` of 15sp, and at 15sp at 1.0×. `업비트` beside it keeps 15sp throughout. 12-19: the column is the bank row's
+     * (`alertBankNameWidth`, 80dp, iOS `SourceAlertRowView`) now that the exchange mark is gone, and `디지털엑스` was measured
+     * whole at 15sp there at 3.0× with 1.15× (session_f_r1), so this no longer forces the shrink: it keeps the name whole at
+     * every scale, and the shrink stays the fallback for a column that yields on a narrower row (PaidSectionsParityDeviceTest
+     * p12 checks the tether row whole at 360dp with 1.15×).
      */
     @Test fun s1028_n01_digitalXsNameIsWholeInItsColumn() {
         drawnAt = Density(3f, 1f)
@@ -714,8 +725,7 @@ class SourceAlertSectionRouteTest {
                     l.getLineRight(0) <= nodes.single().size.width)
                 val fit = l.layoutInput.style.fontSize.value / 15f
                 assertTrue("배율 0.80..1.00 ($at) $fit", fit >= 0.8f - 1e-4f && fit <= 1f + 1e-4f)
-                if (code == "korbit" && scale > 1f) assertTrue("1.1×에서 줄어든다 ($at) $fit", fit < 1f - 1e-4f)
-                else assertEquals("제 크기 ($at)", 1f, fit, 1e-4f)
+                if (code == "upbit" || scale == 1f) assertEquals("제 크기 ($at)", 1f, fit, 1e-4f)
             }
         }
     }

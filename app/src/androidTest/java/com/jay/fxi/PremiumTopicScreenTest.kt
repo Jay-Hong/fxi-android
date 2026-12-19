@@ -160,21 +160,34 @@ class PremiumTopicScreenTest {
         assertEquals("C3c2-01 swipe", listOf(o1 to FreeTab.JPY), selections)
     }
 
-    @Test fun c3c2_02_theSelectedTabsRowsOnly_theYenUnit_andTheDollarIndexOnDollarAndTether() {
+    /**
+     * 12-19 user decision: as on iOS, the 달러 인덱스 is not a rate the list compares, so no tab draws a line for it. Read by its
+     * text, as a line drawn again without the old tag would read; the graph keeps the index.
+     */
+    private fun noDollarIndexLine(where: String) {
+        assertEquals("$where: no 달러 인덱스 line", 0,
+            rule.onAllNodes(hasText("달러 인덱스", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
+        rule.onNodeWithTag(PremiumTopicTags.DXY, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun c3c2_02_theSelectedTabsRowsOnly_theYenUnit_andNoDollarIndexLineOnAnyTab() {
         show(screen(FreeTab.USD))
         assertEquals("C3c2-02 kb once, in the selected page", 1, rowsIn(PremiumTopicTags.RATES, "kb"))
-        rule.onNodeWithTag(PremiumTopicTags.DXY, useUnmergedTree = true).assertExists()
+        assertEquals("premise: the dollar page still carries the index the removed line drew", 98.5,
+            checkNotNull(state.ui.dollarIndex).rate, 0.0)
+        noDollarIndexLine("dollar")
         state = screen(FreeTab.JPY); rule.waitForIdle()
         rule.onNodeWithText("단위: 원 (100엔)", useUnmergedTree = true).assertExists()
         rule.onNodeWithText(RateDisplay.format(950.12), useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag(PremiumTopicTags.DXY, useUnmergedTree = true).assertDoesNotExist()
+        noDollarIndexLine("yen")
         assertEquals("C3c2-02 no dollar row leaks into the yen page", 1, rowsIn(PremiumTopicTags.RATES, "kb"))
         state = screen(FreeTab.TETHER); rule.waitForIdle()
-        rule.onNodeWithTag(PremiumTopicTags.DXY, useUnmergedTree = true).assertExists()
+        assertEquals("premise: the tether page still carries the index", 98.5, checkNotNull(state.ui.dollarIndex).rate, 0.0)
+        noDollarIndexLine("tether")
         state = screen(FreeTab.EUR); rule.waitForIdle()
-        rule.onNodeWithTag(PremiumTopicTags.DXY, useUnmergedTree = true).assertDoesNotExist()
+        noDollarIndexLine("euro")
         state = screen(FreeTab.NEWS); rule.waitForIdle()
-        rule.onNodeWithTag(PremiumTopicTags.DXY, useUnmergedTree = true).assertDoesNotExist()
+        noDollarIndexLine("news")
     }
 
     @Test fun c3c2_03_theSheetAnswersWithItsOwnerTabAndList_andCancelAnswersNothing() {
@@ -292,9 +305,9 @@ class PremiumTopicScreenTest {
         // double tap opens it. The button itself is pressed in c3c2_06.
         rule.onNodeWithTag(PremiumTopicTags.RATES).performTouchInput { doubleClick() }; rule.waitForIdle()
         rule.onNodeWithTag(PremiumTopicTags.FULLSCREEN_CLOSE).performClick(); rule.waitForIdle()
-        // Back on the dollar page: the first list's title, and the dollar index only the dollar page among the currencies shows.
+        // Back on the dollar page: the first list's title, and still no dollar index line (12-19 user decision).
         rule.onNode(hasTestTag(PremiumTopicTags.HEADING) and hasText("은행별 환율"), useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag(PremiumTopicTags.DXY, useUnmergedTree = true).assertExists()
+        noDollarIndexLine("dollar, back from the full screen")
         assertEquals("C3c2-06 same position", position, scrollPosition(), 0.5f)
         assertTrue("C3c2-06 no selection", selections.isEmpty())
     }

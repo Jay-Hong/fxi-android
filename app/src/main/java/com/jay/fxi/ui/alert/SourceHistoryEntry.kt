@@ -1,16 +1,6 @@
 package com.jay.fxi.ui.alert
 
 import android.content.Context
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -19,11 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import com.jay.fxi.data.alerts.AlertRateLimitEvidence
 import com.jay.fxi.data.alerts.AlertRateLimitFloor
 import com.jay.fxi.data.alerts.AlertSettingsAccess
@@ -206,27 +191,21 @@ internal fun SourceHistoryEntry(
     listen: ((PremiumTopicScreenState) -> Unit) -> () -> Unit,
     wiring: () -> SourceHistoryWiring,
     tabScope: SourceAlertTabScope = SourceAlertTabScope.TETHER
-) {
-    if (tab != tabScope.tab) return
+): (() -> Unit)? {
+    if (tab != tabScope.tab) return null
     val scope = rememberCoroutineScope()
     var controller by remember(owner, tab) { mutableStateOf<SourceHistoryController?>(null) }
     DisposableEffect(owner, tab) {
         onDispose { controller?.close() }
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth().testTag(SourceHistoryTags.ENTRY)
-            .clickable(role = Role.Button) {
-                val current = controller?.takeIf { it.live } ?: SourceHistoryController(owner, wiring(), shown, listen, scope, tabScope).also {
-                    controller = it
-                }
-                current.open()
-            }.padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Default.History, contentDescription = null)
-        Text(tabScope.historyTitle, style = MaterialTheme.typography.bodyMedium)
+    // Paid parity (iOS `SourceAlertSection` header): the section's header draws the history button; this entry keeps the
+    // history's controller and sheet and hands the button its open.
+    val open: () -> Unit = {
+        val current = controller?.takeIf { it.live } ?: SourceHistoryController(owner, wiring(), shown, listen, scope, tabScope).also {
+            controller = it
+        }
+        current.open()
     }
 
     controller?.let { current ->
@@ -244,4 +223,5 @@ internal fun SourceHistoryEntry(
             )
         }
     }
+    return open
 }

@@ -1,16 +1,6 @@
 package com.jay.fxi.ui.alert
 
 import android.content.Context
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -19,11 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import com.jay.fxi.admission.ReleaseAdmission
 import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
@@ -158,27 +143,21 @@ internal fun BankHistoryEntry(
     shown: () -> Pair<TopicDisplayOwner?, FreeTab?>,
     listen: ((PremiumTopicScreenState) -> Unit) -> () -> Unit,
     wiring: () -> BankHistoryWiring
-) {
-    if (bankHistoryCurrency(tab) == null) return
+): (() -> Unit)? {
+    if (bankHistoryCurrency(tab) == null) return null
     val scope = rememberCoroutineScope()
     var controller by remember(owner, tab) { mutableStateOf<BankHistoryController?>(null) }
     DisposableEffect(owner, tab) {
         onDispose { controller?.close() }
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth().testTag(BankHistoryTags.ENTRY)
-            .clickable(role = Role.Button) {
-                val current = controller ?: BankHistoryController(owner, tab, wiring(), shown, listen, scope).also {
-                    controller = it
-                }
-                current.open()
-            }.padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Default.History, contentDescription = null)
-        Text("알림 히스토리", style = MaterialTheme.typography.bodyMedium)
+    // Paid parity (iOS `AlertSection` header): the bank section's header draws the history button; this entry keeps the
+    // history's controller and sheet and hands the button its open.
+    val open: () -> Unit = {
+        val current = controller ?: BankHistoryController(owner, tab, wiring(), shown, listen, scope).also {
+            controller = it
+        }
+        current.open()
     }
 
     controller?.let { current ->
@@ -195,4 +174,5 @@ internal fun BankHistoryEntry(
             )
         }
     }
+    return open
 }

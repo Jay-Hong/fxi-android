@@ -646,6 +646,8 @@ class BankAlertSectionTest {
         assertEquals("cooling down is not spinning", 0, refreshSpinners())
         tap(clickableIn(BankAlertSectionTags.REFRESH))
         assertCallbacks(retry = 0, refresh = 1)
+        // 12-19: the whole header line folds the card, as on the free card; a tap on the disabled refresh in it does not.
+        assertBody(BankAlertSectionTags.ROWS)
 
         // Sending: disabled and spinning inside the refresh button, a tap fires nothing.
         update(rows(setting(72), spinning = true, refreshEnabled = false))
@@ -654,6 +656,7 @@ class BankAlertSectionTest {
         assertTrue("the refresh spinner", refreshSpinners() >= 1)
         tap(clickableIn(BankAlertSectionTags.REFRESH))
         assertCallbacks(retry = 0, refresh = 1)
+        assertBody(BankAlertSectionTags.ROWS)
 
         // Enabled again: no spinner, one call per tap.
         update(rows(setting(72), spinning = false, refreshEnabled = true))

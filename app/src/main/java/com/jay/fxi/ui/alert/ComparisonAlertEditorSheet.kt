@@ -27,6 +27,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,14 +50,17 @@ internal fun ComparisonAlertEditorSheet(fields: ComparisonFields, quotes: Compar
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Background,
         dragHandle = { BankAlertSheetDragHandle() }, modifier = Modifier.testTag("comparison-editor")) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        // The free sheet's height (`FreeComparisonAlertPreviewSheet`): nine tenths of the window, the body scrolling under the bar.
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(horizontal = 16.dp)) {
             // S10-29: the bar of the bank and tether editors (`AlertAddSheet`, `SourceAlertEditorSheet`). While a save runs the
             // progress replaces the save button, as iOS's does; the button keeps its room, unseen and unheard, so the title
             // does not move.
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 TextButton(onClick = dismiss) { Text("취소", color = SecondaryText) }
-                Text(fields.title, Modifier.testTag("comparison-title"), color = PrimaryText, fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold)
+                // One line centred between 취소 and 저장 — two text buttons of one width, so on the bar as the free sheet centres it.
+                // The free sheet's title less its preview suffix: "… 추가" for a new alert; the rules' title stays the edit one.
+                Text(if (fields.editing) fields.title else "${fields.title} 추가", Modifier.weight(1f).testTag("comparison-title"), color = PrimaryText, fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box(contentAlignment = Alignment.Center) {
                     TextButton(onClick = save, enabled = canSave && !pending,
                         modifier = if (pending) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.testTag("comparison-save")) {
@@ -64,7 +69,7 @@ internal fun ComparisonAlertEditorSheet(fields: ComparisonFields, quotes: Compar
                     if (pending) CircularProgressIndicator(Modifier.size(24.dp))
                 }
             }
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
                 ComparisonAlertEditorFields(fields, quotes, !pending, change, message, remaining)
             }
         }

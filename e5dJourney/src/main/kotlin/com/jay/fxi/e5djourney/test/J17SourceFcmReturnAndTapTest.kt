@@ -397,8 +397,11 @@ class J17SourceFcmReturnAndTapTest {
                 opens > 1 || toggles > 1 -> "ambiguous"
                 opens == 0 || toggles == 0 -> "missing"
                 !siblings || checkable != true || "업비트" !in words -> "inconsistent"
-                checked == true && "켜짐" in words && "꺼짐" !in words && !sent -> ARMED
-                checked == false && "꺼짐" in words && "켜짐" !in words && sent -> FIRED
+                // 12-19 (iOS): the row draws no 켜짐/꺼짐 line; the switch and the sent note tell armed from fired.
+                // Either word drawn in the row (a stale or inverted state line) is inconsistent, as the parent's opposite-word check was.
+                "켜짐" in words || "꺼짐" in words -> "inconsistent"
+                checked == true && !sent -> ARMED
+                checked == false && sent -> FIRED
                 else -> "inconsistent"
             }
         }

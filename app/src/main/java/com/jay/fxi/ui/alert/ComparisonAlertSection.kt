@@ -2,8 +2,8 @@ package com.jay.fxi.ui.alert
 
 import android.content.Context
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.SideEffect
 import com.jay.fxi.data.alerts.ComparisonAlertDraft
 import com.jay.fxi.data.alerts.ComparisonAlertPair
@@ -12,15 +12,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -29,6 +35,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -46,14 +53,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jay.fxi.data.alerts.AlertLoadFailure
 import com.jay.fxi.data.alerts.AlertLoadPhase
 import com.jay.fxi.data.alerts.ComparisonAlertSettingsOwner
@@ -65,15 +82,19 @@ import com.jay.fxi.domain.model.ComparisonAlertSetting
 import com.jay.fxi.data.entitlements.KrxUseLifetime
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.RepeatInterval
-import com.jay.fxi.ui.components.SourceIcon
+import com.jay.fxi.ui.components.OneLineFitText
+import com.jay.fxi.ui.components.oneLineHeight
+import com.jay.fxi.ui.free.FreePreviewText
 import com.jay.fxi.ui.premium.PremiumTopicConsumer
+import com.jay.fxi.ui.rates.RateFigureFit
 import com.jay.fxi.ui.theme.CardBackground
-import com.jay.fxi.ui.theme.NegativeColor
-import com.jay.fxi.ui.theme.PositiveColor
+import com.jay.fxi.ui.theme.InputBackground
+import com.jay.fxi.ui.theme.LocalRateLayoutMetrics
 import com.jay.fxi.ui.theme.Primary
 import com.jay.fxi.ui.theme.PrimaryText
 import com.jay.fxi.ui.theme.SecondaryText
 import com.jay.fxi.ui.theme.StatusConnecting
+import com.jay.fxi.ui.theme.StatusError
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -158,6 +179,9 @@ internal fun ComparisonAlertSettingsState.body(
 internal data class ComparisonRowText(
     val pair: String, val value: String, val direction: String, val description: String, val note: String?
 )
+
+/** The row's condition for the shared column: the comparison keeps its one-piece direction, "△ 이상", as the word. */
+private fun ComparisonRowText.conditionText() = AlertConditionText(value, null, direction)
 
 internal fun ComparisonAlertSetting.rowText(): ComparisonRowText {
     val left = ComparisonKrxDisplay.name(leftSource, leftAsset)
@@ -306,7 +330,7 @@ internal fun ComparisonSectionMountContent(
         confirming?.let { token ->
             AlertDialog(onDismissRequest = { holder.dismiss(token) },
                 title = { Text(if (kind == "signed") "김프 알림을 삭제할까요?" else "비교 알림을 삭제할까요?") },
-                confirmButton = { TextButton(onClick = { holder.delete(token) }) { Text("삭제") } },
+                confirmButton = { TextButton(onClick = { holder.delete(token) }) { Text("삭제", color = StatusError) } },
                 dismissButton = { TextButton(onClick = { holder.dismiss(token) }) { Text("취소") } })
         }
         session?.let { opened ->
@@ -321,94 +345,195 @@ internal fun ComparisonSectionMountContent(
     }
 }
 
+/**
+ * The free 비교/김프 card's frame (`FreeComparisonAlertPreviewSection`): its corner, padding, 16dp inset, heading that folds
+ * the card from anywhere on it, rule, notice block with the ringed icon, and add button, in the paid page's side inset and
+ * gap. The paid parts — the count, the history, the refresh and the rows — are iOS `ComparisonAlertSection`'s, in the free
+ * card's text sizes.
+ */
 @Composable
 private fun ComparisonCard(kind: String, tab: String, body: ComparisonSectionBody, holder: ComparisonAlertSectionHolder,
     addAvailable: Boolean, remaining: String?, open: () -> Unit, refresh: () -> Unit) {
+    val metrics = LocalRateLayoutMetrics.current
+    val inset = 16.dp
     val expanded = holder.expanded
     val signed = kind == "signed"
     val title = if (signed) "김프 알림" else "비교 알림"
-    Column(Modifier.fillMaxWidth().testTag("comparison-$kind").padding(8.dp)
-        .background(CardBackground, RoundedCornerShape(12.dp)).padding(12.dp)) {
-        Row(Modifier.testTag("comparison-$kind-header"), verticalAlignment = Alignment.CenterVertically) {
-            if (signed) {
-                Box(Modifier.testTag("comparison-won-icon").size(24.dp).border(1.dp, Primary, CircleShape), contentAlignment = Alignment.Center) {
-                    Text("₩", Modifier.clearAndSetSemantics {}, color = Primary)
+    Column(Modifier.padding(top = metrics.sectionSpacing).fillMaxWidth().testTag("comparison-$kind")
+        .clip(RoundedCornerShape(12.dp)).background(CardBackground).padding(vertical = 12.dp)) {
+        Row(Modifier.testTag("comparison-$kind-header").fillMaxWidth().clickable { holder.expand(!holder.expanded) }
+            .padding(horizontal = inset), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.testTag("comparison-$kind-title"), verticalAlignment = Alignment.CenterVertically) {
+                ComparisonIcon(signed, 16.dp, SecondaryText, circled = false,
+                    tag = if (signed) "comparison-won-icon" else "comparison-swap-icon")
+                Spacer(Modifier.width(8.dp))
+                Text(title, color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                if (body is ComparisonSectionBody.Loaded && body.enabledCount > 0) {
+                    Spacer(Modifier.width(8.dp))
+                    ActiveCountBadge(body.enabledCount, Modifier.testTag("comparison-$kind-count"))
                 }
-            } else {
-                Icon(Icons.Default.SwapHoriz, null, Modifier.testTag("comparison-swap-icon"), tint = Primary)
             }
-            Text(title, Modifier.padding(start = 8.dp), color = PrimaryText)
-            if (body is ComparisonSectionBody.Loaded && body.enabledCount > 0) {
-                Text(body.enabledCount.toString(), Modifier.padding(start = 6.dp).testTag("comparison-$kind-count")
-                    .background(Primary, CircleShape).padding(horizontal = 6.dp), color = Color.White)
-            }
-            IconButton(open, Modifier.testTag("comparison-$kind-history")) {
-                Icon(Icons.Default.History, "$title 히스토리", Modifier.background(Primary.copy(alpha = 0.15f),
-                    RoundedCornerShape(6.dp)).padding(3.dp), tint = Primary)
+            Spacer(Modifier.width(8.dp))
+            IconButton(open, Modifier.testTag("comparison-$kind-history").size(32.dp)) {
+                Icon(Icons.Default.History, "$title 히스토리", Modifier.clip(RoundedCornerShape(6.dp))
+                    .background(Primary.copy(alpha = 0.15f)).padding(6.dp).size(14.dp), tint = Primary)
             }
             Spacer(Modifier.weight(1f))
-            IconButton(refresh, Modifier.testTag("comparison-$kind-refresh")) { Icon(Icons.Default.Refresh, "$title 새로고침") }
-            IconButton({ holder.expand(!holder.expanded) }, Modifier.testTag("comparison-$kind-expand")) {
+            IconButton(refresh, Modifier.testTag("comparison-$kind-refresh").size(32.dp)) {
+                Icon(Icons.Default.Refresh, "$title 새로고침", Modifier.size(16.dp), tint = SecondaryText)
+            }
+            Spacer(Modifier.width(12.dp))
+            // The free card's 24dp chevron, kept a button of its own for its label.
+            IconButton({ holder.expand(!holder.expanded) }, Modifier.testTag("comparison-$kind-expand").size(24.dp)) {
                 Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    "$title " + if (expanded) "접기" else "펼치기")
+                    "$title " + if (expanded) "접기" else "펼치기", tint = SecondaryText)
             }
         }
+        if (expanded) HorizontalDivider(Modifier.padding(top = 10.dp).testTag("comparison-$kind-rule"),
+            color = SecondaryText.copy(alpha = 0.2f))
         if (expanded) when (body) {
-            ComparisonSectionBody.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp))
-                Text("불러오는 중...", Modifier.padding(start = 8.dp), color = SecondaryText)
+            ComparisonSectionBody.Loading -> Row(Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = Primary, strokeWidth = 2.dp)
+                Text("불러오는 중...", Modifier.padding(start = 8.dp), color = SecondaryText, fontSize = 12.sp)
             }
-            is ComparisonSectionBody.Error -> {
-                Text(body.message, color = SecondaryText)
-                TextButton(refresh, Modifier.testTag("comparison-$kind-retry")) { Text("다시 시도") }
+            is ComparisonSectionBody.Error -> Column(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(body.message, color = SecondaryText, fontSize = 12.sp, textAlign = TextAlign.Center)
+                TextButton(refresh, Modifier.testTag("comparison-$kind-retry")) {
+                    Text("다시 시도", color = Primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
             }
             is ComparisonSectionBody.Loaded -> {
-                if (body.rows.isEmpty()) Text(when {
-                    signed -> "거래소 시세와 환율의 차이(김프/역프) 알림"
-                    tab == "tether" -> "거래소 간 가격 차이 알림"
-                    else -> "소스 간 가격 차이 알림"
-                }, color = SecondaryText)
-                body.rows.forEachIndexed { index, row ->
-                    if (index > 0) HorizontalDivider(Modifier.padding(start = 12.dp).testTag("comparison-$kind-divider"),
-                        color = SecondaryText.copy(alpha = 0.2f))
-                    ComparisonRow(row, holder)
+                // The free notice block, its ringed icon and the paid line.
+                if (body.rows.isEmpty()) Column(Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ComparisonIcon(signed, 24.dp, SecondaryText.copy(alpha = 0.6f), circled = true, tag = "comparison-$kind-guide-icon")
+                    Text(when {
+                        signed -> "거래소 시세와 환율의 차이(김프/역프) 알림"
+                        tab == "tether" -> "거래소 간 가격 차이 알림"
+                        else -> "소스 간 가격 차이 알림"
+                    }, Modifier.fillMaxWidth().padding(horizontal = inset), color = SecondaryText,
+                        style = LocalTextStyle.current.merge(FreePreviewText.Notice), textAlign = TextAlign.Center)
                 }
-                holder.rowMessage?.let { Text(it) }
+                val conditionWidth = conditionColumnWidth(body.rows.map { it.rowText().conditionText() })
+                body.rows.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider(Modifier.padding(start = inset).testTag("comparison-$kind-divider"),
+                        thickness = 0.5.dp, color = SecondaryText.copy(alpha = 0.1f))
+                    ComparisonRow(row, holder, inset, conditionWidth)
+                }
+                holder.rowMessage?.let {
+                    Text(it, Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 4.dp), color = SecondaryText,
+                        style = LocalTextStyle.current.merge(FreePreviewText.Notice))
+                }
+                // The free card's add button: 4dp under the notice block, iOS's 12 under the rows.
+                val addTop = if (body.rows.isEmpty()) 4.dp else 12.dp
                 if (addAvailable) {
-                    TextButton(onClick = holder::add, modifier = Modifier.testTag("comparison-$kind-add")) { Text("$title 추가") }
-                    remaining?.let { Text(it) }
-                } else Text(comparisonCap)
+                    TextButton(onClick = holder::add, modifier = Modifier.padding(start = inset, top = addTop, end = inset)
+                        .fillMaxWidth().testTag("comparison-$kind-add"), shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.textButtonColors(containerColor = InputBackground, contentColor = Primary),
+                        contentPadding = PaddingValues(vertical = 12.dp)) {
+                        Icon(Icons.Default.AddCircle, null, Modifier.size(16.dp), tint = Primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("$title 추가", Modifier.oneLineHeight(FreePreviewText.AddButton.lineHeight),
+                            style = LocalTextStyle.current.merge(FreePreviewText.AddButton))
+                    }
+                    remaining?.let {
+                        Text(it, Modifier.fillMaxWidth().padding(start = inset, top = 8.dp, end = inset), color = SecondaryText,
+                            style = LocalTextStyle.current.merge(FreePreviewText.Notice), textAlign = TextAlign.Center)
+                    }
+                } else Row(Modifier.fillMaxWidth().padding(horizontal = inset).padding(top = addTop)
+                    .padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.ErrorOutline, null, Modifier.size(14.dp), tint = SecondaryText)
+                    Text(comparisonCap, color = SecondaryText, style = LocalTextStyle.current.merge(FreePreviewText.Notice))
+                }
             }
         }
     }
 }
 
+/**
+ * The free card's icons (`FreeComparisonAlertPreviewSection`): iOS's `wonsign.circle` (a ringed ₩, sized in dp so the font
+ * scale keeps it in its ring) for the kimchi card, `arrow.left.arrow.right` for the comparison card — ringed ([circled]) in
+ * the notice block.
+ */
 @Composable
-private fun ComparisonRow(row: ComparisonAlertSetting, holder: ComparisonAlertSectionHolder) {
+private fun ComparisonIcon(signed: Boolean, size: Dp, tint: Color, circled: Boolean, tag: String) {
+    when {
+        signed -> {
+            val glyph = with(LocalDensity.current) { (size * 0.62f).toSp() }
+            Box(Modifier.testTag(tag).size(size).border(1.dp, tint, CircleShape), contentAlignment = Alignment.Center) {
+                Text("₩", Modifier.clearAndSetSemantics {}, color = tint, style = LocalTextStyle.current.merge(
+                    TextStyle(fontSize = glyph, lineHeight = glyph, letterSpacing = 0.sp, fontWeight = FontWeight.Medium)))
+            }
+        }
+        circled -> Box(Modifier.testTag(tag).size(size).border(1.dp, tint, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.SwapHoriz, null, Modifier.size(size * 0.6f), tint = tint)
+        }
+        else -> Icon(Icons.Default.SwapHoriz, null, Modifier.testTag(tag).size(size), tint = tint)
+    }
+}
+
+@Composable
+private fun ComparisonRow(row: ComparisonAlertSetting, holder: ComparisonAlertSectionHolder, inset: Dp, conditionWidth: Dp) {
     val text = row.rowText()
-    Row(Modifier.fillMaxWidth().testTag("comparison-row-${row.id}").padding(vertical = 6.dp),
+    val metrics = LocalRateLayoutMetrics.current
+    // Paid parity (iOS `ComparisonAlertRowView`, the tether row's form): one line — the pair in its column with its note under
+    // it, then the list's condition column, the switch and the bin. No source marks, as iOS draws none here. The pair column
+    // is iOS's width and gives way first on a narrow window, so a value is never cut; a pair still too wide there at the
+    // floor breaks once at its sign ([ComparisonPairText]), so no name is cut either.
+    Row(Modifier.fillMaxWidth().testTag("comparison-row-${row.id}").padding(horizontal = inset, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).alpha(if (row.isEnabled) 1f else 0.5f)
+        Row(Modifier.weight(1f).alpha(if (row.isEnabled) 1f else 0.5f)
             .testTag("comparison-edit-${row.id}")
             .clickable(onClickLabel = "${text.description} 알림 수정") { holder.edit(row) }
-            .semantics { contentDescription = text.description }) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                SourceIcon(row.leftSource, ComparisonKrxDisplay.name(row.leftSource, row.leftAsset), Modifier.size(18.dp), decorative = true)
-                Text(text.pair, color = PrimaryText, modifier = Modifier.weight(1f, fill = false))
-                SourceIcon(row.rightSource, ComparisonKrxDisplay.name(row.rightSource, row.rightAsset), Modifier.size(18.dp), decorative = true)
+            .semantics { contentDescription = text.description }
+            .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f, fill = false).widthIn(max = metrics.alertBankNameWidth + 45.dp).fillMaxWidth()) {
+                ComparisonPairText(text.pair, if (row.diffType == "signed") '-' else '↔')
+                text.note?.let { Text(it, color = if (row.triggered) StatusConnecting else Primary, fontSize = 11.sp) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(text.value, color = PrimaryText)
-                Text(text.direction, color = if (row.operator == "gte") PositiveColor else NegativeColor)
-            }
-            text.note?.let { Text(it, color = if (row.triggered) StatusConnecting else Primary) }
+            AlertConditionCell(text.conditionText(), row.operator == "gte", conditionWidth,
+                Modifier.testTag("comparison-condition-${row.id}"))
         }
+        // iOS's toggle and red bin, in the bank row's form (`AlertCardParts`).
         Switch(checked = row.isEnabled, onCheckedChange = { enabled -> holder.toggle(row, enabled) },
-            modifier = Modifier.testTag("comparison-toggle-${row.id}").semantics {
+            modifier = Modifier.testTag("comparison-toggle-${row.id}").scale(ALERT_ROW_SWITCH_SCALE).semantics {
             stateDescription = if (row.isEnabled) "켜짐" else "꺼짐"
-        })
-        IconButton({ holder.askDelete(row) }, Modifier.testTag("comparison-delete-${row.id}")) {
-            Icon(Icons.Default.Delete, "${text.description} 삭제")
+        }, thumbContent = { AlertRowSwitchThumb() }, colors = alertRowSwitchColors())
+        Spacer(Modifier.width(4.dp))
+        IconButton({ holder.askDelete(row) }, Modifier.testTag("comparison-delete-${row.id}").size(32.dp)) {
+            AlertRowTrash("${text.description} 삭제")
+        }
+    }
+}
+
+/**
+ * The row's pair in its column (iOS: one line with `minimumScaleFactor`), shrunk to fit as the tether row's name is
+ * ([OneLineFitText]). iOS keeps the pair's width and lets the value give way; here the value is never cut, so on a narrow
+ * phone at large text a long pair (디지털엑스 against a four-letter name) can be too wide even at the floor. That pair breaks
+ * once at its [mark] instead of ending in an ellipsis — after a kimchi pair's hyphen, so the second line does not read as a
+ * minus, and before a comparison pair's arrow, which keeps the first line to one name. Both lines keep the floor size the
+ * pair had shrunk to, so a broken pair is never drawn larger than a long pair left on one line. A pair that fits at the floor
+ * stays the one line it was: the test is [OneLineFitText]'s own measure, so the two agree.
+ */
+@Composable
+private fun ComparisonPairText(pair: String, mark: Char) {
+    val style = LocalTextStyle.current.merge(TextStyle(color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+    BoxWithConstraints {
+        val measurer = rememberTextMeasurer()
+        val floor = style.copy(fontSize = style.fontSize * RateFigureFit.MIN_SCALE)
+        val at = pair.indexOf(mark)
+        if (at <= 0 || measurer.measure(pair, floor, maxLines = 1, softWrap = false).size.width <= constraints.maxWidth) {
+            OneLineFitText(pair, style)
+        } else {
+            val split = if (mark == '-') at + 1 else at
+            Column {
+                for (line in listOf(pair.substring(0, split), pair.substring(split)))
+                    Text(line, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = floor)
+            }
         }
     }
 }

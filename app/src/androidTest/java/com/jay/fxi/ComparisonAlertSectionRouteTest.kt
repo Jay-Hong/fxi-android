@@ -213,7 +213,7 @@ class ComparisonAlertSectionRouteTest {
     private var liveAccount = a1
     internal val consumer = PremiumTopicConsumer(display, focus, { liveAccount }, MemoryRows(),
         { o, tab -> focus.value = OwnedTopicFocus(o, tab) }, { }, { _, _ -> }, scope)
-    private val sources = CountingSourceAlertSection()
+    internal val sources = CountingSourceAlertSection()
     /** S8-4b: the entry above the section reads this counting fake, never the production wiring. */
     private val sourceHistory = CountingSourceHistoryWiring()
     private val bank = Bank()
@@ -319,7 +319,7 @@ class ComparisonAlertSectionRouteTest {
         row(12, "tether", "signed").copy(isEnabled = false, triggered = true), row(3), row(8, "tether"),
         row(90).copy(leftSource = "krx"), row(91).copy(rightSource = "krx"), row(92).copy(userId = "other"),
         row(93), row(93).copy(userId = "other"))
-    private fun ready(rows: List<ComparisonAlertSetting>) = ComparisonAlertSettingsState(AlertLoadPhase.Ready, a1,
+    internal fun ready(rows: List<ComparisonAlertSetting>) = ComparisonAlertSettingsState(AlertLoadPhase.Ready, a1,
         ComparisonAlertRowPolicy.adopt(a1.uid, rows))
 
     internal var factory by mutableStateOf(CountingComparisonSource(ready(mixed())))

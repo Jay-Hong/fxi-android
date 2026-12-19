@@ -231,7 +231,8 @@ internal fun BankAlertSection(
     tab: FreeTab,
     modifier: Modifier = Modifier,
     sourceFactory: BankAlertSectionSourceFactory = ProductionBankAlertSectionSourceFactory,
-    alertQuotes: Map<String, Double> = emptyMap()
+    alertQuotes: Map<String, Double> = emptyMap(),
+    onHistory: (() -> Unit)? = null
 ) {
     val currency = bankCurrencyOf(tab) ?: return
     val notificationAction = rememberNotificationPermissionAction()
@@ -307,7 +308,8 @@ internal fun BankAlertSection(
                     session.editor = OpenBankAlertEditor(BankAlertEditorMode.Edit(row.copy()), identity)
                 }
             },
-            modifier = modifier
+            modifier = modifier,
+            onHistory = onHistory
         )
         if (open != null) {
             key(open) {

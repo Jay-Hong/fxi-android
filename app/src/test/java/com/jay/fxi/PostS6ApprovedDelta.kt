@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "2299d8ef3558fcbb689230414c358f724633a6aa844df9597427882599b83f13"
+    const val APPROVED_SHA256 = "97ee11a19c19c6b23273500ff68bae4cdf60d3570c731db8fd98a3e20de71724"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -48,6 +48,12 @@ internal object PostS6ApprovedDelta {
      * - 80ac49d0… ui/alert/ComparisonAlertDraftRules.kt (its last link), no KRX references.
      * - 291c5eb4… ui/alert/ComparisonAlertEditorSheet.kt (its last link), no KRX references.
      * - 326349b5… ui/alert/ComparisonSourceGrid.kt (its last link), no KRX references.
+     * S10-40 predecessors at [S1040_PARENT] (test-only, over the S10-39 commit), comment-free text with no KRX reference:
+     * - ed11e268… ui/alert/AlertSection.kt (its last link), no KRX references.
+     * - 8f5065fb… ui/alert/BankAlertSection.kt (its last link), no KRX references.
+     * - 9a363edc… ui/alert/BankHistoryEntry.kt (its last link), no KRX references.
+     * - e23572fe… ui/alert/ComparisonAlertEditorSheet.kt (its last link), no KRX references.
+     * - 99ec6c97… ui/alert/SourceAlertEditorSheet.kt (its last link), no KRX references.
      * S10-35 predecessors at [S1035_PARENT] (the S10-34 commit), comment-free text with no KRX reference:
      * - 13057667… ui/premium/PremiumTopicUiState.kt (its last link), KRX only in comments.
      * - 0f87933e… ui/premium/view/PremiumTopicRoute.kt (its last link), no KRX references.
@@ -309,6 +315,11 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "ed11e2689dc2135485b556a79ea82ff1da7957fcb579c9c4a60159c103712cad", // S10-40: AlertSection.kt
+        "8f5065fb39c923516cdf325e40df2652d83b2b11b7d7380c0fe60daf5d02777d", // S10-40: BankAlertSection.kt
+        "9a363edc8aa22765e676b5a8ba5535f8c48d26535e26fc2b54c0566bb0af8f6c", // S10-40: BankHistoryEntry.kt
+        "e23572fed97276a7ed7dbd684c953ca04c4862e3b0f7d6c9307f475b960e8f80", // S10-40: ComparisonAlertEditorSheet.kt
+        "99ec6c97f70c32e2cd51ac9af1b55746fa428c2b02d5a59786fc6e87001e4204", // S10-40: SourceAlertEditorSheet.kt
         "36f0f92224b68abc6c60099c207476fe81239514efb844a6e1a378df602f8c17", // S10-39: ComparisonAlertRowPolicy.kt
         "80ac49d02f9354f93af8057abe4b3a085074210c18ecb268f0a84c94fe1e0593", // S10-39: ComparisonAlertDraftRules.kt
         "291c5eb4f8ae89988f095a08bb02f17b050278d46f65d1440ac963b15de1aba2", // S10-39: ComparisonAlertEditorSheet.kt
@@ -647,6 +658,8 @@ internal object PostS6ApprovedDelta {
      *   Only AlertTapEntry has zero KRX lines on both sides; its whole byte hashes still bind.
      * - S10-39 (`R4c/S10/s10_9/release_review/decision_s1039_s6_scope.r5.md`): eight K4 comparison alert paths outside the forbidden scope.
      *   Each exception pins the comment-free KRX lines of its exact changed link.
+     * - S10-40 (`R4c/S10/s10_9/release_review/decision_s1040_s6_scope.r1.md`): five paid alert card paths outside the forbidden scope, each continuing
+     *   its last core link. Each exception pins the comment-free KRX lines of its exact changed link.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -823,6 +836,10 @@ internal object PostS6ApprovedDelta {
     // two new paths pins its own KRX lines. Four ordinary links start at reviewed KRX-free bytes.
     internal const val S1039_PARENT = "e8980ea83dae57261bc4d3be76bfab7db5be1721"
     internal const val S1039_DECISION = "4f6b84c3c6b5afd0af6c5bd32f200ae574c77de8e3931067ee92adaa2136fa12"
+    // S10-40 paid alert card rework (R4c/S10/s10_9/release_review/decision_s1040_s6_scope.r1.md). Five cores continue their last core links and
+    // pin their own KRX lines. Five ordinary links start at reviewed KRX-free bytes; one KRX-free addition.
+    internal const val S1040_PARENT = "b2a90a9e56a864932048860d337f868619a2210b"
+    internal const val S1040_DECISION = "12d9ba28e7783e801227b28d0b739111270f7d5a2674f22aec43fac2f1f6f6fc"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -914,6 +931,26 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-40", S1040_PARENT, S1040_DECISION, BASE + "ui/alert/ComparisonAlertSection.kt",
+            "dd374a217f70d8cbf6d750b9e6ed5b38c2d265b9062e2d802153d91e2874f28d",
+            "ee1bda75886db84caea187bafd0aa3c020c5b088e9ab952bcd6a08110b547989",
+            "77754fbca1c3672db5fb4fee96ad54b3db90e153d2191447aff94bc574e890da"),
+        CoreException("S10-40", S1040_PARENT, S1040_DECISION, BASE + "ui/alert/SourceAlertSection.kt",
+            "d9a1a86655b1a8adbd2880e80de0b6e6e1a427177ee0b1dafe79bd4c6cc3e8ab",
+            "e235197c19e3980d56f80ee4536a8c592c2a11939f8e6de0f06522005dc218fe",
+            "383cf880bebbd0364d1d559ec1f001ab5d2143b76b32e49bb58de8359bd3ffe9"),
+        CoreException("S10-40", S1040_PARENT, S1040_DECISION, BASE + "ui/alert/SourceHistoryEntry.kt",
+            "f4d667efb26964d622cf475465c809bbe018a83ddd84d38a2dd22cbd18626e2c",
+            "49b3b9a38f6c855e510271a5f3d3b3fb36dd3f58e6ea79a7594ff84370dfb2d1",
+            "7590472850f88ff2dbb2612a6d39a7d4088b27f9b646657b8474a0c45fc88435"),
+        CoreException("S10-40", S1040_PARENT, S1040_DECISION, BASE + "ui/premium/view/PremiumTopicRoute.kt",
+            "02b4f17f52c541035477310a2c43c35f841a4cdf89da69d653088aaae1028f5f",
+            "66f523a5d0783845ed04e7793767733b5fd68078ac6d0afb9dfffec778382a80",
+            "6b5e42cf9d8546b05d689318d8bceee984df1cc996b43d3bf248c2c891ff4980"),
+        CoreException("S10-40", S1040_PARENT, S1040_DECISION, BASE + "ui/premium/view/PremiumTopicScreen.kt",
+            "677f8b7bbd4ecce41043e5a0966fbd69cacf3909e69c0ad24f1e4eafafdfaac4",
+            "2bd7d841bc6fdf2d7214235c32e595e4dcf5e3bbcd5fcb2f147bf55be2f19db1",
+            "8eeee50d344f940c79296b8b38d9a261e68697691a92468ccd9606af2be4a098"),
         CoreException("S10-39", S1039_PARENT, S1039_DECISION, BASE + "data/alerts/AlertFamilyRefresherRegistry.kt",
             "d410f17548a67b1972a34c9e60aa70d38c09836c4f0f7e96924d2cff46dd87cf",
             "310e047908e2ce05a455c7b536d886d11ceecb4eaeec1b241a7df6690a552641",

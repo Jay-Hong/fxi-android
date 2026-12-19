@@ -33,6 +33,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jay.fxi.data.remote.dto.RepeatIntervalChange
@@ -41,7 +43,6 @@ import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.domain.model.SourceAlertSetting
 import com.jay.fxi.ui.theme.Background
 import com.jay.fxi.ui.theme.CardBackground
-import com.jay.fxi.ui.theme.NegativeColor
 import com.jay.fxi.ui.theme.Primary
 import com.jay.fxi.ui.theme.PrimaryText
 import com.jay.fxi.ui.theme.SecondaryText
@@ -117,12 +118,18 @@ internal fun SourceAlertEditorSheet(
                     TextButton(onClick = onDismiss, modifier = Modifier.testTag(SourceAlertEditorSheetTags.CANCEL)) {
                         Text(SourceAlertEditor.Copy.CANCEL, color = SecondaryText)
                     }
+                    // The free sheet's title without its "(미리보기)" (테더 알림 추가, 달러선물 알림 수정), on one line centred
+                    // between 취소 and 저장 — two text buttons of one width, so on the bar as the free sheet centres it.
                     Text(
-                        text = if (mode == SourceAlertEditorMode.Add) SourceAlertEditor.Copy.ADD_TITLE else SourceAlertEditor.Copy.EDIT_TITLE,
-                        modifier = Modifier.testTag(SourceAlertEditorSheetTags.TITLE),
+                        text = scope.headerNoun + " " +
+                            if (mode == SourceAlertEditorMode.Add) SourceAlertEditor.Copy.ADD_TITLE else SourceAlertEditor.Copy.EDIT_TITLE,
+                        modifier = Modifier.weight(1f).testTag(SourceAlertEditorSheetTags.TITLE),
                         color = PrimaryText,
                         fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     TextButton(
                         onClick = { if (canSave) onSubmit() },
@@ -205,9 +212,8 @@ private fun SourceAlertEditorFields(
         }
         SourceAlertThresholdSection(
             text = input.thresholdText,
-            textColor = if (input.thresholdText.isNotEmpty() &&
-                (check.threshold == null || check.duplicate || check.noQuote || check.outOfRange)
-            ) NegativeColor else PrimaryText,
+            // The free sheet's colour: what is wrong is said under the field, not by tinting the number.
+            textColor = PrimaryText,
             textTag = SourceAlertEditorSheetTags.THRESHOLD,
             enabled = enabled,
             range = check.range,

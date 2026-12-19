@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -25,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import com.jay.fxi.data.alerts.AlertLoadFailure
 import com.jay.fxi.data.alerts.AlertLoadPhase
@@ -313,9 +316,23 @@ class BankAlertSectionRouteTest {
             assertShown("$tab")
             assertEquals("$tab: the history entry is in the slot", 1, inSlot(BankHistoryTags.ENTRY))
             assertEquals("$tab: the section is in the slot", 1, inSlot(BankAlertSectionTags.ROOT))
-            val entry = rule.onNodeWithTag(BankHistoryTags.ENTRY).fetchSemanticsNode().boundsInRoot
+            val entryNode = rule.onNode(hasTestTag(BankHistoryTags.ENTRY) and hasAnyAncestor(hasTestTag(BankAlertSectionTags.ROOT)))
+                .fetchSemanticsNode()
+            val entry = entryNode.boundsInRoot
             val section = rule.onNodeWithTag(BankAlertSectionTags.ROOT).fetchSemanticsNode().boundsInRoot
-            assertTrue("$tab: the section ($section) is below the history entry ($entry)", section.top >= entry.bottom - 0.5f)
+            // S10-40 (paid parity, Unit B): the entry is the section header's history button, left of its refresh button.
+            val refresh = rule.onNodeWithTag(BankAlertSectionTags.REFRESH).fetchSemanticsNode().boundsInRoot
+            assertTrue("$tab: the entry ($entry) is inside the section ($section)", entry.left >= section.left - 0.5f &&
+                entry.right <= section.right + 0.5f && entry.top >= section.top - 0.5f && entry.bottom <= section.bottom + 0.5f)
+            assertEquals("$tab: the entry is on the header line", refresh.center.y, entry.center.y, 1f)
+            assertTrue("$tab: the entry ($entry) is left of the refresh button ($refresh)", entry.right <= refresh.left + 0.5f)
+            assertEquals("$tab: the entry is a button", Role.Button, entryNode.config[SemanticsProperties.Role])
+            assertEquals("$tab: the entry's name", listOf("알림 히스토리"), entryNode.config[SemanticsProperties.ContentDescription])
+            assertTrue("$tab: the entry opens on a click", entryNode.config.contains(SemanticsActions.OnClick))
+            with(rule.density) {
+                assertEquals("$tab: the entry's width", 32.dp.toPx(), entryNode.size.width.toFloat(), 1f)
+                assertEquals("$tab: the entry's height", 32.dp.toPx(), entryNode.size.height.toFloat(), 1f)
+            }
             await("$tab: its own row is drawn") { tags(BankAlertSectionTags.row(own.id)) == 1 }
             for (row in listOf(usd, jpy, eur)) {
                 assertEquals("$tab: the ${row.currency} row", if (row === own) 1 else 0, tags(BankAlertSectionTags.row(row.id)))
