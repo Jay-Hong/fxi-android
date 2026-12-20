@@ -1,0 +1,25 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicPresenter.kt": [
+   [
+    100,
+    101,
+    [
+     "        val tableUpdated = if (drawnAt.isEmpty()) null else latest"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/premium/PremiumTopicUiState.kt": [
+   [
+    22,
+    24,
+    [
+     " * [tableUpdated] is the table's own time (P-5, iOS `업데이트:` beside the rates' title): the same latest time, whenever a row is",
+     " * drawn. It lives with the rows, not with a banner, so the two come and go on their own."
+    ]
+   ]
+  ]
+ },
+ "parent": "f447f377bbb86da22aa09687540d60bd34699b09",
+ "schema": 1
+}

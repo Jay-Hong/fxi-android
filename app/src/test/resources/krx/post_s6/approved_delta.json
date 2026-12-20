@@ -2352,6 +2352,22 @@
       "added": {
         "src/main/java/com/jay/fxi/ui/alert/AlertCardParts.kt": "5c7624f0067ffa824577a515ad5f798d4695f90cec5bb779d787ce48664dcf49"
       }
+    },
+    {
+      "id": "S10-41",
+      "source_parent": "f447f377bbb86da22aa09687540d60bd34699b09",
+      "approval_record_sha256": "5b7b376aa310d73c2e6ddafd1135961422d24fc2960ac6fba13492912b50b02a",
+      "changed": {
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicPresenter.kt": {
+          "from": "102efd2069d89185828157772f3a24a2b9a541b866c4812fb06d52a223f5b209",
+          "to": "e29e5d63d2bddc31b2fdd479b2adfedea4c7f6d062b2a6daf54fd3abc9b6c4b5"
+        },
+        "src/main/java/com/jay/fxi/ui/premium/PremiumTopicUiState.kt": {
+          "from": "4fb7e57a33b45f0bf2214a996003fcb7bd9485e927dc22e608b3bb0b796b3e76",
+          "to": "07e2ca905b659dcea5ca8efaa71565790f1d9ceb72bd48da265b9f859dab8e2a"
+        }
+      },
+      "added": {}
     }
   ]
 }

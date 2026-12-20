@@ -98,7 +98,7 @@ internal object PremiumTopicPresenter {
         val drawnAt = sections.flatMap { section -> section.rows.map { it.observedAt } }
         val latest = (drawnAt + listOfNotNull(dollarIndex?.at)).maxOrNull()
         val lastUpdated = if (banner == null) null else latest
-        val tableUpdated = if (drawnAt.isEmpty()) null else latest
+        val tableUpdated = drawnAt.maxOrNull()
         val tableAsset = tab.serverTab?.let { RateSourceSets.TAB_ASSETS[it] }
         val tableQuotesArrived = tableAsset != null && display.rates.quotes.keys.any { it.asset == tableAsset }
         return PremiumTopicUiState(

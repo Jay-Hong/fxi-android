@@ -185,10 +185,11 @@ class PremiumTopicPresenterTest {
     @Test fun `C3b-09 the table's time is there whenever a row is drawn, and only then, banner or not (P-5)`() {
         val online = present(FreeTab.USD)
         assertNull("C3b-09 premise: no banner, no banner time", online.lastUpdated)
-        assertEquals("C3b-09 dollar tab: its rows and its index", t3, online.tableUpdated)
+        assertEquals("C3b-09 dollar tab: its drawn rows only", t2, online.tableUpdated)
+        assertEquals("C3b-09 tether tab ignores a newer index", t2, present(FreeTab.TETHER).tableUpdated)
         assertEquals("C3b-09 yen tab: its own rows only", t1, present(FreeTab.JPY).tableUpdated)
         val offline = present(FreeTab.USD, display(connection = TopicConnectionDisplay.OFFLINE))
-        assertEquals("C3b-09 with a banner the two agree", offline.lastUpdated, offline.tableUpdated)
+        assertEquals("C3b-09 a newer index counts for the banner only", t3 to t2, offline.lastUpdated to offline.tableUpdated)
         val noIndex = display(rates(q("kb", "usd-krw", 1390.0), q("hana", "usd-krw", 1391.0, t2)))
         val hideHana = mapOf(RateRowList.FX_BANKS to RateRowPreference(hidden = setOf("hana")))
         assertEquals("C3b-09 a hidden row does not count", t1, present(FreeTab.USD, noIndex, hideHana).tableUpdated)

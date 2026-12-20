@@ -20,8 +20,8 @@ internal enum class PremiumTopicBanner(val text: String) {
 /**
  * What the premium topic screen draws for one owner and one accepted tab (R4-c C3b). Pure data: the presenter fills it, the
  * screen only lays it out. [lastUpdated] is the latest observed time among what is shown, and only when a banner is shown.
- * [tableUpdated] is the table's own time (P-5, iOS `업데이트:` beside the rates' title): the same latest time, whenever a row is
- * drawn. It lives with the rows, not with a banner, so the two come and go on their own.
+ * [tableUpdated] is the latest observed time among drawn rate rows (P-5, iOS `업데이트:` beside the rates' title).
+ * It excludes the dollar index and is null when no row is drawn, independently of the banner.
  */
 internal data class PremiumTopicUiState(
     val owner: TopicDisplayOwner?,
