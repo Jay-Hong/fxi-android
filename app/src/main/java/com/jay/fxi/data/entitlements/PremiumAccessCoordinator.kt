@@ -1,5 +1,7 @@
 package com.jay.fxi.data.entitlements
 
+import android.util.Log
+import com.jay.fxi.BuildConfig
 import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthCredentialRecovery
 import com.jay.fxi.data.entitlements.control.CommandRef
@@ -126,6 +128,7 @@ class PremiumAccessCoordinator internal constructor(
 
     /** Told under the lock, before any check, the start order and intent of each answer [apply] takes, and whether it is active. */
     @Volatile internal var onAnswerForTest: ((order: Long, intent: RefreshIntent, active: Boolean) -> Unit)? = null
+    @Volatile internal var c4SinkForTest: ((String, String) -> Unit)? = null
 
     /**
      * Awaited with each answered query's start order, the fence it started under, its identity and classified outcome, after
@@ -2085,7 +2088,8 @@ class PremiumAccessCoordinator internal constructor(
                         return
                     }
                     if (live != context.identity) return
-                    val decision = decideLocked(record, RefreshIntent.FORCE_ENTITLEMENTS, outcome) { published ->
+                    val origin = if (BuildConfig.C4_DIAGNOSTIC_LOG) C4Origin.WS else null
+                    val decision = decideLocked(record, RefreshIntent.FORCE_ENTITLEMENTS, outcome, origin) { published ->
                         current = true
                         if (krxPermit != null) {
                             handOverKrxLocked(reservation.order, krxPermit)
@@ -2254,7 +2258,8 @@ class PremiumAccessCoordinator internal constructor(
                         requestSettlementLocked()
                     }
                 }
-                return decideLocked(record, intent, outcome, publication, followUp)
+                val origin = if (BuildConfig.C4_DIAGNOSTIC_LOG && answeredAs != null) C4Origin.HTTP else null
+                return decideLocked(record, intent, outcome, origin, publication, followUp)
             }
             // Null means the answer was held back rather than decided.
             val decision: AccessDecision? = if (answeredAs == null) {
@@ -2524,6 +2529,7 @@ class PremiumAccessCoordinator internal constructor(
         record: AccessEpochRecord,
         intent: RefreshIntent,
         outcome: EntitlementsOutcome,
+        c4Origin: C4Origin?,
         queryPublication: KrxQueryPublication? = null,
         /**
          * Runs once the decision is published, before a cancellation after publishing goes through — for a caller whose own
@@ -2584,6 +2590,9 @@ class PremiumAccessCoordinator internal constructor(
             }
 
             publishLocked(record.ownerUid, decision.state, decision.krx, decision.effects, outcome, queryPublication)
+            if (BuildConfig.C4_DIAGNOSTIC_LOG && c4Origin != null) {
+                logC4(c4Origin, outcome, decision.state)
+            }
             landed
         } finally {
             if (doubtsUser) userContextUncertain = false
@@ -2605,6 +2614,28 @@ class PremiumAccessCoordinator internal constructor(
             onPublished?.let { followUp -> withContext(NonCancellable) { followUp(decision) } }
         }
         return decision
+    }
+
+    private enum class C4Origin { WS, HTTP }
+
+    private fun logC4(origin: C4Origin, outcome: EntitlementsOutcome, state: PremiumAccessState) {
+        val prefix = when {
+            origin == C4Origin.WS && outcome == EntitlementsOutcome.PremiumRequired &&
+                state == PremiumAccessState.Rejected -> "kind=REJECTED source=WS_PREMIUM_REQUIRED"
+            origin == C4Origin.HTTP && outcome is EntitlementsOutcome.StableInactive &&
+                state == PremiumAccessState.FreeConfirmed -> "kind=FREE_CONFIRMED source=HTTP_STABLE_INACTIVE"
+            else -> return
+        }
+        try {
+            val tag = "FXI_C4"
+            val message = "$prefix mono_ms=${clock.elapsedMillis()}"
+            val sink = c4SinkForTest
+            if (sink == null) Log.i(tag, message) else sink(tag, message)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: RuntimeException) {
+            // Diagnostics must not interrupt loss cleanup or rechecks.
+        }
     }
 
     private fun EntitlementsOutcome.isAuthoritativeLoss(): Boolean =
@@ -3679,7 +3710,11 @@ class PremiumAccessCoordinator internal constructor(
         val publication = (provenance as? CandidateProvenance.Query)?.let {
             krxQueryPublicationLocked(it.started, candidate = true)
         }
-        decideLocked(record, intent, candidate.outcome, publication) { decision ->
+        val origin = if (!BuildConfig.C4_DIAGNOSTIC_LOG) null else when (provenance) {
+            is CandidateProvenance.Topic -> C4Origin.WS
+            is CandidateProvenance.Query -> if (provenance.answeredAs != null) C4Origin.HTTP else null
+        }
+        decideLocked(record, intent, candidate.outcome, origin, publication) { decision ->
             try {
                 val recheck = decision.recheck?.remainingOf(candidate)
                 when (provenance) {

@@ -336,6 +336,7 @@ android {
         // closed. The fixture's benchmark selectors read test tags as resource ids; no other build type exposes them.
         buildConfigField("boolean", "CRASH_COLLECTION_ALLOWED", "true")
         buildConfigField("boolean", "SEMANTICS_RESOURCE_IDS", "false")
+        buildConfigField("boolean", "C4_DIAGNOSTIC_LOG", "false")
     }
 
     buildTypes {
@@ -364,6 +365,7 @@ android {
             // S0-g's non-public ON/R8 lane. This is not a public-release arming action.
             buildConfigField("boolean", "TOPIC_V2_RELEASE_ON", "true")
             manifestPlaceholders["topicV2ReleaseOn"] = true
+            buildConfigField("boolean", "C4_DIAGNOSTIC_LOG", "true")
             // mapping 업로드는 Firebase 자격이 필요하다. CI lane 은 R8 통과만 검증한다.
             configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> {
                 mappingFileUploadEnabled = false

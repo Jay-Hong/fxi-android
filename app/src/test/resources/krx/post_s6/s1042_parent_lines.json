@@ -1,0 +1,54 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/data/entitlements/PremiumAccessCoordinator.kt": [
+   [
+    3712,
+    3717,
+    [
+     "        decideLocked(record, intent, candidate.outcome, publication) { decision ->"
+    ]
+   ],
+   [
+    2618,
+    2640,
+    []
+   ],
+   [
+    2592,
+    2595,
+    []
+   ],
+   [
+    2531,
+    2532,
+    []
+   ],
+   [
+    2260,
+    2262,
+    [
+     "                return decideLocked(record, intent, outcome, publication, followUp)"
+    ]
+   ],
+   [
+    2090,
+    2092,
+    [
+     "                    val decision = decideLocked(record, RefreshIntent.FORCE_ENTITLEMENTS, outcome) { published ->"
+    ]
+   ],
+   [
+    130,
+    131,
+    []
+   ],
+   [
+    2,
+    4,
+    []
+   ]
+  ]
+ },
+ "parent": "037320ee55105b0c2c2dfe954f5da2cf439837a3",
+ "schema": 1
+}

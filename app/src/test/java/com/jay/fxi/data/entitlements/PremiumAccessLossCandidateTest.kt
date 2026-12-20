@@ -1,5 +1,6 @@
 package com.jay.fxi.data.entitlements
 
+import com.jay.fxi.BuildConfig
 import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.domain.model.TopicRejectionReason
@@ -961,6 +962,139 @@ class PremiumAccessLossCandidateTest {
     }
 
     private fun active(krx: Boolean) = EntitlementsOutcome.StableActive(krxVisible = krx)
+
+    // --- C4 diagnostic log on held candidates (S10-42, H B1 B09–B11) ------------------------------------
+    //
+    // Inserted before the companion object of PremiumAccessLossCandidateTest.kt.
+    // Requires: import com.jay.fxi.BuildConfig
+
+    private val c4On: Boolean get() = BuildConfig.BUILD_TYPE == "ciMinified"
+
+    private fun PremiumAccessCoordinator.c4Lines(): MutableList<Pair<String, String>> {
+        val lines = mutableListOf<Pair<String, String>>()
+        c4SinkForTest = { tag, message -> lines += tag to message }
+        return lines
+    }
+
+    /** One line of [prefix] whose `mono_ms` lies in [from, to], where enabled; none elsewhere. */
+    private fun assertC4(lines: List<Pair<String, String>>, prefix: String, from: Long, to: Long) {
+        if (!c4On) {
+            assertEquals(emptyList<Pair<String, String>>(), lines)
+            return
+        }
+        val (tag, message) = lines.single()
+        assertEquals("FXI_C4", tag)
+        val match = Regex("^${Regex.escape(prefix)} mono_ms=(0|[1-9][0-9]*)$").matchEntire(message)
+        val at = checkNotNull(match) { message }.groupValues[1].toLong()
+        assertTrue("mono_ms=$at outside [$from, $to]", at in from..to)
+    }
+
+    private val held = "kind=FREE_CONFIRMED source=HTTP_STABLE_INACTIVE"
+    private val heldWs = "kind=REJECTED source=WS_PREMIUM_REQUIRED"
+
+    /** B09: a loss whose record cannot be read is held, and logs nothing. */
+    @Test
+    fun c4_B09_aHeldLoss_logsNothing() = candidateTest {
+        val h = granted()
+        val lines = h.coordinator.c4Lines()
+        h.source.next = { EntitlementsOutcome.StableInactive(krxVisible = false) }
+        h.source.afterFetch = { h.store.loadFailures = Int.MAX_VALUE }
+
+        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+        advanceTimeBy(RETRY * 20)
+        runCurrent()
+
+        assertEquals(1, h.coordinator.heldLossCandidateCount())
+        assertEquals(PremiumAccessState.NoGrant, h.coordinator.state.value.state)
+        assertEquals("보류만 됐는데 기록됐다", emptyList<Pair<String, String>>(), lines)
+    }
+
+    /** B10 (HTTP): a held inactive answer that recovery applies logs one HTTP line, after the hold is published. */
+    @Test
+    fun c4_B10_recoveredHeldAnswer_logsOneHttpLine() = candidateTest {
+        val h = granted()
+        val lines = h.coordinator.c4Lines()
+        h.source.next = { EntitlementsOutcome.StableInactive(krxVisible = false) }
+        h.failTheDecisionRead(times = 2)
+
+        val from = testScheduler.currentTime
+        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+        runCurrent()
+        assertEquals(1, h.coordinator.heldLossCandidateCount())
+        assertEquals(emptyList<Pair<String, String>>(), lines)
+
+        advanceTimeBy(RETRY)
+        runCurrent()
+        assertEquals(PremiumAccessState.FreeConfirmed, h.coordinator.state.value.state)
+        assertEquals(0, h.coordinator.heldLossCandidateCount())
+        assertC4(lines, held, from, testScheduler.currentTime)
+    }
+
+    /** B10 (WS): a held premium refusal that recovery applies logs one WS line. */
+    @Test
+    fun c4_B10_recoveredHeldRefusal_logsOneWsLine() = candidateTest {
+        val h = granted()
+        val grant = checkNotNull(h.coordinator.topicGrant()).grant
+        val lines = h.coordinator.c4Lines()
+        h.store.loadFailures = 2
+
+        val from = testScheduler.currentTime
+        h.coordinator.onTopicRejected(grant, listOf(TopicRejectionReason.PREMIUM_REQUIRED))
+        runCurrent()
+        assertEquals(1, h.coordinator.heldLossCandidateCount())
+        assertEquals(emptyList<Pair<String, String>>(), lines)
+
+        advanceTimeBy(RETRY * 3)
+        runCurrent()
+        assertEquals(PremiumAccessState.Rejected, h.coordinator.state.value.state)
+        assertEquals(0, h.coordinator.heldLossCandidateCount())
+        assertC4(lines, heldWs, from, testScheduler.currentTime)
+    }
+
+    /** B11: a held answer that turns out stale is released without a decision, and logs nothing. */
+    @Test
+    fun c4_B11_aHeldAnswerThatTurnsOutStale_logsNothing() = candidateTest {
+        val h = granted()
+        val lines = h.coordinator.c4Lines()
+        h.source.next = { EntitlementsOutcome.StableInactive(krxVisible = false) }
+        h.failTheDecisionRead(times = 2)
+        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+        runCurrent()
+
+        h.source.identity = EntitlementsIdentity(OWNER, 2L)
+        advanceTimeBy(RETRY)
+        runCurrent()
+
+        assertEquals(PremiumAccessState.PremiumConfirmed, h.coordinator.state.value.state)
+        assertEquals(0, h.coordinator.heldLossCandidateCount())
+        assertEquals(emptyList<Pair<String, String>>(), lines)
+    }
+
+    /** B11: while the live identity cannot be read the hold stays and logs nothing; once it reads, one HTTP line. */
+    @Test
+    fun c4_B11_unreadableLiveIdentityWhileHeld_logsOnlyOnceDecided() = candidateTest {
+        val h = granted()
+        val lines = h.coordinator.c4Lines()
+        h.source.next = { EntitlementsOutcome.StableInactive(krxVisible = false) }
+        h.source.afterFetch = {
+            h.store.loadFailures = 1
+            h.source.identity = null
+        }
+        h.source.answeredAs = EntitlementsIdentity(OWNER, 1L)
+
+        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+        runCurrent()
+        advanceTimeBy(RETRY * 3)
+        runCurrent()
+        assertEquals(1, h.coordinator.heldLossCandidateCount())
+        assertEquals(emptyList<Pair<String, String>>(), lines)
+
+        val from = testScheduler.currentTime
+        h.source.identity = EntitlementsIdentity(OWNER, 1L)
+        settle()
+        assertEquals(PremiumAccessState.FreeConfirmed, h.coordinator.state.value.state)
+        assertC4(lines, held, from, testScheduler.currentTime)
+    }
 
     private companion object {
         const val OWNER = "user-a"

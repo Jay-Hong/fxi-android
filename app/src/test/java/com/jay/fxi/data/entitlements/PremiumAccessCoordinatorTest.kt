@@ -1,5 +1,6 @@
 package com.jay.fxi.data.entitlements
 
+import com.jay.fxi.BuildConfig
 import com.jay.fxi.data.auth.AccessOrderSequence
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.remote.TopicGrantToken
@@ -3337,6 +3338,292 @@ class PremiumAccessCoordinatorTest {
     /** The grant a topic session would be issued right now; fails the test when there is none. */
     private suspend fun PremiumAccessCoordinator.issuedGrant(): TopicGrantToken =
         checkNotNull(topicGrant()) { "no topic grant was issued" }.grant
+
+    // --- C4 diagnostic log (S10-42, H B1) ------------------------------------------------------------
+    //
+    // Inserted before the companion object of PremiumAccessCoordinatorTest.kt.
+    // Requires: import com.jay.fxi.BuildConfig
+    //
+    // The expectation is keyed on BUILD_TYPE, not on C4_DIAGNOSTIC_LOG itself, so a wrong field value in
+    // a variant fails here instead of being mirrored by the assertion.
+
+    private val c4On: Boolean get() = BuildConfig.BUILD_TYPE == "ciMinified"
+
+    private fun PremiumAccessCoordinator.c4Lines(): MutableList<Pair<String, String>> {
+        val lines = mutableListOf<Pair<String, String>>()
+        c4SinkForTest = { tag, message -> lines += tag to message }
+        return lines
+    }
+
+    private fun c4Rejected(at: Long) = "FXI_C4" to "kind=REJECTED source=WS_PREMIUM_REQUIRED mono_ms=$at"
+    private fun c4Free(at: Long) = "FXI_C4" to "kind=FREE_CONFIRMED source=HTTP_STABLE_INACTIVE mono_ms=$at"
+    private fun c4Expect(vararg on: Pair<String, String>) = if (c4On) on.toList() else emptyList()
+
+    @Test
+    fun c4DiagnosticIsEnabledOnlyInCiMinified() {
+        assertEquals(BuildConfig.BUILD_TYPE == "ciMinified", BuildConfig.C4_DIAGNOSTIC_LOG)
+    }
+
+    /** B01 · B15: a premium refusal for the standing grant logs one WS line, and tears the grant down as before. */
+    @Test
+    fun c4_B01_premiumRefusalForTheStandingGrant_logsOneWsLine() = refusalTest {
+        val g = granted(krxVisible = true)
+        val before = g.store.record
+        val lines = g.coordinator.c4Lines()
+        val at = testScheduler.currentTime
+
+        g.coordinator.onTopicRejected(g.grant, PREMIUM_REFUSAL)
+        runCurrent()
+
+        assertEquals(c4Expect(c4Rejected(at)), lines)
+        assertEquals(PremiumAccessState.Rejected, g.coordinator.state.value.state)
+        assertNotEquals(before.userAccessEpoch, g.store.record.userAccessEpoch)
+        assertTrue(g.store.record.pendingPurges.any { it.ownerUid == OWNER && it.userAccessEpoch == before.userAccessEpoch })
+        assertNull(g.coordinator.topicGrant())
+    }
+
+    /** B02: a duplicate premium refusal mixed with a KRX one is one decision and one WS line, in both orders. */
+    @Test
+    fun c4_B02_mixedRefusals_logOneWsLine() = refusalTest {
+        val premium = TopicRejectionReason.PREMIUM_REQUIRED
+        val krx = TopicRejectionReason.KRX_ENTITLEMENT_REQUIRED
+        for (order in listOf(listOf(krx, premium, premium), listOf(premium, krx, premium))) {
+            val g = granted(krxVisible = true)
+            val lines = g.coordinator.c4Lines()
+            val at = testScheduler.currentTime
+            val fetches = g.fetches()
+
+            g.coordinator.onTopicRejected(g.grant, order)
+            runCurrent()
+
+            assertEquals("$order", c4Expect(c4Rejected(at)), lines)
+            assertEquals("$order", PremiumAccessState.Rejected, g.coordinator.state.value.state)
+            assertEquals("$order: premium 거부 뒤 KRX 재조회", fetches, g.fetches())
+        }
+    }
+
+    /** B03 · B15: an authoritative StableInactive answer for the live owner logs one HTTP line. */
+    @Test
+    fun c4_B03_stableInactiveAnswer_logsOneHttpLine() = refusalTest {
+        var outcome: EntitlementsOutcome = EntitlementsOutcome.StableActive(krxVisible = false)
+        val g = granted(next = { outcome })
+        g.source.identity = EntitlementsIdentity(OWNER, 1L)
+        val lines = g.coordinator.c4Lines()
+        outcome = EntitlementsOutcome.StableInactive(krxVisible = false)
+        val at = testScheduler.currentTime
+
+        g.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+        runCurrent()
+
+        assertEquals(PremiumAccessState.FreeConfirmed, g.coordinator.state.value.state)
+        assertEquals(c4Expect(c4Free(at)), lines)
+    }
+
+    /** B04 · B05: an undecidable WS refusal logs nothing; the premium-strength re-check that answers inactive logs HTTP only. */
+    @Test
+    fun c4_B04_B05_undecidableRefusal_thenInactiveRecheck_logsHttpOnly() = refusalTest {
+        var outcome: EntitlementsOutcome = EntitlementsOutcome.StableActive(krxVisible = false)
+        val g = granted(next = { outcome })
+        val lines = g.coordinator.c4Lines()
+        val fresh = g.freshFetches()
+
+        g.source.identity = null
+        val refusedAt = testScheduler.currentTime
+        g.coordinator.onTopicRejected(g.grant, PREMIUM_REFUSAL)
+        runCurrent()
+        assertEquals("판정 불가 WS 거부가 기록됐다", emptyList<Pair<String, String>>(), lines)
+        assertEquals(RefreshIntent.FORCE_PREMIUM, g.coordinator.owed())
+
+        advanceTimeBy(4_990)
+        runCurrent()
+        assertEquals(emptyList<Pair<String, String>>(), lines)
+        g.source.identity = EntitlementsIdentity(OWNER, 1L)
+        outcome = EntitlementsOutcome.StableInactive(krxVisible = false)
+        advanceTimeBy(20)
+        runCurrent()
+
+        assertEquals(fresh + 1, g.freshFetches())
+        assertEquals(PremiumAccessState.FreeConfirmed, g.coordinator.state.value.state)
+        // The re-check runs at the floor, not at the end of the advance.
+        assertEquals(c4Expect(c4Free(refusedAt + PremiumAccessReducer.DEFAULT_BACKOFF_FLOOR_MILLIS)), lines)
+    }
+
+    /** B06: an HTTP answer whose live identity cannot be read is held, and logs nothing. */
+    @Test
+    fun c4_B06_inactiveAnswerWithUnreadableLiveIdentity_logsNothing() = refusalTest {
+        var outcome: EntitlementsOutcome = EntitlementsOutcome.StableActive(krxVisible = false)
+        val g = granted(next = { outcome })
+        val lines = g.coordinator.c4Lines()
+        val state = g.coordinator.state.value
+        outcome = EntitlementsOutcome.StableInactive(krxVisible = false)
+        g.source.identity = null
+
+        g.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+        runCurrent()
+
+        assertEquals(state, g.coordinator.state.value)
+        assertEquals(emptyList<Pair<String, String>>(), lines)
+    }
+
+    /** B07: stale token, re-bound generation and a different live session log nothing and change nothing. */
+    @Test
+    fun c4_B07_staleInputs_logNothing() = refusalTest {
+        // Stale token.
+        run {
+            val g = granted()
+            val lines = g.coordinator.c4Lines()
+            val record = g.store.record
+            g.coordinator.onTopicRejected(TopicGrantToken(g.grant.value + 100), PREMIUM_REFUSAL)
+            runCurrent()
+            assertEquals(emptyList<Pair<String, String>>(), lines)
+            assertEquals(record, g.store.record)
+            assertEquals(PremiumAccessState.PremiumConfirmed, g.coordinator.state.value.state)
+        }
+        // Same identity re-bound: the generation moved.
+        run {
+            val g = granted()
+            val lines = g.coordinator.c4Lines()
+            g.coordinator.onIdentityChanged(ownerFence(OWNER))
+            g.coordinator.onTopicRejected(g.grant, PREMIUM_REFUSAL)
+            runCurrent()
+            assertEquals(emptyList<Pair<String, String>>(), lines)
+            assertNotEquals(PremiumAccessState.Rejected, g.coordinator.state.value.state)
+        }
+        // Only the stored user epoch moves. The issued token and live identity stay the same.
+        run {
+            val g = granted()
+            val lines = g.coordinator.c4Lines()
+            val state = g.coordinator.state.value
+            val fetches = g.fetches()
+            val rotations = g.store.rotations
+            val moved = g.store.record.copy(userAccessEpoch = "c4-external-user-epoch")
+            assertNotEquals(g.store.record.userAccessEpoch, moved.userAccessEpoch)
+            g.store.record = moved
+
+            g.coordinator.onTopicRejected(g.grant, PREMIUM_REFUSAL)
+            runCurrent()
+
+            assertEquals(emptyList<Pair<String, String>>(), lines)
+            assertEquals(state, g.coordinator.state.value)
+            assertEquals(moved, g.store.record)
+            assertEquals(rotations, g.store.rotations)
+            assertEquals(fetches, g.fetches())
+            assertNull(g.coordinator.owed())
+            assertNull(g.coordinator.rejectionView(g.grant).latestCurrent)
+        }
+        // A different live session answers inactive.
+        run {
+            var outcome: EntitlementsOutcome = EntitlementsOutcome.StableActive(krxVisible = false)
+            val g = granted(next = { outcome })
+            val lines = g.coordinator.c4Lines()
+            outcome = EntitlementsOutcome.StableInactive(krxVisible = false)
+            g.source.identity = EntitlementsIdentity(OWNER, 2L)
+            g.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+            runCurrent()
+            assertEquals(emptyList<Pair<String, String>>(), lines)
+            assertEquals(PremiumAccessState.PremiumConfirmed, g.coordinator.state.value.state)
+        }
+    }
+
+    /** B08: Pending, Indeterminate, StableActive answers and a KRX-only refusal log nothing. */
+    @Test
+    fun c4_B08_nonLossInputs_logNothing() = refusalTest {
+        val outcomes = listOf(
+            EntitlementsOutcome.Pending(krxVisible = false, retryAfterSeconds = 5),
+            EntitlementsOutcome.Indeterminate(IndeterminateReason.TRANSIENT),
+            EntitlementsOutcome.StableActive(krxVisible = false)
+        )
+        for (next in outcomes) {
+            var outcome: EntitlementsOutcome = EntitlementsOutcome.StableActive(krxVisible = false)
+            val g = granted(next = { outcome })
+            val lines = g.coordinator.c4Lines()
+            outcome = next
+            g.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+            runCurrent()
+            // Answered once; left as is, every retry it armed would arm the next and later advanceUntilIdle calls never end.
+            outcome = EntitlementsOutcome.StableActive(krxVisible = false)
+            assertEquals("$next", emptyList<Pair<String, String>>(), lines)
+        }
+        var krxVisible = true
+        val g = granted(next = { EntitlementsOutcome.StableActive(krxVisible = krxVisible) })
+        val lines = g.coordinator.c4Lines()
+        krxVisible = false
+        g.coordinator.onTopicRejected(g.grant, KRX_REFUSAL)
+        advanceUntilIdle()
+        assertEquals(KrxCapabilityState.HIDDEN, g.coordinator.krx.value)
+        assertEquals("KRX 단독 거부가 기록됐다", emptyList<Pair<String, String>>(), lines)
+    }
+
+    /** B12: an HTTP answer of PremiumRequired is a rejection as before, but is not attributed to WS. */
+    @Test
+    fun c4_B12_httpPremiumRequired_logsNothing() = refusalTest {
+        var outcome: EntitlementsOutcome = EntitlementsOutcome.StableActive(krxVisible = false)
+        val g = granted(next = { outcome })
+        val lines = g.coordinator.c4Lines()
+        outcome = EntitlementsOutcome.PremiumRequired
+
+        g.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+        runCurrent()
+
+        assertEquals(PremiumAccessState.Rejected, g.coordinator.state.value.state)
+        assertEquals("HTTP premium_required 가 WS 로 기록됐다", emptyList<Pair<String, String>>(), lines)
+    }
+
+    /** B13: a sink that throws is tried once where enabled, and cleanup, state and the returned decision are unchanged. */
+    @Test
+    fun c4_B13_throwingSink_doesNotInterruptTheLoss() = refusalTest {
+        val g = granted(krxVisible = true)
+        val before = g.store.record
+        var calls = 0
+        var loadsAtSink = -1
+        val fetches = g.fetches()
+        g.coordinator.c4SinkForTest = { _, _ ->
+            calls += 1
+            loadsAtSink = g.store.loads
+            throw IllegalStateException("sink failure")
+        }
+
+        g.coordinator.onTopicRejected(g.grant, PREMIUM_REFUSAL)
+        if (c4On) {
+            assertEquals("sink 실패 뒤 settlement 요청이 빠졌다", loadsAtSink + 1, g.store.loads)
+        }
+        runCurrent()
+
+        assertEquals(if (c4On) 1 else 0, calls)
+        val view = g.coordinator.rejectionView(g.grant)
+        assertNotNull(view.latestCurrent)
+        assertEquals(view.latestReported, view.latestCurrent)
+        assertTrue(view.pendingOrders.isEmpty())
+        assertNull(g.coordinator.owed())
+        assertEquals(fetches, g.fetches())
+        assertEquals(PremiumAccessState.Rejected, g.coordinator.state.value.state)
+        assertNotEquals(before.userAccessEpoch, g.store.record.userAccessEpoch)
+        assertTrue("sink 실패가 purge 기록을 막았다", g.store.record.pendingPurges.any {
+            it.ownerUid == OWNER && it.userAccessEpoch == before.userAccessEpoch
+        })
+        assertNull(g.coordinator.topicGrant())
+    }
+
+    /** B14: two separate inactive decisions log two lines; equal states are not de-duplicated. */
+    @Test
+    fun c4_B14_twoInactiveDecisions_logTwoLines() = refusalTest {
+        var outcome: EntitlementsOutcome = EntitlementsOutcome.StableActive(krxVisible = false)
+        val g = granted(next = { outcome })
+        g.source.identity = EntitlementsIdentity(OWNER, 1L)
+        val lines = g.coordinator.c4Lines()
+        outcome = EntitlementsOutcome.StableInactive(krxVisible = false)
+
+        val first = testScheduler.currentTime
+        g.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+        runCurrent()
+        advanceTimeBy(1_000)
+        val second = testScheduler.currentTime
+        g.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+        runCurrent()
+
+        assertEquals(PremiumAccessState.FreeConfirmed, g.coordinator.state.value.state)
+        assertEquals(c4Expect(c4Free(first), c4Free(second)), lines)
+    }
 
     private companion object {
         val PREMIUM_REFUSAL = listOf(TopicRejectionReason.PREMIUM_REQUIRED)
