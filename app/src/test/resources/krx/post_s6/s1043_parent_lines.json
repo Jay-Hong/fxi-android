@@ -1,0 +1,380 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/ui/alert/AlertSection.kt": [
+   [
+    554,
+    555,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/BankHistorySheet.kt": [
+   [
+    170,
+    184,
+    []
+   ],
+   [
+    163,
+    166,
+    [
+     "        Text(row.rate, color = PrimaryText, style = MaterialTheme.typography.bodyMedium)",
+     "        Column(horizontalAlignment = Alignment.End) {",
+     "            Text(row.date, color = SecondaryText, style = MaterialTheme.typography.bodySmall)",
+     "            Text(row.time, color = SecondaryText, style = MaterialTheme.typography.bodySmall)"
+    ]
+   ],
+   [
+    160,
+    161,
+    [
+     "                overflow = TextOverflow.Ellipsis",
+     "            )",
+     "            val condition = row.condition",
+     "            Text(",
+     "                text = if (condition == null) \"이전 알림\"",
+     "                else \"${condition.threshold} ${condition.symbol} ${condition.name}\",",
+     "                color = SecondaryText,",
+     "                style = MaterialTheme.typography.bodySmall,",
+     "                maxLines = 1,",
+     "                overflow = TextOverflow.Ellipsis"
+    ]
+   ],
+   [
+    158,
+    159,
+    [
+     "                style = MaterialTheme.typography.bodyMedium,"
+    ]
+   ],
+   [
+    155,
+    157,
+    [
+     "                text = \"${row.bankName} · ${row.currencyLabel}\","
+    ]
+   ],
+   [
+    129,
+    154,
+    [
+     "        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {"
+    ]
+   ],
+   [
+    127,
+    128,
+    [
+     "            BankIconFallback(bank = null, modifier = Modifier.size(36.dp))"
+    ]
+   ],
+   [
+    125,
+    126,
+    [
+     "            BankIcon(bank = bank, modifier = Modifier.size(36.dp))"
+    ]
+   ],
+   [
+    110,
+    116,
+    []
+   ],
+   [
+    104,
+    105,
+    [
+     "        verticalArrangement = Arrangement.spacedBy(12.dp)"
+    ]
+   ],
+   [
+    102,
+    103,
+    [
+     "        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),"
+    ]
+   ],
+   [
+    86,
+    87,
+    [
+     "                    modifier = Modifier.fillMaxWidth().height(400.dp)"
+    ]
+   ],
+   [
+    58,
+    59,
+    [
+     "        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {"
+    ]
+   ],
+   [
+    52,
+    55,
+    []
+   ],
+   [
+    37,
+    39,
+    []
+   ],
+   [
+    33,
+    34,
+    []
+   ],
+   [
+    31,
+    32,
+    []
+   ],
+   [
+    25,
+    30,
+    []
+   ],
+   [
+    10,
+    10,
+    [
+     "import androidx.compose.foundation.layout.height"
+    ]
+   ],
+   [
+    7,
+    8,
+    []
+   ],
+   [
+    4,
+    6,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertHistorySheet.kt": [
+   [
+    220,
+    225,
+    [
+     "        Column(horizontalAlignment = Alignment.CenterHorizontally) {",
+     "            Text(leg.rate, color = PrimaryText, style = MaterialTheme.typography.bodySmall)"
+    ]
+   ],
+   [
+    218,
+    219,
+    [
+     "        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {"
+    ]
+   ],
+   [
+    185,
+    209,
+    [
+     "        Column(Modifier.weight(1f).widthIn(min = 40.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.End) {",
+     "            Text(row.date, color = SecondaryText, style = MaterialTheme.typography.labelSmall)",
+     "            Text(row.time, color = SecondaryText, style = MaterialTheme.typography.labelSmall)"
+    ]
+   ],
+   [
+    166,
+    184,
+    [
+     "        Leg(row.right, left = false)",
+     "        Column(Modifier.semantics(mergeDescendants = true) {}) {",
+     "            Text(row.threshold, color = PrimaryText, style = MaterialTheme.typography.bodySmall)",
+     "            Text(row.direction, color = if (row.direction == \"△ 이상\") PositiveColor else NegativeColor,",
+     "                style = MaterialTheme.typography.labelSmall)"
+    ]
+   ],
+   [
+    138,
+    165,
+    [
+     "    FlowRow(Modifier.fillMaxWidth().testTag(\"comparison-history-row\").semantics { isTraversalGroup = true }.padding(horizontal = 12.dp, vertical = 8.dp),",
+     "        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {",
+     "        Leg(row.left, left = true)",
+     "        Column(Modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {",
+     "            Text(row.spread, color = color, style = MaterialTheme.typography.bodySmall)",
+     "            row.detail?.let { Text(it, color = if (it == \"↔\") SecondaryText else color.copy(alpha = 0.65f),",
+     "                style = MaterialTheme.typography.labelSmall) }"
+    ]
+   ],
+   [
+    129,
+    135,
+    [
+     "@OptIn(ExperimentalLayoutApi::class)"
+    ]
+   ],
+   [
+    125,
+    127,
+    [
+     "    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,",
+     "        verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }"
+    ]
+   ],
+   [
+    113,
+    114,
+    [
+     "                    Modifier.fillMaxWidth().height(400.dp).testTag(\"comparison-history-list\")) {"
+    ]
+   ],
+   [
+    87,
+    92,
+    [
+     "    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),",
+     "        containerColor = Background) {",
+     "        Column(Modifier.fillMaxWidth().testTag(\"comparison-history-sheet\").padding(bottom = 24.dp)) {"
+    ]
+   ],
+   [
+    22,
+    23,
+    []
+   ],
+   [
+    16,
+    17,
+    []
+   ],
+   [
+    6,
+    7,
+    []
+   ],
+   [
+    2,
+    3,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertSection.kt": [
+   [
+    507,
+    508,
+    []
+   ],
+   [
+    493,
+    500,
+    [
+     "            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {"
+    ]
+   ],
+   [
+    94,
+    95,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertSection.kt": [
+   [
+    983,
+    984,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceHistorySheet.kt": [
+   [
+    166,
+    169,
+    [
+     "        Text(row.triggeredRate, color = PrimaryText, style = MaterialTheme.typography.bodyMedium)",
+     "        Column(horizontalAlignment = Alignment.End) {",
+     "            Text(row.date, color = SecondaryText, style = MaterialTheme.typography.bodySmall)",
+     "            Text(row.time, color = SecondaryText, style = MaterialTheme.typography.bodySmall)"
+    ]
+   ],
+   [
+    147,
+    165,
+    [
+     "        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {",
+     "            Text(row.exchangeName, color = PrimaryText, style = MaterialTheme.typography.bodyMedium, maxLines = 1,",
+     "                overflow = TextOverflow.Ellipsis)",
+     "            Text(row.condition, color = SecondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 1,",
+     "                overflow = TextOverflow.Ellipsis)"
+    ]
+   ],
+   [
+    137,
+    139,
+    []
+   ],
+   [
+    131,
+    132,
+    [
+     "        verticalArrangement = Arrangement.spacedBy(12.dp)"
+    ]
+   ],
+   [
+    129,
+    130,
+    [
+     "        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),"
+    ]
+   ],
+   [
+    113,
+    114,
+    [
+     "                    modifier = Modifier.fillMaxWidth().height(400.dp)"
+    ]
+   ],
+   [
+    85,
+    86,
+    [
+     "        Column(modifier = Modifier.fillMaxWidth().testTag(SourceHistoryTags.SHEET).padding(bottom = 24.dp)) {"
+    ]
+   ],
+   [
+    80,
+    82,
+    []
+   ],
+   [
+    58,
+    60,
+    [
+     "        condition = \"${formatSourceHistoryNumber(item.threshold)} ${item.condition.symbol} ${item.condition.displayText}\","
+    ]
+   ],
+   [
+    46,
+    47,
+    [
+     "    val condition: String,"
+    ]
+   ],
+   [
+    26,
+    27,
+    []
+   ],
+   [
+    10,
+    10,
+    [
+     "import androidx.compose.foundation.layout.height"
+    ]
+   ],
+   [
+    7,
+    8,
+    []
+   ],
+   [
+    4,
+    6,
+    []
+   ]
+  ]
+ },
+ "parent": "1cc240027b8510895c65290aa31c4dc578cde68a",
+ "schema": 1
+}

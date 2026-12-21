@@ -981,6 +981,7 @@ private fun SourceAlertRow(
             }
             AlertConditionCell(setting.conditionText(tabScope), setting.condition == AlertCondition.ABOVE, conditionWidth)
         }
+        Spacer(Modifier.width(12.dp))
         Switch(
             checked = setting.isEnabled,
             onCheckedChange = onToggle,

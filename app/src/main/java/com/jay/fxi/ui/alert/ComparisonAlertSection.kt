@@ -92,6 +92,7 @@ import com.jay.fxi.ui.theme.InputBackground
 import com.jay.fxi.ui.theme.LocalRateLayoutMetrics
 import com.jay.fxi.ui.theme.Primary
 import com.jay.fxi.ui.theme.PrimaryText
+import com.jay.fxi.ui.theme.RateLayoutMetrics
 import com.jay.fxi.ui.theme.SecondaryText
 import com.jay.fxi.ui.theme.StatusConnecting
 import com.jay.fxi.ui.theme.StatusError
@@ -490,7 +491,13 @@ private fun ComparisonRow(row: ComparisonAlertSetting, holder: ComparisonAlertSe
             .clickable(onClickLabel = "${text.description} 알림 수정") { holder.edit(row) }
             .semantics { contentDescription = text.description }
             .padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // iOS's 12 between the pair and the condition; a compact window, which also keeps 12 before the switch, gives the
+            // pair 4 of them, so its longest name still fits its column at the floor (S10-43). Compact by its base: the window's
+            // height scales only the graph's height, so the comparison takes that field from the metrics themselves.
+            horizontalArrangement = Arrangement.spacedBy(
+                if (metrics == RateLayoutMetrics.Compact.copy(graphHeight = metrics.graphHeight)) 8.dp else 12.dp
+            ),
+            verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f, fill = false).widthIn(max = metrics.alertBankNameWidth + 45.dp).fillMaxWidth()) {
                 ComparisonPairText(text.pair, if (row.diffType == "signed") '-' else '↔')
                 text.note?.let { Text(it, color = if (row.triggered) StatusConnecting else Primary, fontSize = 11.sp) }
@@ -498,6 +505,7 @@ private fun ComparisonRow(row: ComparisonAlertSetting, holder: ComparisonAlertSe
             AlertConditionCell(text.conditionText(), row.operator == "gte", conditionWidth,
                 Modifier.testTag("comparison-condition-${row.id}"))
         }
+        Spacer(Modifier.width(12.dp))
         // iOS's toggle and red bin, in the bank row's form (`AlertCardParts`).
         Switch(checked = row.isEnabled, onCheckedChange = { enabled -> holder.toggle(row, enabled) },
             modifier = Modifier.testTag("comparison-toggle-${row.id}").scale(ALERT_ROW_SWITCH_SCALE).semantics {

@@ -552,6 +552,7 @@ private fun BankSetting(
             AlertConditionCell(setting.condition.conditionText(setting.formattedThreshold),
                 setting.condition == AlertCondition.ABOVE, conditionWidth, Modifier.alpha(if (setting.isEnabled) 1f else 0.5f))
         }
+        Spacer(Modifier.width(12.dp))
         Switch(
             checked = setting.isEnabled,
             onCheckedChange = onToggle,

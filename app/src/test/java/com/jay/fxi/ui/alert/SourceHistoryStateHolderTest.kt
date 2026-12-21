@@ -446,7 +446,10 @@ class SourceHistoryStateHolderTest {
     @Test fun `S8_4B_H10 a row shows the condition's threshold and, apart, the rate that fired it`() {
         val row = sourceHistoryRow(item(1, "bithumb", threshold = 1400.5, rate = 1402.75))
         assertEquals("the exchange's name", "빗썸", row.exchangeName)
-        assertEquals("the condition carries the threshold", "1400.50 ${AlertCondition.ABOVE.symbol} ${AlertCondition.ABOVE.displayText}", row.condition)
+        assertEquals("the condition carries the threshold, symbol and direction",
+            BankHistoryConditionText("1400.50", "△", "이상"), row.condition)
+        assertEquals("a below condition carries its own symbol and direction", BankHistoryConditionText("1400.50", "▽", "이하"),
+            sourceHistoryRow(item(1, "bithumb", threshold = 1400.5, rate = 1402.75).copy(condition = AlertCondition.BELOW)).condition)
         assertEquals("the rate field is the triggered rate", "1402.75", row.triggeredRate)
         assertEquals("the sent time in KST", listOf("11-21", "10:00"), listOf(row.date, row.time))
     }

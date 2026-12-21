@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +47,7 @@ import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.SourceAlertSetting
 import com.jay.fxi.domain.model.SupportedCurrency
 import com.jay.fxi.service.NotificationCapability
+import com.jay.fxi.ui.alert.ALERT_ROW_SWITCH_SCALE
 import com.jay.fxi.ui.alert.AlertSection
 import com.jay.fxi.ui.alert.BankAlertAddAvailability
 import com.jay.fxi.ui.alert.BankAlertSectionState
@@ -317,10 +319,15 @@ class PaidSectionsParityDeviceTest {
         val direction = rule.onNode(inRow and hasText("△ 이상"), true).fetchSemanticsNode().boundsInRoot
         val note = rule.onNode(inRow and hasText("1분마다"), true).fetchSemanticsNode().boundsInRoot
         val condition = box("comparison-condition-81")
+        val edit = box("comparison-edit-81")
         near("pair's left edge", pair.left - card.left, inset)
+        // S10-43: the pair's column gives way first, so on a window too narrow for iOS's column the condition ends the edit area.
         near("the condition column after the pair's column and the gap", condition.left - pair.left,
-            phone.alertBankNameWidth.value + 45f + 12f)
+            minOf(phone.alertBankNameWidth.value + 45f + 12f, dp(edit.width - condition.width)))
         near("the direction closes the condition column", condition.right - direction.right, 0f)
+        // S10-43: iOS's 12 between the edit area and the switch's frame, as the tether row keeps (the drawn switch is scaled
+        // within that frame, as iOS's `scaleEffect` is).
+        near("12 dp between the edit area and the switch's frame", switchFrameLeft("comparison-toggle-81") - edit.right, 12f)
         assertTrue("the value stands before the direction", value.right <= direction.left)
         assertTrue("the note is under the pair", note.top >= pair.bottom - 1f)
         assertTrue("the value stands within the pair and its note", value.center.y in pair.top..note.bottom)
@@ -384,8 +391,15 @@ class PaidSectionsParityDeviceTest {
         rule.waitForIdle()
         whole(what, open)
         val end = rule.onNode(hasAnyAncestor(hasTestTag(open)) and hasText(word), true).fetchSemanticsNode().boundsInRoot.right
-        assertTrue("$what: the condition ends ($end) before the switch", end <= box(toggle).left + 1f)
+        // S10-43: at least iOS's 12 dp between the condition and the switch's frame.
+        assertTrue("$what: the condition ends ($end) 12 dp before the switch", dp(switchFrameLeft(toggle) - end) >= 12f - 0.5f)
         return end
+    }
+
+    /** The left of a row switch's frame: its drawn box is [ALERT_ROW_SWITCH_SCALE] of the frame about its centre. */
+    private fun switchFrameLeft(tag: String): Float {
+        val drawn = box(tag)
+        return drawn.left - (drawn.width / ALERT_ROW_SWITCH_SCALE - drawn.width) / 2f
     }
 
     /**
@@ -413,7 +427,12 @@ class PaidSectionsParityDeviceTest {
             9 to "디지털엑스↔코인원")
         val lineCounts = mutableMapOf<Int, Int>()
         route.sources.settings.value = SourceAlertSettingsState(AlertLoadPhase.Ready, emptyList(), route.a1)
-        showNarrow { route.RouteContent() }
+        val shortWindow = mutableStateOf(false)
+        showNarrow {
+            Box(if (shortWindow.value) Modifier.height(640.dp) else Modifier) {
+                route.RouteContent()
+            }
+        }
         narrowScale("comparison-condition-81")
         capture("p07_narrow_first")
         for ((kind, ids) in listOf("signed" to listOf(81, 82, 83), "absolute" to listOf(8, 9))) {
@@ -428,7 +447,9 @@ class PaidSectionsParityDeviceTest {
                 whole("row $id: condition", "comparison-condition-$id")
                 whole("row $id: pair", "comparison-edit-$id")
                 val condition = box("comparison-condition-$id")
-                assertTrue("row $id: the condition ends before the switch", condition.right <= box("comparison-toggle-$id").left + 1f)
+                // S10-43: at least iOS's 12 dp between the condition and the switch's frame.
+                assertTrue("row $id: the condition ends 12 dp before the switch",
+                    dp(switchFrameLeft("comparison-toggle-$id") - condition.right) >= 12f - 0.5f)
                 val pairTexts = rule.onAllNodes(hasAnyAncestor(hasTestTag("comparison-edit-$id")) and hasText("", substring = true) and
                     !hasAnyAncestor(hasTestTag("comparison-condition-$id")), true).fetchSemanticsNodes()
                     .sortedBy { it.boundsInRoot.top }
@@ -454,6 +475,15 @@ class PaidSectionsParityDeviceTest {
         assertEquals("a short pair stays one line; the longest pairs break (rows 81, 83, 9)", listOf(1, 2, 2),
             listOf(lineCounts[81], lineCounts[83], lineCounts[9]))
         captureAround("p07_narrow", "comparison-row-9")
+        rule.runOnIdle { shortWindow.value = true }
+        rule.waitForIdle()
+        rule.onNodeWithTag("comparison-row-9", true).performScrollTo()
+        rule.waitForIdle()
+        narrowScale("comparison-condition-9")
+        whole("short compact row 9: condition", "comparison-condition-9")
+        whole("short compact row 9: pair", "comparison-edit-9")
+        assertTrue("short compact row 9: 12 dp before the switch",
+            dp(switchFrameLeft("comparison-toggle-9") - box("comparison-condition-9").right) >= 11.5f)
     }
 
     @Test fun p08_theTetherHistoryButtonSitsInTheHeaderAndStaysWhenFolded() {

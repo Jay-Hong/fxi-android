@@ -245,6 +245,7 @@ class ComparisonAlertHistoryRouteTest {
         for (kind in listOf("signed", "absolute")) {
             val empty = open(kind)
             sheetText("히스토리 로드 중...").assertExists()
+            rule.assertLargeHistorySheet("$kind: loading") // S10-43: iOS's large sheet
             result(empty, emptyList())
             sheetText("발송된 ${title(kind)}이 없습니다").assertExists()
             node("comparison-history-list").assertDoesNotExist()
@@ -260,6 +261,23 @@ class ComparisonAlertHistoryRouteTest {
             sheetText("히스토리 로드 중...").assertExists()
             val rows = listOf(item(kind, if (kind == "signed") -11.5 else -3.0, 1390.0), item(kind, 12.0, 1391.0))
             result(calls.last(), rows)
+            // S10-43: iOS's large sheet, its list taking the room below the title; at the phone's width each condition is one
+            // line, centred between the right leg and the date block (iOS `ComparisonAlertHistoryRowView`).
+            rule.assertLargeHistorySheet("$kind: loaded")
+            val listHeight = node("comparison-history-list").fetchSemanticsNode().size.height / rule.density.density
+            assertTrue("$kind: the list takes the sheet ($listHeight dp)", listHeight > 400f)
+            for (x in nodes("comparison-history-row")) {
+                val desc = hasAnyAncestor(SemanticsMatcher("this delivery") { it.id == x.id })
+                fun box(text: String) = rule.onNode(desc and hasText(text), true).fetchSemanticsNode().boundsInRoot
+                val threshold = box(if (kind == "signed") "+4" else "4")
+                val direction = box("△ 이상")
+                assertEquals("$kind: the threshold and the direction on one line", threshold.center.y, direction.center.y, 1f)
+                val right = rule.onNode(desc and hasContentDescription(if (kind == "signed") "오른쪽 국민 1500.00" else "오른쪽 빗썸 1500"))
+                    .fetchSemanticsNode().boundsInRoot
+                val block = minOf(box("07-02").left, box("00:01").left)
+                assertEquals("$kind: the condition centred between the right leg and the date block", (right.right + block) / 2f,
+                    (threshold.left + direction.right) / 2f, 1.5f * rule.density.density)
+            }
             val width = (320 * rule.density.density).toInt()
             rule.runOnUiThread {
                 val decor = android.view.inspector.WindowInspector.getGlobalWindowViews().single {
@@ -303,7 +321,10 @@ class ComparisonAlertHistoryRouteTest {
                 val date = rule.onNode(desc and hasText("07-02"), true).fetchSemanticsNode()
                 val time = rule.onNode(desc and hasText("00:01"), true).fetchSemanticsNode()
                 assertTrue(date.positionOnScreen.y < time.positionOnScreen.y)
-                assertEquals(date.positionOnScreen.x + date.size.width, time.positionOnScreen.x + time.size.width, 1f)
+                // S10-43: iOS centres the date over the time, and the block ends the row's content (12 dp inside the row).
+                assertEquals(date.positionOnScreen.x + date.size.width / 2f, time.positionOnScreen.x + time.size.width / 2f, 1f)
+                assertEquals(x.positionOnScreen.x + x.size.width - 12 * rule.density.density,
+                    maxOf(date.positionOnScreen.x + date.size.width, time.positionOnScreen.x + time.size.width).toFloat(), 1f)
             }
             fun color(text: String, expected: Color) {
                 val image = rule.onAllNodes(hasAnyAncestor(hasTestTag("comparison-history-row")) and hasText(text), true)
@@ -352,17 +373,19 @@ class ComparisonAlertHistoryRouteTest {
             val targets = listOf(editor, node(PremiumTopicTags.FULLSCREEN).fetchSemanticsNode(),
                 node(PremiumTopicTags.SETTINGS).fetchSemanticsNode())
             var scrim = 0
-            for (target in targets) {
-                val at = target.positionOnScreen
-                val x = (at.x + target.size.width / 2).toInt()
-                val y = (at.y + target.size.height / 2).toInt()
+            // S10-43: the sheet rises to iOS's large sheet, so a touch where a button sits lands on the sheet (then closed) or on
+            // the scrim above it, by the screen; either way nothing underneath runs. The last touch is on the scrim strip left
+            // above the sheet, which dismisses it.
+            for (target in targets + listOf(null)) {
                 val call = open("absolute")
+                val top = rule.assertLargeHistorySheet("$tab: loading")
+                val (x, y) = if (target == null) rule.historyScrimPoint() else
+                    (target.positionOnScreen.x + target.size.width / 2).toInt() to (target.positionOnScreen.y + target.size.height / 2).toInt()
                 val sheet = node("comparison-history-sheet").fetchSemanticsNode()
-                val top = sheet.positionOnScreen.y
                 android.util.Log.i("HA03", "tab=$tab target=($x,$y) sheetTop=$top size=${sheet.size}")
                 assertTrue(device.click(x, y))
                 rule.waitForIdle()
-                if (y < top - 120 * rule.density.density) {
+                if (target == null) {
                     scrim++
                     rule.waitUntil(5_000) { nodes("comparison-history-sheet").isEmpty() }
                 } else if (nodes("comparison-history-sheet").isNotEmpty()) close()

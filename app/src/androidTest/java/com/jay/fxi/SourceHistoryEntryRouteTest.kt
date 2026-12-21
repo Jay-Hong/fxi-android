@@ -67,6 +67,7 @@ import com.jay.fxi.ui.alert.CountingSourceHistoryWiring
 import com.jay.fxi.ui.alert.SettingsSourceHistoryAccess
 import com.jay.fxi.ui.alert.SourceAlertSectionTags
 import com.jay.fxi.ui.alert.SourceHistoryTags
+import com.jay.fxi.ui.alert.sourceHistoryRow
 import com.jay.fxi.ui.alert.symbol
 import com.jay.fxi.ui.premium.PremiumTopicConsumer
 import com.jay.fxi.ui.premium.view.PremiumTopicRoute
@@ -319,6 +320,7 @@ class SourceHistoryEntryRouteTest {
         assertEquals("premise: nothing open", listOf(0, 0, 0), listOf(sheets(), history.made.get(), reads()))
         click(times = 2)
         await("the sheet is open") { sheets() == 1 }
+        rule.assertLargeHistorySheet("loading") // S10-43: iOS's large sheet
         assertEquals("a double click: one wiring, one read", listOf(1, 1), listOf(history.made.get(), reads()))
         assertEquals("the read is the tether asset", "usdt-krw", history.reads.single().asset)
         assertEquals("the session listens once", baseline + 1, sessionListeners())
@@ -327,12 +329,22 @@ class SourceHistoryEntryRouteTest {
         await("the tether row is drawn") { tags(SourceHistoryTags.ROW) == 1 }
         assertEquals("its rate that fired it", 1, underRow("1401.25"))
         assertEquals("its threshold in the condition", 1, underRow("1400.50 ${AlertCondition.ABOVE.symbol} ${AlertCondition.ABOVE.displayText}"))
+        // S10-43: iOS's large sheet, and the row in iOS's order and colours.
+        rule.assertLargeHistorySheet("loaded")
+        val drawn = sourceHistoryRow(item(1))
+        rule.assertHistoryRowParity("tether row", hasTestTag(SourceHistoryTags.ROW), drawn.exchangeName, drawn.condition,
+            drawn.triggeredRate, drawn.date)
         val (x, y) = center(rule.onNodeWithText("1401.25", useUnmergedTree = true).fetchSemanticsNode())
         device().swipe(x, y, x, y + 700, 60)
         rule.waitForIdle()
         await("the pull read once more") { reads() == 2 }
         assertEquals("the row stays while it pulls", 1, tags(SourceHistoryTags.ROW))
-        answer(history.reads.last(), ok(item(4)))
+        val below = item(4).copy(condition = AlertCondition.BELOW)
+        answer(history.reads.last(), ok(below))
+        await("the refreshed below condition is drawn") { underRow("1400.50 ▽ 이하") == 1 }
+        val refreshed = sourceHistoryRow(below)
+        rule.assertHistoryRowParity("tether below row", hasTestTag(SourceHistoryTags.ROW),
+            refreshed.exchangeName, refreshed.condition, refreshed.triggeredRate, refreshed.date)
         rule.onNodeWithText("닫기").performClick(); rule.waitForIdle()
         await("closed: no sheet") { sheets() == 0 }
         assertEquals("closed: the listener is gone", baseline, sessionListeners())

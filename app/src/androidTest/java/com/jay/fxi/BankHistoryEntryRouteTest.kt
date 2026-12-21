@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -84,6 +85,7 @@ import com.jay.fxi.ui.alert.BankHistoryWiring
 import com.jay.fxi.ui.alert.BankHistoryWiringFactory
 import com.jay.fxi.ui.alert.CountingSourceAlertSection
 import com.jay.fxi.ui.alert.CountingSourceHistoryWiring
+import com.jay.fxi.ui.alert.HISTORY_SURFACE_TAG
 import com.jay.fxi.ui.alert.bankHistoryRow
 import com.jay.fxi.ui.alert.productionBankHistoryRead
 import com.jay.fxi.ui.premium.PremiumTopicConsumer
@@ -395,18 +397,34 @@ class BankHistoryEntryRouteTest {
         }
     }
 
-    /** S7C_L01: a touch through the real window where a tab sits lands on the open sheet's scrim: the tab is not selected. */
-    @Test fun s7c_l01_aScrimTouchOverATabOrSettingsDismissesTheSheet_andRunsNothingUnderneath() {
+    /**
+     * S7C_L01: a touch through the real window where a tab or the settings sit runs nothing underneath. The sheet now rises to
+     * iOS's large sheet (S10-43), so that touch lands on the sheet (which is then closed) or on the scrim above it, by the
+     * screen; a touch on the scrim strip left above the sheet dismisses it. Either way the request ends and a late completion
+     * restores nothing.
+     */
+    @Test fun s7c_l01_aTouchOverATabOrSettingsRunsNothingUnderneath_andTheScrimAboveTheSheetDismissesIt() {
         show()
-        for (target in listOf(PremiumTopicTags.tab(FreeTab.TETHER), PremiumTopicTags.SETTINGS)) {
+        val targets = listOf(PremiumTopicTags.tab(FreeTab.TETHER), PremiumTopicTags.SETTINGS).map { target ->
             val node = rule.onNodeWithTag(target).fetchSemanticsNode()
-            val at = node.positionOnScreen.let { it.x + node.size.width / 2f to it.y + node.size.height / 2f }
+            target to node.positionOnScreen.let { it.x + node.size.width / 2f to it.y + node.size.height / 2f }
+        }
+        for ((target, point) in targets + ("scrim" to null)) {
             open()
             val call = factory.calls.last()
             assertEquals("premise($target): open", 1, sheets())
-            device().click(at.first.toInt(), at.second.toInt())
-            rule.waitForIdle()
-            rule.waitUntil(5_000) { sheets() == 0 }
+            rule.assertLargeHistorySheet("$target: loading")
+            if (point == null) {
+                val (x, y) = rule.historyScrimPoint()
+                assertTrue("$target: scrim touch injected", device().click(x, y))
+                rule.waitForIdle()
+                rule.waitUntil(5_000) { sheets() == 0 }
+            } else {
+                assertTrue("$target: touch injected", device().click(point.first.toInt(), point.second.toInt()))
+                rule.waitForIdle()
+                if (sheets() > 0) rule.onNodeWithText("닫기").performClick()
+                rule.waitUntil(5_000) { sheets() == 0 }
+            }
             assertEquals("$target: the tab underneath was not selected", emptyList<FreeTab>(), selects)
             assertEquals("$target: no settings opened", 0, settingsShown)
             assertFalse("$target: the dismissal ended the request", call.guard())
@@ -779,12 +797,14 @@ class BankHistoryEntryRouteTest {
      * under each bank tab keeps only that tab's currency's row in the semantics.
      */
     @Test fun s7c_w01_theRealSheetDrawsOnlyTheSelectedCurrencysRowsOfAMixedAnswer() {
-        val mixed = listOf(item("usd-krw", "hana"), item("jpy-krw", "shinhan"), item("eur-krw", "woori"))
+        val mixed = listOf(item("usd-krw", "hana"),
+            item("jpy-krw", "shinhan").copy(condition = AlertCondition.BELOW),
+            item("eur-krw", "woori"))
         val json = buildString {
             append("""{"logs":[""")
             mixed.forEachIndexed { i, row ->
                 if (i > 0) append(",")
-                append("""{"id":${10 + i},"setting_id":${10 + i},"bank":"${row.bank}","currency":"${row.currency}","condition":"above",""")
+                append("""{"id":${10 + i},"setting_id":${10 + i},"bank":"${row.bank}","currency":"${row.currency}","condition":"${if (row.condition == AlertCondition.BELOW) "below" else "above"}",""")
                 append(""""threshold":1400.5,"rate":1401.2,"sent_at":"2026-10-01T10:0$i:00+09:00"}""")
             }
             append("""],"total_count":${mixed.size}}""")
@@ -808,6 +828,11 @@ class BankHistoryEntryRouteTest {
             val own = mixed.single { it.currency == currency }
             rule.waitUntil(5_000) { rowsShown(own) == 1 }
             assertEquals("$tab: one production read", n + 1, reads.get())
+            // S10-43: iOS's large sheet, and the row in iOS's order and colours.
+            rule.assertLargeHistorySheet("$tab: loaded")
+            val drawn = bankHistoryRow(own)
+            rule.assertHistoryRowParity("$tab row", hasTestTag(HISTORY_SURFACE_TAG), rowText(own), checkNotNull(drawn.condition),
+                drawn.rate, drawn.date)
             for (row in mixed) {
                 assertEquals("$tab: the ${row.currency} row", if (row === own) 1 else 0, rowsShown(row))
             }

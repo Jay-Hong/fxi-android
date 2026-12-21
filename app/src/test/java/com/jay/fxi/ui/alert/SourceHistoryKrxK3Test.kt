@@ -164,7 +164,7 @@ class SourceHistoryKrxK3Test {
         assertEquals("달러선물", row.exchangeName)
         assertEquals("krx", row.source)
         assertEquals("1400.30", row.triggeredRate)
-        assertTrue(row.condition, row.condition.startsWith("1400.10 "))
+        assertEquals(BankHistoryConditionText("1400.10", "△", "이상"), row.condition)
         assertEquals("an exchange row is named as before", "업비트", sourceHistoryRow(item(2, "upbit", "usdt-krw")).exchangeName)
     }
 }

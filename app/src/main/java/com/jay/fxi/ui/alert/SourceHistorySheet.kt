@@ -2,10 +2,12 @@ package com.jay.fxi.ui.alert
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jay.fxi.data.remote.dto.SourceAlertHistoryItem
@@ -41,7 +44,7 @@ internal data class SourceHistoryRow(
     /** The server's source code, which picks the logo; [exchangeName] is what is printed and read. */
     val source: String,
     val exchangeName: String,
-    val condition: String,
+    val condition: BankHistoryConditionText,
     val triggeredRate: String,
     val date: String,
     val time: String
@@ -53,7 +56,8 @@ internal fun sourceHistoryRow(item: SourceAlertHistoryItem): SourceHistoryRow {
         source = item.source,
         exchangeName = if (SourceAlertKrxPolicy.isKrx(item.source, item.asset)) KRX_ROW_LABEL
             else Exchange.fromCode(item.source)?.displayName ?: item.source,
-        condition = "${formatSourceHistoryNumber(item.threshold)} ${item.condition.symbol} ${item.condition.displayText}",
+        condition = BankHistoryConditionText(formatSourceHistoryNumber(item.threshold), item.condition.symbol,
+            item.condition.displayText),
         triggeredRate = formatSourceHistoryNumber(item.triggeredRate),
         date = String.format(Locale.ROOT, "%02d-%02d", local.monthNumber, local.dayOfMonth),
         time = String.format(Locale.ROOT, "%02d:%02d", local.hour, local.minute)
@@ -74,10 +78,12 @@ internal fun SourceHistorySheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        // iOS's large sheet, as the bank history (`BankHistorySheet`).
+        modifier = Modifier.testTag(HISTORY_SURFACE_TAG),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Background
     ) {
-        Column(modifier = Modifier.fillMaxWidth().testTag(SourceHistoryTags.SHEET).padding(bottom = 24.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f).testTag(SourceHistoryTags.SHEET).padding(bottom = 24.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -105,7 +111,7 @@ internal fun SourceHistorySheet(
                 is SourceHistoryBody.Loaded -> PullToRefreshBox(
                     isRefreshing = body.refreshing,
                     onRefresh = onRefresh,
-                    modifier = Modifier.fillMaxWidth().height(400.dp)
+                    modifier = Modifier.fillMaxWidth().weight(1f)
                 ) {
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
                         items(body.items) { item ->
@@ -121,14 +127,16 @@ internal fun SourceHistorySheet(
 @Composable
 private fun SourceHistoryMessage(content: @Composable () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+        modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
     ) {
         content()
     }
 }
 
+/** iOS `SourceAlertHistoryRow`, in the bank history's form (`BankHistorySheet` `HistoryRow`). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SourceHistoryReadRow(row: SourceHistoryRow) {
     Row(
@@ -137,16 +145,28 @@ private fun SourceHistoryReadRow(row: SourceHistoryRow) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         SourceIcon(row.source, row.exchangeName, Modifier.size(32.dp), highRes = true, decorative = true)
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(row.exchangeName, color = PrimaryText, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-            Text(row.condition, color = SecondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Column(modifier = Modifier.align(Alignment.CenterVertically), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(row.exchangeName, color = PrimaryText, style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(historyConditionText(row.condition), color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            }
+            Text(
+                row.triggeredRate,
+                modifier = Modifier.align(Alignment.CenterVertically),
+                color = PrimaryText,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false
+            )
         }
-        Text(row.triggeredRate, color = PrimaryText, style = MaterialTheme.typography.bodyMedium)
-        Column(horizontalAlignment = Alignment.End) {
-            Text(row.date, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
-            Text(row.time, color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(row.date, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
+            Text(row.time, color = SecondaryText, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

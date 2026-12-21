@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "1cc949257df2f0ff10fb32579550052a3dbd77bdac95e50d2a0a88bc8d9fe6eb"
+    const val APPROVED_SHA256 = "f972538abb1d2ad9f66bb04d4853b993d9ec39febd78f03ce737e2f127497975"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -54,6 +54,9 @@ internal object PostS6ApprovedDelta {
      * - 9a363edc… ui/alert/BankHistoryEntry.kt (its last link), no KRX references.
      * - e23572fe… ui/alert/ComparisonAlertEditorSheet.kt (its last link), no KRX references.
      * - 99ec6c97… ui/alert/SourceAlertEditorSheet.kt (its last link), no KRX references.
+     * S10-43 predecessors at [S1043_PARENT] (the S10-42 commit), comment-free text with no KRX reference:
+     * - 60ac4d80… ui/alert/AlertSection.kt (its last link), no KRX references.
+     * - 5391a4a0… ui/alert/BankHistorySheet.kt (its last link), no KRX references.
      * S10-35 predecessors at [S1035_PARENT] (the S10-34 commit), comment-free text with no KRX reference:
      * - 13057667… ui/premium/PremiumTopicUiState.kt (its last link), KRX only in comments.
      * - 0f87933e… ui/premium/view/PremiumTopicRoute.kt (its last link), no KRX references.
@@ -315,6 +318,8 @@ internal object PostS6ApprovedDelta {
      * - ef251c0d…: 84c710d1 NewsTabContent.kt (S10-1 predecessor), no KRX including comments.
      */
     val NO_KRX_REVIEWED = setOf(
+        "60ac4d80a64de4eaa035234000a4b451a9a1295c345e5ae42bcb8212b6015c3f", // S10-43: AlertSection.kt
+        "5391a4a07e138dcd2a44472d3124355e2539bc84f41d77523f6c4bd5b94564c1", // S10-43: BankHistorySheet.kt
         "ed11e2689dc2135485b556a79ea82ff1da7957fcb579c9c4a60159c103712cad", // S10-40: AlertSection.kt
         "8f5065fb39c923516cdf325e40df2652d83b2b11b7d7380c0fe60daf5d02777d", // S10-40: BankAlertSection.kt
         "9a363edc8aa22765e676b5a8ba5535f8c48d26535e26fc2b54c0566bb0af8f6c", // S10-40: BankHistoryEntry.kt
@@ -664,6 +669,8 @@ internal object PostS6ApprovedDelta {
      *   Both exceptions retain the previous comment-free KRX lines.
      * - S10-42 (R4c/S10/s10_9/release_review/decision_s1042_s6_scope.r3.md): the coordinator continues S10-21 inside the forbidden scope.
      *   The exception retains the previous comment-free KRX lines.
+     * - S10-43 (R4c/S10/s10_9/release_review/decision_s1043_s6_scope.r2.md): four paid alert paths outside the forbidden scope, each continuing
+     *   its last core link. Each exception retains the previous comment-free KRX lines.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -850,6 +857,11 @@ internal object PostS6ApprovedDelta {
     // S10-42 ciMinified-only C4 diagnostic in the coordinator (R4c/S10/s10_9/release_review/decision_s1042_s6_scope.r3.md).
     internal const val S1042_PARENT = "037320ee55105b0c2c2dfe954f5da2cf439837a3"
     internal const val S1042_DECISION = "16a8a7567e35ad268a8ddd8db3cd6dbbd1c93005dac3fc95ef2c657d3be219bf"
+    // S10-43 paid alert row spacing and iOS-sized history sheets (R4c/S10/s10_9/release_review/decision_s1043_s6_scope.r2.md).
+    // Four cores continue their last core links with unchanged KRX lines. Two ordinary links start at reviewed
+    // KRX-free bytes; no addition.
+    internal const val S1043_PARENT = "1cc240027b8510895c65290aa31c4dc578cde68a"
+    internal const val S1043_DECISION = "2225a634bc93e247bbc74cd1596e749536bfc610f3566b6734b288ae172a74c0"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -941,6 +953,22 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-43", S1043_PARENT, S1043_DECISION, BASE + "ui/alert/ComparisonAlertHistorySheet.kt",
+            "c536fc052065c942441919d5fd9e8128ce85d997f29653f04314b6750eea357f",
+            "19cde7ef33cd82274ca36489d063825cca7e22ae78b2e1e61e83bfa31906739c",
+            "200f06ed9a87e85dd5b67ea176787a261eb505deb51fe442c8509335e48edc83"),
+        CoreException("S10-43", S1043_PARENT, S1043_DECISION, BASE + "ui/alert/ComparisonAlertSection.kt",
+            "ee1bda75886db84caea187bafd0aa3c020c5b088e9ab952bcd6a08110b547989",
+            "ecb480d408ef383090f5186d6fb6f05073430e0672814744d233e323eee28270",
+            "77754fbca1c3672db5fb4fee96ad54b3db90e153d2191447aff94bc574e890da"),
+        CoreException("S10-43", S1043_PARENT, S1043_DECISION, BASE + "ui/alert/SourceAlertSection.kt",
+            "e235197c19e3980d56f80ee4536a8c592c2a11939f8e6de0f06522005dc218fe",
+            "b94b63b438c8c57f94bbbb6798f3c79d5656a8544d82e14bd5958024119a1354",
+            "383cf880bebbd0364d1d559ec1f001ab5d2143b76b32e49bb58de8359bd3ffe9"),
+        CoreException("S10-43", S1043_PARENT, S1043_DECISION, BASE + "ui/alert/SourceHistorySheet.kt",
+            "54a0857df120eb1ad3ef928dc07747362b9c89bb67a2c95081ae16d748cc2053",
+            "b3c6ddb6019ade0bf63fe21bcb54a2b4555204c825d6e4d5e46ed82748854b03",
+            "a39d90d77f5168d52764ff830a6d48343fa27eb8577bb8cb32f526539c22c7c4"),
         CoreException("S10-42", S1042_PARENT, S1042_DECISION, BASE + "data/entitlements/PremiumAccessCoordinator.kt",
             "086ba7c9dc1acf90274dc7eb4aec3092e66dab41e8fdffc67060d19d902335b7",
             "1e5d6afc0004197e9cdc92eb8fe1cd0302cda2c6a3b95e19ebd23dc252d1e7ce",
