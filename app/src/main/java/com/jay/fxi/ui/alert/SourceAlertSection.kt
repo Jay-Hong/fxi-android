@@ -52,6 +52,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -956,12 +957,12 @@ private fun SourceAlertRow(
         modifier = Modifier
             .testTag(SourceAlertSectionTags.ROW)
             .fillMaxWidth()
-            .padding(horizontal = inset, vertical = 6.dp),
+            .padding(horizontal = inset, vertical = LocalRateLayoutMetrics.current.alertRowVerticalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             modifier = Modifier.weight(1f).testTag(SourceAlertSectionTags.rowOpen(setting.id)).clickable(onClick = onEdit)
-                .alpha(if (setting.isEnabled) 1f else 0.5f).padding(vertical = 4.dp),
+                .alpha(if (setting.isEnabled) 1f else 0.5f).minimumInteractiveComponentSize(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

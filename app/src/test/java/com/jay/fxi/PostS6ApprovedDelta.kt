@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "f972538abb1d2ad9f66bb04d4853b993d9ec39febd78f03ce737e2f127497975"
+    const val APPROVED_SHA256 = "af347d182f5a750ecfeb9a25ea8a9906002bd56ee88967a8ab880a961b022dec"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -671,6 +671,8 @@ internal object PostS6ApprovedDelta {
      *   The exception retains the previous comment-free KRX lines.
      * - S10-43 (R4c/S10/s10_9/release_review/decision_s1043_s6_scope.r2.md): four paid alert paths outside the forbidden scope, each continuing
      *   its last core link. Each exception retains the previous comment-free KRX lines.
+     * - S10-44 (R4c/S10/s10_9/release_review/decision_s1044_s6_scope.r2.md): the two paid alert row paths outside the forbidden scope, each continuing
+     *   its last core link. Each exception retains the previous comment-free KRX lines.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -862,6 +864,10 @@ internal object PostS6ApprovedDelta {
     // KRX-free bytes; no addition.
     internal const val S1043_PARENT = "1cc240027b8510895c65290aa31c4dc578cde68a"
     internal const val S1043_DECISION = "2225a634bc93e247bbc74cd1596e749536bfc610f3566b6734b288ae172a74c0"
+    // S10-44 paid tether, kimchi and comparison alert rows at the bank row's height (R4c/S10/s10_9/release_review/decision_s1044_s6_scope.r2.md).
+    // Two cores continue their S10-43 core links with unchanged KRX lines; no ordinary change, no addition.
+    internal const val S1044_PARENT = "b7daee6ea366446917dc8205baa3b0fa74bb1bf1"
+    internal const val S1044_DECISION = "2d876b319313e923b2f0250a5e1e245ac442c29e888b5a4a411c5209ad4c9734"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -953,6 +959,14 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-44", S1044_PARENT, S1044_DECISION, BASE + "ui/alert/ComparisonAlertSection.kt",
+            "ecb480d408ef383090f5186d6fb6f05073430e0672814744d233e323eee28270",
+            "6487fc44831c060217d4e7168c3440a7cac2a953a563aae9616025d97edc34c4",
+            "77754fbca1c3672db5fb4fee96ad54b3db90e153d2191447aff94bc574e890da"),
+        CoreException("S10-44", S1044_PARENT, S1044_DECISION, BASE + "ui/alert/SourceAlertSection.kt",
+            "b94b63b438c8c57f94bbbb6798f3c79d5656a8544d82e14bd5958024119a1354",
+            "29fa5a9b3b9329bd31e9094f2d13a4934a90ab313ebda9a6a1e373083a0e5b8c",
+            "383cf880bebbd0364d1d559ec1f001ab5d2143b76b32e49bb58de8359bd3ffe9"),
         CoreException("S10-43", S1043_PARENT, S1043_DECISION, BASE + "ui/alert/ComparisonAlertHistorySheet.kt",
             "c536fc052065c942441919d5fd9e8128ce85d997f29653f04314b6750eea357f",
             "19cde7ef33cd82274ca36489d063825cca7e22ae78b2e1e61e83bfa31906739c",

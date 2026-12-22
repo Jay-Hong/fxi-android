@@ -1,0 +1,48 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/ui/alert/ComparisonAlertSection.kt": [
+   [
+    493,
+    494,
+    [
+     "            .padding(vertical = 4.dp),"
+    ]
+   ],
+   [
+    487,
+    488,
+    [
+     "    Row(Modifier.fillMaxWidth().testTag(\"comparison-row-${row.id}\").padding(horizontal = inset, vertical = 6.dp),"
+    ]
+   ],
+   [
+    42,
+    43,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/alert/SourceAlertSection.kt": [
+   [
+    964,
+    965,
+    [
+     "                .alpha(if (setting.isEnabled) 1f else 0.5f).padding(vertical = 4.dp),"
+    ]
+   ],
+   [
+    959,
+    960,
+    [
+     "            .padding(horizontal = inset, vertical = 6.dp),"
+    ]
+   ],
+   [
+    54,
+    55,
+    []
+   ]
+  ]
+ },
+ "parent": "b7daee6ea366446917dc8205baa3b0fa74bb1bf1",
+ "schema": 1
+}

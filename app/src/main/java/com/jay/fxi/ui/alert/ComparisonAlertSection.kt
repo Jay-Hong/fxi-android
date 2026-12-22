@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -484,13 +485,13 @@ private fun ComparisonRow(row: ComparisonAlertSetting, holder: ComparisonAlertSe
     // it, then the list's condition column, the switch and the bin. No source marks, as iOS draws none here. The pair column
     // is iOS's width and gives way first on a narrow window, so a value is never cut; a pair still too wide there at the
     // floor breaks once at its sign ([ComparisonPairText]), so no name is cut either.
-    Row(Modifier.fillMaxWidth().testTag("comparison-row-${row.id}").padding(horizontal = inset, vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().testTag("comparison-row-${row.id}").padding(horizontal = inset, vertical = metrics.alertRowVerticalPadding),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).alpha(if (row.isEnabled) 1f else 0.5f)
             .testTag("comparison-edit-${row.id}")
             .clickable(onClickLabel = "${text.description} 알림 수정") { holder.edit(row) }
             .semantics { contentDescription = text.description }
-            .padding(vertical = 4.dp),
+            .minimumInteractiveComponentSize(),
             // iOS's 12 between the pair and the condition; a compact window, which also keeps 12 before the switch, gives the
             // pair 4 of them, so its longest name still fits its column at the floor (S10-43). Compact by its base: the window's
             // height scales only the graph's height, so the comparison takes that field from the metrics themselves.

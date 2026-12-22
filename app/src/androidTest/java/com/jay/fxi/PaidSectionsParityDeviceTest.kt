@@ -85,7 +85,8 @@ import org.junit.Test
  * wide at the floor breaks once at its sign), P08 the tether history
  * button in its card's header, kept when the card is folded, P09 the add sheets' titles centred on the sheet, P10 the bank
  * card's empty body, prompt and banner, P11 (not asserted) the free page's cards for comparison, P12 and P13 the tether and bank
- * rows in P07's window: every text whole, the conditions on one edge before the switch, the name giving way. Each test also
+ * rows in P07's window: every text whole, the conditions on one edge before the switch, the name giving way, P14 and P15
+ * (S10-44) the paid tether, kimchi and comparison rows at the bank row's height, in the phone window and P07's. Each test also
  * writes PNG captures under the app's external files `parity/` for a person to compare with iOS and the free screen; those
  * are not asserted.
  */
@@ -428,9 +429,16 @@ class PaidSectionsParityDeviceTest {
         val lineCounts = mutableMapOf<Int, Int>()
         route.sources.settings.value = SourceAlertSettingsState(AlertLoadPhase.Ready, emptyList(), route.a1)
         val shortWindow = mutableStateOf(false)
+        val extraWidth = mutableStateOf(0)
         showNarrow {
-            Box(if (shortWindow.value) Modifier.height(640.dp) else Modifier) {
-                route.RouteContent()
+            val density = LocalDensity.current
+            val width = extraWidth.value
+            CompositionLocalProvider(LocalDensity provides
+                (if (width == 0) density else Density(density.density, 1.1f))) {
+                Box((if (width == 0) Modifier else Modifier.width(width.dp))
+                    .then(if (shortWindow.value) Modifier.height(640.dp) else Modifier)) {
+                    route.RouteContent()
+                }
             }
         }
         narrowScale("comparison-condition-81")
@@ -484,6 +492,26 @@ class PaidSectionsParityDeviceTest {
         whole("short compact row 9: pair", "comparison-edit-9")
         assertTrue("short compact row 9: 12 dp before the switch",
             dp(switchFrameLeft("comparison-toggle-9") - box("comparison-condition-9").right) >= 11.5f)
+
+        fun checkTallRow(id: Int, width: Int, scale: Float) {
+            val tag = "comparison-row-$id"
+            val outer = checkedHeight(hasTestTag(tag), oneLine = false, scale = scale)
+            near("$tag: window width", box(tag).width,
+                width.toFloat() - 2 * RateLayoutMetrics.Compact.horizontalPadding.value)
+            val edit = checkedHeight(hasTestTag("comparison-edit-$id"), oneLine = false, scale = scale)
+            assertTrue("$tag: edit target", edit >= 47.5f)
+            assertEquals("$tag: natural height at $width dp and $scale",
+                maxOf(48f, edit) + 2 * RateLayoutMetrics.Compact.alertRowVerticalPadding.value, outer, 1f)
+            assertEquals("$tag: the repeat note remains", 1,
+                rule.onAllNodes(hasAnyAncestor(hasTestTag(tag)) and hasText("1분마다"), true)
+                    .fetchSemanticsNodes().size)
+        }
+        for (id in listOf(83, 9)) checkTallRow(id, 360, 1.15f)
+        for (width in listOf(360, 320)) {
+            rule.runOnIdle { extraWidth.value = width }
+            rule.waitForIdle()
+            for (id in listOf(83, 9)) checkTallRow(id, width, 1.1f)
+        }
     }
 
     @Test fun p08_theTetherHistoryButtonSitsInTheHeaderAndStaysWhenFolded() {
@@ -615,6 +643,112 @@ class PaidSectionsParityDeviceTest {
             BankAlertSectionTags.toggle(row.id), row.condition.displayText) }
         for (end in ends.drop(1)) near("bank: the conditions end on one edge", end - ends[0], 0f)
         capture("p13_bank_narrow")
+    }
+
+    /**
+     * S10-44 (the user, 12-22: the tether tab's alert rows stood taller than the dollar tab's). The paid tether, kimchi and
+     * comparison rows take the bank row's vertical rule — the metrics' row padding outside, the switch's 48 dp frame the floor
+     * inside — so a row with the same lines is the bank row's height, while their edit area keeps a 48 dp minimum of its own
+     * within that floor. One window: the bank list, then the tether tab's three lists, each with a plain row and a row with a
+     * one-line note under its name; heights are the rows' laid-out sizes, each row brought into view first. [narrow] is P07's
+     * window.
+     */
+    private fun rowsShareTheBankHeight(narrow: Boolean) {
+        val tether = listOf(tetherRow(1, "upbit"), tetherRow(2, "bithumb").copy(repeatIntervalSec = 300))
+        route.sources.settings.value = SourceAlertSettingsState(AlertLoadPhase.Ready, tether, route.a1)
+        val signed = route.row(81, "tether", "signed")
+        val absolute = route.row(8, "tether")
+        route.factory = CountingComparisonSource(route.ready(listOf(signed.copy(repeatIntervalSec = null),
+            signed.copy(id = 84, threshold = 5.5), absolute.copy(repeatIntervalSec = null), absolute.copy(id = 7, threshold = 5.5))))
+        val bankRows = listOf(bankSetting(1), bankSetting(2, repeat = 300))
+        val bank = mutableStateOf(true)
+        val metrics = if (narrow) RateLayoutMetrics.Compact else phone
+        val content: @Composable () -> Unit = {
+            if (bank.value) Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = metrics.horizontalPadding)) {
+                AlertSection(currency = SupportedCurrency.USD_KRW,
+                    state = BankAlertSectionState(BankAlertSectionState.Content.Rows(bankRows), 2, false, true), onRetry = {},
+                    onRefresh = {}, actionIdentity = null, onToggle = { _, _ -> }, onDelete = {}, notificationsBlocked = false,
+                    onEnableNotifications = {}, addAvailability = BankAlertAddAvailability.Available(28), onAdd = {}, onEdit = {})
+            } else route.RouteContent()
+        }
+        if (narrow) showNarrow(content) else {
+            rule.setContent { FXiTheme { content() } }
+            rule.waitForIdle()
+            phoneWindow()
+        }
+        val which = if (narrow) "narrow" else "phone"
+        fun height(matcher: SemanticsMatcher): Float =
+            checkedHeight(matcher, oneLine = true, scale = if (narrow) 1.15f else null)
+        fun texts(scope: String, text: String = "") = rule.onAllNodes(hasAnyAncestor(hasTestTag(scope)) and
+            hasText(text, substring = true), true).fetchSemanticsNodes().size
+
+        if (narrow) narrowScale(BankAlertSectionTags.rowOpen(1))
+        val plain = height(hasTestTag(BankAlertSectionTags.row(1)))
+        val noted = height(hasTestTag(BankAlertSectionTags.row(2)))
+        assertEquals("premise: the bank's second row alone has its note", listOf(0, 1),
+            listOf(texts(BankAlertSectionTags.row(1), "5분마다"), texts(BankAlertSectionTags.row(2), "5분마다")))
+        if (!narrow) assertEquals("$which: the bank row is the switch's 48 dp frame and the row padding",
+            48f + 2 * phone.alertRowVerticalPadding.value, plain, 1f)
+        capture("p14_${which}_bank")
+
+        rule.runOnIdle { bank.value = false }
+        rule.waitForIdle()
+        if (narrow) narrowScale(SourceAlertSectionTags.rowOpen(1))
+        fun tetherRowOf(id: Int) =
+            hasTestTag(SourceAlertSectionTags.ROW) and hasAnyDescendant(hasTestTag(SourceAlertSectionTags.rowOpen(id)))
+        val rows = listOf(
+            Triple("tether", tetherRowOf(1), tetherRowOf(2)),
+            Triple("kimchi", hasTestTag("comparison-row-81"), hasTestTag("comparison-row-84")),
+            Triple("comparison", hasTestTag("comparison-row-8"), hasTestTag("comparison-row-7")))
+        for ((kind, plainRow, notedRow) in rows) {
+            assertEquals("$which: a plain $kind row is the bank row's height", plain, height(plainRow), 1f)
+            assertEquals("$which: a $kind row with its note is the bank row's height", noted, height(notedRow), 1f)
+        }
+        assertEquals("premise: the tether's second row alone has its note", listOf(0, 1),
+            listOf(texts(SourceAlertSectionTags.rowOpen(1), "5분마다"), texts(SourceAlertSectionTags.rowOpen(2), "5분마다")))
+        assertEquals("premise: only the second kimchi and comparison rows have the repeat note", listOf(0, 1, 0, 1),
+            listOf(81, 84, 8, 7).map { id -> texts("comparison-edit-$id", "1분마다") })
+        // The pair on one line, and a note under it only in the second row of each list (the condition's texts left out).
+        assertEquals("premise: the pairs on one line, a note under the second", listOf(1, 2, 1, 2),
+            listOf(81, 84, 8, 7).map { id -> rule.onAllNodes(hasAnyAncestor(hasTestTag("comparison-edit-$id")) and
+                hasText("", substring = true) and !hasAnyAncestor(hasTestTag("comparison-condition-$id")), true)
+                .fetchSemanticsNodes().size })
+        for (edit in listOf(SourceAlertSectionTags.rowOpen(1), SourceAlertSectionTags.rowOpen(2), "comparison-edit-81",
+                "comparison-edit-84", "comparison-edit-8", "comparison-edit-7"))
+            assertTrue("$which: the edit area $edit keeps 48 dp", height(hasTestTag(edit)) >= 47.5f)
+        captureAround("p14_${which}_paid", "comparison-row-7")
+    }
+
+    /** S10-44 in the phone window: the bank row is the switch's frame and its padding, and every paid row matches it. */
+    @Test fun p14_thePaidAlertRowsShareTheBankRowHeight() = rowsShareTheBankHeight(narrow = false)
+
+    /** S10-44 in P07's window: at 1.15× text a row with a note stands taller, by the same for every list. */
+    @Test fun p15_aNarrowWindowWithLargerTextKeepsTheBankRowHeight() = rowsShareTheBankHeight(narrow = true)
+
+    private fun checkedHeight(matcher: SemanticsMatcher, oneLine: Boolean, scale: Float?): Float {
+        val interaction = rule.onNode(matcher, true)
+        interaction.performScrollTo()
+        rule.waitForIdle()
+        val row = interaction.fetchSemanticsNode()
+        val room = row.boundsInRoot
+        assertTrue("$matcher: the full height is visible", room.height >= row.size.height - 1f)
+        val texts = rule.onAllNodes(hasAnyAncestor(matcher) and hasText("", substring = true), true)
+            .fetchSemanticsNodes()
+        assertTrue("$matcher: texts found", texts.isNotEmpty())
+        for (node in texts) {
+            val layout = layoutOf(node)
+            val bounds = node.boundsInRoot
+            val label = "$matcher: '${layout.layoutInput.text}'"
+            if (scale != null) assertEquals("$label scale", scale, layout.layoutInput.density.fontScale, 1e-4f)
+            if (oneLine) {
+                assertEquals("$label lines", 1, layout.lineCount)
+                assertTrue("$label fits vertically", !layout.didOverflowHeight)
+            }
+            assertTrue("$label stays vertically inside $room",
+                bounds.top >= room.top - 1f && bounds.bottom <= room.bottom + 1f &&
+                    bounds.height >= node.size.height - 1f && node.size.height >= layout.size.height - 1)
+        }
+        return dp(row.size.height.toFloat())
     }
 
     private fun bankSetting(id: Int, enabled: Boolean = true, repeat: Int? = null): AlertSetting {
