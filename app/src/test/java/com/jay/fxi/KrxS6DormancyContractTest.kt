@@ -135,7 +135,7 @@ class KrxS6DormancyContractTest {
     @Test fun Z03_projectionIsCalledOnlyByThePresenter() {
         for (name in listOf("premiumDisplayFor", "premiumEditableRostersFor", "premiumEntriesFor", "KrxRowGate", "KRX_ROW_LABEL")) {
             // Positive control: the declaring file itself is found.
-            val expected = if (name == "KRX_ROW_LABEL") setOf(PROJECTION, HISTORY_SHEET, TAB_SCOPE, COMPARISON_DISPLAY) else setOf(PROJECTION, "${M}ui/premium/PremiumTopicPresenter.kt")
+            val expected = if (name == "KRX_ROW_LABEL") setOf(PROJECTION, HISTORY_SHEET, TAB_SCOPE, COMPARISON_DISPLAY, GRAPH_STYLE) else setOf(PROJECTION, "${M}ui/premium/PremiumTopicPresenter.kt")
             assertEquals("\\b$name\\b — $Z03_WIRING_NOTE", expected, files(Regex("""\b$name\b""")))
         }
         // K3 (S10-37): the dollar tab's alert scope shows the row's label as its fixed source name (one import, one use), and the
@@ -156,13 +156,21 @@ class KrxS6DormancyContractTest {
             """KRX_ROW_LABEL\s*,""").findAll(display).count())
         assertEquals("K4: the label only for the exact tuple", 1,
             Regex("""\bif\s*\(\s*isKrx\(\s*source\s*,\s*asset\s*\)\s*\)\s*KRX_ROW_LABEL\b""").findAll(display).count())
+        // S10-45: the graph names the 달러선물 series with the row's label (one import and one use), for the exact series only.
+        val style = code.getValue(GRAPH_STYLE)
+        assertEquals("S10-45: the graph style's label references", 2, Regex("""\bKRX_ROW_LABEL\b""").findAll(style).count())
+        assertEquals("S10-45: the label only for the exact series", 1,
+            Regex("""\bif\s*\(\s*seriesId\s*==\s*KRX_SERIES\s*\)\s*return\s+KRX_ROW_LABEL\b""").findAll(style).count())
+        assertEquals("S10-45: the exact series id", 1,
+            Regex("""\bprivate\s+const\s+val\s+KRX_SERIES\s*=\s*"krx\.usd-krw-futures"""").findAll(style).count())
     }
 
     private val HISTORY_SHEET = "${M}ui/alert/SourceHistorySheet.kt"
     private val TAB_SCOPE = "${M}ui/alert/SourceAlertTabScope.kt"
     private val COMPARISON_DISPLAY = "${M}ui/alert/ComparisonKrxDisplay.kt"
+    private val GRAPH_STYLE = "${M}ui/graph/GraphSeriesStyle.kt"
 
-    private val Z03_WIRING_NOTE = "K1 wired KRX rows through PremiumTopicPresenter only (K3: and the alert scope and history sheet name the label; K4: and the comparison display). Another caller, or KRX_ROW_LABEL outside the " +
+    private val Z03_WIRING_NOTE = "K1 wired KRX rows through PremiumTopicPresenter only (K3: and the alert scope and history sheet name the label; K4: and the comparison display; S10-45: and the graph series name). Another caller, or KRX_ROW_LABEL outside the " +
         "projection, is a new KRX wiring and needs its own review (S7 decision 4)."
 
     /**

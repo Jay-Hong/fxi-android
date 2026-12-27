@@ -324,10 +324,10 @@ class TetherGraphBenchmark {
         const val DESCRIPTION_PREFIX = "환율 추이 그래프. "
         /** The fixture's one-day series as the chart names them (GraphSeriesStyles.labelOf over app/src/benchmark/assets/s5_4). */
         val ONE_DAY_LABELS = listOf(
-            "업비트", "빗썸", "코인원", "디지털엑스", "고팍스", "KRX 미국달러선물", "인베스팅", "국민은행", "하나은행", "달러지수", "선물지수"
+            "업비트", "빗썸", "코인원", "디지털엑스", "고팍스", "달러선물", "인베스팅", "국민은행", "하나은행", "달러지수", "선물지수"
         )
         /** The catalog's one-week series for the same fixture. */
-        val ONE_WEEK_LABELS = listOf("빗썸", "KRX 미국달러선물", "인베스팅", "하나은행", "달러지수")
+        val ONE_WEEK_LABELS = listOf("빗썸", "달러선물", "인베스팅", "하나은행", "달러지수")
         /** Small enough that the anchor stays on screen; S5-4 E confirms it on the device. */
         const val SCROLL_PERCENT = 0.25f
         const val MAX_SCROLL_GESTURES = 10

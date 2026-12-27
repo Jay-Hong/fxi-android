@@ -44,10 +44,11 @@ class S6Krx3b2OffContractTest {
             assertTrue("contract(O01): independent execution evidence $key", (provenance[key] as? JsonPrimitive)?.content?.matches(Regex("[0-9a-f]{40}|[0-9a-f]{64}")) == true)
         val columns = root["columns"] as? JsonObject ?: throw AssertionError("contract(O01): frozen columns absent")
         assertEquals("contract(O01): exact existing17 columns", S6Krx3bO03HeadProbe.COLUMNS.toSet(), columns.keys)
+        val approved = S1045GraphLabel.approved("O01", columns)
         for (column in S6Krx3bO03HeadProbe.COLUMNS) {
             try {
                 val sameProbe = S6Krx3bO03HeadProbe.trace(column)
-                assertEquals("contract(O01/$column): frozen clean HEAD equals candidate same probe", columns[column], sameProbe)
+                assertEquals("contract(O01/$column): frozen clean HEAD equals candidate same probe", approved[column], sameProbe)
                 assertEquals("contract(O01/$column): candidate same probe equals connected OFF", sameProbe,
                     S6Krx3bO03HeadProbe.trace(column, ::connectedOffParts))
             } catch (failure: Throwable) {

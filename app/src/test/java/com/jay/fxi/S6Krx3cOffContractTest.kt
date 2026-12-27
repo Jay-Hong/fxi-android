@@ -50,9 +50,10 @@ class S6Krx3cOffContractTest {
         assertEquals("contract(O04g/head): HEAD", JsonPrimitive(S6PendingTap0302HeadProbe.HEAD), frozen["head"])
         val columns = frozen.getValue("columns").jsonObject
         assertEquals("contract(O04g/columns): exact17 graph columns", S6Krx3bO03HeadProbe.COLUMNS.toSet(), columns.keys)
+        val approved = S1045GraphLabel.approved("O04g", columns)
         for (column in S6Krx3bO03HeadProbe.COLUMNS) {
             val same = S6Krx3bO03HeadProbe.trace(column)
-            assertEquals("contract(O04g/$column): frozen actual HEAD equals candidate same probe", columns[column], same)
+            assertEquals("contract(O04g/$column): frozen actual HEAD equals candidate same probe", approved[column], same)
             assertEquals("contract(O04g/$column): connected candidate OFF equals HEAD", same, S6Krx3bO03HeadProbe.trace(column, ::connectedOffParts))
         }
     }

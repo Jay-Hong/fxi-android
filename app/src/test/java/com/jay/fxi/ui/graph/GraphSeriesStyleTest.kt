@@ -71,6 +71,11 @@ class GraphSeriesStyleTest {
         assertEquals("기업은행", GraphSeriesStyles.labelOf("ibk.jpy", "IBK기업은행"))
         assertEquals("업비트", GraphSeriesStyles.labelOf("upbit.usdt-krw", "Upbit"))
         assertEquals("빗썸", GraphSeriesStyles.labelOf("bithumb.usdt-krw", "Bithumb"))
+        // The rate row's name, for the switch and for the chart's description, whatever the server sends; the exact series only.
+        assertEquals("달러선물", GraphSeriesStyles.labelOf("krx.usd-krw-futures", "KRX 미국달러선물"))
+        assertEquals("달러선물", GraphSeriesStyles.of("krx.usd-krw-futures", "KRX 미국달러선물").label)
+        assertEquals("달러선물", GraphSeriesStyles.toggleLabelOf("krx.usd-krw-futures", "달러선물"))
+        assertEquals("다른 선물", GraphSeriesStyles.labelOf("krx.other", "다른 선물"))
         // Nothing recognised: the server's own label, rather than a blank or an id.
         assertEquals("무언가", GraphSeriesStyles.labelOf("unknown.thing", "무언가"))
     }

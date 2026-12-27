@@ -73,9 +73,10 @@ class S6Krx3bOffWiringContractTest {
             throw AssertionError("contract(O03): missing or invalid immutable actual-HEAD trace resource", failure)
         }
         assertEquals("contract(O03): frozen resource has exactly the17 columns", OFF_COLUMNS.toSet(), frozen.keys)
+        val approved = S1045GraphLabel.approved("O03", frozen)
         for (column in OFF_COLUMNS) {
             val headWiring = S6Krx3bO03HeadProbe.trace(column)
-            assertEquals("contract(O03/$column): actual HEAD resource equals this build's HEAD wiring", frozen[column], headWiring)
+            assertEquals("contract(O03/$column): actual HEAD resource equals this build's HEAD wiring", approved[column], headWiring)
             val connected = S6Krx3bO03HeadProbe.trace(column, ::connectedOffParts)
             assertEquals("contract(O03/$column): HEAD wiring equals connected candidate OFF", headWiring, connected)
         }

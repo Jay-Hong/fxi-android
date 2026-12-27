@@ -1,0 +1,23 @@
+{
+ "files": {
+  "src/main/java/com/jay/fxi/ui/graph/GraphSeriesStyle.kt": [
+   [
+    103,
+    104,
+    []
+   ],
+   [
+    70,
+    72,
+    []
+   ],
+   [
+    5,
+    6,
+    []
+   ]
+  ]
+ },
+ "parent": "33012f790d1ad6622ed844e8534ef27fa8ad4ac0",
+ "schema": 1
+}

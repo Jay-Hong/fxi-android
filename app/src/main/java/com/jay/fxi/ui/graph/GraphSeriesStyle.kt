@@ -3,6 +3,7 @@ package com.jay.fxi.ui.graph
 import com.jay.fxi.domain.model.Bank
 import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.domain.model.GraphSource
+import com.jay.fxi.ui.rates.KRX_ROW_LABEL
 
 /** How one series is drawn and named. */
 data class GraphSeriesStyle(val colorHex: Long, val label: String, val lineWidthDp: Float)
@@ -67,6 +68,8 @@ object GraphSeriesStyles {
     internal fun labelOf(seriesId: String, serverLabel: String): String {
         if (seriesId == DXY_FUTURES) return "선물지수"
         if (seriesId == DXY) return GraphSource.DXY.displayName
+        // The rate row's own name, not the wire's longer one, as on iOS.
+        if (seriesId == KRX_SERIES) return KRX_ROW_LABEL
         val source = sourceOf(seriesId)
         Exchange.fromCode(source)?.let { return it.displayName }
         // The app's own short bank names, so the graph's legend reads like the rate list rather
@@ -98,4 +101,5 @@ object GraphSeriesStyles {
 
     private const val DXY = "dxy"
     private const val DXY_FUTURES = "dxy_futures"
+    private const val KRX_SERIES = "krx.usd-krw-futures"
 }
