@@ -1,0 +1,254 @@
+{
+  "schema": 1,
+  "scope": "D18-local-only",
+  "changed": {
+    "app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt": {
+      "from": "407a31e0a5c68b49e32722b7e3c4c40984ecf9d20abb5c2eaa46fe4adfdd0576",
+      "to": "a92a69fa86a5004a2b3323dde8c2e8875e0d88aa8683a7270b1fd8e19733c2ce"
+    }
+  },
+  "added": {
+    "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt": {
+      "from": "ABSENT",
+      "to": "52237d80f2af0d5d46f432ecb8248dfdf31a3cb8829f9da700aba5f8d4aef128"
+    },
+    "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt": {
+      "from": "ABSENT",
+      "to": "da9f81c264a305c4ecaae83ea0487f18a30615bddaee64d5ed3d40d14b4ea1b5"
+    }
+  },
+  "test_paths_sha256": "e99f7d0da56d461076a4378e505bd5ffea79869f7af0f0d4609cbc8de2a0a83b",
+  "sites": [
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt",
+      "symbol": "S64cI1D18.readMain",
+      "enclosing": "cycle",
+      "receiver": "callback",
+      "count": 1,
+      "begin": "    private suspend fun cycle(): Cycle {",
+      "end": "    private fun reject(",
+      "code": "read(\"first\") { readMain() }",
+      "region_sha256": "25b5a2c0340940bbf8a8edc7a67814c0c26688628bb8e8bbeed038b82800fdc3"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt",
+      "symbol": "S64cI1D18.readExternal",
+      "enclosing": "cycle",
+      "receiver": "callback",
+      "count": 1,
+      "begin": "    private suspend fun cycle(): Cycle {",
+      "end": "    private fun reject(",
+      "code": "read(\"outside\") { readExternal() }",
+      "region_sha256": "25b5a2c0340940bbf8a8edc7a67814c0c26688628bb8e8bbeed038b82800fdc3"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt",
+      "symbol": "S64cI1D18.readMain",
+      "enclosing": "cycle",
+      "receiver": "callback",
+      "count": 1,
+      "begin": "    private suspend fun cycle(): Cycle {",
+      "end": "    private fun reject(",
+      "code": "read(\"second\") { readMain() }",
+      "region_sha256": "25b5a2c0340940bbf8a8edc7a67814c0c26688628bb8e8bbeed038b82800fdc3"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt",
+      "symbol": "S64cI1D18.readExternal",
+      "enclosing": "cycle",
+      "receiver": "callback",
+      "count": 1,
+      "begin": "    private suspend fun cycle(): Cycle {",
+      "end": "    private fun reject(",
+      "code": "read(\"last\") { readExternal() }",
+      "region_sha256": "25b5a2c0340940bbf8a8edc7a67814c0c26688628bb8e8bbeed038b82800fdc3"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt",
+      "symbol": "S64cI1D18.nanoTime",
+      "enclosing": "cycle",
+      "receiver": "callback",
+      "count": 1,
+      "begin": "    private suspend fun cycle(): Cycle {",
+      "end": "    private fun reject(",
+      "code": "read(\"nanoTime\") { nanoTime() }",
+      "region_sha256": "25b5a2c0340940bbf8a8edc7a67814c0c26688628bb8e8bbeed038b82800fdc3"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt",
+      "symbol": "S64cI1D18.nanoTime",
+      "enclosing": "run/settle",
+      "receiver": "callback",
+      "count": 1,
+      "begin": "    suspend fun run(lifecycleLine: (() -> String)? = null) {",
+      "end": "    private fun dump() {",
+      "code": "read(\"settle-nanoTime\") { nanoTime() }",
+      "region_sha256": "e5bd4483d2f36e6cf04f8f0fe91b2ddc8160613db8b76f79309318b121260ab6"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt",
+      "symbol": "S64cI1D18.nanoTime",
+      "enclosing": "run/quiet",
+      "receiver": "callback",
+      "count": 1,
+      "begin": "    suspend fun run(lifecycleLine: (() -> String)? = null) {",
+      "end": "    private fun dump() {",
+      "code": "read(\"quiet-nanoTime\") { nanoTime() }",
+      "region_sha256": "e5bd4483d2f36e6cf04f8f0fe91b2ddc8160613db8b76f79309318b121260ab6"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt",
+      "symbol": "S64cI1D18.evidenceNanoTime",
+      "enclosing": "stamp",
+      "receiver": "callback",
+      "count": 1,
+      "begin": "    private fun stamp(stage: String): Long? = try {",
+      "end": "    // inline lambda",
+      "code": "evidenceNanoTime()",
+      "region_sha256": "80baa76089a54675911c364210b46e92b260834cfff62ff5feb5a99ab9a6cdbf"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt",
+      "symbol": "S64cI1D18.emitLine",
+      "enclosing": "emit",
+      "receiver": "callback",
+      "count": 1,
+      "begin": "    private fun emit(label: String, format: () -> String) {",
+      "end": "    private val ids",
+      "code": "emitLine(format())",
+      "region_sha256": "2a65e7a667f1106efebfbb4d7e333b6352fc49befe493f35911e6084edc18794"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt",
+      "symbol": "S64cI1D18.lifecycleLine",
+      "enclosing": "run/finally",
+      "receiver": "emit",
+      "count": 1,
+      "begin": "    suspend fun run(lifecycleLine: (() -> String)? = null) {",
+      "end": "    private fun dump() {",
+      "code": "if (lifecycleLine != null) emit(\"lifecycle\", lifecycleLine)",
+      "region_sha256": "e5bd4483d2f36e6cf04f8f0fe91b2ddc8160613db8b76f79309318b121260ab6"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt",
+      "symbol": "com.jay.fxi.budget.S64cI1D18.<init>",
+      "enclosing": "S6BetaOnRig.s64cD18Prelude",
+      "receiver": "constructor",
+      "count": 1,
+      "begin": "    private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {",
+      "end": "    // S64C-I1 END",
+      "code": "S64cI1D18(row, t0, drow, ::read, ::external)",
+      "region_sha256": "31d4af9c0a91a003a58c754cbeb455bff3119cb41366dc3fba5076324da08e41"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt",
+      "symbol": "com.jay.fxi.budget.S64cI1D18.run",
+      "enclosing": "S6BetaOnRig.s64cD18Prelude",
+      "receiver": "observation",
+      "count": 1,
+      "begin": "    private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {",
+      "end": "    // S64C-I1 END",
+      "code": "observation.run { \"S64C-I1 D18 row=$row lifecycle=${sends.timeline()}\" }",
+      "region_sha256": "31d4af9c0a91a003a58c754cbeb455bff3119cb41366dc3fba5076324da08e41"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt",
+      "symbol": "com.jay.fxi.budget.S64cI1D18.MainRead.<init>",
+      "enclosing": "s64cD18Prelude/read",
+      "receiver": "constructor",
+      "count": 1,
+      "begin": "    private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {",
+      "end": "    // S64C-I1 END",
+      "code": "S64cI1D18.MainRead(a, System.nanoTime(), source, context, key, entry.online200At, demand, tabsCopy, budgets)",
+      "region_sha256": "31d4af9c0a91a003a58c754cbeb455bff3119cb41366dc3fba5076324da08e41"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt",
+      "symbol": "com.jay.fxi.budget.S64cI1D18.ExternalRead.<init>",
+      "enclosing": "s64cD18Prelude/external",
+      "receiver": "constructor",
+      "count": 1,
+      "begin": "    private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {",
+      "end": "    // S64C-I1 END",
+      "code": "S64cI1D18.ExternalRead(fence, lifetime, exchanges.map { it to it.bodyEnd })",
+      "region_sha256": "31d4af9c0a91a003a58c754cbeb455bff3119cb41366dc3fba5076324da08e41"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt",
+      "symbol": "com.jay.fxi.budget.S64cI1D18.<init>",
+      "enclosing": "Fixture.execute",
+      "receiver": "constructor",
+      "count": 1,
+      "begin": "        suspend fun execute(): Throwable? {",
+      "end": "    private fun assertValues(",
+      "code": "S64cI1D18(\"C04\", t0, deadline,",
+      "region_sha256": "67dbd23498a01a89ab6ffbe308c614ff176b89e6c90d609cdf0ccb16397b65fa"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt",
+      "symbol": "com.jay.fxi.budget.S64cI1D18.run",
+      "enclosing": "Fixture.execute",
+      "receiver": "observation",
+      "count": 1,
+      "begin": "        suspend fun execute(): Throwable? {",
+      "end": "    private fun assertValues(",
+      "code": "observation.run {",
+      "region_sha256": "67dbd23498a01a89ab6ffbe308c614ff176b89e6c90d609cdf0ccb16397b65fa"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt",
+      "symbol": "com.jay.fxi.budget.S64cI1D18.MainRead.<init>",
+      "enclosing": "Fixture.execute/readMain",
+      "receiver": "constructor",
+      "count": 1,
+      "begin": "        suspend fun execute(): Throwable? {",
+      "end": "    private fun assertValues(",
+      "code": "S64cI1D18.MainRead(now, now, source, context, key,",
+      "region_sha256": "67dbd23498a01a89ab6ffbe308c614ff176b89e6c90d609cdf0ccb16397b65fa"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt",
+      "symbol": "com.jay.fxi.budget.S64cI1D18.ExternalRead.<init>",
+      "enclosing": "Fixture.execute/readExternal",
+      "receiver": "constructor",
+      "count": 1,
+      "begin": "        suspend fun execute(): Throwable? {",
+      "end": "    private fun assertValues(",
+      "code": "S64cI1D18.ExternalRead(fence, lifetime, listOf(one to one.bodyEnd, two to two.bodyEnd))",
+      "region_sha256": "67dbd23498a01a89ab6ffbe308c614ff176b89e6c90d609cdf0ccb16397b65fa"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt",
+      "symbol": "com.jay.fxi.data.graph.GraphRequestSource.<init>",
+      "enclosing": "Fixture/init",
+      "receiver": "constructor",
+      "count": 1,
+      "begin": "    private class Fixture(private val scope: TestScope) {",
+      "end": "        private fun called(stage: String) {",
+      "code": "GraphRequestSource(fence, lifetime)",
+      "region_sha256": "5cd15f2e78efec82b41658ded2c363e14c29e554d8df4b8db692af797ea6e176"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt",
+      "symbol": "com.jay.fxi.budget.SendRecorder.Exchange.endBody",
+      "enclosing": "Fixture/init/one",
+      "receiver": "it",
+      "count": 1,
+      "begin": "    private class Fixture(private val scope: TestScope) {",
+      "end": "        private fun called(stage: String) {",
+      "code": "SendRecorder.Exchange(0L, \"/fixture/one\", emptyMap(), \"api\").also { it.endBody(7L) }",
+      "region_sha256": "5cd15f2e78efec82b41658ded2c363e14c29e554d8df4b8db692af797ea6e176"
+    },
+    {
+      "path": "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt",
+      "symbol": "com.jay.fxi.budget.SendRecorder.Exchange.endBody",
+      "enclosing": "Fixture/init/two",
+      "receiver": "it",
+      "count": 1,
+      "begin": "    private class Fixture(private val scope: TestScope) {",
+      "end": "        private fun called(stage: String) {",
+      "code": "SendRecorder.Exchange(0L, \"/fixture/two\", emptyMap(), \"api\").also { it.endBody(9L) }",
+      "region_sha256": "5cd15f2e78efec82b41658ded2c363e14c29e554d8df4b8db692af797ea6e176"
+    }
+  ]
+}

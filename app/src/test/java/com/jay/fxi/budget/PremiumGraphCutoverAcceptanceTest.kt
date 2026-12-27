@@ -16,6 +16,9 @@ import com.jay.fxi.data.entitlements.AccessRestartCoordinator
 import com.jay.fxi.data.entitlements.AuthenticatedEntitlementsSource
 import com.jay.fxi.data.entitlements.DataStoreAccessEpochStore
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
+import com.jay.fxi.data.entitlements.EntitlementsOutcome
+import com.jay.fxi.data.entitlements.EntitlementsResult
+import com.jay.fxi.data.entitlements.EntitlementsSource
 import com.jay.fxi.data.entitlements.DeletionPassOperation
 import com.jay.fxi.data.entitlements.DeletionPreferenceInputs
 import com.jay.fxi.data.entitlements.DeletionRecord
@@ -23,6 +26,7 @@ import com.jay.fxi.data.entitlements.DeletionRecordStore
 import com.jay.fxi.data.entitlements.DeletionSettlementOwner
 import com.jay.fxi.data.entitlements.DeletionSnapshot
 import com.jay.fxi.data.entitlements.EpochIdGenerator
+import com.jay.fxi.data.entitlements.KrxContestView
 import com.jay.fxi.data.entitlements.ObligationState
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
 import com.jay.fxi.data.entitlements.PremiumAccessState
@@ -33,6 +37,10 @@ import com.jay.fxi.data.entitlements.PurgeScope
 import com.jay.fxi.data.entitlements.RefreshIntent
 import com.jay.fxi.data.entitlements.SettlementWriterExclusion
 import com.jay.fxi.data.entitlements.SnapshotTopicUseAuthority
+import com.jay.fxi.data.entitlements.TopicAccessEndReason
+import com.jay.fxi.data.entitlements.TopicAccessSnapshot
+import com.jay.fxi.data.entitlements.TopicGrantIssuer
+import com.jay.fxi.data.entitlements.TopicRejectionReservation
 import com.jay.fxi.data.entitlements.UnimplementedScopePurger
 import com.jay.fxi.data.entitlements.accessEpochCorruptionHandler
 import com.jay.fxi.data.entitlements.acquireUse
@@ -71,16 +79,24 @@ import com.jay.fxi.data.remote.AuthenticatedApiClient
 import com.jay.fxi.data.remote.AuthenticatedApiService
 import com.jay.fxi.data.remote.AuthenticatedTransport
 import com.jay.fxi.data.remote.C4OwnerHarness
+import com.jay.fxi.data.remote.DecodedTopicFrame
+import com.jay.fxi.data.remote.KrxAttemptSource
+import com.jay.fxi.data.remote.KrxSubscriptionRetirement
 import com.jay.fxi.data.remote.TopicBootstrapRetryFloor
 import com.jay.fxi.data.remote.TopicCatalogue
 import com.jay.fxi.data.remote.TopicCommandClock
+import com.jay.fxi.data.remote.TopicCommandPurpose
 import com.jay.fxi.data.remote.TopicDisplayState
 import com.jay.fxi.data.remote.TopicForegroundStream
 import com.jay.fxi.data.remote.TopicFrameDecoder
+import com.jay.fxi.data.remote.TopicGrantToken
 import com.jay.fxi.data.remote.TopicRuntimeFactory
 import com.jay.fxi.data.remote.TopicRuntimeOwner
 import com.jay.fxi.data.remote.TopicSnapshotBootstrapService
 import com.jay.fxi.data.remote.TopicUseNetworkInterceptor
+import com.jay.fxi.data.remote.dto.SubscriptionAck
+import com.jay.fxi.data.remote.dto.SubscriptionAckTopic
+import com.jay.fxi.data.remote.dto.SubscriptionRejection
 import com.jay.fxi.data.remote.dto.TopicSubscribeRequest
 import com.jay.fxi.di.NetworkModule
 import com.jay.fxi.di.drainedInThisProcess
@@ -88,6 +104,7 @@ import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.GraphPeriod
 import com.jay.fxi.domain.model.RateRowList
 import com.jay.fxi.domain.model.RateRowPreference
+import com.jay.fxi.domain.model.TopicRejectionReason
 import com.jay.fxi.ui.premium.graph.GraphScreenMount
 import com.jay.fxi.ui.premium.graph.GraphV2Content
 import com.jay.fxi.ui.premium.graph.GraphV2ScreenStateHolder
@@ -259,6 +276,20 @@ class PremiumGraphCutoverAcceptanceTest {
         else mainExecutor.asCoroutineDispatcher()
     }
 
+    // S64C-I1 BEGIN
+    @Volatile private var s64cI1Fixture: S64cI1D19Fixture? = null
+    private var s64cI1D19Check: (suspend () -> Boolean)? = null
+    private suspend fun s64cI1D19Barrier() {
+        val kit = checkNotNull(s64cI1Fixture)
+        if (kit.cleanupStarted) return
+        while (!checkNotNull(s64cI1D19Check).invoke()) {
+            kit.physicalK?.blockedAtRow()
+            if (nowMillis() > kit.rowDeadline) throw AssertionError("precondition(D19):helper-deadline")
+            delay(20)
+        }
+    }
+    // S64C-I1 END
+
     // --- server scripts -------------------------------------------------------------------------------------------------------
 
     private val entitlements = ConcurrentLinkedQueue<MockResponse>()
@@ -336,6 +367,12 @@ class PremiumGraphCutoverAcceptanceTest {
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            // S64C-I1 BEGIN
+            s64cI1Fixture?.let { kit ->
+                // N06/N08의 재접속 USD 거절은 원 decoder/issuer 경로로 전달한다.
+                if (refuseUsd == null || text == "ping") { kit.receive(webSocket, text); return }
+            }
+            // S64C-I1 END
             if (text == "ping") {
                 webSocket.send("""{"type":"pong"}""")
                 return
@@ -351,6 +388,7 @@ class PremiumGraphCutoverAcceptanceTest {
                 refuse()
                 refusals.incrementAndGet()
                 val sent = webSocket.send(C4OwnerHarness.ack(id, topics - usd, mapOf(usd to "premium_required")))
+                if (s64cI1Fixture != null) check(sent) { "precondition(D19):original-USD-refusal-send" }
                 afterRefusal?.invoke(webSocket)
                 if (sent) ackedTopics += topics - usd
             } else if (refuseKrx && krx in topics) {
@@ -384,6 +422,15 @@ class PremiumGraphCutoverAcceptanceTest {
                         entitlements.poll() ?: ok(PREMIUM_HIDDEN)
                     }
                     "/api/v2/topics/snapshot" ->
+                        // S64C-I1 BEGIN
+                        if (s64cI1Fixture != null) {
+                            val kit = checkNotNull(s64cI1Fixture)
+                            val topic = checkNotNull(url.queryParameter("topic"))
+                            if (topic == TopicCatalogue.KRX_FUTURES && kit.retryResponse)
+                                MockResponse().setResponseCode(503).setBody("{}")
+                            else ok(S64cI1D19Fixture.frame(topic))
+                        } else
+                        // S64C-I1 END
                         if (url.queryParameter("topic") == "fx:usd-krw" && usdSnapshotLive) {
                             usdBootstrapHold?.await(30, java.util.concurrent.TimeUnit.SECONDS)
                             ok(usdBootstrap())
@@ -553,6 +600,9 @@ class PremiumGraphCutoverAcceptanceTest {
                 }
             }
             .addNetworkInterceptor(sends.interceptor)
+            // S64C-I1 BEGIN
+            .apply { s64cI1Fixture?.let { addNetworkInterceptor(it.bodyInterceptor) } }
+            // S64C-I1 END
             .build()
 
     /**
@@ -598,7 +648,8 @@ class PremiumGraphCutoverAcceptanceTest {
          * production settlement owner over this rig's graph disk, its runtime owner's graph and topic session, and the store.
          * False for every row before L2: the issuer has no restart coordinator and a journal row stays owed, as accepted.
          */
-        val settles: Boolean = false
+        val settles: Boolean = false,
+        private val s64cHooks: S64cRigHooks = S64cRigHooks()
     ) {
         /** S6-4a-obs: built before the client and the graph builder, so both carry it from the row's first send. */
         val observation: GraphSendObservation? = observationRow?.let { GraphSendObservation(it.label) }?.also { observationPort.bind(it) }
@@ -609,7 +660,7 @@ class PremiumGraphCutoverAcceptanceTest {
         val api = AuthenticatedApiClient(
             Retrofit.Builder().baseUrl(server.url("/")).client(harnessClient(provider, observation))
                 .addConverterFactory(wireJson.asConverterFactory("application/json".toMediaType())).build()
-                .create(AuthenticatedApiService::class.java),
+                .let(s64cHooks.service),
             AuthenticatedTransport(provider, admitted = { true }),
             wireJson
         )
@@ -731,7 +782,7 @@ class PremiumGraphCutoverAcceptanceTest {
                     differentRecoveryHits += "${Thread.currentThread().name}: ${frame.className.substringAfterLast('.')}.${frame.methodName}"
                 }
             },
-            { fetchReturns += Thread.currentThread().name.substringBefore(" @") to nowMillis() }, restart)
+            { fetchReturns += Thread.currentThread().name.substringBefore(" @") to nowMillis() }, restart = restart, s64cHooks = s64cHooks)
         val uses = SnapshotTopicUseAuthority { coordinator.accessSnapshot }
         val tabs = Tabs(FreeTab.USD)
         val reports: MutableList<Throwable> = Collections.synchronizedList(mutableListOf())
@@ -883,6 +934,16 @@ class PremiumGraphCutoverAcceptanceTest {
         lateinit var owner: TopicRuntimeOwner
         var mount: GraphScreenMount? = null
 
+        // S64C-I0 BEGIN: I1의 잠긴 D19 fresh 하위열에서만 명시적으로 판독한다.
+        private var s64cFactory: TopicRuntimeFactory? = null
+        var s64cOtherPac: S64cOtherPacPublication? = null
+        suspend fun s64cAssertAssembly() {
+            onRuntime {
+                S64cAssembly.assertConnected("PGCAT-Rig", checkNotNull(s64cFactory), S64cAssembly.ownerSession(owner), coordinator, uses)
+            }
+        }
+        // S64C-I0 END
+
         /** S1 order: the issuer approves first (entitlements over this client). */
         suspend fun approve(intent: RefreshIntent = RefreshIntent.FORCE_PREMIUM) {
             if (settles) return approveAfterFloor(intent)
@@ -935,7 +996,7 @@ class PremiumGraphCutoverAcceptanceTest {
             val clock = object : TopicCommandClock {
                 override fun nowMillis(): Long = this@PremiumGraphCutoverAcceptanceTest.nowMillis()
                 override suspend fun sleep(duration: Duration) = delay(duration)
-            }
+            }.let(s64cHooks.topicClock)
             val ws = OkHttpClient.Builder().addInterceptor(sends.interceptor).build()
             val factory = TopicRuntimeFactory(
                 webSocketFactory = {
@@ -949,12 +1010,12 @@ class PremiumGraphCutoverAcceptanceTest {
                 },
                 webSocketUrl = server.url("/ws").toString(),
                 decode = TopicFrameDecoder(wireJson)::decode,
-                bootstrap = { fence, topic, useAdmitted -> service.bootstrap(fence, topic, useAdmitted).also { bootstrapOutcomes += topic to it } },
-                issuer = PremiumAccessTopicGrantIssuer(coordinator).let { real ->
+                bootstrap = s64cHooks.bootstrap { fence, topic, useAdmitted -> service.bootstrap(fence, topic, useAdmitted).also { bootstrapOutcomes += topic to it } },
+                issuer = s64cHooks.issuer(PremiumAccessTopicGrantIssuer(coordinator).let { real ->
                     object : com.jay.fxi.data.entitlements.TopicGrantIssuer by real {
                         override suspend fun topicGrantResult() = real.topicGrantResult().also { pulls += it }
                     }
-                },
+                }),
                 fences = firebase,
                 liveFence = provider::currentIdentityFence,
                 recoveries = provider,
@@ -962,15 +1023,17 @@ class PremiumGraphCutoverAcceptanceTest {
                 credentials = AuthTokenTopicCommandCredentials(provider),
                 orders = accessOrders,
                 authority = uses,
+                krxSendReader = uses,
+                krxMemorySnapshot = { coordinator.accessSnapshot },
                 clock = clock,
                 newBootstrapFloor = { TopicBootstrapRetryFloor(it) { Clock.System.now() } },
-                newScope = { CoroutineScope(runtimeJob + Dispatchers.Default.limitedParallelism(1)).also { runtimeScope = it } },
+                newScope = { s64cHooks.scope(CoroutineScope(runtimeJob + Dispatchers.Default.limitedParallelism(1))).also { runtimeScope = it } },
                 encode = { wireJson.encodeToString(TopicSubscribeRequest.serializer(), it) },
                 newRequestId = { java.util.UUID.randomUUID().toString() },
-                jitter = { 0.0 },
-                // S10-9 L2: as the production factory hands it (TopicRuntime.kt:127); null before L2, as accepted.
-                krxMemorySnapshot = if (settles) ({ coordinator.accessSnapshot }) else null
+                jitter = { 0.0 }
             )
+            factory.installKrxDesiredProducer(s64cHooks.contest)
+            s64cFactory = factory
             owner = TopicRuntimeOwner(
                 factory = factory,
                 online = online,
@@ -989,7 +1052,10 @@ class PremiumGraphCutoverAcceptanceTest {
                 reportGraph = { reports += it },
                 graphCutover = { cutover }
             )
-            withContext(main) { owner.start() }
+            withContext(main) {
+                S64cAssembly.requireNoGate()
+                owner.start()
+            }
         }
 
         /**
@@ -1065,6 +1131,10 @@ class PremiumGraphCutoverAcceptanceTest {
          * stores, and last every REST body.
          */
         suspend fun finish() {
+            // S64C-I1 BEGIN
+            if (s64cI1Fixture != null) s64cI1D19Barrier()
+            s64cI1Fixture?.let { if (it.firstClose.compareAndSet(false, true)) it.trace.observation.event("FIRST_CLOSE_BEGIN", it) }
+            // S64C-I1 END
             val mounted = onMain { mount?.holders?.value?.values?.toList().orEmpty().also { mount?.close() } }
             withContext(main) { mounted.forEach { it.close() } }
             parts?.let { built -> withContext(main) { built.assembly.close() } }
@@ -1091,14 +1161,15 @@ class PremiumGraphCutoverAcceptanceTest {
         /** S4 C02 L1(b): called on the querying coroutine's thread right after the production fetch returns. */
         onFetchReturned: () -> Unit = {},
         /** S10-9 L2: the restart coordinator whose settlement pass settles the journal; null as every row before L2. */
-        restart: AccessRestartCoordinator? = null
+        restart: AccessRestartCoordinator? = null,
+        s64cHooks: S64cRigHooks = S64cRigHooks()
     ): PremiumAccessCoordinator {
         // The production binding for both purgers: it answers Deferred, and with a restart coordinator it is not called (a
         // journal row is settled by the restart coordinator's pass, EntitlementsModule.provideUnimplementedScopePurger).
         val purger = UnimplementedScopePurger()
         return PremiumAccessCoordinator(
             // The production source; only its identity read can be held unreadable, as Firebase can be for the issuer alone.
-            source = AuthenticatedEntitlementsSource(api).let { real ->
+            source = s64cHooks.source(AuthenticatedEntitlementsSource(api).let { real ->
                 object : com.jay.fxi.data.entitlements.EntitlementsSource {
                     override suspend fun fetch(freshPremium: Boolean) = real.fetch(freshPremium).also { onFetchReturned() }
                     override suspend fun currentIdentity(): com.jay.fxi.data.entitlements.EntitlementsIdentity? {
@@ -1111,17 +1182,18 @@ class PremiumGraphCutoverAcceptanceTest {
                         return real.currentIdentity()
                     }
                 }
-            },
-            store = store,
+            }),
+            store = s64cHooks.store(store),
             userPurger = purger,
             capabilityPurger = purger,
-            scope = scope,
-            clock = { nowMillis() },
-            jitter = ProbeJitter.None,
+            scope = s64cHooks.scope(scope),
+            clock = s64cHooks.recheckClock(com.jay.fxi.data.entitlements.RecheckClock { nowMillis() }),
+            jitter = s64cHooks.jitter(ProbeJitter.None),
             liveFence = provider::currentIdentityFence,
             orders = accessOrders,
+            krxContest = s64cHooks.contest,
             restart = restart
-        )
+        ).also { s64cHooks.pacReady(it) }
     }
 
     // --- helpers ---------------------------------------------------------------------------------------------------------------
@@ -1138,6 +1210,9 @@ class PremiumGraphCutoverAcceptanceTest {
         if (observed == null) {
             try {
                 body()
+                // S64C-I1 BEGIN
+                if (s64cI1Fixture != null) s64cI1D19Barrier()
+                // S64C-I1 END
             } catch (failure: Throwable) {
                 runCatching { finish() }.exceptionOrNull()?.let(failure::addSuppressed)
                 throw failure
@@ -1169,8 +1244,14 @@ class PremiumGraphCutoverAcceptanceTest {
         }
     }
 
-    private fun judgeRow(label: String): ColdStartBudget.Verdict {
-        val all = sends.all()
+    private fun judgeRow(label: String, all: List<SendRecorder.Exchange> = sends.all()): ColdStartBudget.Verdict {
+        if (label == "C02M-M1k-K") {
+            assertTrue("contract(M1k-K):budget-includes-preparation",
+                s64cM1kSameExchangeMultiset(sends.all(), all))
+            println("S64C-I40 S2 K budget-recorder=COMPLETE exchanges=" + all.size)
+        }
+        if (label == "C02M-M1k-I") assertTrue("contract(M1k-I):budget-includes-preparation",
+            s64cM1kSameExchangeMultiset(sends.all(), all))
         assertEquals("$label: the recorder and the server disagree", synchronized(received) { received.toList() }.sorted(),
             all.map { it.key }.sorted())
         val verdict = ColdStartBudget.judge(all, bodyInFlight = true)
@@ -1198,7 +1279,7 @@ class PremiumGraphCutoverAcceptanceTest {
     }
 
     private suspend fun Rig.awaitTopics(deadline: Long) =
-        awaitTrue("topics and handshake", deadline) { snapshotTopics() == DESIRED && sends.all().any { it.zone == "ws" } }
+        awaitTrue("topics and handshake", deadline) { s64cI1D19Check?.invoke() ?: (snapshotTopics() == DESIRED && sends.all().any { it.zone == "ws" }) }
 
     private fun Rig.catalogAdopted(): Boolean = assembly.coordinator.state.value.catalog != null
     private fun Rig.usdApplied(): Boolean = assembly.coordinator.state.value.entries.keys.any { it.tab == "usd" && it.period.code == "1d" }
@@ -1207,7 +1288,10 @@ class PremiumGraphCutoverAcceptanceTest {
     private fun assertTopicSide(label: String, entitlementStatuses: List<Int?> = listOf(401, 200)) {
         val all = sends.all()
         assertEquals("$label: entitlements", entitlementStatuses, statuses(all.filter { it.path == "/api/entitlements" }))
-        assertEquals("$label: every desired topic", DESIRED, snapshotTopics())
+        // S64C-I1 BEGIN
+        if (s64cI1D19Check != null) assertTrue(checkNotNull(s64cI1Fixture).case.first, runBlocking { checkNotNull(s64cI1D19Check).invoke() })
+        else assertEquals("$label: every desired topic", DESIRED, snapshotTopics())
+        // S64C-I1 END
         assertTrue("$label: a handshake", all.any { it.zone == "ws" && it.status == 101 })
     }
 
@@ -1664,15 +1748,7 @@ class PremiumGraphCutoverAcceptanceTest {
                 assertNull("no host before the start", rig.onMain { rig.owner.graphHost.value })
                 // The topic side does not wait for the seed. Let its initial bootstrap finish (each 401's replay included) and
                 // every send reach the server and end, so the cancellation cannot fall between the recorder and the server.
-                rig.awaitTopics(deadline)
-                awaitTrue("the initial topic bootstraps completed", deadline) {
-                    synchronized(rig.bootstrapOutcomes) { rig.bootstrapOutcomes.map { it.first }.toSet() } == DESIRED
-                }
-                awaitTrue("every send so far reached the server and ended", deadline) {
-                    val all = sends.all()
-                    all.all { it.end != null && (it.zone != "api" || it.bodyEnd != null) } &&
-                        synchronized(received) { received.toList() }.sorted() == all.map { it.key }.sorted()
-                }
+                rig.s64cI1B06aTopics(deadline)
                 rig.ownerJob.cancel()
             } finally {
                 release.countDown()
@@ -3846,6 +3922,7 @@ class PremiumGraphCutoverAcceptanceTest {
         val priorGate = com.jay.fxi.admission.DeletionGate.process
         val resolving = java.util.concurrent.atomic.AtomicReference<Job?>(null)
         val sealFailure = java.io.IOException("access record write failed")
+        val cleanup = S64cAssembly.Cleanup()
         try {
             rig.row {
                 val holder = checkNotNull(rig.coldStart(deadline))
@@ -4122,12 +4199,26 @@ class PremiumGraphCutoverAcceptanceTest {
                 entitlementsGate?.countDown(); entitlementsGate = null
                 resolving.get()?.join()
             }
+        } catch (failure: Throwable) {
+            cleanup.first = failure
+            throw failure
         } finally {
-            hold3m.countDown()
-            entitlementsGate?.countDown(); entitlementsGate = null
-            rig.storeRotationFault.disarm()
-            resolving.get()?.join()
-            com.jay.fxi.admission.DeletionGate::class.java.getDeclaredField("process").apply { isAccessible = true }.set(null, priorGate)
+            try {
+                cleanup.attempt { hold3m.countDown() }
+                cleanup.attempt { entitlementsGate?.countDown() }
+                entitlementsGate = null
+                cleanup.attempt { rig.storeRotationFault.disarm() }
+                cleanup.attempt {
+                    withContext(kotlinx.coroutines.NonCancellable) { resolving.get()?.join() }
+                }
+            } finally {
+                cleanup.attempt {
+                    com.jay.fxi.admission.DeletionGate::class.java.getDeclaredField("process")
+                        .apply { isAccessible = true }.set(null, priorGate)
+                    check(com.jay.fxi.admission.DeletionGate.process === priorGate)
+                }
+                cleanup.finish()
+            }
         }
         assertTrue("within the row deadline", nowMillis() - start <= 50_000)
         ColdStartBudget.assertWithin(judgeRow(label))
@@ -4373,6 +4464,9 @@ class PremiumGraphCutoverAcceptanceTest {
         awaitTrue("$label: the server and the recorder agree", deadline) {
             synchronized(received) { received.toList() }.sorted() == sends.all().map { it.key }.sorted()
         }
+        // S64C-I1 BEGIN
+        if (s64cI1Fixture != null) s64cI1D19Barrier()
+        // S64C-I1 END
         quiet(label, 1_000)
     }
 
@@ -5742,10 +5836,7 @@ class PremiumGraphCutoverAcceptanceTest {
                 assertTrue("$label: its partial answer leaves the demand", rig.kbClosedPending().isNotEmpty())
 
                 // This grant's automatic bootstraps, all issued and settled; then offline before the next round falls due.
-                awaitTrue("$label: this grant's bootstraps all went and settled", deadline) {
-                    bootstraps().filter { it.start >= connectionAt - 50 }.mapNotNull { it.param("topic") }.toSet() == DESIRED &&
-                        bootstraps().all { it.bodyEnd != null }
-                }
+                s64cI1Q05cTopics(label, connectionAt, deadline)
                 awaitTrue("$label: no round in flight and the next not imminent", deadline) {
                     tabs().all { it.bodyEnd != null } &&
                         rig.usdBudget()?.deadline?.let { it.toEpochMilliseconds() - wallAtOrigin - nowMillis() >= 700 } == true
@@ -10769,8 +10860,11 @@ class PremiumGraphCutoverAcceptanceTest {
         identity: AuthIdentity? = AuthIdentity("user-a", 1),
         blockDisk: Boolean = false,
         blockKrx: Boolean = false,
-        observationRow: ObservationRow? = null
+        observationRow: ObservationRow? = null,
+        private val s64cHooks: S64cRigHooks = S64cRigHooks(),
+        private val s64cI2Encoded: (TopicSubscribeRequest) -> Unit = {}
     ) {
+        var mainI: S64cI2Run.MainI? = null
         /** S6-4a-obs: built before the client and the graph builder, so both carry it from the row's first send. */
         val observation: GraphSendObservation? = observationRow?.let { GraphSendObservation(it.label) }?.also { observationPort.bind(it) }
         fun observed(): GraphSendObservation = checkNotNull(observation) { "precondition(OBS): this row is not observed" }
@@ -10780,7 +10874,7 @@ class PremiumGraphCutoverAcceptanceTest {
         val api = AuthenticatedApiClient(
             Retrofit.Builder().baseUrl(server.url("/")).client(harnessClient(provider, observation))
                 .addConverterFactory(wireJson.asConverterFactory("application/json".toMediaType())).build()
-                .create(AuthenticatedApiService::class.java),
+                .let(s64cHooks.service),
             AuthenticatedTransport(provider, admitted = { true }),
             wireJson
         )
@@ -10867,7 +10961,7 @@ class PremiumGraphCutoverAcceptanceTest {
                     differentRecoveryHits += "${Thread.currentThread().name}: ${frame.className.substringAfterLast('.')}.${frame.methodName}"
                 }
             },
-            { fetchReturns += Thread.currentThread().name.substringBefore(" @") to nowMillis() })
+            { fetchReturns += Thread.currentThread().name.substringBefore(" @") to nowMillis() }, s64cHooks = s64cHooks)
         val coordinator = pac.coordinator
         val uses = SnapshotTopicUseAuthority { coordinator.accessSnapshot }
         val tabs = Tabs(FreeTab.USD)
@@ -10951,6 +11045,20 @@ class PremiumGraphCutoverAcceptanceTest {
         lateinit var owner: TopicRuntimeOwner
         var mount: GraphScreenMount? = null
 
+        // S64C-I1 BEGIN
+        val s64cI1Krx = KrxObligationTrace("PGCAT-ON", ::nowMillis)
+        // S64C-I1 END
+
+        // S64C-I0 BEGIN: I1의 잠긴 D19 fresh 하위열에서만 명시적으로 판독한다.
+        private var s64cFactory: TopicRuntimeFactory? = null
+        var s64cOtherPac: S64cOtherPacPublication? = null
+        suspend fun s64cAssertAssembly() {
+            s6OnRuntime {
+                S64cAssembly.assertConnected("S6BetaOnRig", checkNotNull(s64cFactory), S64cAssembly.ownerSession(owner), coordinator, uses)
+            }
+        }
+        // S64C-I0 END
+
         /** S1 order: the issuer approves first (entitlements over this client). */
         suspend fun approve(intent: RefreshIntent = RefreshIntent.FORCE_PREMIUM) {
             coordinator.onIdentityChanged(checkNotNull(provider.currentIdentityFence()))
@@ -10964,6 +11072,10 @@ class PremiumGraphCutoverAcceptanceTest {
             val clock = object : TopicCommandClock {
                 override fun nowMillis(): Long = this@PremiumGraphCutoverAcceptanceTest.nowMillis()
                 override suspend fun sleep(duration: Duration) = delay(duration)
+            }.let(s64cHooks.topicClock)
+            // 원 ladder Job 관측은 context link를 더하는 hook보다 바깥에서 시작한다.
+            val observedBootstrap = s64cHooks.bootstrap { fence, topic, useAdmitted ->
+                service.bootstrap(fence, topic, useAdmitted).also { bootstrapOutcomes += topic to it }
             }
             val ws = OkHttpClient.Builder().addInterceptor(sends.interceptor).build()
             val factory = TopicRuntimeFactory(
@@ -10974,16 +11086,22 @@ class PremiumGraphCutoverAcceptanceTest {
                         thrownConnect = call.toLong()
                         throw java.io.IOException("the row refuses this connect")
                     }
-                    ws
+                    mainI?.factory(ws) ?: ws
                 },
                 webSocketUrl = server.url("/ws").toString(),
-                decode = TopicFrameDecoder(wireJson)::decode,
-                bootstrap = { fence, topic, useAdmitted -> service.bootstrap(fence, topic, useAdmitted).also { bootstrapOutcomes += topic to it } },
-                issuer = PremiumAccessTopicGrantIssuer(coordinator).let { real ->
+                decode = mainI?.decoder(TopicFrameDecoder(wireJson)) ?: TopicFrameDecoder(wireJson)::decode,
+                // S64C-I1 BEGIN: 원 outcome 목록에는 정상 반환만 들어간다.
+                bootstrap = { fence, topic, useAdmitted ->
+                    s64cI1Krx.bootstrap(S64cAssembly.ownerSession(owner), fence, topic) {
+                        observedBootstrap(fence, topic, useAdmitted)
+                    }
+                },
+                // S64C-I1 END
+                issuer = s64cHooks.issuer(PremiumAccessTopicGrantIssuer(coordinator).let { real ->
                     object : com.jay.fxi.data.entitlements.TopicGrantIssuer by real {
                         override suspend fun topicGrantResult() = real.topicGrantResult().also { pulls += it }
                     }
-                },
+                }).let { mainI?.issuer(it) ?: it },
                 fences = firebase,
                 liveFence = provider::currentIdentityFence,
                 recoveries = provider,
@@ -10991,13 +11109,19 @@ class PremiumGraphCutoverAcceptanceTest {
                 credentials = AuthTokenTopicCommandCredentials(provider),
                 orders = accessOrders,
                 authority = uses,
+                krxSendReader = uses,
+                krxMemorySnapshot = { coordinator.accessSnapshot },
                 clock = clock,
                 newBootstrapFloor = { TopicBootstrapRetryFloor(it) { Clock.System.now() } },
-                newScope = { CoroutineScope(runtimeJob + Dispatchers.Default.limitedParallelism(1)).also { runtimeScope = it } },
-                encode = { wireJson.encodeToString(TopicSubscribeRequest.serializer(), it) },
+                newScope = { s64cHooks.scope(CoroutineScope(runtimeJob + Dispatchers.Default.limitedParallelism(1))).also { runtimeScope = it } },
+                encode = { request ->
+                    wireJson.encodeToString(TopicSubscribeRequest.serializer(), request).also { s64cI2Encoded(request) }
+                },
                 newRequestId = { java.util.UUID.randomUUID().toString() },
                 jitter = { 0.0 }
             )
+            factory.installKrxDesiredProducer(pac.sharedSwitch)
+            s64cFactory = factory
             owner = TopicRuntimeOwner(
                 factory = factory,
                 online = online,
@@ -11016,7 +11140,10 @@ class PremiumGraphCutoverAcceptanceTest {
                 reportGraph = { reports += it },
                 graphCutover = { cutover }
             )
-            withContext(main) { owner.start() }
+            withContext(main) {
+                S64cAssembly.requireNoGate()
+                owner.start()
+            }
         }
 
         /**
@@ -11092,22 +11219,32 @@ class PremiumGraphCutoverAcceptanceTest {
          * stores, and last every REST body.
          */
         suspend fun s6Finish() {
+            val audit = S64cAssembly.Cleanup()
             try {
-            val mounted = onMain { mount?.holders?.value?.values?.toList().orEmpty().also { mount?.close() } }
-            withContext(main) { mounted.forEach { it.close() } }
-            parts?.let { built -> withContext(main) { built.assembly.close() } }
-            ioJob.children.forEach { it.join() }
-            ownerJob.cancelAndJoin()
-            runtimeJob.cancelAndJoin()
-            issuerJob.cancelAndJoin()
-            ioJob.cancelAndJoin()
-            awaitTrue("every REST body ended", nowMillis() + 3_000) {
-                sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null }
-            }
+                // S64C-I1 BEGIN
+                if (s64cI1Fixture != null) s64cI1D19Barrier()
+                s64cI1Fixture?.let { if (it.firstClose.compareAndSet(false, true)) it.trace.observation.event("FIRST_CLOSE_BEGIN", it) }
+                // S64C-I1 END
+                val mounted = onMain { mount?.holders?.value?.values?.toList().orEmpty().also { mount?.close() } }
+                withContext(main) { mounted.forEach { it.close() } }
+                parts?.let { built -> withContext(main) { built.assembly.close() } }
+                ioJob.children.forEach { it.join() }
+                ownerJob.cancelAndJoin()
+                runtimeJob.cancelAndJoin()
+                issuerJob.cancelAndJoin()
+                ioJob.cancelAndJoin()
+                awaitTrue("every REST body ended", nowMillis() + 3_000) {
+                    sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null }
+                }
+            } catch (failure: Throwable) {
+                audit.first = failure
+                throw failure
             } finally {
-                assertSame("contract(ON-C): the installed publication checker", pac.check, coordinator.onAccessPublishedForTest)
-                pac.check.assertHeld()
-                println("S6B publications: " + pac.check.published.joinToString("\n"))
+                audit.attempt { assertSame("contract(ON-C): the installed publication checker", pac.check, coordinator.onAccessPublishedForTest) }
+                audit.attempt { pac.check.assertHeld() }
+                audit.attempt { println("S6B publications: " + pac.check.published.joinToString("\n")) }
+                audit.attempt { s64cI1Krx.dump() }
+                audit.finish()
             }
         }
     }
@@ -11122,13 +11259,14 @@ class PremiumGraphCutoverAcceptanceTest {
         onRecoveryDenied: () -> Unit = {},
         differentRecoveryIdentityOnce: () -> com.jay.fxi.data.entitlements.EntitlementsIdentity? = { null },
         /** S4 C02 L1(b): called on the querying coroutine's thread right after the production fetch returns. */
-        onFetchReturned: () -> Unit = {}
+        onFetchReturned: () -> Unit = {},
+        s64cHooks: S64cRigHooks = S64cRigHooks()
     ): com.jay.fxi.data.entitlements.KrxBetaPac {
         // The production binding for both purgers: it answers Deferred, so every journal entry stays owed.
         val purger = UnimplementedScopePurger()
         return com.jay.fxi.data.entitlements.krxBetaPac(
             // The production source; only its identity read can be held unreadable, as Firebase can be for the issuer alone.
-            source = AuthenticatedEntitlementsSource(api).let { real ->
+            source = s64cHooks.source(AuthenticatedEntitlementsSource(api).let { real ->
                 object : com.jay.fxi.data.entitlements.EntitlementsSource {
                     override suspend fun fetch(freshPremium: Boolean) = real.fetch(freshPremium).also { onFetchReturned() }
                     override suspend fun currentIdentity(): com.jay.fxi.data.entitlements.EntitlementsIdentity? {
@@ -11141,16 +11279,16 @@ class PremiumGraphCutoverAcceptanceTest {
                         return real.currentIdentity()
                     }
                 }
-            },
-            store = store,
+            }),
+            store = s64cHooks.store(store),
             userPurger = purger,
             capabilityPurger = purger,
-            scope = scope,
-            clock = { nowMillis() },
-            jitter = ProbeJitter.None,
+            scope = s64cHooks.scope(scope),
+            clock = s64cHooks.recheckClock(com.jay.fxi.data.entitlements.RecheckClock { nowMillis() }),
+            jitter = s64cHooks.jitter(ProbeJitter.None),
             liveFence = provider::currentIdentityFence,
             orders = accessOrders
-        )
+        ).also { s64cHooks.pacReady(it.coordinator) }
     }
 
     private suspend fun S6BetaOnRig.s6Row(body: suspend () -> Unit) {
@@ -11158,8 +11296,17 @@ class PremiumGraphCutoverAcceptanceTest {
         if (observed == null) {
             try {
                 body()
+                // S64C-I1 BEGIN
+                if (s64cI1Fixture != null) s64cI1D19Barrier()
+                s64cI1Fixture?.physicalK?.afterRowBarrier()
+                // S64C-I1 END
             } catch (failure: Throwable) {
-                runCatching { s6Finish() }.exceptionOrNull()?.let(failure::addSuppressed)
+                a2?.releaseAll()
+                // E02 failures reach the driver before finish can wait on the held body.
+                // The driver releases it during failure cleanup and preserves this cause.
+                val physical = s64cI1Fixture?.physicalK
+                if (physical != null) physical.rowFailed(failure)
+                else runCatching { s6Finish() }.exceptionOrNull()?.let(failure::addSuppressed)
                 throw failure
             }
             s6Finish()
@@ -11214,8 +11361,18 @@ class PremiumGraphCutoverAcceptanceTest {
         return after
     }
 
+    // S64C-I1 BEGIN: G exact 및 전역 K body/원 Job·현재 의무를 각각 검사한다.
     private suspend fun S6BetaOnRig.s6AwaitTopics(deadline: Long) =
-        awaitTrue("topics and handshake", deadline) { snapshotTopics() == DESIRED && sends.all().any { it.zone == "ws" } }
+        awaitTrue("topics and handshake", deadline) {
+            if (s64cI1D19Check != null) return@awaitTrue checkNotNull(s64cI1D19Check).invoke()
+            val topics = snapshotTopics()
+            val known = topics.all { it in DESIRED || it == TopicCatalogue.KRX_FUTURES }
+            val gExact = topics - TopicCatalogue.KRX_FUTURES == DESIRED
+            known && gExact && sends.all().any { it.zone == "ws" } && s6OnRuntime {
+                s64cI1Krx.terminal(s64cI1Krx.sample(S64cAssembly.ownerSession(owner)), coordinator.accessSnapshot, sends.all())
+            }
+        }
+    // S64C-I1 END
 
     private suspend fun S6BetaOnRig.s6AwaitWritesDrained(label: String, deadline: Long) = awaitTrue("$label: the graph writes drained", deadline) {
         onMain { (privateField(assembly.coordinator, "writeTasks") as Map<*, *>).isEmpty() }
@@ -11676,7 +11833,10 @@ class PremiumGraphCutoverAcceptanceTest {
     }
 
     @Test
-    fun `S6B C05 a released old round keeps its floor and applies nothing`() = runBlocking {
+    fun `S6B C05 a released old round keeps its floor and applies nothing`() = s64cC05()
+
+    // S64C-I1 BEGIN: C05 원 closed-demand/delay3500/baseline·후반 책임 보존.
+    private fun s64cC05() = runBlocking {
         val label = "C05"
         assertEquals("contract(C05): J = 10 s for usd", 10.seconds, FreeSnapshotSchedulePolicy.jitterFor(SEED, "usd"))
         val prepared = clearOfBoundary(90_000)
@@ -11767,8 +11927,8 @@ class PremiumGraphCutoverAcceptanceTest {
                 awaitTrue("$label: the 3m tab went", deadline) { tabs().any { it.param("period") == "3m" } }
                 val threeMonth = tabs().first { it.param("period") == "3m" }
                 println("CUT-C01 $label: 3m sent ${threeMonth.start} ms")
-                assertTrue("contract(C05): $label: the 3m send waits for the floor (${threeMonth.start} vs $floorAt)\n${sends.timeline()}", threeMonth.start >= floorAt - 50)
-                assertTrue("contract(C05): $label: and for the old body end + 30 s (${threeMonth.start} vs $oldEnd)", threeMonth.start >= oldEnd + 30_000 - 50)
+                assertTrue("contract(D18):floor-desired/C05/bodyEnd-plus-30s\n${sends.timeline()}", threeMonth.start >= floorAt - 50)
+                assertTrue("contract(D18):floor-desired/C05/bodyEnd-plus-30s", threeMonth.start >= oldEnd + 30_000 - 50)
                 assertTrue("contract(C05): $label: within 2 s of it (${threeMonth.start} vs $oldEnd)", threeMonth.start <= oldEnd + 32_000)
                 assertTrue("contract(C05): $label: and goes at it (${threeMonth.start} vs $floorAt)", threeMonth.start <= floorAt + 2_000)
                 assertEquals("contract(C05): $label: no other graph send under the floor\n${sends.timeline()}", emptyList<SendRecorder.Exchange>(),
@@ -11784,6 +11944,8 @@ class PremiumGraphCutoverAcceptanceTest {
         assertTrue("contract(C05): within the row deadline", nowMillis() - start <= 80_000)
         s6AssertBudget(label)
     }
+
+    // S64C-I1 END
 
     @Test
     fun `S6B C06 the bridge follows delivery of a refusal-reapproved grant`() = runBlocking {
@@ -12380,7 +12542,10 @@ class PremiumGraphCutoverAcceptanceTest {
     }
 
     @Test
-    fun `S6B C12 an old completion after a user end holds the refills floor`() = runBlocking {
+    fun `S6B C12 an old completion after a user end holds the refills floor`() = s64cC12()
+
+    // S64C-I1 BEGIN: C12 독립 입력과 원 80초 기한·401 replay를 그대로 보존한다.
+    private fun s64cC12(onSettle: Boolean = false) = runBlocking {
         val label = "C12"
         assertEquals("contract(C12): J = 10 s for usd", 10.seconds, FreeSnapshotSchedulePolicy.jitterFor(SEED, "usd"))
         val prepared = clearOfBoundary(90_000)
@@ -12401,15 +12566,17 @@ class PremiumGraphCutoverAcceptanceTest {
             } else ok(fixture("usd-1d-krx-hidden.json"))
         }
         val rig = S6BetaOnRig()
+        a2?.let { rig.armA2(it, deadline) { holdOld.countDown(); entitlementsGate?.countDown() } }
         try {
             rig.s6Row {
                 val holder = checkNotNull(rig.s6ColdStart(deadline))
                 rig.s6AwaitTopics(deadline)
+                a2?.let { rig.awaitA2(it, 1, deadline) }
                 awaitTrue("$label: catalog and the usd tab applied", deadline) {
                     rig.s6CatalogAdopted() && rig.s6UsdApplied() && tabs().all { it.bodyEnd != null }
                 }
                 val f1 = checkNotNull(rig.s6Bridge())
-                quiet("$label settle", 3_500)
+                if (onSettle) rig.s64cD18Prelude(label, deadline) else quiet("$label settle", 3_500)
                 rig.onMain { holder.selectPeriod(checkNotNull(holder.currentState().inlineToken), GraphPeriod.THREE_MONTHS) }
                 awaitTrue("$label: the 3m tab is in flight", deadline) { tabs().any { it.param("period") == "3m" && it.bodyEnd == null } }
 
@@ -12455,7 +12622,7 @@ class PremiumGraphCutoverAcceptanceTest {
                 awaitTrue("$label: the refill went", deadline) { graph().any { it.start > releasedAt } }
                 val refill = graph().filter { it.start > releasedAt }
                 println("CUT-C01 $label: refill ${refill.map { "${it.path.substringAfterLast('/')} ${it.start}" }}")
-                assertTrue("contract(C12): $label: no refill before the floor ($floorAt)\n${sends.timeline()}", refill.all { it.start >= floorAt - 50 })
+                assertTrue("contract(D18):floor-grant/C12/bodyEnd-plus-30s\n${sends.timeline()}", refill.all { it.start >= floorAt - 50 })
                 assertTrue("contract(C12): $label: the refill goes at the floor (${refill.first().start} vs $floorAt)", refill.first().start <= floorAt + 2_000)
                 awaitTrue("$label: the refill applied", deadline) { rig.s6UsdApplied() && graph().all { it.bodyEnd != null } }
                 assertTrue("contract(C12): $label: still nothing of the old answer", rig.onMain {
@@ -12473,6 +12640,8 @@ class PremiumGraphCutoverAcceptanceTest {
         assertTrue("contract(C12): within the row deadline", nowMillis() - start <= 80_000)
         s6AssertBudget(label)
     }
+
+    // S64C-I1 END
 
     @Test
     fun `S6B C13 an observed USER hold resumes only on a fresh lifetime`() = s6UserHoldRow("C13", observed = true)
@@ -12513,12 +12682,19 @@ class PremiumGraphCutoverAcceptanceTest {
 
     /** A1 settlement waits for the original bodies, never a fresh set of DESIRED bootstraps. */
     private suspend fun S6BetaOnRig.s6SettleSameSession(row: String, before: S6SessionMark, deadline: Long) {
-        awaitTrue("contract($row): original topic bodies settled", deadline) { before.bootstraps.all { it.bodyEnd != null } }
+        awaitTrue("contract($row): original topic bodies settled", deadline) {
+            // held K가 mark에 포함되어도 실제 종결 predicate 판독 뒤에 release를 진행한다.
+            val d19Settled = s64cI1D19Check?.invoke() ?: true
+            before.bootstraps.all { it.bodyEnd != null } && d19Settled
+        }
         awaitTrue("contract($row): every graph body ended", deadline) { graph().all { it.bodyEnd != null } }
         awaitTrue("contract($row): server and physical recorder agree", deadline) {
             synchronized(received) { received.toList() }.sorted() == sends.all().map { it.key }.sorted()
         }
         quiet("contract($row): same-session settlement", 1_000)
+        // S64C-I1 BEGIN: after-mark 이전 실제 원 Job/body/현재 의무 종결.
+        s6AwaitTopics(deadline)
+        // S64C-I1 END
         val after = s6SessionMark()
         assertSame("contract($row): session", before.session, after.session)
         assertSame("contract($row): session key", before.sessionKey, after.sessionKey)
@@ -12526,10 +12702,19 @@ class PremiumGraphCutoverAcceptanceTest {
         assertEquals("contract($row): receive connection generation", before.generation, after.generation)
         assertEquals("contract($row): grant generation", before.grantEpoch, after.grantEpoch)
         assertSame("contract($row): subscription store", before.store, after.store)
+        // S64C-I1 BEGIN
+        assertEquals("contract($row): GENERAL rates preserved",
+            (before.rates as com.jay.fxi.domain.model.TopicRates).quotes.filterValues { it.source != "krx" },
+            (after.rates as com.jay.fxi.domain.model.TopicRates).quotes.filterValues { it.source != "krx" })
+        // S64C-I1 END
         assertTrue("contract($row): receive generations never reset", before.receive.all { (topic, generation) -> (after.receive[topic] ?: -1) >= generation })
         assertEquals("contract($row): no extra connect", before.connectCount, after.connectCount)
         assertEquals("contract($row): no extra handshake", before.handshakes, after.handshakes)
-        assertEquals("contract($row): no rotation bootstrap", before.bootstraps, after.bootstraps)
+        // S64C-I1 BEGIN
+        assertEquals("contract($row): no rotation GENERAL bootstrap",
+            before.bootstraps.filter { it.param("topic") != TopicCatalogue.KRX_FUTURES },
+            after.bootstraps.filter { it.param("topic") != TopicCatalogue.KRX_FUTURES })
+        // S64C-I1 END
     }
 
     @Test
@@ -12597,9 +12782,9 @@ class PremiumGraphCutoverAcceptanceTest {
                 }
                 assertTrue("contract(C01): old KRX not exposed", rig.onMain {
                     rig.assembly.coordinator.protectedEntry(key)?.tab?.graph?.series.orEmpty().none { it.seriesId.startsWith("krx.") } })
-                openSockets.last().send(usdSnapshotAt(1397.0, System.currentTimeMillis() / 1000))
+                val sentAt = System.currentTimeMillis() / 1000; openSockets.last().send(usdSnapshotAt(1397.0, sentAt))
                 awaitTrue("contract(C01): same wire still accepts GENERAL", deadline) { rig.s6KbState()?.data?.app?.tip?.rate == 1397.0 }
-                rig.s6SettleSameSession("C01", session, deadline)
+                rig.s6SettleSameSession("C01", session.copy(rates = (session.rates as com.jay.fxi.domain.model.TopicRates).let { held -> held.copy(quotes = held.quotes.mapValues { (key, quote) -> if (key == com.jay.fxi.domain.model.TopicQuoteKey("kb", "usd-krw")) quote.copy(rate = 1397.0, at = kotlinx.datetime.Instant.fromEpochSeconds(sentAt)) else quote }) }), deadline)
                 assertEquals("contract(C01): Deferred remains at end", 1, owed(rig.epochStore.load()).size)
             }
         } finally { holdOld.countDown() }
@@ -12613,7 +12798,7 @@ class PremiumGraphCutoverAcceptanceTest {
     @Test
     fun `S6B C04 a hidden capture never gains KRX and a fresh K2 capture does`() = s6CaptureRow("C04", hiddenCapture = true)
 
-    private fun s6CaptureRow(row: String, hiddenCapture: Boolean) = runBlocking {
+    private fun s6CaptureRow(row: String, hiddenCapture: Boolean, onSettle: Boolean = false) = runBlocking {
         val waited = clearOfBoundary(70_000)
         println("S6B $row boundary wait $waited ms")
         val deadline = nowMillis() + 60_000
@@ -12638,12 +12823,16 @@ class PremiumGraphCutoverAcceptanceTest {
                 }
             }
         }
+        a2?.let { rig.armA2(it, deadline) { holdOld.countDown(); holdFresh.countDown() } }
         try {
             rig.s6Row {
                 val holder = checkNotNull(rig.s6ColdStart(deadline))
                 rig.s6AwaitTopics(deadline)
+                a2?.let { rig.awaitA2(it, 1, deadline) }
                 awaitTrue("contract($row): initial tab applied", deadline) { rig.s6CatalogAdopted() && rig.s6UsdApplied() && graph().all { it.bodyEnd != null } }
-                quiet("contract($row): initial settlement", 3_500)
+                // S64C-I1 BEGIN: t0는 원 quiet 진입 자리, 추가 판독은 이 뒤에서만 한다.
+                if (onSettle) rig.s64cD18Prelude(row, deadline) else quiet("contract($row): initial settlement", 3_500)
+                // S64C-I1 END
                 val f1 = checkNotNull(rig.s6Bridge())
                 val before = rig.coordinator.accessSnapshot
                 val e1 = checkNotNull(rig.epochStore.load().krxCapabilityEpoch)
@@ -12693,7 +12882,7 @@ class PremiumGraphCutoverAcceptanceTest {
                 }
                 rig.s6AwaitWritesDrained(row, deadline)
                 rig.onMain {
-                    assertNull("contract($row): old KRX slot absent", rig.s6SlotComponents(key)?.krx)
+                    assertNull("contract(D18):old-K/$row/no-rebind", rig.s6SlotComponents(key)?.krx)
                     val read = checkNotNull(rig.assembly.coordinator.protectedEntry(key))
                     assertTrue("contract($row): old KRX protected read absent", read.tab.graph.series.none { it.seriesId.startsWith("krx.") })
                     val values = read.tab.graph.series.flatMap { it.points.flatMap { p -> listOfNotNull(p.rate, p.high, p.low) } }
@@ -12726,9 +12915,2651 @@ class PremiumGraphCutoverAcceptanceTest {
         s6AssertBudget(row)
     }
 
+    // A2는 전용 selector가 만든 단일 fresh fixture에서만 설정한다.
+    private var a2: S64cA2? = null
+
+    internal fun runA2(probe: S64cA2) {
+        check(a2 == null)
+        a2 = probe
+        val cleanup = S64cAssembly.Cleanup()
+        var started = false
+        try {
+            folder.create()
+            setUp()
+            started = true
+            when (probe.row) {
+                "C03" -> s6CaptureRow("C03", hiddenCapture = false, onSettle = true)
+                "C04" -> s6CaptureRow("C04", hiddenCapture = true, onSettle = true)
+                "C12" -> s64cC12(onSettle = true)
+                else -> error("precondition(A2):selector")
+            }
+        } catch (t: Throwable) {
+            cleanup.first = t
+        } finally {
+            cleanup.attempt { probe.releaseAll() }
+            if (started) cleanup.attempt { tearDown() }
+            else {
+                if (::server.isInitialized) cleanup.attempt { server.shutdown() }
+                cleanup.attempt { Dispatchers.resetMain() }
+                cleanup.attempt { mainExecutor.shutdownNow() }
+            }
+            cleanup.attempt { folder.delete() }
+            // server 대조와 예산 계산을 독립 시도한다. 본문 실패가 있어도 둘 다 수집한다.
+            val all = sends.all()
+            val seen = synchronized(received) { received.toList() }
+            cleanup.attempt { assertEquals("contract(A2):server", seen.sorted(), all.map { it.key }.sorted()) }
+            cleanup.attempt {
+                val verdict = ColdStartBudget.judge(all, bodyInFlight = true)
+                println("S64C-A2 row=${probe.row} budget=$verdict")
+                ColdStartBudget.assertWithin(verdict)
+            }
+            cleanup.attempt { check(probe.rowEnd != 0L && System.nanoTime() <= probe.rowEnd) { "contract(A2):row-deadline" } }
+            cleanup.attempt { probe.dump(all, seen, cleanup.first) }
+            cleanup.finish()
+        }
+    }
+
+    private fun S6BetaOnRig.armA2(probe: S64cA2, deadline: Long, release: () -> Unit) {
+        probe.rowEnd = origin + deadline * 1_000_000L
+        probe.expectedValues = tabValues(fixture(if (probe.row == "C12") "usd-1d-krx-hidden.json" else "usd-1d-krx-visible.json"))
+        probe.tailRelease = release
+        probe.pulls = { pulls.size }
+        probe.reports = { synchronized(reports) { reports.toList() } }
+        val fixtureReply = onTab
+        onTab = { request ->
+            val url = checkNotNull(request.requestUrl)
+            if (url.queryParameter("tab") == "usd" && url.queryParameter("period") == "1d") {
+                probe.arrive { n ->
+                    runBlocking { onMain { probe.sent(n, assembly, { coordinator.accessSnapshot }, graph()) } }
+                }
+            }
+            fixtureReply(request)
+        }
+    }
+
+    private suspend fun S6BetaOnRig.awaitA2(probe: S64cA2, n: Int, deadline: Long) {
+        if (n == 1) s64cAssertAssembly()
+        awaitTrue("precondition(A2):${probe.row}/open-$n", deadline) {
+            s6CatalogAdopted() && onMain { probe.ready(n, assembly, coordinator.accessSnapshot, graph()) }
+        }
+    }
     private fun s6AssertBudget(row: String) {
         try { ColdStartBudget.assertWithin(judgeRow(row)) }
         catch (failure: AssertionError) { throw AssertionError("contract($row): physical budget", failure) }
     }
     // S6B END
+    // S64C-I1 BEGIN
+    /** 원 JUnit 메서드 대신 비시험 driver를 fresh outer fixture에서 호출한다. */
+    private fun s64cI1Fresh(body: PremiumGraphCutoverAcceptanceTest.() -> Unit): Unit = S64cAssembly.isolated {
+        val fresh = PremiumGraphCutoverAcceptanceTest()
+        fresh.folder.create()
+        var primary: Throwable? = null
+        var started = false
+        try {
+            fresh.setUp()
+            started = true
+            fresh.body()
+        } catch (failure: Throwable) { primary = failure }
+        finally {
+            if (started) try { fresh.tearDown() } catch (secondary: Throwable) {
+                if (primary == null) primary = secondary else primary!!.addSuppressed(secondary)
+            }
+            else fresh.mainExecutor.shutdownNow()
+            try { fresh.folder.delete() } catch (secondary: Throwable) {
+                if (primary == null) primary = secondary else primary!!.addSuppressed(secondary)
+            }
+            val cleanup = S64cAssembly.Cleanup(primary)
+            cleanup.attempt { Dispatchers.setMain(main) }
+            cleanup.finish()
+        }
+    }
+
+    @Test
+    fun d18_u10AndB05KeepTheirOriginalMeaning() {
+        // 고정된 유한 표본 각1회. 갈래가 나올 때까지 재시도하지 않는다.
+        for (subcase in listOf("C03", "C04", "C05", "C12")) s64cI1Fresh {
+            println("S64C-I1 D18 subcase=$subcase start")
+            when (subcase) {
+                "C03" -> s6CaptureRow("C03", hiddenCapture = false, onSettle = true)
+                "C04" -> s6CaptureRow("C04", hiddenCapture = true, onSettle = true)
+                "C05" -> s64cC05()
+                "C12" -> s64cC12(onSettle = true)
+            }
+        }
+    }
+
+    private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {
+        val t0 = System.nanoTime()
+        // deadline 원점은 outer.origin. 출력용 nowMillis()의 절삭을 기한 계산에 사용하지 않는다.
+        val drow = origin + deadline * 1_000_000L
+        fun field(o: Any, name: String): Any? = privateField(o, name)
+        a2?.let { probe ->
+            onMain { probe.force(assembly, coordinator.accessSnapshot, graph(), t0) }
+            awaitA2(probe, 2, minOf(deadline, (t0 - origin) / 1_000_000L + 10_000L))
+        }
+        suspend fun read(): S64cI1D18.MainRead = onMain {
+            val a = System.nanoTime()
+            val c = assembly.coordinator
+            val state = c.state.value
+            checkNotNull(state.catalog) { "precondition(D18-ON-settle):$row/catalog" }
+            val key = field(c, "activeKey") as? com.jay.fxi.data.graph.GraphKey
+                ?: throw AssertionError("precondition(D18-ON-settle):$row/active-key")
+            check(key.tab == "usd" && key.period.code == "1d") { "precondition(D18-ON-settle):$row/usd-1d" }
+            val entry = checkNotNull(state.entries[key]) { "precondition(D18-ON-settle):$row/entry" }
+            val source = checkNotNull(state.source) { "precondition(D18-ON-settle):$row/source" }
+            val context = checkNotNull(field(c, "context")) { "precondition(D18-ON-settle):$row/context" }
+            val requests = field(c, "tabRequests") as? Map<*, *>
+                ?: throw AssertionError("observation(D18-ON-settle):$row/tabRequests-type")
+            val budgetMap = field(c, "recoveryBudgets") as? Map<*, *>
+                ?: throw AssertionError("observation(D18-ON-settle):$row/recoveryBudgets-type")
+            val tabsCopy = requests.entries.associate { checkNotNull(it.key) to checkNotNull(it.value) }
+            val budgets = budgetMap.entries.map { (k0, b0) ->
+                val k = checkNotNull(k0); val b = checkNotNull(b0)
+                S64cI1D18.Budget(k, field(k, "scope"), field(k, "tab") as String,
+                    field(b, "rounds") as Int, field(b, "completionRung") as Int,
+                    field(b, "deadline"), field(b, "stop"), field(b, "round"))
+            }
+            val demand = assembly.recorder.recoveryDemand("usd", source.fence, source.lifetime, kotlinx.datetime.Clock.System.now())
+            a2?.sample(assembly, coordinator.accessSnapshot, graph())
+            S64cI1D18.MainRead(a, System.nanoTime(), source, context, key, entry.online200At, demand, tabsCopy, budgets)
+        }
+        fun external(): S64cI1D18.ExternalRead {
+            val fence = checkNotNull(s6Bridge()) { "precondition(D18-ON-settle):$row/bridge" }
+            val lifetime = checkNotNull(uses.acquire(fence)) { "precondition(D18-ON-settle):$row/lifetime" }
+            val exchanges = graph()
+            check(exchanges.any { it.path == "/api/v2/graph/catalog" } && exchanges.any { it.path == "/api/v2/graph/tab" && it.param("tab") == "usd" && it.param("period") == "1d" }) {
+                "precondition(D18-ON-settle):$row/actual-catalog-usd1d-sends"
+            }
+            return S64cI1D18.ExternalRead(fence, lifetime, exchanges.map { it to it.bodyEnd })
+        }
+        val observation = S64cI1D18(row, t0, drow, ::read, ::external)
+        a2?.let { observation.onA2Cycle = it::complete }
+        var first: Throwable? = null
+        try {
+            observation.run { "S64C-I1 D18 row=$row lifecycle=${sends.timeline()}" }
+        } catch (t: Throwable) {
+            first = t
+            throw t
+        } finally {
+            a2?.let { probe ->
+                val proof = S64cAssembly.Cleanup(first)
+                proof.attempt { onMain { probe.audit(observation, first, assembly, coordinator.accessSnapshot, graph()) } }
+                proof.finish()
+            }
+        }
+    }
+    // S64C-I1 END
+
+    // S64C-I1 BEGIN
+    @Test
+    fun d19_settlementUsesPhysicalColumnAndKrxObligation() {
+        val selected = S64cI1D19Cases.selected("PGCAT")
+        for (assembly in selected.second) s64cI1Fresh { s64cI1D19Assembly(assembly) }
+        for (case in selected.first) {
+            if (!case.applied) {
+                println("S64C-I1 D19 id=${case.id} status=NOT_APPLICABLE reason=${case.reason}")
+                continue
+            }
+            s64cI1Fresh { s64cI1D19Case(case, negative = false) }
+            if (case.kind == "unexpected-extra-topic") s64cI1Fresh { s64cI1D19Case(case, negative = true) }
+        }
+    }
+
+    private fun s64cI1Token(kit: S64cI1D19Fixture, original: AuthTokenSource) {
+        val source = object : AuthTokenSource by original {
+            override suspend fun fetchToken(identity: AuthIdentity, forceRefresh: Boolean): String {
+                kit.tokenEntered = true
+                kit.tokenRelease.await()
+                return original.fetchToken(identity, forceRefresh)
+            }
+        }
+        val provider = AuthTokenProvider(source, processScope = CoroutineScope(kit.tokenJob + Dispatchers.IO), orders = accessOrders)
+        val json = NetworkModule.provideWireJson()
+        val api = AuthenticatedApiClient(Retrofit.Builder().baseUrl(server.url("/")).client(harnessClient(provider))
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType())).build()
+            .create(AuthenticatedApiService::class.java), AuthenticatedTransport(provider, admitted = { true }), json)
+        val service = TopicSnapshotBootstrapService(api, TopicFrameDecoder(json), TopicSnapshotBootstrapService.ATTEMPT_BUDGET)
+        kit.tokenBootstrap = { fence, topic, admitted -> service.bootstrap(fence, topic, admitted) }
+    }
+    private suspend fun s64cI1Transition(kit: S64cI1D19Fixture, pac: PremiumAccessCoordinator,
+        generation: () -> com.jay.fxi.data.auth.AuthIdentityFence, kind: String) {
+        val hidden = PREMIUM_HIDDEN
+        suspend fun answer(body: String, intent: RefreshIntent = RefreshIntent.FORCE_ENTITLEMENTS) {
+            kit.expectedEntitlements += 1
+            entitlements += ok(body)
+            pac.refresh(intent)
+        }
+        when (kind) {
+            "HIDDEN_ONLY" -> answer(hidden)
+            "OLD_PERMIT" -> { answer(hidden); answer(premiumKrxVisible) }
+            "N01", "N03", "N04" -> answer(hidden)
+            "N02", "N07" -> { answer("""{"premium_active":false,"krx_visible":false}"""); answer(hidden, RefreshIntent.FORCE_PREMIUM) }
+            "N05", "N11" -> { pac.onIdentityChanged(generation()); answer(hidden, RefreshIntent.FORCE_PREMIUM) }
+            else -> {
+                val original = pac.topicGrantResult()
+                val before = checkNotNull(original.fence)
+                val transitionDeadline = minOf(kit.rowDeadline, nowMillis() + 10_000)
+                val queries = sends.all().count { it.path == "/api/entitlements" }
+                kit.expectedEntitlements += 1
+                entitlements += ok(if (kind == "N06" || kind == "N08") hidden else premiumKrxVisible)
+                if (kind == "N06" || kind == "N08") {
+                    val refusalsBefore = refusals.get()
+                    refuseUsd = { refuseUsd = null; kit.identityReadable = false }
+                    try {
+                        check(openSockets.last().close(1011, "D19 original restart input"))
+                        awaitTrue("precondition(D19):original-USD-refusal-demand", transitionDeadline) {
+                            refusals.get() > refusalsBefore && pac.recheckDiagnostics().owedIntent != null
+                        }
+                    } finally { kit.identityReadable = true; refuseUsd = null }
+                } else {
+                    kit.identityReadable = false
+                    try { pac.onTopicRejected(before.grant, listOf(com.jay.fxi.domain.model.TopicRejectionReason.PREMIUM_REQUIRED)) }
+                    finally { kit.identityReadable = true }
+                }
+                awaitTrue("precondition(D19):actual-refusal-reapproval", transitionDeadline) {
+                    sends.all().count { it.path == "/api/entitlements" && it.bodyEnd != null } > queries &&
+                        pac.recheckDiagnostics().registeredQueryCount == 0
+                }
+                val result = pac.topicGrantResult()
+                assertTrue("precondition(D19):actual-RefusalReapproval-cause", result.cause is com.jay.fxi.data.entitlements.TopicGrantCause.RefusalReapproval)
+                val after = checkNotNull(result.fence)
+                val cause = result.cause as com.jay.fxi.data.entitlements.TopicGrantCause.RefusalReapproval
+                assertEquals("precondition(D19):actual-refusal-from-original", before.grant, cause.from)
+                assertNotEquals("precondition(D19):actual-new-grant", before.grant, after.grant)
+                assertEquals("precondition(D19):same-reapproval-identity", before.identity, after.identity)
+                assertEquals("precondition(D19):same-reapproval-USER", before.userAccessEpoch, after.userAccessEpoch)
+                assertEquals("precondition(D19):same-reapproval-context", original.snapshot.facts.issuedFor, result.snapshot.facts.issuedFor)
+            }
+        }
+        pac.topicGrantResult()
+    }
+
+    private fun s64cI1D19Case(case: S64cI1D19Cases.Case, negative: Boolean) = runBlocking {
+        val off = case.target in (1..8).map { "N%02d".format(it) }
+        val generic = off || case.target in setOf("A01", "A02", "I01", "I02", "E01", "F01")
+        val kit = S64cI1D19Fixture(case, ::nowMillis, generic = generic, contestOn = !off, recorder = sends)
+        kit.checkedRow { driveD19(case, negative, generic, kit) }
+    }
+
+    private suspend fun driveD19(case: S64cI1D19Cases.Case, negative: Boolean,
+        generic: Boolean, kit: S64cI1D19Fixture) {
+        s64cI1Fixture = kit
+        // 원 OFF 재승인은 H→H다. V→H는 capability epoch를 바꿔 Context grant가 된다.
+        entitlements += ok(if (case.target in setOf("N06", "N08")) PREMIUM_HIDDEN else premiumKrxVisible)
+        var finished = false
+        val host = if (generic) {
+            val rig = Rig(s64cHooks = kit.hooks)
+            kit.session = { S64cAssembly.ownerSession(rig.owner) }
+            S64cI1D19Driver.Host({ rig.approve() }, { rig.startOwner() }, { rig.coordinator.accessSnapshot },
+                { rig.onRuntime { kit.trace.sample(kit.session()) } }, { checkNotNull(rig.coordinator.topicGrantResult().fence) },
+                { kind -> s64cI1Transition(kit, rig.coordinator, { rig.firebase.nextGeneration() }, kind) },
+                { s64cI1Token(kit, rig.firebase) }, rig.api,
+                { deadline -> when (case.target) {
+                    "A01" -> rig.awaitTopics(deadline)
+                    "A02" -> assertTopicSide(case.id, List(kit.expectedEntitlements) { 200 })
+                    "I01" -> rig.s64cI1B06aTopics(deadline)
+                    "I02" -> s64cI1Q05cTopics(case.id, wsArrivals.last(), deadline)
+                    "E01" -> { rig.row {}; finished = true }
+                    "F01" -> { rig.finish(); finished = true }
+                    else -> settleNewSession(case.id, kit.newSince, deadline)
+                } }, { if (!finished) rig.finish(); kit.tokenJob.cancelAndJoin() }, isClosed = { finished })
+        } else {
+            val rig = S6BetaOnRig(s64cHooks = kit.hooks)
+            kit.session = { S64cAssembly.ownerSession(rig.owner) }
+            var mark: S6SessionMark? = null
+            S64cI1D19Driver.Host({ rig.approve() }, { rig.startOwner() },
+                { rig.coordinator.accessSnapshot }, { rig.s6OnRuntime { kit.trace.sample(kit.session()) } },
+                { checkNotNull(rig.coordinator.topicGrantResult().fence) },
+                { kind -> s64cI1Transition(kit, rig.coordinator, { rig.firebase.nextGeneration() }, kind) },
+                { s64cI1Token(kit, rig.firebase) }, rig.api,
+                { deadline -> when {
+                    case.target == "A03" -> rig.s6AwaitTopics(deadline)
+                    case.target.startsWith("N") -> settleNewSession(case.id, kit.newSince, deadline)
+                    case.target.startsWith("M") -> {
+                        if (case.target !in setOf("M05", "M06", "M07")) {
+                            val observedMark = rig.s6SessionMark()
+                            kit.trace.observation.event("MARK_RETURN", observedMark)
+                        }
+                        rig.s6SettleSameSession(case.id, checkNotNull(mark), deadline)
+                    }
+                    case.target.startsWith("S") -> rig.s6SettleSameSession(case.id, checkNotNull(mark), deadline)
+                    case.target == "E02" -> { rig.s6Row {}; finished = true }
+                    case.target == "F02" -> { rig.s6Finish(); finished = true }
+                    else -> throw AssertionError("precondition(D19):unbound-target:${case.target}")
+                } }, { if (!finished) rig.s6Finish(); kit.tokenJob.cancelAndJoin() },
+                captureMark = { mark = rig.s6SessionMark() }, isClosed = { finished })
+        }
+        val driver = S64cI1D19Driver(kit, host, { sends.all() }, { synchronized(received) { received.toList() } }, negative)
+        s64cI1D19Check = { driver.predicate() }
+        try { driver.run() }
+        finally { s64cI1D19Check = null; s64cI1Fixture = null }
+    }
+    private fun s64cI1D19Assembly(id: String) = runBlocking {
+        val other = S64cOtherPacPublication.create()
+        try {
+            entitlements += ok(premiumKrxVisible)
+            if (id == "assembly/PGCAT-Rig") {
+                val rig = Rig()
+                rig.s64cOtherPac = other
+                try { rig.approve(); rig.startOwner(); rig.s64cAssertAssembly() }
+                finally { rig.finish() }
+            } else {
+                check(id == "assembly/S6BetaOnRig")
+                val rig = S6BetaOnRig()
+                rig.s64cOtherPac = other
+                try { rig.approve(); rig.startOwner(); rig.s64cAssertAssembly() }
+                finally { rig.s6Finish() }
+            }
+        } finally {
+            other.close()
+        }
+    }
+    // S64C-I1 END
+
+    // S64C-I1 BEGIN: B06a의 원 inline을 원 호출자와 D19 I01에서 재사용한다.
+    private suspend fun Rig.s64cI1B06aTopics(deadline: Long) {
+        awaitTopics(deadline)
+        awaitTrue("the initial topic bootstraps completed", deadline) {
+            synchronized(bootstrapOutcomes) { bootstrapOutcomes.map { it.first }.toSet() } == (s64cI1Fixture?.let { kit -> DESIRED + if (kit.retryResponse) setOf(TopicCatalogue.KRX_FUTURES) else emptySet() } ?: DESIRED)
+        }
+        awaitTrue("every send so far reached the server and ended", deadline) {
+            val all = sends.all()
+            all.all { it.end != null && (it.zone != "api" || it.bodyEnd != null) } &&
+                synchronized(received) { received.toList() }.sorted() == all.map { it.key }.sorted()
+        }
+    }
+    // S64C-I1 END
+
+    // S64C-I1 BEGIN: 원 Q05c connectionAt−50와 전역 body 감사를 보존한다.
+    private suspend fun s64cI1Q05cTopics(label: String, connectionAt: Long, deadline: Long) {
+        awaitTrue("$label: this grant's bootstraps all went and settled", deadline) {
+            val kit = s64cI1Fixture
+            val expected = DESIRED + if (kit != null && kit.case.kind in setOf("R", "K-body-only-held", "same-grant-old-permit-terminal")) setOf(TopicCatalogue.KRX_FUTURES) else emptySet()
+            // 원 window/body 검사의 단락 평가로 held/extra 책임 관측을 건너뛰지 않는다.
+            val d19Settled = s64cI1D19Check?.invoke() ?: true
+            bootstraps().filter { it.start >= connectionAt - 50 }.mapNotNull { it.param("topic") }.toSet() == expected &&
+                bootstraps().all { it.bodyEnd != null } && d19Settled
+        }
+    }
+    // S64C-I1 END
+
+
+    // S64C-I2 BEGIN
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-K1w repeated WS KRX refusals give each permit one effect and drop duplicates within the budget`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-K1w", "W").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-K1r-A a REST unknown_topic alone gives each permit one effect without an HTTP outcome within the budget`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-K1r-A", "A").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-K1r-B1 WS then REST refusals of one permit join into one query within the budget`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-K1r-B1", "B1").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-K1r-B2 REST then WS refusals of one permit join into one query within the budget`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-K1r-B2", "B2").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-K1j-W an additional WS refusal cancels the held scheduled query then one follow-up within the budget`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-K1j-W", "JW").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-K1j-R an additional REST unknown_topic cancels the held scheduled query then one follow-up within the budget`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-K1j-R", "JR").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-K1e shared ON with KRX hidden subscribes no KRX and draws no refusal within the budget`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-K1e", "E").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-M1k-K a KRX scheduled query first then a generation change and purchase within 2 s are measured`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-M1k-K", "MK").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-M1k-I a generation ask first then an old grant refusal and purchase within 2 s are measured`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-M1k-I", "MI").execute() }
+    }
+
+
+    private inner class S64cI2Run(val label: String, val route: String,
+        private val fetchTerminalPredicate: ((S64cObservation, S64cI2Measures.BodyGate) -> Boolean)? = null
+    ) {
+        val m = S64cI2Measures(label, ::nowMillis, sends, sourceInput = { real ->
+            if (route == "A") {
+                val input: EntitlementsSource = real
+                s64cK1rAValidateSource(input, real)
+            } else real
+        })
+        val peer = if (route == "MK") S64cI2Wire(::nowMillis, leaseSeconds = 660L,
+            validateAck = ::s64cM1kValidateAck) else S64cI2Wire(::nowMillis)
+        private val mi: MainI? = if (route == "MI") MainI() else null
+        private val betaRig = lazy { S6BetaOnRig(s64cHooks = m.hooks(), s64cI2Encoded = ::observeSubscription).also { it.mainI = mi } }
+        val rig: S6BetaOnRig by betaRig
+        val k = TopicCatalogue.KRX_FUTURES
+        val general = DESIRED - k
+        val attempts = Collections.synchronizedList(mutableListOf<Pair<Long, S64cI2Attempt>>())
+        val rests = Collections.synchronizedList(mutableListOf<S64cI2Rest>())
+        val encodedSubscriptions = linkedMapOf<String, Pair<Any, Long>>()
+        val restRelease = java.util.concurrent.CountDownLatch(1)
+        @Volatile var kRestBarrier: java.util.concurrent.CountDownLatch? = null
+        @Volatile var holdKRest = false
+        @Volatile var refuseRest = false
+        @Volatile var stopPressure = false
+        var socketPolicy: (S64cI2Wire.Pending) -> Boolean? = { false }
+        val restInputs = Collections.synchronizedList(mutableListOf<Long>())
+        var firstSegmentDone = false
+        var firstInput: Long? = null
+        var heartbeat = 0L
+        lateinit var session: com.jay.fxi.data.remote.TopicSessionCoordinator
+        val binderJob = SupervisorJob()
+        var binderStarted = false
+        var ownerStarted = false
+        var prepareDeadline = 0L
+        @Volatile var serverWatchdog = false
+        var previousDecorator: ((com.jay.fxi.data.remote.KrxCommandAttemptBoundary) -> com.jay.fxi.data.remote.KrxCommandAttemptBoundary)? = null
+        // Test-coroutine duty, installed before preparation and removed before cleanup.
+        // No runtime callback invokes assertions or acquires a PAC mutex through this hook.
+        private var pumpDuty: (suspend () -> Unit)? = null
+        private var hiddenInputJoined = false
+
+        private fun hiddenTrafficClear(wires: List<S64cI2Wire.Pending> = peer.all()): Boolean =
+            ks().isEmpty() && wires.none { k in it.request.topics } &&
+                sends.all().none { it.param("topic") == k }
+
+        private suspend fun hiddenTrafficDuty() {
+            val first = "contract(K1e):hidden-no-krx-from-preparation-through-end"
+            // One wire snapshot decides both whether a join is needed and the subject below.
+            // A wire arriving after this snapshot is joined and checked by the next duty call.
+            val wires = peer.all()
+            if (!hiddenInputJoined && ::session.isInitialized &&
+                wires.any { it.request.type == "subscribe" }) {
+                // PAC publishes on a different dispatcher. Retry only the observational join,
+                // inside the original preparation deadline; no ACK or product input is changed.
+                val joinEnd = minOf(prepareDeadline, nowMillis() + 1_000)
+                suspend fun readJoin() = rig.s6OnRuntime {
+                    val live = privateField(session, "connection")
+                    val generation = live?.let { privateField(it, "generation") }
+                    val wire = peer.all().firstOrNull { pending ->
+                        val encoded = encodedSubscriptions[pending.request.requestId]
+                        pending.request.type == "subscribe" && live != null && encoded != null &&
+                            encoded.first === live && encoded.second == generation
+                    }
+                    val owner = live?.let { privateField(it, "fence") } as? com.jay.fxi.data.remote.TopicSessionFence
+                    val snapshot = rig.coordinator.accessSnapshot
+                    val read = owner?.let { rig.uses.acquireWithKrx(it) }
+                    Triple(snapshot, read, live != null && privateField(live, "ended") != true &&
+                        wire != null && snapshot.facts.token == owner?.grant &&
+                        snapshot === rig.coordinator.accessSnapshot)
+                }
+                fun sourceReady() = synchronized(m.sourceResults) {
+                    m.sourceResults.any { it is com.jay.fxi.data.entitlements.EntitlementsResult.Answered &&
+                        it.outcome == com.jay.fxi.data.entitlements.EntitlementsOutcome.StableActive(false) }
+                }
+                var joined = readJoin()
+                var ready = sourceReady()
+                while (!(joined.third && ready)) {
+                    pre("hidden-original-publication-wire-identity", nowMillis() < joinEnd)
+                    delay(minOf(5L, joinEnd - nowMillis()).coerceAtLeast(1))
+                    joined = readJoin()
+                    ready = sourceReady()
+                }
+                pre("hidden-original-publication-wire-identity", nowMillis() <= joinEnd && joined.third && ready)
+                // Product facts remain RT with the locked first; only correlation/input identity is PRE.
+                checkDuty(first, !joined.first.facts.capabilityAllowed && joined.first.krxPermitSeq == 0L &&
+                    joined.second?.lifetime != null && joined.second?.krxUse == null &&
+                    joined.second?.session == null && joined.second?.marker?.permitSeq == 0L)
+                println("S64C-I40 K1e originalHiddenInput=1 originalWireRequest=JOINED permit=0 krxUse=NULL")
+                hiddenInputJoined = true
+            }
+            // Includes legacy p=0 wire sends: typed sent callbacks alone cannot observe those.
+            checkDuty(first, hiddenTrafficClear(wires))
+        }
+
+        fun pre(suffix: String, yes: Boolean) {
+            val first = if (!firstSegmentDone && (route == "B1" || route == "B2"))
+                "two-original-handovers-" + (if (route == "B1") "ws-first" else "rest-first") else suffix
+            assertTrue("precondition($label):$first / UNVERIFIED", yes)
+        }
+        fun checkDuty(first: String, yes: Boolean) = assertTrue(first, yes)
+        fun q(): List<S64cQueryStart> = synchronized(m.queries) { m.queries.toList() }
+        fun rs(): List<S64cI2Measures.Reserved> = synchronized(m.reservations) { m.reservations.toList() }
+        fun ks(): List<S64cI2Attempt> = synchronized(attempts) { attempts.map { it.second } }
+        fun rest(): List<S64cI2Rest> = synchronized(rests) { rests.toList() }
+        fun pending(attempt: S64cI2Attempt) = peer.all().singleOrNull { it.request.requestId == attempt.requestId }
+        fun marker(issue: Any) = privateField(issue, "marker") as com.jay.fxi.data.entitlements.KrxSendMarker
+        fun grant(issue: Any) = (privateField(issue, "owner") as com.jay.fxi.data.remote.TopicSessionFence).grant
+
+        // 원 encoder를 한 번 호출한 뒤 ID만 기록한다. 실제 송신은 서버 Pending으로 별도 증명한다.
+        fun observeSubscription(request: TopicSubscribeRequest) {
+            if (request.type != "subscribe") return
+            val job = m.trace.requireCallbackJob("precondition($label):heartbeat-original-encode-job")
+            val live = checkNotNull(privateField(session, "connection")) { "precondition($label):heartbeat-original-connection" }
+            val commands = privateField(live, "commands") as Map<*, *>
+            pre("heartbeat-current-command-join", privateField(live, "ended") != true && commands.values.any { running ->
+                running != null && privateField(running, "job") === job
+            })
+            val generation = privateField(live, "generation") as Long
+            val prior = encodedSubscriptions[request.requestId]
+            pre("heartbeat-request-id-owner", prior == null ||
+                (prior.first === live && prior.second == generation))
+            encodedSubscriptions[request.requestId] = live to generation
+            mi?.encoded(request.requestId, job)
+        }
+
+        // 직렬 dispatcher 안에서 원 command Job → connection/generation → 원 ID → 서버 socket을 결속한다.
+        // grant 교체로 end된 socket에는 다음 연결이 열릴 때까지 heartbeat를 보내지 않는다.
+        suspend fun feedCurrent(topics: Set<String>): Boolean {
+            if (!::session.isInitialized) return false
+            return rig.s6OnRuntime {
+                val live = privateField(session, "connection")
+                if (live == null || privateField(live, "ended") == true) false
+                else {
+                    val generation = privateField(live, "generation") as Long
+                    val matches = peer.all().filter { p ->
+                        val owner = encodedSubscriptions[p.request.requestId]
+                        p.request.type == "subscribe" && owner != null && owner.first === live && owner.second == generation
+                    }
+                    val socket = matches.firstOrNull()?.socket
+                    pre("heartbeat-one-original-socket", matches.all { it.socket === socket })
+                    if (socket == null) false
+                    else { topics.forEach { peer.snapshot(socket, it) }; true }
+                }
+            }
+        }
+
+        suspend fun pump() {
+            m.trace.assertHealthy()
+            mi?.healthy()
+            mi?.ledger()
+            pumpDuty?.invoke() // Before typed-only ACK gating, while the wire event still exists.
+            pre("server-body-gate-watchdog", !serverWatchdog)
+            peer.failure?.let { throw it }
+            for (p in peer.all().filter { it.answered == null }) {
+                mi?.target?.let { old ->
+                    pre("observation-unique-renewal", p === old || p.request.requestId != old.request.requestId)
+                }
+                if (p === mi?.target || mi?.released(p) == true) continue
+                if (p.request.type == "subscribe" && k in p.request.topics &&
+                    ks().none { it.requestId == p.request.requestId }) continue
+                val refuse = if (stopPressure) false else socketPolicy(p)
+                if (refuse != null) peer.answer(p, refuse)
+            }
+            // GENERAL REST must reach the original Delivered before its first WS input.
+            if (nowMillis() - heartbeat >= 500) {
+                val topics = general.filterTo(linkedSetOf()) { t ->
+                    rest().any { it.topic == t && it.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Delivered }
+                }
+                if (stopPressure && route != "E") topics += k
+                feedCurrent(topics)
+            }
+            if (nowMillis() - heartbeat >= 500) {
+                heartbeat = nowMillis()
+                m.trace.event("HEARTBEAT", this)
+            }
+        }
+        suspend fun waitAt(first: String, deadline: Long, product: Boolean = false, predicate: suspend () -> Boolean) {
+            while (true) {
+                pump()
+                val ready = predicate()
+                mi?.ledger()
+                if (ready) return
+                if (nowMillis() >= deadline) {
+                    if (product) throw AssertionError(first)
+                    pre(first, false)
+                }
+                delay(5)
+            }
+        }
+        suspend fun until(end: Long, invariant: suspend () -> Unit = {}) {
+            while (nowMillis() < end) { pump(); invariant(); delay(minOf(25L, end - nowMillis()).coerceAtLeast(1)) }
+            mi?.ledger()
+            invariant()
+            m.trace.event("FIXED_WINDOW_END", this)
+        }
+
+        suspend fun install() {
+            val originalDispatcher = server.dispatcher
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = checkNotNull(request.requestUrl)
+                    return when (url.encodedPath) {
+                        "/ws" -> {
+                            received += SendRecorder.describe("/ws", emptyMap())
+                            MockResponse().withWebSocketUpgrade(mi?.let { it.Tap(peer, false) } ?: peer)
+                        }
+                        "/api/entitlements" -> {
+                            received += SendRecorder.describe(url.encodedPath,
+                                url.queryParameterNames.associateWith { url.queryParameter(it) })
+                            ok(if (route == "E") PREMIUM_HIDDEN else premiumKrxVisible)
+                        }
+                        "/api/v2/topics/snapshot" -> {
+                            received += SendRecorder.describe(url.encodedPath,
+                                url.queryParameterNames.associateWith { url.queryParameter(it) })
+                            val topic = checkNotNull(url.queryParameter("topic"))
+                            if (topic == k && holdKRest) {
+                                if (!restRelease.await(9, java.util.concurrent.TimeUnit.SECONDS)) {
+                                    serverWatchdog = true
+                                    return MockResponse().setResponseCode(500).setBody("I2 server gate watchdog")
+                                }
+                            }
+                            if (topic == k) kRestBarrier?.let { gate ->
+                                if (!gate.await(9, java.util.concurrent.TimeUnit.SECONDS)) {
+                                    serverWatchdog = true
+                                    return MockResponse().setResponseCode(500).setBody("I2 p-prime server gate watchdog")
+                                }
+                            }
+                            if (topic == k && refuseRest && !stopPressure) {
+                                restInputs += nowMillis()
+                                MockResponse().setResponseCode(404).setBody("""{"error":"unknown_topic","supported_topics":[]}""")
+                            } else ok(peer.frame(topic))
+                        }
+                        else -> originalDispatcher.dispatch(request)
+                    }
+                }
+            }
+            if (route != "E") {
+                onCatalog = { ok(fixture("catalog-krx-visible.json")) }
+                val firstUsd = java.util.concurrent.atomic.AtomicBoolean(true); onTab = { request -> if ((route == "MK" || route == "MI") && request.requestUrl?.queryParameter("tab") == "usd" && request.requestUrl?.queryParameter("period") == "1d" && firstUsd.compareAndSet(true, false)) { val startNs = System.nanoTime(); while (rig.parts?.assembly?.coordinator?.state?.value?.catalog == null) { if (System.nanoTime() - startNs >= 10_000_000_000L) { serverWatchdog = true; break }; Thread.sleep(10) } }; ok(fixture("usd-1d-krx-visible.json")) }
+            }
+            m.beforeBootstrap = { topic ->
+                if (topic != k) null else {
+                    val job = m.trace.requireSuspendJob("precondition(D19):original-issue-exchange-direct-join")
+                    val result = rig.s6OnRuntime {
+                        val out = privateField(session, "bootstrapsOut") as Map<*, *>
+                        val matches = out.entries.filter { it.value?.let { v -> privateField(v, "job") === job } == true }
+                        pre("original-bootstrap-map-exact-one", matches.size == 1)
+                        val issues = privateField(session, "krxRestIssues") as Map<*, *>
+                        // These fixed 200/404 inputs have no retry attempt. Never choose a latest issue.
+                        checkNotNull(issues[matches.single().key]) {
+                            "precondition(D19):original-issue-exchange-direct-join:first-attempt-key"
+                        }
+                    }
+                    result
+                }
+            }
+            m.bootstrapEvent = { topic, issue, outcome, job, exit ->
+                synchronized(rests) {
+                    val call = rests.singleOrNull { it.job === job && it.issue === issue && it.topic == topic }
+                        ?: S64cI2Rest(topic, issue, job, nowMillis()).also { rests += it }
+                    m.trace.event(if (exit) "BOOTSTRAP_EXIT" else if (outcome == null) "BOOTSTRAP_ENTRY" else "BOOTSTRAP_RETURN", call, job)
+                    if (issue != null) m.trace.event("BOOTSTRAP_ORIGINAL_ISSUE", issue, job)
+                    if (outcome != null) { call.outcome = outcome; call.returned = nowMillis(); call.reservedAtReturn = rs().size }
+                    if (exit) call.exited = true
+                }
+            }
+        }
+
+        suspend fun <T> input(block: suspend () -> T): T =
+            withContext(Dispatchers.Default + S64cCurrentCoroutine()) { block() }
+
+        suspend fun generalReceived(): Boolean = rig.s6OnRuntime {
+            val store = privateField(session, "store") as com.jay.fxi.domain.model.TopicSubscriptionStateStore
+            general.all { store.snapshot.stateFor(it).receiveGeneration > 0 }
+        }
+        suspend fun graphCurrent(): Boolean {
+            val snapshot = rig.coordinator.accessSnapshot
+            val current = rig.provider.currentIdentityFence()
+            val adopted = rig.onMain {
+                val state = rig.assembly.coordinator.state.value
+                val source = state.source
+                source != null && source.fence.identity == current &&
+                    source.fence.grant == snapshot.facts.token && rig.uses.admits(source.lifetime) &&
+                    state.catalog != null && rig.assembly.coordinator.protectedEntry(
+                        com.jay.fxi.data.graph.GraphKey("usd", GraphPeriod.ONE_DAY)) != null
+            }
+            return adopted && snapshot === rig.coordinator.accessSnapshot
+        }
+
+        suspend fun start(binder: Boolean = false) {
+            prepareDeadline = nowMillis() + 30_000
+            // Public platform gate: keep the owner offline until its original boundary is observed.
+            rig.foreground.value = false
+            rig.online.value = false
+            if (binder) {
+                binderStarted = true
+                com.jay.fxi.data.entitlements.AuthAccessBinder(rig.coordinator,
+                    CoroutineScope(binderJob + Dispatchers.Default + S64cCurrentCoroutine()),
+                    fenceStream = rig.firebase, recoveryStream = rig.provider).start()
+                waitAt("binder-initial-approval", prepareDeadline) {
+                    rig.coordinator.state.value.state == PremiumAccessState.PremiumConfirmed
+                }
+                pre("binder-initial-query-one", q().size == 1 &&
+                    q().single().origin == com.jay.fxi.data.entitlements.QueryOrigin.CALLER &&
+                    q().single().intent == RefreshIntent.FORCE_PREMIUM)
+            } else {
+                // approve() opens only visible; hidden uses the same real caller path directly.
+                input {
+                    rig.coordinator.onIdentityChanged(checkNotNull(rig.provider.currentIdentityFence()))
+                    rig.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+                }
+            }
+            ownerStarted = true
+            rig.startOwner()
+            session = S64cAssembly.ownerSession(rig.owner)
+            rig.s6OnRuntime {
+                previousDecorator = session.krxAttemptBoundaryDecorator
+                val previous = previousDecorator
+                session.krxAttemptBoundaryDecorator = { original ->
+                    val delegate = previous?.invoke(original) ?: original
+                    object : com.jay.fxi.data.remote.KrxCommandAttemptBoundary {
+                        override fun prepare(scope: com.jay.fxi.data.remote.KrxAttemptScope) = delegate.prepare(scope)
+                            .also { mi?.prepare(scope, it) }
+                        override fun beforeEncode(attempt: S64cI2Attempt) = delegate.beforeEncode(attempt)
+                        override fun discard(attempt: S64cI2Attempt) = delegate.discard(attempt)
+                            .also { mi?.discarded(attempt) }
+                        override fun sent(attempt: S64cI2Attempt) {
+                            delegate.sent(attempt)
+                            mi?.sent(attempt)
+                            attempts += nowMillis() to attempt.copy(topics = attempt.topics.toSet(),
+                                pendingAckTopics = attempt.pendingAckTopics.toSet(), watched = attempt.watched.toSet(),
+                                manualTopics = attempt.manualTopics.toSet())
+                            m.trace.event("ORIGINAL_K_SENT", attempt)
+                        }
+                    }
+                }
+            }
+            rig.online.value = true
+            rig.foreground.value = true
+            val holder = rig.openScreen(prepareDeadline)
+            rig.showSurface(holder, prepareDeadline)
+        }
+
+        suspend fun first(): S64cI2Attempt {
+            waitAt("original-first-command", prepareDeadline) {
+                ks().any { it.source == com.jay.fxi.data.remote.KrxAttemptSource.FIRST && k in it.topics }
+            }
+            val first = ks().first { it.source == com.jay.fxi.data.remote.KrxAttemptSource.FIRST && k in it.topics }
+            waitAt("original-first-server-request", minOf(prepareDeadline, nowMillis() + 2_000)) { pending(first) != null }
+            pre("original-positive-unconsumed-permit", first.marker.permitSeq > 0 &&
+                (rig.coordinator.krxContestView?.rejectedPermit ?: -1L) < first.marker.permitSeq)
+            return first
+        }
+        suspend fun accepted(a: S64cI2Attempt, from: Int, first: String): S64cI2Measures.Reserved {
+            waitAt(first, nowMillis() + 2_000, product = true) {
+                rs().drop(from).any { it.reservation.marker == a.marker &&
+                    it.reservation.grant == a.generalLifetime.grant }
+            }
+            val r = rs().drop(from).first { it.reservation.marker == a.marker && it.reservation.grant == a.generalLifetime.grant }
+            pre("original-marker-arity-three", r.arity == 3)
+            waitAt(first, nowMillis() + 2_000, product = true) {
+                r.reservation in m.processed &&
+                    r.reservation.order !in rig.coordinator.rejectionView(r.reservation.grant).pendingOrders &&
+                    rig.coordinator.krxContestView?.rejectedPermit == a.marker.permitSeq
+            }
+            return r
+        }
+
+        // 아래 두 판독은 호출자가 runtime 직렬 dispatcher를 소유할 때만 한다.
+        fun currentReceiptReady(): Boolean {
+            if (route == "E") return true
+            val live = privateField(session, "connection")
+            val active = live?.let { privateField(it, "krxActive") }
+            val receipt = privateField(session, "krxWsReceipt")
+            return active != null && receipt === active &&
+                privateField(active, "grantEpoch") == privateField(session, "grantEpoch") &&
+                privateField(active, "stamp") == privateField(session, "krxSession")
+        }
+        fun originalKrxEnded(): Boolean =
+            (privateField(session, "krxRestIssues") as Map<*, *>).isEmpty() &&
+                (privateField(session, "unissuedBootstraps") as Set<*>).isEmpty() &&
+                (privateField(session, "bootstrapsOut") as Map<*, *>).isEmpty() &&
+                privateField(session, "krxBootstrapOwed") == null &&
+                privateField(session, "krxPermitOwed") == null &&
+                privateField(session, "stagedKrxBootstrapRead") == null &&
+                (privateField(session, "krxLadderJob") as Job?)?.isCompleted != false
+
+        suspend fun endNormally() {
+            stopPressure = true
+            holdKRest = false
+            restRelease.countDown()
+            m.releaseAll(false)
+            // Job 완료와 actor의 receipt/settlement 처리는 별개다. 같은 기존 기한 안에 둘 다 기다린다.
+            waitAt("normal-original-jobs-and-bodies", nowMillis() + 30_000) {
+                pump()
+                rest().all { m.trace.retain(it.job).done } &&
+                    q().all { m.trace.retain(it.job).done } &&
+                    sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null } &&
+                    rig.coordinator.recheckDiagnostics().let { it.owedIntent == null && it.registeredQueryCount == 0 } &&
+                    rig.s6OnRuntime { currentReceiptReady() && originalKrxEnded() }
+            }
+            // D19의 원 receipt 동일성 및 pending=0 단언은 정상 대기 후에도 그대로 판독한다.
+            rig.s6OnRuntime {
+                pre("current-nonnull-receipt-identity", currentReceiptReady())
+                pre("original-issues-ended", originalKrxEnded())
+            }
+            val physicalTopics = sends.all().filter { it.path == "/api/v2/topics/snapshot" }
+            val physicalNames = physicalTopics.mapNotNull { it.param("topic") }.toSet()
+            pre("exact-physical-topic-set", physicalNames == if (route == "E") general else general + k)
+            val joinedK = m.calls.all().filter { it.exchange.param("topic") == k }
+            pre("all-original-k-exchanges-joined", joinedK.size == physicalTopics.count { it.param("topic") == k } &&
+                joinedK.all { it.callLink.issue != null })
+            m.audit()
+            mi?.settled()
+        }
+
+        suspend fun execute() {
+            var failure: Throwable? = null
+            try {
+                install()
+                when (route) {
+                    "W", "A", "B1", "B2" -> repeatRefusals()
+                    "E" -> hidden()
+                    "JW", "JR" -> joinedCancellation()
+                    "MK", "MI" -> mixedGeneration()
+                    else -> throw AssertionError("precondition($label):unknown-route")
+                }
+                endNormally()
+                assertEquals("contract($label):graph-reports", emptyList<Throwable>(), rig.reports)
+                val fullPhysical = sends.all()
+                if (route == "MK" || route == "MI") checkDuty("contract(M1k-" + route.last() + "):budget-includes-preparation",
+                    fullPhysical.any { it.path == "/api/entitlements" && it.start == q().first().startedAt ||
+                        it.path == "/api/entitlements" && it.start >= q().first().startedAt } &&
+                        fullPhysical.size == sends.all().size && fullPhysical.first().start < checkNotNull(firstInput ?: fullPhysical.last().start))
+                try { ColdStartBudget.assertWithin(if (route == "MK") judgeRow(label, fullPhysical) else judgeRow(label)) }
+                catch (budget: AssertionError) {
+                    // Preserve the input-completeness responsibility before the budget verdict.
+                    if (mi != null && budget.message == "contract(M1k-I):budget-includes-preparation") throw budget
+                    if (budget.message == "contract(M1k-K):budget-includes-preparation") throw budget
+                    throw AssertionError("contract($label):physical-budget", budget)
+                }
+
+            } catch (caught: Throwable) {
+                failure = caught
+
+            } finally {
+                pumpDuty = null // Assertion failure, cancellation and success all release the test duty.
+                fun secondary(block: () -> Unit) {
+                    try { block() } catch (caught: Throwable) {
+                        val primary = failure
+                        if (primary == null) failure = AssertionError("infra(I2):cleanup-or-collection", caught)
+                        else if (mi == null || primary !== caught) primary.addSuppressed(caught)
+                    }
+                }
+                if (mi != null) secondary { m.queryObserver = null; mi.report() }
+                secondary { m.releaseAll(true); restRelease.countDown(); kRestBarrier?.countDown() }
+                try { binderJob.cancelAndJoin() } catch (caught: Throwable) {
+                    val primary = failure; if (primary == null) failure = AssertionError("infra(I2):cleanup-or-collection", caught)
+                    else if (mi == null || primary !== caught) primary.addSuppressed(caught)
+                }
+                secondary { m.restorePublications() }
+                if (ownerStarted || betaRig.isInitialized()) try { rig.s6Finish() } catch (caught: Throwable) {
+                    val primary = failure; if (primary == null) failure = AssertionError("infra(I2):cleanup-or-collection", caught)
+                    else if (mi == null || primary !== caught) primary.addSuppressed(caught)
+                }
+                secondary { m.audit() }
+                secondary { println("S64C-I2 $label observations=" + m.trace.snapshot()) }
+                secondary { println("S64C-I2 $label physical=" + sends.timeline()) }
+                secondary { m.restore() }
+            }
+            failure?.let {
+                val message = it.message.orEmpty()
+                val result = when {
+                    it is kotlinx.coroutines.TimeoutCancellationException -> "TIMEOUT"
+                    message.startsWith("contract(") -> "RESPONSIBILITY_FAILURE"
+                    message.startsWith("precondition(") && (message.contains("observation") ||
+                        message.contains("join") || message.contains("body-gate")) -> "UNVERIFIED"
+                    message.startsWith("precondition(") -> "PRECONDITION"
+                    else -> "INFRA"
+                }
+                println("S64C-I2 $label result=$result")
+                throw it
+            }
+            println("S64C-I2 $label result=SUCCESS")
+        }
+
+        suspend fun hidden() {
+            pumpDuty = { hiddenTrafficDuty() }
+            socketPolicy = { true } // Keep refusal policy armed from preparation.
+            start()
+            waitAt("hidden-general-rest-graph-and-ws-positive", prepareDeadline) {
+                rig.s6CatalogAdopted() && rig.s6UsdApplied() && graphCurrent() && generalReceived() &&
+                    general.all { t -> rest().any { it.topic == t && it.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Delivered } } &&
+                    sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null }
+            }
+            pre("hidden-raw-false", synchronized(m.sourceResults) { m.sourceResults.any {
+                it is com.jay.fxi.data.entitlements.EntitlementsResult.Answered &&
+                    it.outcome == com.jay.fxi.data.entitlements.EntitlementsOutcome.StableActive(false)
+            } })
+            pre("hidden-premium-effective-false", rig.coordinator.state.value.state == PremiumAccessState.PremiumConfirmed &&
+                !rig.coordinator.accessSnapshot.facts.capabilityAllowed)
+            val h0 = nowMillis()
+            val baseline = q().size
+            val reserved = rs().size
+            until(h0 + 60_000) {
+                hiddenTrafficDuty()
+                checkDuty("contract(K1e):no-extra-entitlements-in-60s", q().size == baseline &&
+                    rs().size == reserved && rig.coordinator.recheckDiagnostics().owedIntent == null)
+            }
+            pre("hidden-original-input-observed", hiddenInputJoined)
+            println("S64C-I40 K1e hiddenWindow=60000 complete=1 Kws=0 Krest=0")
+        }
+
+        suspend fun repeatRefusals() {
+            socketPolicy = { p -> if (k in p.request.topics) null else false }
+            holdKRest = route != "W"
+            refuseRest = route != "W"
+            start()
+            val a = first()
+            if (route == "A") {
+                pre("actual-http200-stable-active", synchronized(m.sourceResults) { m.sourceResults.any {
+                    it is EntitlementsResult.Answered && it.outcome == EntitlementsOutcome.StableActive(true)
+                } } && sends.all().any {
+                    it.path == "/api/entitlements" && it.status == 200 && it.bodyEnd != null
+                })
+                println("S64C-I40 m061 http200-stable-active=1 origin=HTTP")
+            }
+            val wire = checkNotNull(pending(a))
+            val qb = q().size
+            val rb = rs().size
+            val firstDuty = when (route) {
+                "W" -> "contract(K1w):one-effect-per-original-permit"
+                "A" -> "contract(K1r-A):unsupported-original-permit-effect"
+                "B1" -> "contract(K1r-B1):two-original-handovers-ws-first"
+                else -> "contract(K1r-B2):two-original-handovers-rest-first"
+            }
+            if (route == "W") {
+                firstInput = peer.answer(wire, true)
+                accepted(a, rb, firstDuty)
+                waitAt("first-refusal-query-settled", nowMillis() + 10_000) {
+                    q().size > qb && q().all { m.trace.retain(it.job).done }
+                }
+                checkDuty(firstDuty, q().size == qb + 1 &&
+                    rig.coordinator.rejectionView(a.generalLifetime.grant).latestCurrent == rs()[rb].reservation.order)
+                val afterFirst = rig.coordinator.krxContestView
+                val duplicateQueries = q().size
+                val duplicateReservations = rs().size
+                peer.repeat(wire)
+                until(nowMillis() + 100)
+                checkDuty("contract(K1w):same-permit-duplicate-no-effect",
+                    afterFirst == rig.coordinator.krxContestView && duplicateQueries == q().size &&
+                        duplicateReservations == rs().size)
+            } else if (route == "A") {
+                peer.answer(wire, false)
+                holdKRest = false; restRelease.countDown()
+                waitAt("actual-rest-unsupported", wire.at + 18_000) {
+                    rest().any { it.issue?.let(::marker) == a.marker && it.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Unsupported }
+                }
+                firstInput = restInputs.first()
+                accepted(a, rb, firstDuty)
+                waitAt(firstDuty, nowMillis() + 10_000, product = true) {
+                    q().size > qb && q().all { m.trace.retain(it.job).done }
+                }
+                checkDuty(firstDuty, q().size == qb + 1 &&
+                    rig.coordinator.rejectionView(a.generalLifetime.grant).latestCurrent == rs()[rb].reservation.order)
+            } else {
+                waitAt("first-rest-in-flight", wire.at + 8_000) {
+                    rest().any { it.issue?.let(::marker) == a.marker && !it.exited } &&
+                        sends.all().any { it.param("topic") == k && it.bodyEnd == null }
+                }
+                val original = rest().single { it.issue?.let(::marker) == a.marker }
+                val recordBefore = rig.epochStore.load()
+                val rejectedBefore = rig.coordinator.krxContestView?.rejectedPermit
+                if (route == "B1") {
+                    m.armReturnMarker = a.marker
+                    firstInput = peer.answer(wire, true)
+                    waitAt("load-return-gate-hit", nowMillis() + 1_000) { m.returnGate?.hit != null }
+                    pre("first-effect-not-yet-applied", q().size == qb &&
+                        rig.coordinator.krxContestView?.rejectedPermit == rejectedBefore && original.job.isActive)
+                    holdKRest = false; restRelease.countDown()
+                    waitAt("second-original-reservation", nowMillis() + 1_000) { rs().size == rb + 2 }
+                    pre("both-before-first-effect", q().size == qb && rig.coordinator.krxContestView?.rejectedPermit == rejectedBefore)
+                    val gate = checkNotNull(m.returnGate)
+                    val hit = checkNotNull(gate.hit)
+                    checkDuty("contract(K1r-B1):load-return-record-unchanged",
+                        hit.record == recordBefore && rig.epochStore.load() == hit.record && !hit.returnedSame)
+                    // 원 load를 재개하기 전에 disarm한다. 후속 원 read가 같은 gate를 다시 치지 않는다.
+                    m.returnGate = null
+                    gate.release.complete(Unit)
+                    waitAt("same-original-record-returned", nowMillis() + 1_000) { hit.returnedSame }
+                } else {
+                    pre("load-return-gate-unarmed", m.returnGate == null && m.armReturnMarker == null)
+                    m.armEntryMarker = a.marker
+                    holdKRest = false; restRelease.countDown()
+                    firstInput = null // Actual server 404 emission below is the anchor.
+                    waitAt("rest-delegate-entry-barrier", nowMillis() + 1_000) { m.entryBarrier?.hit == true }
+                    firstInput = restInputs.first()
+                    peer.answer(wire, true)
+                    waitAt("ws-second-reservation", nowMillis() + 1_000) { rs().size == rb + 2 }
+                    m.entryBarrier?.release?.complete(Unit)
+                    checkDuty("contract(K1r-B2):load-return-gate-unarmed", m.returnGate == null)
+                }
+                waitAt("two-original-handovers-" + (if (route == "B1") "ws-first" else "rest-first"), wire.at + 18_000) {
+                    rs().drop(rb).all { it.reservation in m.processed }
+                }
+                val pair = rs().drop(rb)
+                pre("two-original-handovers-" + (if (route == "B1") "ws-first" else "rest-first"),
+                    pair.size == 2 && original.reservedAtReturn == rb + (if (route == "B1") 1 else 0))
+                m.entryBarrier = null
+                checkDuty(firstDuty, pair.size == 2 && pair.all { it.arity == 3 &&
+                    it.reservation.marker == a.marker && it.reservation.grant == a.generalLifetime.grant } &&
+                    pair[0].reservation !== pair[1].reservation &&
+                    pair[0].reservation.order < pair[1].reservation.order &&
+                    original.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Unsupported)
+                firstSegmentDone = true
+                val ledger = rig.coordinator.rejectionView(pair[0].reservation.grant)
+                checkDuty(firstDuty, ledger.latestCurrent == pair[0].reservation.order &&
+                    ledger.latestReported == pair[1].reservation.order && ledger.pendingOrders.isEmpty())
+                waitAt("contract(K1r-" + route + "):first-segment-query-one", nowMillis() + 2_000, product = true) { q().size > qb }
+                checkDuty("contract(K1r-" + route + "):first-segment-query-one", q().size == qb + 1)
+            }
+            val end = checkNotNull(firstInput) + 60_000
+            socketPolicy = { p -> if (k !in p.request.topics) false else if (route == "A") false
+                else if (route == "W") true
+                else {
+                    val attempt = ks().singleOrNull { it.requestId == p.request.requestId }
+                    if (attempt != null && rest().none { it.issue?.let(::marker) == attempt.marker && it.exited }) null else true
+                }
+            }
+            until(end) {
+                for (r in rs().filter { it.reservation in m.processed && it.reservation.marker != null }) {
+                    pre("original-marker-only", r.arity == 3)
+                }
+            }
+            val current = rs().filter { it.reservation in m.processed && it.reservation.marker != null }
+                .groupBy { it.reservation.grant to it.reservation.marker }
+            checkDuty(firstDuty, current.size >= 2 &&
+                current.keys.any { (it.second?.permitSeq ?: 0) > a.marker.permitSeq })
+            for ((_, perPermit) in current) {
+                val ledger = rig.coordinator.rejectionView(perPermit.first().reservation.grant)
+                // A later permit on the same grant may own latestCurrent; each segment is logged separately.
+                checkDuty(if (route == "W") "contract(K1w):same-permit-duplicate-no-effect"
+                    else "contract(K1r-A):same-permit-duplicate-no-effect",
+                    perPermit.none { it.reservation.order in ledger.pendingOrders })
+            }
+            if (route == "A" || route == "B1" || route == "B2") {
+                val prefix = if (route == "A") "contract(K1r-A)" else "contract(K1r-" + route + ")"
+                checkDuty(prefix + ":new-permit-rest-refused-in-60s", rest().any {
+                    it.issue?.let(::marker)?.permitSeq?.let { p -> p > a.marker.permitSeq } == true &&
+                        it.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Unsupported
+                })
+            }
+            if (route == "A") {
+                checkDuty("contract(K1r-A):ws-refusal-zero", peer.all().none { it.refused })
+                pre("no-http-krx-outcome", synchronized(m.sourceResults) { m.sourceResults.none {
+                    when (it) {
+                        is com.jay.fxi.data.entitlements.EntitlementsResult.Answered ->
+                            it.outcome == com.jay.fxi.data.entitlements.EntitlementsOutcome.KrxEntitlementRequired
+                        is com.jay.fxi.data.entitlements.EntitlementsResult.Unauthenticated ->
+                            it.outcome == com.jay.fxi.data.entitlements.EntitlementsOutcome.KrxEntitlementRequired
+                    }
+                } })
+            }
+            println("S64C-I2 $label first=$firstInput end=$end queries=" + q().map { Triple(it.order, it.startedAt, it.origin) })
+            socketPolicy = { false }
+            stopPressure = true
+            // Let the latest operational permit receive its own K snapshot; no synthetic receipt.
+            waitAt("final-open-wire", nowMillis() + 30_000) {
+                feedCurrent(setOf(k))
+            }
+        }
+
+        // This is the E5 fetch conjunct, separate from body, IO and original query Job columns.
+        fun heldFetchTerminal(held: S64cI2Measures.BodyGate): Boolean =
+            fetchTerminalPredicate?.invoke(m.trace, held)
+                ?: (m.trace.countEvents("FETCH_EXIT", checkNotNull(held.joined.callLink.fetch), held.query.job) != 0)
+
+        suspend fun joinedCancellation() {
+            socketPolicy = { p -> if (k in p.request.topics) null else false }
+            holdKRest = true
+            start()
+            val a = first()
+            // E1: one identity read in the original refusal call only.
+            val fence = rig.s6OnRuntime {
+                privateField(checkNotNull(privateField(session, "connection")), "fence") as com.jay.fxi.data.remote.TopicSessionFence
+            }
+            val identityBefore = m.identityReads.size
+            rig.issuerIdentityReadable = false
+            try { input { rig.coordinator.onTopicRejected(fence.grant,
+                listOf(com.jay.fxi.domain.model.TopicRejectionReason.PREMIUM_REQUIRED)) } }
+            finally { rig.issuerIdentityReadable = true }
+            pre("E1-original-identity-null-one", synchronized(m.identityReads) {
+                m.identityReads.drop(identityBefore).count { it.second } == 1
+            })
+            val a1 = m.floor()
+            m.trace.event("E1", this)
+            val arm1 = synchronized(m.arms) { m.arms.last() }
+            pre("E1-original-identity-null-one", a1.absolute == maxOf(arm1.previousFloor ?: Long.MIN_VALUE, arm1.at + 5_000))
+            pre("E1-original-FP-n1", a1.attempt == 1 && a1.intent == RefreshIntent.FORCE_PREMIUM)
+            m.selectBody = { it.origin == com.jay.fxi.data.entitlements.QueryOrigin.SCHEDULED }
+            val rb = rs().size
+            peer.answer(checkNotNull(pending(a)), true)
+            accepted(a, rb, "contract(K1j):" + route.last() + "/original-p-prime-handover")
+            val a2 = m.floor()
+            m.trace.event("E2", this)
+            val arm2 = synchronized(m.arms) { m.arms.last() }
+            pre("E2-actual-D2-floor", a2.absolute == maxOf(checkNotNull(a1.absolute), arm2.at + 5_000))
+            pre("E2-n2-D2", a2.attempt == 2 && checkNotNull(a2.absolute) >= checkNotNull(a1.absolute))
+            holdKRest = false; restRelease.countDown()
+            waitAt("E3-original-client-read", checkNotNull(a2.absolute) + 4_000) {
+                m.bodies().any { it.entered != null && it.query.origin == com.jay.fxi.data.entitlements.QueryOrigin.SCHEDULED }
+            }
+            val held = m.bodies().single { it.entered != null }
+            val e3Key = rig.coordinator.krxContestView?.key
+            val originalFetch = checkNotNull(held.joined.callLink.fetch)
+            val originalIo = checkNotNull(held.ioJob)
+            fun rawFetchExited(): Boolean = m.trace.countEvents("FETCH_EXIT", originalFetch, held.query.job) == 1
+            fun rawIoExited(): Boolean = m.trace.countEvents("IO_EXIT", originalFetch, originalIo) == 1
+            // Query Job completion follows its NonCancellable finally removing the in-flight order under PAC mutex.
+            fun rawOriginalEnded(): Boolean = held.ended() && rawFetchExited() && rawIoExited()
+            suspend fun originalEnded(): Boolean = rawOriginalEnded() &&
+                held.query.order !in rig.coordinator.recheckDiagnostics().inFlightOrders
+            pre("E3-original-query-fetch-io-body-join", originalFetch.query === held.query &&
+                originalFetch.ioJob === originalIo &&
+                q().count { it.order == held.query.order && it.job === held.query.job && it.pac === held.query.pac } == 1 &&
+                m.trace.countEvents("FETCH_ENTRY", originalFetch, held.query.job) == 1 &&
+                m.trace.countEvents("IO_ENTRY", originalFetch, originalIo) == 1 &&
+                !rawFetchExited() && !rawIoExited())
+            pre("E3-D2-not-before", held.query.startedAt >= checkNotNull(a2.absolute) &&
+                held.query.startedAt <= checkNotNull(a2.absolute) + 2_000 && held.alive())
+            m.selectBody = { false }
+            if (route == "JR") { kRestBarrier = java.util.concurrent.CountDownLatch(1); refuseRest = true }
+            input { rig.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS) }
+            waitAt("original-unconsumed-p-prime", checkNotNull(held.entered) + 2_000) {
+                ks().any { it.marker.permitSeq > a.marker.permitSeq }
+            }
+            val ap = ks().first { it.marker.permitSeq > a.marker.permitSeq }
+            pre("original-unconsumed-p-prime", ap.generalLifetime.grant == a.generalLifetime.grant &&
+                ap.marker.permitSeq > a.marker.permitSeq &&
+                (rig.coordinator.krxContestView?.rejectedPermit ?: -1L) < ap.marker.permitSeq &&
+                rig.coordinator.krxContestView?.key == e3Key &&
+                ap.marker.krxCapabilityEpoch == rig.coordinator.accessSnapshot.facts.recordFence?.krxCapabilityEpoch &&
+                held.alive() && !held.query.job.isCancelled)
+            waitAt("E4-server-p-prime", nowMillis() + 1_000) { pending(ap) != null }
+            val baseline = q().size
+            val followSamples = mutableListOf<Pair<S64cQueryStart, Boolean>>()
+            var followSampleError: Throwable? = null // Guarded by m.queries, like followSamples.
+            // PAC mutex is already held: raw reads only; surface recording errors on the test thread.
+            m.queryObserver = { started ->
+                try { followSamples += started to rawOriginalEnded() }
+                catch (failure: Throwable) { if (followSampleError == null) followSampleError = failure }
+            }
+            try {
+            val before = rs().size
+            if (route == "JW") peer.answer(checkNotNull(pending(ap)), true)
+            else {
+                refuseRest = true
+                peer.answer(checkNotNull(pending(ap)), false)
+                kRestBarrier?.countDown()
+            }
+            accepted(ap, before, "contract(K1j):" + route.last() + "/original-p-prime-handover")
+            if (route == "JR") checkDuty("contract(K1j):R/unsupported-original-issue", rest().any {
+                it.issue?.let(::marker) == ap.marker && it.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Unsupported
+            })
+            val a3 = m.floor()
+            m.trace.event("E5", this)
+            val arm3 = synchronized(m.arms) { m.arms.last() }
+            val admissionPrefix = "contract(K1j):" + route.last() + "/"
+            fun assertFollowupAdmission() {
+                val (newQueries, samples, sampleError) = synchronized(m.queries) {
+                    Triple(m.queries.drop(baseline), followSamples.toList(), followSampleError)
+                }
+                pre("followup-original-query-sample-error", sampleError == null)
+                pre("followup-original-query-samples", newQueries.size == samples.size &&
+                    newQueries.zip(samples).all { (q, sample) -> q === sample.first })
+                checkDuty(admissionPrefix + "no-followup-before-original-terminal", samples.all { it.second })
+                checkDuty(admissionPrefix + "one-scheduled-fp-after-floor", samples.all { it.first.startedAt >= checkNotNull(a3.absolute) })
+            }
+            pre("E5-actual-D3-floor", a3.absolute == maxOf(checkNotNull(a2.absolute), arm3.at + 10_000))
+            // Independent positive checkpoint precedes the subject fetch predicate.
+            pre("E5-n3-D3", a3.attempt == 3 && checkNotNull(a3.absolute) >= checkNotNull(a2.absolute))
+            val fetchDuty = "contract(K1j):" + route.last() + "/held-cancel-requested-body-alive"
+            waitAt(fetchDuty, minOf(nowMillis() + 1_000, checkNotNull(held.entered) + 15_000), product = true) {
+                held.query.job.isCancelled
+            }
+            pre("E5-original-fetch-independent-checkpoint", originalFetch.query === held.query &&
+                originalFetch.ioJob === originalIo && !held.cleanupRelease &&
+                m.trace.countEvents("FETCH_ENTRY", originalFetch, held.query.job) == 1 &&
+                m.trace.countEvents("IO_ENTRY", originalFetch, originalIo) == 1)
+            // Product survival uses the original locked RT first; this raw duty never reads the seam.
+            checkDuty(fetchDuty, held.alive() && held.query.job.isCancelled &&
+                m.trace.countEvents("FETCH_EXIT", originalFetch, held.query.job) == 0 &&
+                m.trace.countEvents("IO_EXIT", originalFetch, originalIo) == 0)
+            println("S64C-I40 K1j originalFetch=ENTERED exit=0 cancel=1 body=OPEN io=OPEN queryJob=ALIVE cleanup=0")
+            checkDuty(fetchDuty, !heldFetchTerminal(held))
+            var originalTerminalAt: Long? = null
+            pre("E5-n3-D3", a3.attempt == 3 && checkNotNull(a3.absolute) >= checkNotNull(a2.absolute))
+            val prefix = "contract(K1j):" + route.last() + "/"
+            waitAt(prefix + "held-cancel-requested-body-alive", nowMillis() + 1_000, product = true) { held.query.job.isCancelled }
+            checkDuty(prefix + "held-cancel-requested-body-alive", held.alive() && held.query.job.isCancelled)
+            checkDuty(prefix + "no-followup-before-original-terminal", q().size == baseline)
+            held.open()
+            waitAt(prefix + "released-original-fetch-completed",
+                minOf(nowMillis() + 2_000, checkNotNull(a3.absolute) - 1_000), product = true) {
+                    assertFollowupAdmission()
+                    val ended = originalEnded()
+                    if (ended) {
+                        val observedAt = nowMillis()
+                        checkDuty(prefix + "released-original-fetch-completed",
+                            observedAt < checkNotNull(a3.absolute) - 1_000)
+                        originalTerminalAt = observedAt
+                    }
+                    ended
+                }
+            val terminal = checkNotNull(originalTerminalAt)
+            pre("E6-original-terminal-before-D3", terminal < checkNotNull(a3.absolute) - 1_000 && !held.cleanupRelease)
+            println("S64C-I40 K1j originalTerminal=1 fetchExit=1 ioExit=1 body=ENDED queryJob=COMPLETED registry=ABSENT cleanup=0")
+            until(checkNotNull(a3.absolute)) { assertFollowupAdmission() }
+            socketPolicy = { false }
+            refuseRest = false
+            waitAt(prefix + "one-scheduled-fp-after-floor", checkNotNull(a3.absolute) + 2_000, product = true) { q().size > baseline }
+            assertFollowupAdmission()
+            checkDuty(prefix + "one-scheduled-fp-after-floor", q().size == baseline + 1)
+            val follow = q().drop(baseline).single()
+            checkDuty(prefix + "one-scheduled-fp-after-floor", follow.origin == com.jay.fxi.data.entitlements.QueryOrigin.SCHEDULED &&
+                follow.intent == RefreshIntent.FORCE_PREMIUM && follow.startedAt >= checkNotNull(a3.absolute) &&
+                follow.startedAt > terminal)
+            waitAt("E7-followup-terminal", follow.startedAt + 5_000) { m.trace.retain(follow.job).done }
+            val fixedEnd = maxOf(checkNotNull(a3.absolute) + 5_000, nowMillis() + 1_000)
+            until(fixedEnd) { checkDuty(prefix + "one-scheduled-fp-after-floor", q().size == baseline + 1) }
+            assertFollowupAdmission()
+            println("S64C-I40 K1j followup=1 originalTerminalBeforeQuery=1 atOrAfterD3=1")
+            feedCurrent(setOf(k))
+            println("S64C-I2 $label A1=" + a1.safe() + " A2=" + a2.safe() + " A3=" + a3.safe())
+            } finally { m.queryObserver = null }
+        }
+
+        // 본행 ③. 관측 실패는 제품 callback에 던지지 않고 다음 driver 판독에서 보존한다.
+        inner class MainI {
+            private val faults = ConcurrentLinkedQueue<Throwable>()
+            private fun observe(read: () -> Unit) {
+                try { read() } catch (failure: Throwable) { faults.add(failure) }
+            }
+            fun healthy() {
+                faults.peek()?.let { throw AssertionError("precondition($label):observation-MI", it) }
+            }
+            // ③이 성립한 뒤의 발행 원장 위반은 뒤따르는 정착 대기 실패보다 먼저 판정한다.
+            fun ledger() {
+                if (judged) checkDuty("contract(M1k-I):publication-ledger", ledgerFaults.isEmpty())
+            }
+            private fun <T : Any> must(value: T?): T = value
+                ?: throw AssertionError("precondition($label):observation-missing / UNVERIFIED")
+            private fun ns() = System.nanoTime() - origin
+            // 판정은 전부 참일 때만 참이다. 미충족 항은 1부터 센 번호로 남긴다.
+            private fun all(name: String, vararg terms: () -> Boolean): Boolean {
+                val unmet = terms.indices.filterNot { terms[it]() }.map { it + 1 }
+                if (unmet.isNotEmpty()) println("S64C-I2 $label unmet $name=$unmet")
+                return unmet.isEmpty()
+            }
+            private val ends = ConcurrentLinkedQueue<Triple<WebSocket, Long, String>>()
+            private val sentIds = ConcurrentLinkedQueue<Triple<WebSocket, String, Job>>()
+            private val releaseIds = ConcurrentLinkedQueue<String>()
+            private val receivedIds = ConcurrentLinkedQueue<Pair<WebSocket, String>>()
+            private val frames = ConcurrentLinkedQueue<SubscriptionAck>()
+            private val json = Json { ignoreUnknownKeys = true }
+            @Volatile private var cancelAt = -1L
+            @Volatile private var returned = -1L
+            @Volatile private var t0Ns = -1L
+            private var calls = 0
+            private var result: Boolean? = null
+            private var sentAt = -1L
+            private var finished = -1L
+            private var judged = false
+            private var signalAt = -1L
+            private var signalDone = -1L
+            private var heldBy = -1L
+
+            // factory 복귀와 onOpen 중 먼저 온 쪽이 같은 실물에 대한 wrapper 하나를 만든다.
+            inner class Client(val real: WebSocket) : WebSocket by real {
+                override fun send(text: String): Boolean {
+                    val sent = real.send(text)
+                    if (text != "ping") observe {
+                        check(sent)
+                        val body = json.parseToJsonElement(text).jsonObject
+                        val id = body.getValue("request_id").jsonPrimitive.content
+                        sentIds.add(Triple(real, id, must(S64cCurrentCoroutine.job())))
+                        if (body.getValue("type").jsonPrimitive.content == "unsubscribe") {
+                            check(this === watched && t0Ns >= 0 && cancelAt < 0 &&
+                                body.getValue("topics") == json.parseToJsonElement("[\"$k\"]"))
+                            releaseIds.add(id)
+                        }
+                    }
+                    return sent
+                }
+                override fun cancel() {
+                    if (this !== watched) return real.cancel()
+                    observe {
+                        // 원 연결의 시세가 회수 입력보다 먼저 처리되면 제품은 live identity 검사로 같은 연결을 끝낸다.
+                        check(t0Ns >= 0 && cancelAt < 0 && rig.provider.currentIdentityFence() == next &&
+                            (privateField(session, "identityLostFor") == old.fence ||
+                                !rig.coordinator.accessSnapshot.admitsUse(old.a.generalLifetime)) &&
+                            privateField(session, "fence") == old.fence &&
+                            privateField(session, "connection") === old.live && privateField(old.live, "ended") == true &&
+                            rig.foreground.value && rig.online.value && field(session, "online") == true &&
+                            field(session, "stopped") == false && transportEnded(false))
+                        m.trace.event("MI_IDENTITY_CHANGED_WITHDRAWAL", old.live, old.job)
+                    }
+                    cancelAt = ns()
+                    real.cancel()
+                    returned = ns()
+                }
+            }
+            inner class Tap(val target: WebSocketListener, val client: Boolean) : WebSocketListener() {
+                private var wrapper: Client? = null
+                @Synchronized fun endpoint(w: WebSocket): WebSocket {
+                    if (!client) return w
+                    val x = wrapper ?: Client(w).also { wrapper = it }
+                    observe { check(x.real === w) }
+                    return x
+                }
+                override fun onOpen(webSocket: WebSocket, response: Response) =
+                    target.onOpen(endpoint(webSocket), response)
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (client && text != "pong") observe {
+                        json.parseToJsonElement(text).jsonObject["request_id"]?.let {
+                            receivedIds.add(webSocket to it.jsonPrimitive.content)
+                        }
+                    }
+                    target.onMessage(endpoint(webSocket), text)
+                }
+                override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                    observe { error("unexpected binary frame") }
+                    target.onMessage(endpoint(webSocket), bytes)
+                }
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    observe { error("unexpected closing") }
+                    target.onClosing(endpoint(webSocket), code, reason)
+                }
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    ends.add(Triple(webSocket, ns(), "onClosed/$code"))
+                    target.onClosed(endpoint(webSocket), code, reason)
+                }
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    ends.add(Triple(webSocket, ns(), "onFailure/" + t.javaClass.name))
+                    target.onFailure(endpoint(webSocket), t, response)
+                }
+            }
+            fun factory(ws: WebSocket.Factory) = object : WebSocket.Factory {
+                override fun newWebSocket(request: okhttp3.Request, listener: WebSocketListener): WebSocket {
+                    val tap = Tap(listener, true)
+                    return tap.endpoint(ws.newWebSocket(request, tap))
+                }
+            }
+            fun decoder(real: TopicFrameDecoder): (String) -> DecodedTopicFrame = { text ->
+                real.decode(text).also { if (it is DecodedTopicFrame.Acknowledgement) frames.add(it.value) }
+            }
+
+            private val rejectionCalls = ConcurrentLinkedQueue<String>()
+            fun issuer(real: TopicGrantIssuer) = object : TopicGrantIssuer by real {
+                private fun reserve(n: Int, call: () -> TopicRejectionReservation): TopicRejectionReservation {
+                    rejectionCalls.add("enter/$n")
+                    return try { call().also { rejectionCalls.add("return/$n") } }
+                    catch (t: Throwable) { rejectionCalls.add("throw/$n"); throw t }
+                }
+                override fun reserveRejection(grant: TopicGrantToken, reasons: Collection<TopicRejectionReason>) =
+                    reserve(2) { real.reserveRejection(grant, reasons) }
+                override fun reserveRejection(grant: TopicGrantToken, reasons: Collection<TopicRejectionReason>,
+                    marker: com.jay.fxi.data.entitlements.KrxSendMarker?) =
+                    reserve(3) { real.reserveRejection(grant, reasons, marker) }
+                override fun abandonRejection(reservation: TopicRejectionReservation) {
+                    rejectionCalls.add("abandon")
+                    real.abandonRejection(reservation)
+                }
+                override suspend fun onTopicRejected(reservation: TopicRejectionReservation) {
+                    rejectionCalls.add("process")
+                    real.onTopicRejected(reservation)
+                }
+            }
+
+            private fun field(x: Any, name: String) = must(privateField(x, name))
+            private fun generations() = (field(session, "store") as com.jay.fxi.domain.model.TopicSubscriptionStateStore)
+                .snapshot.let { s -> general.associateWith { s.stateFor(it).receiveGeneration } }
+
+            private inner class Bound(val a: S64cI2Attempt, val job: Job) {
+                val live = field(session, "connection")
+                val transport = field(live, "transport")
+                val client = field(transport, "socket") as Client
+                val fence = field(live, "fence") as com.jay.fxi.data.remote.TopicSessionFence
+                val running = must((field(live, "commands") as Map<*, *>)[a.commandId])
+                val command = field(running, "command")
+                val pendingK = field(live, "krxPending")
+                val capture = field(pendingK, "capture")
+                val start = generations()
+                val done = m.trace.retain(job)
+                init {
+                    val renewal = a.source == KrxAttemptSource.RENEWAL
+                    val wire = sentIds.single { it.second == a.requestId }
+                    check(a.requestId.isNotBlank() && wire.first === client.real && wire.third === job &&
+                        job.isActive && field(running, "job") === job && field(running, "krxSource") == a.source &&
+                        field(running, "purpose") == (if (renewal) TopicCommandPurpose.LEASE_RENEWAL else TopicCommandPurpose.FIRST_DELIVERY) &&
+                        field(command, "activeKrxAttempt") === a && field(command, "ticket") === field(field(session, "store"), "currentTicket") &&
+                        field(live, "generation") == a.connectionGeneration && field(live, "lifetime") === a.generalLifetime &&
+                        fence.grant == a.generalLifetime.grant && field(session, "grantEpoch") == a.grantEpoch &&
+                        field(session, "krxSession") == a.stamp && a.marker.permitSeq == a.stamp.permitSeq &&
+                        a.topics == general + k && a.pendingAckTopics == a.topics && field(pendingK, "sent") == true &&
+                        field(pendingK, "masked") == false && field(capture, "requestId") == a.requestId &&
+                        field(capture, "commandId") == a.commandId && field(capture, "stamp") == a.stamp &&
+                        field(capture, "grantEpoch") == a.grantEpoch && field(capture, "use") == a.krxUse &&
+                        field(capture, "connectionGeneration") == a.connectionGeneration &&
+                        encodedSubscriptions[a.requestId]?.first === live && encodes[a.requestId] === job)
+                }
+            }
+            private val encodes = mutableMapOf<String, Job>()
+            private val bound = mutableListOf<Bound>()
+            private lateinit var old: Bound
+            @Volatile private var watched: Client? = null
+            private var prepared: S64cI2Attempt? = null
+            private var ackBy = -1L
+            fun encoded(id: String, job: Job) = observe { check(encodes.put(id, job) == null) }
+            fun prepare(scope: com.jay.fxi.data.remote.KrxAttemptScope, a: S64cI2Attempt?) = observe {
+                if (scope.source == KrxAttemptSource.RENEWAL) {
+                    check(a != null && prepared == null && a.requestId == scope.requestId && scope.read.admitted &&
+                        scope.read.marker === a.marker && scope.read.session == a.stamp && scope.read.krxUse === a.krxUse)
+                    prepared = a
+                    // 실제 typed register 직전의 보수적 하한. 제품 기한을 늦출 수 없다.
+                    ackBy = must(com.jay.fxi.domain.model.TopicRequestPolicy.deadlinesFor(nowMillis())).ackByMillis
+                }
+            }
+            fun sent(a: S64cI2Attempt) = observe {
+                bound += Bound(a, must(S64cCurrentCoroutine.job()))
+            }
+            fun discarded(a: S64cI2Attempt) = observe {
+                if (a === prepared) {
+                    // timeout 복귀의 ThreadLocal 대신 원 command가 아직 보유한 attempt와 그 소유 Job을 읽는다.
+                    check(t0Ns >= 0 && a === old.a && field(old.command, "activeKrxAttempt") === a &&
+                        field(old.running, "job") === old.job && !old.job.isCompleted)
+                    m.trace.event("MI_DISCARD_RETURN", a, old.job)
+                }
+            }
+
+            private lateinit var base: TopicAccessSnapshot
+            private lateinit var contest: KrxContestView
+            private lateinit var next: AuthIdentityFence
+            private lateinit var payload: String
+            private lateinit var gate: S64cI2Measures.BodyGate
+            private var pullBase = 0
+            @Volatile private var observing = true
+            private var publications = 0
+            private var queryBase = 0
+            private var armBase = 0
+            private var epoch = 0L
+            private val views = ConcurrentLinkedQueue<KrxContestView>()
+            private val ledgerFaults = ConcurrentLinkedQueue<TopicAccessSnapshot>()
+            var target: S64cI2Wire.Pending? = null
+                private set
+
+            private fun firstAck(b: Bound, p: S64cI2Wire.Pending): SubscriptionAck {
+                val ack = frames.singleOrNull { it.requestId == b.a.requestId }
+                pre("observation-first-ack", b.a.source == KrxAttemptSource.FIRST && p === pending(b.a) &&
+                    receivedIds.singleOrNull { it.second == b.a.requestId }?.first === b.client.real &&
+                    p.answered != null && !p.refused && ack != null && ack.operation == "subscribe" &&
+                    ack == json.decodeFromString(SubscriptionAck.serializer(), must(p.payload)) &&
+                    ack.removedTopics.isEmpty() && ack.rejectedTopics.isEmpty() &&
+                    ack.activeSubscriptions == ack.acceptedTopics && ack.activeSubscriptions.size == general.size + 1 &&
+                    ack.activeSubscriptions.map { it.topic }.toSet() == general + k &&
+                    ack.activeSubscriptions.all { !it.leaseId.isNullOrBlank() && it.leaseDurationSeconds == 660L })
+                return must(ack)
+            }
+            private fun clean(grant: TopicGrantToken) = rig.coordinator.rejectionView(grant).let {
+                it.latestReported == null && it.latestCurrent == null && it.pendingOrders.isEmpty()
+            }
+            private fun effects() {
+                checkDuty("contract(M1k-I):old-grant-no-contest-or-scheduled-fe",
+                    rejectionCalls.isEmpty() && rs().isEmpty() && m.processed.isEmpty() && m.abandoned.isEmpty() &&
+                    clean(old.fence.grant) && q().none { it.origin == com.jay.fxi.data.entitlements.QueryOrigin.SCHEDULED } &&
+                    views.all { it.rejectedPermit == contest.rejectedPermit && it.withheld == null && it.reopenOwed == null &&
+                        it.state.holdSeq == contest.state.holdSeq && it.state.phase.name in setOf("NONE", "OPEN") })
+            }
+            suspend fun bind(first: S64cI2Attempt, renewal: S64cI2Attempt, p: S64cI2Wire.Pending, initialEpoch: Long) {
+                healthy()
+                rig.s6OnRuntime {
+                    pre("observation-original-pair", bound.size == 2 && peer.all().size == 2 && peer.sockets.size == 1)
+                    val b = bound.first()
+                    old = bound.last()
+                    val a = old.a
+                    val original = must(pending(first))
+                    val ack = firstAck(b, original)
+                    val lease = ack.activeSubscriptions.single { it.topic == k }
+                    val held = field(old.live, "krxLeases") as com.jay.fxi.domain.model.TopicLeaseRegistry
+                    pre("observation-renewal-owner", b.a == first && a == renewal && a === prepared &&
+                        b.live === old.live && b.client === old.client && b.fence === old.fence && b.job !== old.job &&
+                        b.a.stamp == a.stamp && b.a.marker == a.marker && b.a.grantEpoch == a.grantEpoch &&
+                        b.command !== old.command && old.job.isActive && a.consumePermit == null &&
+                        field(session, "connection") === old.live && field(old.live, "ended") == false &&
+                        field(session, "access") == true && field(session, "fence") == old.fence &&
+                        field(old.live, "krxActive") === b.capture && field(session, "krxWsReceipt") === b.capture &&
+                        field(old.live, "krxPending") === old.pendingK && field(old.command, "activeKrxAttempt") === a &&
+                        field(old.transport, "socket") === old.client && held.held[k]?.leaseId == lease.leaseId &&
+                        p === pending(a) && p.socket === original.socket && p.socket === peer.sockets.single() &&
+                        p.request.type == "subscribe" && p.request.topics.size == a.topics.size &&
+                        p.request.topics.toSet() == a.topics && p.answered == null && p.payload == null &&
+                        ends.isEmpty() && session.krxRetirementRecords.isEmpty() && nowMillis() < ackBy)
+                    // FIRST 이후 원 wire에 다른 응답이 없으므로 그 ACK의 active가 실제 장부다.
+                    val accepted = p.request.topics.filter { it != k }.map { SubscriptionAckTopic(it, a.requestId + "-" + it, 660L) }
+                    val refusal = SubscriptionAck(a.requestId, p.request.type, accepted,
+                        listOf(SubscriptionRejection(k, "krx_entitlement_required")), emptyList(),
+                        ack.activeSubscriptions.map { prior -> if (prior.topic == k) lease else accepted.single { it.topic == prior.topic } })
+                    payload = Json.encodeToString(SubscriptionAck.serializer(), refusal)
+                        .replaceFirst("{", "{\"type\":\"subscription_ack\",")
+                    pre("observation-refusal-payload", json.decodeFromString(SubscriptionAck.serializer(), payload) == refusal)
+                    target = p
+                    watched = old.client
+                }
+                base = rig.coordinator.accessSnapshot
+                contest = must(rig.coordinator.krxContestView)
+                val id = old.fence.identity
+                next = AuthIdentityFence(id.uid, Math.addExact(id.authGeneration, 1L))
+                epoch = initialEpoch
+                queryBase = q().size
+                armBase = m.arms.size
+                pullBase = rig.pulls.size
+                publications = m.published.size
+                pre("observation-original-binding", base.facts.binding?.ownerUid == id.uid &&
+                    base.facts.binding?.authGeneration == id.authGeneration && rig.provider.currentIdentityFence() == id &&
+                    base.facts.token == old.fence.grant && base.admitsUse(old.a.generalLifetime) &&
+                    contest.key?.identity == base.facts.binding && contest.state.phase.name == "OPEN" &&
+                    contest.state.permitSeq == old.a.marker.permitSeq && contest.rejectedPermit < contest.state.permitSeq &&
+                    contest.withheld == null && contest.reopenOwed == null && m.bodies().isEmpty() &&
+                    m.queryObserver == null && clean(old.fence.grant) && queryBase > 0 && old.job.isActive)
+                effects()
+                rig.pac.check.observe { snapshot -> if (observing) observe {
+                    views.add(must(rig.coordinator.krxContestView))
+                    if (!clean(old.fence.grant) || snapshot.facts.token?.let { clean(it) } == false) ledgerFaults.add(snapshot)
+                } }
+                m.queryObserver = { q -> observe {
+                    val binding = q.pac.accessSnapshot.facts.binding
+                    val entry = must((field(q.pac, "inFlightQueries") as Map<*, *>)[q.order])
+                    check(q.pac === rig.coordinator && binding?.ownerUid == next.uid && binding?.authGeneration == next.authGeneration &&
+                        field(entry, "binding") == epoch + 1 && field(entry, "intent") == q.intent)
+                    m.trace.event("MI_NEW_BINDING_QUERY", q, q.job)
+                } }
+            }
+
+            fun rotate() {
+                pre("observation-before-rotation", old.job.isActive && ends.isEmpty() && rig.coordinator.accessSnapshot === base)
+                t0Ns = ns()
+                val actual = rig.firebase.nextGeneration()
+                pre("observation-generation-plus-one", actual == next && rig.provider.currentIdentityFence() == next)
+            }
+            private fun transportEnded(terminal: Boolean): Boolean = old.transport.let { w ->
+                synchronized(field(w, "lock")) {
+                    (field(w, "stage") as Enum<*>).name == "FINISHED" && privateField(w, "socket") == null &&
+                        field(w, "cancelRequested") == true && field(w, "closeRequested") == false &&
+                        field(w, "terminalObserved") == terminal
+                }
+            }
+            private fun withdrawn(): Boolean {
+                val s = rig.coordinator.accessSnapshot
+                val end = s.lastUserEnd ?: return false
+                return end.reason == TopicAccessEndReason.IDENTITY_CHANGED && end.binding == base.facts.binding &&
+                    end.sequence > (base.lastUserEnd?.sequence ?: 0L) && !s.admitsUse(old.a.generalLifetime) &&
+                    synchronized(rig.pulls) { rig.pulls.drop(pullBase).any {
+                        it.fence == null && it.snapshot.lastUserEnd === end && !it.snapshot.facts.userAllowed
+                    } } && privateField(session, "access") == false &&
+                    privateField(session, "grantEpoch") == old.a.grantEpoch + 1
+            }
+            private fun subscribes() = peer.all().filter { it.request.type == "subscribe" }
+            // 권한 회수가 연결 종료보다 먼저 처리되면 제품은 아직 열린 원 연결로 K 구독만 해지한다. 원 client의 송신을 철수 기록과
+            // 대조한다. 직후 cancel이 송신 큐를 버릴 수 있어 서버 수신은 그 부분집합이고, 닫힌 socket이라 응답하지 않는다.
+            fun released(w: S64cI2Wire.Pending) = w.request.type == "unsubscribe" && w.request.topics == listOf(k) &&
+                w.socket === target?.socket
+            private fun held() = m.bodies().singleOrNull() === gate && gate.alive() && !gate.released &&
+                !gate.cleanupRelease && !gate.timedOut && gate.query.job.isActive && gate.ioJob?.isActive == true
+            private fun noInput() = receivedIds.none { it.second == old.a.requestId } &&
+                frames.none { it.requestId == old.a.requestId }
+            private fun terminal(w: WebSocket) = ends.singleOrNull { it.first === w }
+            private fun closed(p: S64cI2Wire.Pending) = ends.size == 2 && returned >= cancelAt && cancelAt > t0Ns &&
+                listOf(old.client.real, p.socket).all { w -> (terminal(w)?.second ?: -1L) > cancelAt } &&
+                transportEnded(true) && noInput() && p === pending(old.a) && p.answered == null && p.payload == null
+
+            suspend fun refuse(t0: Long): Long {
+                val p = must(target)
+                waitAt("observation-original-terminals", minOf(t0 + 2_000, ackBy)) {
+                    ends.size >= 2 && transportEnded(true) && m.bodies().singleOrNull()?.let { g ->
+                        g.ioJob?.let { m.trace.countEvents("BODY_READ_ENTER", g, it) == 1 } == true
+                    } == true && rig.s6OnRuntime { withdrawn() }
+                }
+                heldBy = ns() // 실제 진입의 상한: 이 관측보다 진입이 앞선다.
+                gate = must(m.bodies().singleOrNull())
+                val link = gate.joined
+                val fetch = must(link.callLink.fetch)
+                val io = must(gate.ioJob)
+                val query = gate.query
+                val capture = q().drop(queryBase).singleOrNull()
+                pre("observation-new-body-join", capture != null && capture.order == query.order &&
+                    capture.job === query.job && capture.pac === query.pac && query.pac === rig.coordinator &&
+                    capture.startedAt == query.startedAt && capture.intent == query.intent && query.intent == RefreshIntent.FORCE_PREMIUM && !query.reapprovalOnly &&
+                    capture.origin == query.origin && query.origin == com.jay.fxi.data.entitlements.QueryOrigin.CALLER &&
+                    query.startedAt >= t0 && query.order > q()[queryBase - 1].order &&
+                    m.trace.countEvents("MI_NEW_BINDING_QUERY", capture, query.job) == 1 &&
+                    m.trace.countEvents("FETCH_ENTRY", fetch, query.job) == 1 && m.trace.countEvents("IO_ENTRY", fetch, io) == 1 &&
+                    fetch.ioJob === io && fetch.trace === m.trace && link.ordinal == 1 &&
+                    link.request.tag(AuthIdentityFence::class.java) == next && link.request.tag(S64cFetchLink::class.java) === fetch &&
+                    link.request.tag(S64cCallLink::class.java) === link.callLink &&
+                    m.calls.all().singleOrNull { it.callLink.fetch === fetch } === link &&
+                    link.exchange.param("fresh_premium") == "true" && link.exchange.status == 200 &&
+                    entitlementsExchanges().singleOrNull { it === link.exchange } != null && held())
+                rig.s6OnRuntime {
+                    pre("observation-original-withdrawal", all("observation-original-withdrawal",
+                        { closed(p) },
+                        { privateField(session, "connection") == null },
+                        { withdrawn() },
+                        { field(session, "fence") == old.fence },
+                        { privateField(session, "identityLostFor").let { it == null || it == old.fence } },
+                        { privateField(session, "refusedFor") == null },
+                        { subscribes().size == 2 },
+                        { peer.all().all { it.request.type == "subscribe" || released(it) } },
+                        { rig.provider.currentIdentityFence() == next }))
+                }
+                effects()
+                healthy()
+                pre("observation-single-send", calls == 0 && closed(p) && held() &&
+                    nowMillis() < ackBy && ns() - t0Ns <= 2_000_000_000L)
+                calls++
+                sentAt = ns()
+                result = try { p.socket.send(payload) } catch (t: Throwable) {
+                    throw AssertionError("precondition($label):observation-refusal-throw / UNVERIFIED", t)
+                } finally { finished = ns() }
+                pre("observation-refusal-false", all("observation-refusal-false",
+                    { result == false },
+                    { held() },
+                    { closed(p) },
+                    { finished / 1_000_000 < ackBy },
+                    { returned < sentAt },
+                    { heldBy in t0Ns until sentAt },
+                    { ends.all { it.second < sentAt } }))
+                judged = true
+                ledger()
+                return sentAt / 1_000_000
+            }
+            fun signal(): Long {
+                pre("observation-signal-hold", held() && noInput())
+                signalAt = ns()
+                rig.coordinator.onLocalPremiumSignal()
+                signalDone = ns()
+                pre("three-stimuli-within-2s", finished < signalAt && signalDone - t0Ns <= 2_000_000_000L && held())
+                return signalAt / 1_000_000
+            }
+
+            suspend fun settled() {
+                healthy()
+                ledger()
+                effects()
+                val d = rig.coordinator.recheckDiagnostics()
+                ledger()
+                val s = rig.coordinator.accessSnapshot
+                val c = must(rig.coordinator.krxContestView)
+                val fetch = must(gate.joined.callLink.fetch)
+                val io = must(gate.ioJob)
+                val pubs = synchronized(m.published) { m.published.drop(publications) }
+                val arms = synchronized(m.arms) { m.arms.drop(armBase) }
+                val ticks = m.ticks()
+                checkDuty("contract(M1k-I):new-binding-settled", all("new-binding-settled",
+                    { gate.normalRelease },
+                    { !gate.cleanupRelease },
+                    { gate.ended() },
+                    { gate.closeExited },
+                    { !gate.timedOut },
+                    { m.bodies().singleOrNull() === gate },
+                    { m.trace.countEvents("IO_RETURN", fetch, io) == 1 },
+                    { m.trace.countEvents("IO_EXIT", fetch, io) == 1 },
+                    { m.trace.countEvents("FETCH_EXIT", fetch, gate.query.job) == 1 },
+                    { q().size == queryBase + 1 },
+                    { ticks.all { m.trace.retain(it.job).done } },
+                    { arms.all { arm -> arm.job === gate.query.job || ticks.any { it.job === arm.job } } },
+                    { d.bindingEpoch == epoch + 1 },
+                    { d.owedIntent == null },
+                    { d.registeredQueryCount == 0 },
+                    { d.inFlightOrders.isEmpty() },
+                    { rig.coordinator.state.value.state == PremiumAccessState.PremiumConfirmed },
+                    { rig.provider.currentIdentityFence() == next },
+                    { s.facts.binding?.ownerUid == next.uid },
+                    { s.facts.binding?.authGeneration == next.authGeneration },
+                    { s.facts.userAllowed },
+                    { s.facts.capabilityAllowed },
+                    { s.facts.tokenStanding },
+                    { !s.admitsUse(old.a.generalLifetime) },
+                    { s.facts.decisionGeneration > base.facts.decisionGeneration },
+                    { s.krxPermitSeq == c.state.permitSeq }))
+                checkDuty("contract(M1k-I):publication-contest", all("publication-contest",
+                    { pubs.isNotEmpty() },
+                    { pubs.size == views.size },
+                    { pubs.lastOrNull() === s },
+                    { pubs.firstOrNull()?.lastUserEnd?.reason == TopicAccessEndReason.IDENTITY_CHANGED },
+                    { pubs.all { it.lastUserEnd === s.lastUserEnd } },
+                    { c.key != contest.key },
+                    { c.key?.identity == s.facts.binding },
+                    { c.key?.binding == d.bindingEpoch },
+                    { c.state.phase.name == "OPEN" },
+                    { c.reapproval.truthfulOrder == gate.query.order },
+                    { c.rejectedPermit == contest.rejectedPermit },
+                    { c.withheld == null },
+                    { c.reopenOwed == null },
+                    { views.lastOrNull()?.key == c.key },
+                    { views.dropWhile { it.key == contest.key && it.state == contest.state }.all {
+                        it.key == c.key && it.state.permitSeq in contest.state.permitSeq..c.state.permitSeq
+                        } }))
+                rig.s6OnRuntime {
+                    val p = must(target)
+                    val wires = peer.all()
+                    val subs = subscribes()
+                    val releases = wires.filter { released(it) }
+                    val asked = subs.map { it.request.requestId }.toSet()
+                    val freed = releaseIds.toSet()
+                    pre("observation-wire-audit", all("observation-wire-audit",
+                        { closed(p) },
+                        { calls == 1 },
+                        { result == false },
+                        { peer.failure == null },
+                        { subs.size == 3 },
+                        { wires.size == subs.size + releases.size },
+                        { releases.all { it.answered == null } },
+                        { releases.map { it.request.requestId }.let { it.toSet().size == it.size && freed.containsAll(it) } },
+                        { freed.size == releaseIds.size },
+                        { asked.none { it in freed } },
+                        { subs.all { it === p || it.answered != null } },
+                        { sentIds.map { it.second }.sorted() == (asked + freed).sorted() },
+                        { bound.size == 3 },
+                        { ks().size == 3 },
+                        { frames.size == 2 },
+                        { frames.all { it.requestId in asked } },
+                        { receivedIds.size == 2 },
+                        { receivedIds.all { it.second in asked } }))
+                    val first = bound.first()
+                    val lease = firstAck(first, subs.first()).activeSubscriptions.single { it.topic == k }.leaseId
+                    val retired = session.krxRetirementRecords
+                    checkDuty("contract(M1k-I):original-job-retired", all("original-job-retired",
+                        { old.done.done },
+                        { old.job.isCancelled },
+                        { m.trace.countEvents("MI_DISCARD_RETURN", old.a, old.job) == 1 },
+                        { m.trace.countEvents("JOB_COMPLETION", old.job, old.job) == 1 },
+                        { privateField(old.command, "activeKrxAttempt") == null },
+                        { privateField(field(session, "store"), "currentTicket") == null },
+                        { retired.keys == setOf(KrxSubscriptionRetirement(old.a.connectionGeneration, first.a.requestId, lease),
+                            KrxSubscriptionRetirement(old.a.connectionGeneration, old.a.requestId, null)) },
+                        { retired.values.all { it != null && it.wire.name in setOf("SKIPPED_CLOSED", "ACCEPTED_UNCONFIRMED") &&
+                            it.disposition.name == "LOCAL_CONNECTION_ENDED" } },
+                        { retired.values.count { it?.wire?.name == "ACCEPTED_UNCONFIRMED" } == freed.size }))
+                    val fresh = bound.last()
+                    firstAck(fresh, subs.last())
+                    val rx = generations()
+                    checkDuty("contract(M1k-I):fresh-receipt", all("fresh-receipt",
+                        { rig.connectCalls.get() == 2 },
+                        { peer.sockets.size == 2 },
+                        { subs.last().socket !== p.socket },
+                        { fresh.client.real !== old.client.real },
+                        { fresh.live !== old.live },
+                        { fresh.a.connectionGeneration > old.a.connectionGeneration },
+                        { fresh.a.grantEpoch > old.a.grantEpoch },
+                        { fresh.fence.identity == next },
+                        { fresh.fence.grant != old.fence.grant },
+                        { fresh.fence.grant == s.facts.token },
+                        { s.admitsUse(fresh.a.generalLifetime) },
+                        { clean(fresh.fence.grant) },
+                        { fresh.a.marker != old.a.marker },
+                        { fresh.a.marker.permitSeq == c.state.permitSeq },
+                        { c.state.permitSeq > contest.state.permitSeq },
+                        { privateField(session, "connection") === fresh.live },
+                        { privateField(session, "fence") == fresh.fence },
+                        { privateField(fresh.transport, "socket") === fresh.client },
+                        { privateField(fresh.live, "ended") == false },
+                        { privateField(fresh.live, "krxActive") === fresh.capture },
+                        { privateField(session, "krxWsReceipt") === fresh.capture },
+                        { privateField(session, "consumedPermit") == c.state.permitSeq },
+                        { fresh.done.done },
+                        { !fresh.job.isCancelled },
+                        { currentReceiptReady() },
+                        { originalKrxEnded() },
+                        { general.all { rx.getValue(it) > fresh.start.getValue(it) } }))
+                }
+                healthy()
+            }
+
+            fun report() {
+                observing = false
+                println("S64C-I2 $label expected=I3 t0Ns=$t0Ns cancelNs=$cancelAt returnedNs=$returned" +
+                    " client=" + terminalSummary(if (::old.isInitialized) old.client.real else null) + " server=" + terminalSummary(target?.socket) +
+                    " holdMs=" + m.bodies().singleOrNull()?.entered + " heldByNs=$heldBy calls=$calls sendNs=$sentAt finishNs=$finished" +
+                    " result=" + (result?.toString() ?: if (calls == 0) "NOT_TRIED" else "THROW") +
+                    " releaseIds=" + releaseIds.size + " releases=" + peer.all().filter { released(it) }.map { it.at to it.answered } +
+                    " wires=" + peer.all().map { it.at to it.request.type + it.request.topics.size } + " signalNs=$signalAt signalDoneNs=$signalDone rejectionCalls=$rejectionCalls" +
+                    " oldJobDone=" + (::old.isInitialized && old.done.done) + " noInput=" + (::old.isInitialized && noInput()))
+            }
+            private fun terminalSummary(w: WebSocket?) = ends.filter { it.first === w }.map { it.second to it.third }
+        }
+
+        suspend fun mixedGeneration() {
+            // Full A05 and real renewal are required; neither caller approval nor a short lease is substituted.
+            start(binder = true)
+            val first = first()
+            waitAt("full-a05-original-receipt-live-renewal", prepareDeadline) {
+                rig.s6CatalogAdopted() && rig.s6UsdApplied() && graphCurrent() && generalReceived() && rig.onMain { val c = rig.assembly.coordinator; val key = com.jay.fxi.data.graph.GraphKey("usd", GraphPeriod.ONE_DAY); c.protectedEntry(key)?.online200At != null && key !in c.state.value.inFlight && (privateField(c, "recoveryBudgets") as Map<*, *>).isEmpty() } &&
+                    general.all { t -> rest().any { it.topic == t && it.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Delivered } } &&
+                    sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null } &&
+                    q().all { m.trace.retain(it.job).done } &&
+                    rest().all { m.trace.retain(it.job).done }
+            }
+            pre("full-a05-original-receipt-live-renewal", synchronized(m.sourceResults) { m.sourceResults.any {
+                it is com.jay.fxi.data.entitlements.EntitlementsResult.Answered &&
+                    it.outcome == com.jay.fxi.data.entitlements.EntitlementsOutcome.StableActive(true)
+            } })
+            val originalConnection = rig.s6OnRuntime { checkNotNull(privateField(session, "connection")) }
+            peer.snapshot(checkNotNull(pending(first)).socket, k)
+            waitAt("full-a05-original-receipt-live-renewal", nowMillis() + 2_000) {
+                rig.s6OnRuntime { val active = privateField(originalConnection, "krxActive")
+                    active != null && privateField(session, "krxWsReceipt") === active }
+            }
+            val receipt = rig.s6OnRuntime { checkNotNull(privateField(session, "krxWsReceipt")) }
+            val initialLeases = rig.s6OnRuntime {
+                val g = (privateField(originalConnection, "leases") as com.jay.fxi.domain.model.TopicLeaseRegistry).held.toMap()
+                val krx = (privateField(originalConnection, "krxLeases") as com.jay.fxi.domain.model.TopicLeaseRegistry).held.toMap()
+                pre("lease-660-jitter-zero", g.keys == general && krx.keys == setOf(k) &&
+                    privateField(originalConnection, "renewalScope") == general + k &&
+                    privateField(originalConnection, "krxRenewalScope") == setOf(k))
+                pre("full-a05-original-receipt-live-renewal", privateField(receipt, "requestId") == first.requestId &&
+                    privateField(receipt, "grantEpoch") == first.grantEpoch &&
+                    privateField(receipt, "stamp") == first.stamp &&
+                    privateField(receipt, "connectionGeneration") == first.connectionGeneration)
+                g + krx
+            }
+            val leaseAt = checkNotNull(initialLeases[k]).expiresAtMillis - 660_000
+            pre("lease-660-jitter-zero", leaseAt >= checkNotNull(pending(first)?.answered) &&
+                leaseAt - checkNotNull(pending(first)?.answered) < 2_000)
+            m.trace.event("LEASE_INSTALLED_660_JITTER_0", originalConnection)
+            val quietBaseline = sends.all().size
+            val commandBaseline = peer.all().size
+            until(nowMillis() + 3_500) {
+                pre("full-a05-original-receipt-live-renewal", sends.all().size == quietBaseline && peer.all().size == commandBaseline &&
+                    sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null })
+            }
+            val discoveryEnd = nowMillis() + 600_000
+            socketPolicy = { p ->
+                val attempt = ks().singleOrNull { it.requestId == p.request.requestId }
+                if (attempt?.source == com.jay.fxi.data.remote.KrxAttemptSource.RENEWAL && k in attempt.topics) null else false
+            }
+            while (ks().none { it.source == com.jay.fxi.data.remote.KrxAttemptSource.RENEWAL && k in it.topics }) {
+                pre("renewal-discovery-deadline", nowMillis() < discoveryEnd)
+                pre("full-a05-original-receipt-live-renewal", rig.s6OnRuntime {
+                    privateField(session, "connection") === originalConnection &&
+                        privateField(session, "krxWsReceipt") === receipt &&
+                        (privateField(originalConnection, "leases") as com.jay.fxi.domain.model.TopicLeaseRegistry).held +
+                        (privateField(originalConnection, "krxLeases") as com.jay.fxi.domain.model.TopicLeaseRegistry).held == initialLeases
+                })
+                feedCurrent(general + k)
+                pump(); delay(500)
+            }
+            val renewal = ks().first { it.source == com.jay.fxi.data.remote.KrxAttemptSource.RENEWAL && k in it.topics }
+            pre("full-a05-original-receipt-live-renewal", renewal.requestId != first.requestId &&
+                nowMillis() - leaseAt >= 480_000 && renewal.marker == first.marker)
+            waitAt("renewal-original-server-request", nowMillis() + 1_000) { pending(renewal) != null }
+            val oldWire = checkNotNull(pending(renewal))
+            pre("full-a05-original-receipt-live-renewal", graphCurrent() && generalReceived() &&
+                rig.coordinator.accessSnapshot.facts.let { it.userAllowed && it.tokenStanding && it.capabilityAllowed })
+            val beforeQueries = q().size
+            val beforeReservations = rs().size
+            var oldLedgerCurrent: Long? = null
+            val initialDiagnostics = rig.coordinator.recheckDiagnostics()
+            val floors = mutableListOf(m.floor())
+            mi?.bind(first, renewal, oldWire, initialDiagnostics.bindingEpoch)
+            m.selectBody = { true }
+            val t0 = nowMillis()
+            firstInput = t0
+            val stimulusTimes = mutableListOf(t0)
+            if (route == "MK") {
+                peer.answer(oldWire, true)
+                accepted(renewal, beforeReservations, "contract(M1k-K):renewal-refusal-accepted-before-generation")
+                waitAt("scheduled-original-held-body", t0 + 2_000) { m.bodies().any { it.entered != null } }
+                stimulusTimes += nowMillis()
+                rig.firebase.nextGeneration()
+                waitAt("new-binding-original-held-body", t0 + 2_000) { m.bodies().count { it.entered != null } >= 2 }
+            } else {
+                val witness = checkNotNull(mi)
+                witness.rotate()
+                waitAt("generation-original-held-body", t0 + 2_000) { m.bodies().any { it.entered != null } }
+                oldLedgerCurrent = rig.coordinator.rejectionView(renewal.generalLifetime.grant).latestCurrent
+                stimulusTimes += witness.refuse(t0)
+            }
+            val guardQueryBaseline = q().size
+            val guardFetchBaseline = m.trace.snapshot().count { it.kind == "FETCH_ENTRY" }
+            val guardExchangeBaseline = entitlementsExchanges().size
+            var stimulusEnd = 0L
+            if (mi != null) stimulusEnd = input { mi.signal() } else
+            input { stimulusEnd = nowMillis(); rig.coordinator.onLocalPremiumSignal() }
+            stimulusTimes += stimulusEnd
+            if (route == "MK") {
+                pre("three-stimuli-within-2s", s64cM1kStimuliAccepted(stimulusTimes))
+                s64cM1kWindowNegativeCorpus()
+            } else pre("three-stimuli-within-2s", stimulusEnd - t0 <= 2_000 && s64cM1kStimuliAccepted(stimulusTimes))
+            floors += m.floor()
+            val newGate = m.bodies().last()
+            pre("new-token-body-alive", newGate.alive())
+            waitAt("observation-probe-latch-return", minOf(t0 + 10_000, nowMillis() + 5_000)) {
+                val originalProbeJobs = m.ticks().filter { it.index == 0 }.map { it.job }
+                checkDuty("contract(M1k):first-refresh-token-guard-return",
+                    q().drop(guardQueryBaseline).none { query -> originalProbeJobs.any { it === query.job } })
+                m.ticks().any { it.index == 1 && it.nominal == 2_000L && it.value == 2_000L }
+            }
+            val nextTicks = m.ticks().filter { it.index == 1 }
+            pre("observation-probe-latch-return", nextTicks.size == 1)
+            val m4 = nextTicks.single()
+            val firstTicks = m.ticks().filter { it.index == 0 && it.job === m4.job }
+            pre("observation-probe-latch-return", firstTicks.size == 1)
+            val m1 = firstTicks.single()
+            fun refreshLoads() = synchronized(m.loads) { m.loads.filter {
+                it.job === m4.job && it.returned >= m1.at && "refresh" in it.provenance
+            } }
+            val firstLoad = refreshLoads().firstOrNull()
+            val admission = synchronized(m.loads) { m.loads.singleOrNull {
+                it.job === m1.job && it.returned <= m1.at && "runPropagationProbe" in it.provenance &&
+                    "refresh" !in it.provenance && "apply" !in it.provenance
+            } }
+            val refreshClock = synchronized(m.clocks) { m.clocks.firstOrNull {
+                it.job === m1.job && it.at >= m1.at && "refresh" in it.phase
+            } }
+            pre("observation-probe-latch-return", admission != null && admission.returnedSame &&
+                refreshClock != null && firstLoad != null && refreshClock.at <= firstLoad.entered &&
+                admission.record.ownerUid == firstLoad.record.ownerUid)
+            pre("observation-probe-latch-return", firstLoad != null &&
+                firstLoad.token != null && firstLoad.ownerMatches && firstLoad.mutexHeld &&
+                firstLoad.returnedSame && firstLoad.returned <= m4.at && newGate.alive())
+            val queryBaseline = guardQueryBaseline
+            val fetchBaseline = guardFetchBaseline
+            val exchangeBaseline = guardExchangeBaseline
+            // probe는 한 Job의 순차 반복이다. index 1의 요청 뒤, 다음 tick의 요청 앞에 있는 clock과 load가 index 1의 재진입이다.
+            val m5Deadline = minOf(m4.at + 5_000, checkNotNull(newGate.entered) + 14_000)
+            fun nextLoad() = refreshLoads().firstOrNull { it.entered >= m4.at + 2_000 }
+            waitAt("observation-probe-latch-return", m5Deadline) { nextLoad()?.returnedSame == true }
+            val m5Seen = nowMillis() // 반환 완료를 본 시각이다. 이 시각이 기한 안이면 완료도 기한 안이다.
+            val m5 = checkNotNull(nextLoad())
+            val m5Clock = synchronized(m.clocks) { m.clocks.firstOrNull {
+                it.job === m4.job && it.at >= m4.at + 2_000 && "refresh" in it.phase
+            } }
+            pre("observation-probe-latch-return", m5Clock != null && m5Clock.at <= m5.entered && m5Seen <= m5Deadline &&
+                m.ticks().none { it.job === m4.job && it.index > 1 && it.at < m5.returned } &&
+                m5.token != null && m5.ownerMatches && m5.mutexHeld && m5.returnedSame && newGate.alive())
+            checkDuty("contract(M1k-" + route.last() + "):probe-latch-return",
+                q().size == queryBaseline && m.trace.snapshot().count { it.kind == "FETCH_ENTRY" } == fetchBaseline &&
+                    entitlementsExchanges().size == exchangeBaseline)
+            floors += m.floor()
+            if (route == "MK") {
+                val old = m.bodies().first()
+                old.open()
+                waitAt("old-body-io-job-ended", nowMillis() + 2_000) { old.ended() }
+                until(nowMillis() + 1_000)
+                checkDuty("contract(M1k-K):old-binding-answer-not-applied",
+                    rig.coordinator.state.value.state != PremiumAccessState.PremiumConfirmed &&
+                        rig.coordinator.state.value.authGeneration == rig.provider.currentIdentityFence()?.authGeneration &&
+                        newGate.alive())
+            } else {
+                checkDuty("contract(M1k-I):old-grant-no-contest-or-scheduled-fe",
+                    q().drop(beforeQueries).none { it.origin == com.jay.fxi.data.entitlements.QueryOrigin.SCHEDULED } &&
+                        rig.coordinator.rejectionView(renewal.generalLifetime.grant).latestCurrent == oldLedgerCurrent)
+            }
+            m.selectBody = { false }; m.releaseAll(false)
+            socketPolicy = { false }
+            waitAt("latest-premium-confirmed", nowMillis() + 30_000) {
+                rig.coordinator.state.value.state == PremiumAccessState.PremiumConfirmed &&
+                    rig.coordinator.recheckDiagnostics().bindingEpoch > initialDiagnostics.bindingEpoch
+            }
+            until(t0 + 65_000)
+            val quietSamples = mutableListOf<S64cM1kQuietRead>()
+            val quietQueries = q().size
+            val quietFetch = m.trace.snapshot().count { it.kind == "FETCH_ENTRY" }
+            val quietPhysical = entitlementsExchanges().size
+            until(t0 + 90_000) {
+                // Original Job/body audit is independent of the quiet reader.
+                checkDuty("contract(M1k-" + route.last() + "):tail-90s-quiet-25s",
+                    q().all { m.trace.retain(it.job).done } &&
+                        rest().all { m.trace.retain(it.job).done } &&
+                        m.ticks().all { m.trace.retain(it.job).done } &&
+                        sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null })
+                val quietRead = S64cM1kQuietRead(nowMillis(), q().size,
+                    m.trace.snapshot().count { it.kind == "FETCH_ENTRY" }, entitlementsExchanges().size)
+                checkDuty("contract(M1k-" + route.last() + "):tail-90s-quiet-25s",
+                    quietRead.queries == quietQueries && quietRead.fetches == quietFetch &&
+                        quietRead.exchanges == quietPhysical)
+                quietSamples += quietRead
+            }
+            val tailHeartbeats = m.trace.snapshot().filter {
+                it.kind == "HEARTBEAT" && it.at in t0..(t0 + 90_000)
+            }.map { it.at }
+            pre("observation-tail-90s", s64cM1kTailCovered(tailHeartbeats, t0, nowMillis()))
+            pre("observation-quiet-25s", s64cM1kQuietCovered(quietSamples.map { it.at }, t0))
+            floors += m.floor()
+            pre("observation-floor-observation-complete", floors.size == 4 &&
+                floors.all { it.at >= 0 && it.attempt >= 0 && it.revision >= 0 })
+            checkDuty("contract(M1k-" + route.last() + "):tail-90s-quiet-25s",
+                rig.connectCalls.get() == 2 && q().all { m.trace.retain(it.job).done })
+            if (route == "MK") println("S64C-I40 S2 K observations=COMPLETE stimuli=" + stimulusTimes +
+                " firstTicks=" + firstTicks.size + " tail=" + tailHeartbeats.size + " quiet=" + quietSamples.size)
+            println("S64C-I2 $label M0-M5 originalJob=true M4=" + m4.at + " M5=" + m5.returned +
+                " floor=" + floors.map { it.safe() } + " NO_ACTIVE_FLOOR=" + floors.none { (it.remaining ?: 0) > 0 })
+        }
+    }
+
+    private class S64cI2Rest(val topic: String, val issue: Any?, val job: Job, val start: Long) {
+        @Volatile var outcome: S64cI2Outcome? = null
+        @Volatile var returned: Long? = null
+        @Volatile var exited = false
+        @Volatile var reservedAtReturn = 0
+    }
+    // S64C-I2 END
+
+    // S64C-I3 BEGIN
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-R1 a visible cold start with KRX REST 200 stays inside the budget`() = s64cRRow("R1")
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-R2a KRX transient failures stop after three sends and stay inside the budget`() = s64cRRow("R2a")
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-R2b an accepted WS during a KRX retry wait ends the ladder early within the budget`() = s64cRRow("R2b")
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-R3 a prior grant's KRX unknown_topic keeps the new grant and GENERAL within the budget`() = s64cRRow("R3")
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-R4 a KRX REST topic_unavailable degrades without entitlements sends within the budget`() = s64cRRow("R4")
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-R9 the same grant's KRX false to true reopens KRX only within the budget`() = s64cRRow("R9")
+
+    // 직접 CALLER refresh에도 같은 공개 observer만 더한다(Job/dispatcher 교체0).
+    private fun s64cRRow(kind: String): Unit = S64cAssembly.isolated { runS64cRRow(kind) }
+
+    private fun runS64cRRow(kind: String): Unit = runBlocking(S64cCurrentCoroutine()) {
+        val row = "C02M-$kind"
+        val started = nowMillis() // rig/owner 준비 송신보다 먼저 고정한다.
+        val rowDeadline = started + 30_000L
+        val kit = S64cRRows(row, ::nowMillis, rowDeadline)
+        val socket = S64cRSocket(kit)
+        val previousDispatcher = server.dispatcher
+        val visible = java.util.concurrent.atomic.AtomicBoolean(kind != "R9")
+        var usdResponses = 0
+        val usdResponseLock = Any()
+        entitlementsHook = { ok(if (visible.get()) premiumKrxVisible else PREMIUM_HIDDEN) }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = checkNotNull(request.requestUrl)
+                val topic = url.queryParameter("topic")
+                if (url.encodedPath == "/ws" || (url.encodedPath == "/api/v2/topics/snapshot" &&
+                    (topic == S64cRRows.K || (kind == "R3" && topic == "fx:usd-krw")))) {
+                    received += SendRecorder.describe(url.encodedPath, url.queryParameterNames.associateWith { url.queryParameter(it) })
+                    if (url.encodedPath == "/ws") {
+                        wsArrivals += nowMillis()
+                        return MockResponse().withWebSocketUpgrade(socket)
+                    }
+                    if (topic == "fx:usd-krw") {
+                        val n = synchronized(usdResponseLock) { ++usdResponses }
+                        return ok(usdSnapshot(if (n == 1) 1777.0 else 1888.0))
+                    }
+                    return when (kind) {
+                        "R1", "R9" -> ok(S64cRRows.kFrame())
+                        "R2a", "R2b" -> MockResponse().setResponseCode(503).setBody("""{"error":"temporarily_unavailable"}""")
+                        "R3" -> MockResponse().setResponseCode(404).setBody("""{"error":"unknown_topic"}""")
+                        "R4" -> MockResponse().setResponseCode(404).setBody("""{"error":"topic_unavailable"}""")
+                        else -> throw AssertionError("precondition($row):unknown-R-row")
+                    }
+                }
+                return previousDispatcher.dispatch(request)
+            }
+        }
+        kit.holdUnsupported = kind == "R3"
+        kit.holdGeneral = kind == "R3"
+        var rig: S6BetaOnRig? = null
+        var failure: Throwable? = null
+        try {
+            val activeRig = S6BetaOnRig(s64cHooks = kit.hooks(sends)).also { rig = it }
+            kit.session = { activeRig.s6Session() }
+            if (kind == "R9") {
+                activeRig.coordinator.onIdentityChanged(checkNotNull(activeRig.provider.currentIdentityFence()))
+                activeRig.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+            } else activeRig.approve()
+            assertTrue("precondition($row):initial-approval-deadline", nowMillis() <= rowDeadline)
+            activeRig.startOwner()
+            val holder = activeRig.openScreen(rowDeadline)
+            activeRig.showSurface(holder, rowDeadline)
+            activeRig.s64cRWait(kit, "precondition($row):catalog-USD-adopted") {
+                activeRig.s6CatalogAdopted() && activeRig.s6UsdApplied()
+            }
+            if (kind == "R9") activeRig.s64cR9(kit, socket) { next -> visible.set(next) }
+            else if (kind == "R3") activeRig.s64cR3(kit) { next -> visible.set(next) }
+            else activeRig.s64cRSimple(kit, socket, kind)
+            activeRig.s64cRWait(kit, "contract($kind):normal-row-before-cleanup") {
+                activeRig.s6OnRuntime { kit.sample().zero } && kit.jobsDone() &&
+                    sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null }
+            }
+            assertEquals("contract($kind):exact-physical-topic-inventory", DESIRED + S64cRRows.K, snapshotTopics())
+            assertTrue("contract($kind):normal-end-deadline", nowMillis() <= rowDeadline)
+            kit.audit()
+            assertTrue("precondition($row):every-K-exchange-has-one-original-issue", s64cK().all { physical ->
+                kit.entries().sumOf { e -> kit.joined(e).count { it.exchange === physical } } == 1
+            })
+            assertEquals("contract($kind):reported-failures", emptyList<Throwable>(), activeRig.reports)
+            // 정상 결과 전과 cleanup 뒤 각각 전체 recorder. 준비·CALLER·replay도 제외하지 않는다.
+            ColdStartBudget.assertWithin(judgeRow(row))
+        } catch (caught: Throwable) { failure = caught }
+        finally {
+            fun secondary(t: Throwable) { if (failure == null) failure = t else if (failure !== t) failure!!.addSuppressed(t) }
+            try { kit.releaseAll(cleanup = failure != null) } catch (t: Throwable) { secondary(t) }
+            try { rig?.s6Finish() } catch (t: Throwable) { secondary(t) }
+            try {
+                kit.audit()
+                assertTrue("precondition($row):cleanup-original-Jobs-ended", kit.jobsDone() && kit.generals().all { kit.trace.retain(it.job).done })
+                ColdStartBudget.assertWithin(judgeRow(row))
+            } catch (t: Throwable) { secondary(t) }
+            try { kit.restore() } catch (t: Throwable) { secondary(t) }
+            try { kit.printEvents() } catch (t: Throwable) { secondary(t) }
+            server.dispatcher = previousDispatcher
+            entitlementsHook = null
+        }
+        failure?.let { throw it }
+    }
+
+    /** predicate의 성공에도 판독 완료시각을 검사하며 timeout을 skip/kill로 바꾸지 않는다. */
+    private suspend fun S6BetaOnRig.s64cRWait(kit: S64cRRows, first: String,
+        limit: Long = kit.deadline, predicate: suspend () -> Boolean) {
+        val end = minOf(limit, kit.deadline)
+        while (true) {
+            kit.trace.assertHealthy()
+            if (predicate()) {
+                assertTrue("$first/completed-within-deadline", nowMillis() <= end)
+                return
+            }
+            if (nowMillis() >= end) throw AssertionError("$first/deadline")
+            delay(minOf(5L, end - nowMillis()).coerceAtLeast(1))
+        }
+    }
+    private suspend fun S6BetaOnRig.s64cRWindow(kit: S64cRRows, end: Long, body: suspend () -> Unit) {
+        assertTrue("precondition(${kit.row}):fixed-window-inside-row", end <= kit.deadline)
+        while (nowMillis() < end) { body(); delay(minOf(10L, end - nowMillis()).coerceAtLeast(1)) }
+        body()
+        assertTrue("precondition(${kit.row}):fixed-window-end", nowMillis() <= kit.deadline)
+    }
+    private fun s64cK() = sends.all().filter { it.path == "/api/v2/topics/snapshot" && it.param("topic") == S64cRRows.K }
+    private fun S64cRRows.kProof(first: String, count: Int) {
+        assertEquals(first, count, entries().size)
+        assertEquals(first, count, s64cK().size)
+        entries().forEach { e ->
+            val links = joined(e)
+            assertEquals("precondition($row):original-issue-physical-join", 1, links.size)
+            assertTrue("precondition($row):joined-original-physical", s64cK().any { it === links.single().exchange })
+            assertNotNull("precondition($row):original-body-ended", links.single().exchange.bodyEnd)
+        }
+        assertTrue("precondition($row):all-original-Jobs-completed", jobsDone())
+    }
+    private suspend fun S6BetaOnRig.s64cRSimple(kit: S64cRRows, socket: S64cRSocket, kind: String) {
+        val first = when (kind) {
+            "R1" -> "contract(R1):delivered-original-k"
+            "R2a" -> "contract(R2a):three-attempts-no-fourth"
+            "R2b" -> "contract(R2b):receipt-cancels-original-retry"
+            "R4" -> "contract(R4):unavailable-no-entitlements"
+            else -> throw AssertionError("precondition(${kit.row}):unknown-simple-row")
+        }
+        s64cRWait(kit, "precondition(${kit.row}):original-K-service-return") {
+            kit.entries().firstOrNull()?.returnedAt != null && s64cK().firstOrNull()?.bodyEnd != null
+        }
+        val e = kit.entries().first()
+        assertEquals("precondition(${kit.row}):original-grant", coordinator.topicGrantResult().fence, e.owner)
+        assertEquals("precondition(${kit.row}):original-permit", coordinator.accessSnapshot.krxPermitSeq, e.marker.permitSeq)
+        val expectedOutcome = when (kind) {
+            "R1" -> e.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Delivered
+            "R2a", "R2b" -> e.outcome === com.jay.fxi.data.remote.TopicSnapshotOutcome.TemporarilyUnavailable
+            else -> e.outcome === com.jay.fxi.data.remote.TopicSnapshotOutcome.Degraded
+        }
+        assertTrue(if (kind == "R1") "precondition(C02M-R1):original-k-rest-200" else "precondition(${kit.row}):original-service-outcome", expectedOutcome)
+        assertEquals(if (kind == "R1") "precondition(C02M-R1):original-k-rest-200" else "precondition(${kit.row}):original-HTTP-status",
+            when (kind) { "R1" -> 200; "R4" -> 404; else -> 503 }, s64cK().first().status)
+        var observeUntil: Long? = null
+        if (kind == "R2b") {
+            s64cRWait(kit, "precondition(C02M-R2b):original-retry-sleep") {
+                kit.sleeps().any { it.job === e.job && it.exitedAt == null }
+            }
+            val sleep = kit.sleeps().single { it.job === e.job && it.exitedAt == null }
+            assertTrue("precondition(C02M-R2b):503-body-before-sleep", s64cK().single().bodyEnd!! <= sleep.enteredAt)
+            assertTrue("precondition(C02M-R2b):actual-sleep-not-expired", nowMillis() < sleep.target)
+            val before = s6OnRuntime { kit.sample() }
+            assertNotNull("precondition(C02M-R2b):original-accepted-capture", before.active)
+            assertNull("precondition(C02M-R2b):no-receipt-before-frame", before.receipt)
+            val requestId = S64cRRows.field(checkNotNull(before.active), "requestId")
+            val input = socket.inputs().singleOrNull { it.request.requestId == requestId && S64cRRows.K in it.request.topics }
+            assertNotNull("precondition(C02M-R2b):original-accepted-wire-command", input)
+            socket.sendK(checkNotNull(input))
+            s64cRWait(kit, "precondition(C02M-R2b):receipt-before-original-target", sleep.target - 1) {
+                s6OnRuntime { kit.accepted(kit.sample(), e) }
+            }
+            kit.trace.event("ACCEPTED_ORIGINAL_RECEIPT", checkNotNull(s6OnRuntime { kit.sample().receipt }))
+            s64cRWait(kit, first, minOf(kit.deadline, nowMillis() + 2_000)) {
+                sleep.cancelled && e.job.isCancelled && kit.trace.retain(e.job).done && s6OnRuntime { kit.sample().zero }
+            }
+            observeUntil = maxOf(sleep.target, checkNotNull(kit.completionAt(e.job)) {
+                "precondition(C02M-R2b):original-completion-timestamp"
+            }) + 1_000
+        }
+        s64cRWait(kit, first) { kit.jobsDone() && s6OnRuntime { kit.sample().zero } }
+        if (kind == "R2a") {
+            kit.kProof(first, 3)
+            val entries = kit.entries()
+            assertTrue(first, entries.all { it.outcome === com.jay.fxi.data.remote.TopicSnapshotOutcome.TemporarilyUnavailable })
+            assertTrue("precondition(C02M-R2a):same-original-ladder", entries.all { it.job === e.job })
+            for (i in 0..1) {
+                val previous = entries[i]
+                val policyAt = checkNotNull(previous.policyAt) { "precondition(C02M-R2a):original-policy-clock" }
+                val sleeps = kit.sleeps().filter { it.job === e.job && it.enteredAt >= previous.returnedAt!! && it.enteredAt <= entries[i + 1].enteredAt }
+                assertTrue("precondition(C02M-R2a):actual-retry-sleep", sleeps.isNotEmpty())
+                val due = maxOf(policyAt + if (i == 0) 400L else 1_200L, sleeps.first().floor)
+                assertEquals("precondition(C02M-R2a):original-jitter-zero-target", due, sleeps.first().target)
+                assertTrue(first, entries[i + 1].enteredAt >= due && sleeps.all { it.exitedAt != null && !it.cancelled })
+            }
+        } else kit.kProof(first, 1)
+        assertTrue(if (kind == "R4") first else "contract($kind):reservation-zero", kit.reserves().isEmpty() && kit.abandoned().isEmpty())
+        // 정상 초기 query1이며 중간401/추가FE를 baseline으로 지우지 않는다.
+        val last = kit.entries().last()
+        val terminalAt = maxOf(checkNotNull(last.returnedAt), checkNotNull(kit.completionAt(last.job)),
+            checkNotNull(s64cK().last().bodyEnd))
+        val end = observeUntil ?: (terminalAt + 1_000)
+        s64cRWindow(kit, end) {
+            assertEquals(if (kind == "R4") first else "contract($kind):no-refusal-entitlements", 1, entitlementsSends())
+            assertTrue(if (kind == "R4") first else "contract($kind):reservation-zero", kit.reserves().isEmpty())
+            assertEquals(first, if (kind == "R2a") 3 else 1, s64cK().size)
+            assertEquals(first, if (kind == "R2a") 3 else 1, kit.entries().size)
+            assertTrue(first, s6OnRuntime { kit.sample().zero })
+            if (kind == "R2b") assertTrue(first, s6OnRuntime { kit.accepted(kit.sample(), e) })
+        }
+    }
+
+    private suspend fun S6BetaOnRig.s64cR3(kit: S64cRRows, setVisible: (Boolean) -> Unit) {
+        val first = "contract(R3):prior-grant-marker-no-new-effect"
+        s64cRWait(kit, "precondition(C02M-R3):original-Unsupported-and-old-GENERAL") {
+            kit.unsupportedEntered.isCompleted && kit.entries().size == 1 &&
+                kit.generals().size == 1 && kit.generals().single().entered.isCompleted && s64cK().singleOrNull()?.bodyEnd != null
+        }
+        val e = kit.entries().single()
+        val g = kit.generals().single()
+        assertTrue("precondition(C02M-R3):original-Unsupported", e.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Unsupported)
+        assertTrue("precondition(C02M-R3):old-GENERAL-Delivered-live", g.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Delivered && !g.job.isCompleted && !g.job.isCancelled)
+        val f1 = checkNotNull(coordinator.topicGrantResult().fence)
+        assertEquals("precondition(C02M-R3):original-grant", f1, e.owner)
+        val original = s6OnRuntime { kit.sample() }
+        kit.holdPull = true
+        val queriesBefore = entitlementsSends()
+        issuerIdentityReadable = false
+        try { coordinator.onTopicRejected(f1.grant, listOf(com.jay.fxi.domain.model.TopicRejectionReason.PREMIUM_REQUIRED)) }
+        finally { issuerIdentityReadable = true }
+        s64cRWait(kit, "precondition(C02M-R3):real-RefusalReapproval-publication") {
+            entitlementsSends() > queriesBefore && coordinator.recheckDiagnostics().registeredQueryCount == 0 &&
+                coordinator.topicGrantResult().let { it.fence?.grant != f1.grant && it.cause is com.jay.fxi.data.entitlements.TopicGrantCause.RefusalReapproval }
+        }
+        val result = coordinator.topicGrantResult()
+        val f2 = checkNotNull(result.fence)
+        kit.trace.event("GRANT2_PUBLICATION", result.snapshot)
+        kit.trace.event("GRANT2_TOKEN", f2.grant)
+        kit.checkpoint("R3_ORIGINAL", original)
+        assertEquals("precondition(C02M-R3):reapproval-from-original", f1.grant,
+            (result.cause as com.jay.fxi.data.entitlements.TopicGrantCause.RefusalReapproval).from)
+        s64cRWait(kit, "precondition(C02M-R3):first-original-deliverer-pull", nowMillis() + 2_000) { kit.pullEntered.isCompleted }
+        assertTrue("precondition(C02M-R3):actual-publication-before-callback", pac.check.published.any { it === result.snapshot } && !kit.unsupportedRelease.isCompleted)
+        assertEquals("precondition(C02M-R3):TSC-old-epoch-before-callback", e.epoch, s6OnRuntime { kit.sample().epoch })
+        val contest = coordinator.krxContestView
+        val g1Ledger = coordinator.rejectionView(f1.grant)
+        val g2Ledger = coordinator.rejectionView(f2.grant)
+        val physicalQueries = entitlementsSends()
+        val queries = kit.trace.snapshot().count { it.kind == "QUERY_START" }
+        assertTrue("precondition(C02M-R3):no-new-owed-inflight", coordinator.recheckDiagnostics().let {
+            it.owedIntent == null && it.registeredQueryCount == 0 && it.inFlightOrders.isEmpty()
+        })
+        kit.unsupportedReleasedAt = nowMillis(); kit.unsupportedRelease.complete(Unit)
+        s64cRWait(kit, "precondition(C02M-R3):original-arity3-PAC-return", nowMillis() + 2_000) {
+            kit.reserves().size == 1 && kit.processed().size == 1 && kit.trace.retain(e.job).done
+        }
+        val r = kit.reserves().single()
+        assertTrue("precondition(C02M-R3):original-marker-arity3", r.arity == 3 && r.grant == f1.grant &&
+            r.marker === e.marker && kit.processed().single() === r.reservation && kit.abandoned().isEmpty())
+        suspend fun noEffect() {
+            val old = coordinator.rejectionView(f1.grant)
+            assertTrue(first, old.pendingOrders.isEmpty() && old.latestReported == g1Ledger.latestReported && old.latestCurrent == g1Ledger.latestCurrent)
+            assertTrue(first, coordinator.krxContestView == contest && coordinator.rejectionView(f2.grant) == g2Ledger && kit.abandoned().isEmpty())
+            assertTrue(first, entitlementsSends() == physicalQueries && kit.trace.snapshot().count { it.kind == "QUERY_START" } == queries &&
+                coordinator.recheckDiagnostics().let { it.owedIntent == null && it.registeredQueryCount == 0 && it.inFlightOrders.isEmpty() })
+        }
+        s64cRWindow(kit, nowMillis() + 1_000) {
+            noEffect()
+            assertTrue(first, s6OnRuntime { kit.sample().let { it.receipt == null && (it.active == null || it.active === original.active) } })
+            assertFalse("contract(R3):old-general-job-not-cancelled", g.job.isCancelled)
+        }
+        setVisible(false)
+        val hiddenStart = nowMillis()
+        coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+        assertTrue("precondition(C02M-R3):hidden-query-delivery-deadline", nowMillis() <= minOf(kit.deadline, hiddenStart + 2_000))
+        kit.holdPull = false; kit.pullReleasedAt = nowMillis(); kit.pullRelease.complete(Unit)
+        s64cRWait(kit, "precondition(C02M-R3):grant2-delivered", nowMillis() + 2_000) {
+            s6Bridge()?.grant == f2.grant && s6OnRuntime { kit.sample().epoch != e.epoch }
+        }
+        assertFalse("contract(R3):old-general-job-not-cancelled", g.job.isCancelled)
+        assertFalse("contract(R3):old-general-job-not-cancelled", g.job.isCompleted)
+        s64cRWait(kit, "contract(R3):new-general-registration-positive", nowMillis() + 2_000) {
+            kit.generals().any { it !== g && it.epoch != g.epoch && it.entered.isCompleted }
+        }
+        val newG = kit.generals().single { it !== g && it.epoch != g.epoch }
+        assertTrue("contract(R3):new-general-registration-positive", s6OnRuntime {
+            (S64cRRows.field(s6Session(), "bootstrapsOut") as Map<*, *>).values.any { it === newG.out } && !newG.job.isCancelled && !newG.job.isCompleted
+        })
+        g.release.complete(Unit)
+        s64cRWait(kit, "contract(R3):old-general-no-new-lifetime-apply", nowMillis() + 2_000) {
+            kit.trace.retain(g.job).done && s6OnRuntime {
+                (S64cRRows.field(s6Session(), "bootstrapsOut") as Map<*, *>).values.none { it === g.out }
+            }
+        }
+        assertFalse("contract(R3):old-general-job-not-cancelled", g.job.isCancelled)
+        s64cRWindow(kit, nowMillis() + 1_000) {
+            assertTrue("contract(R3):old-general-no-new-lifetime-apply", s6OnRuntime {
+                s6Session().rates.value.quotes.values.none { it.rate == 1777.0 }
+            })
+            assertTrue("contract(R3):new-general-registration-positive", !newG.job.isCancelled && !newG.job.isCompleted && newG.release.isActive)
+        }
+        newG.release.complete(Unit)
+        s64cRWait(kit, "contract(R3):new-general-registration-positive", nowMillis() + 2_000) {
+            kit.trace.retain(newG.job).done && s6OnRuntime { s6Session().rates.value.quotes.values.any { it.rate == 1888.0 } }
+        }
+        assertTrue(first, s6OnRuntime {
+            val s = s6Session()
+            (S64cRRows.field(s, "krxRestIssues") as Map<*, *>).values.none { it === e.issue } &&
+                kit.sample().let { it.receipt == null && it.active == null && it.zero }
+        })
+        kit.kProof(first, 1)
+        assertEquals("contract(R3):planned-queries-only", physicalQueries + 1, entitlementsSends())
+        assertEquals(first, 1, kit.reserves().size)
+    }
+
+    private suspend fun S6BetaOnRig.s64cR9(kit: S64cRRows, socket: S64cRSocket, setVisible: (Boolean) -> Unit) {
+        val reopen = "contract(R9):same-grant-reopen-once-per-permit"
+        val ladder = "contract(R9):one-automatic-ladder-per-permit"
+        val general = "contract(R9):no-general-reissue"
+        assertEquals("precondition(C02M-R9):hidden-p0", 0L, coordinator.accessSnapshot.krxPermitSeq)
+        s64cRWait(kit, "precondition(C02M-R9):GENERAL-settled") {
+            snapshotTopics() == DESIRED && bootstraps().all { it.bodyEnd != null } &&
+                socket.inputs().any { it.request.type == "subscribe" } &&
+                sends.all().filter { it.path == "/api/entitlements" }.all { it.status == 200 && it.bodyEnd != null } &&
+                coordinator.recheckDiagnostics().let { it.registeredQueryCount == 0 && it.owedIntent == null }
+        }
+        // 준비 조회가 정상 종료한 뒤의 경계다. 창 안 추가 조회는 물리 계수와 원 query 계수로 모두 거부한다.
+        val initialQueries = entitlementsSends()
+        val initialTrace = kit.trace.snapshot()
+        val initialQueryEvents = initialTrace.count { it.kind == "QUERY_START" }
+        val initialTraceSize = initialTrace.size
+        assertTrue("precondition(C02M-R9):startup-query-exchange-count", initialQueries > 0 && initialQueryEvents == initialQueries)
+        val f = checkNotNull(coordinator.topicGrantResult().fence)
+        val original = s6OnRuntime { kit.sample() }
+        val initialSnapshot = coordinator.accessSnapshot
+        val generalBodies = bootstraps().toList()
+        val generalCommands = socket.inputs().filter { it.request.topics.any { t -> t != S64cRRows.K } }
+        val handshakeCount = sends.all().count { it.zone == "ws" }
+        val retirementBefore = s6OnRuntime { s6Session().krxRetirementRecords.toMap() }
+        s6OnRuntime { s6Session().krxAttemptBoundaryDecorator = kit::boundary }
+        suspend fun invariant() {
+            assertEquals(general, generalBodies, bootstraps().filter { it.param("topic") != S64cRRows.K })
+            assertEquals(general, generalCommands, socket.inputs().filter { it.request.topics.any { t -> t != S64cRRows.K } })
+            assertEquals(general, handshakeCount, sends.all().count { it.zone == "ws" })
+            val sample = s6OnRuntime { kit.sample() }
+            assertTrue(reopen, sample.connection === original.connection && sample.sessionKey == original.sessionKey && sample.epoch == original.epoch)
+            assertNull("precondition(C02M-R9):no-WS-K-snapshot", sample.receipt)
+            assertEquals(reopen, f, coordinator.topicGrantResult().fence)
+            assertEquals(reopen, initialSnapshot.userInvalidations, coordinator.accessSnapshot.userInvalidations)
+            assertEquals(reopen, initialSnapshot.lastUserEnd, coordinator.accessSnapshot.lastUserEnd)
+            assertTrue("contract(R9):reservation-zero", kit.reserves().isEmpty())
+        }
+        suspend fun publish(visible: Boolean): com.jay.fxi.data.entitlements.TopicAccessSnapshot {
+            val before = coordinator.accessSnapshot
+            val start = nowMillis()
+            setVisible(visible)
+            coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+            val after = coordinator.accessSnapshot
+            assertTrue("precondition(C02M-R9):CALLER-publication-deadline", nowMillis() <= minOf(kit.deadline, start + 2_000))
+            assertTrue("precondition(C02M-R9):real-new-publication", after.revision > before.revision && pac.check.published.any { it === after })
+            kit.trace.event("R9_CALLER_PUBLICATION", after)
+            return after
+        }
+        suspend fun settled(p: Long, total: Int) {
+            s64cRWait(kit, reopen) {
+                kit.entries().size >= total && kit.jobsDone() && s6OnRuntime { kit.sample().let { it.active != null && it.zero } }
+            }
+            // 누락/중복의 첫 책임을 분리한다. 서로 다른 p를 최신 p로 역귀속하지 않는다.
+            assertEquals(reopen, 1, kit.attempts().count { it.marker.permitSeq == p && S64cRRows.K in it.topics })
+            val command = kit.attempts().single { it.marker.permitSeq == p && S64cRRows.K in it.topics }
+            assertTrue(reopen, command.source == com.jay.fxi.data.remote.KrxAttemptSource.PERMIT && command.topics == setOf(S64cRRows.K) && command.generalLifetime.grant == f.grant)
+            val originalIssue = kit.entries().firstOrNull { it.marker.permitSeq == p }
+            assertTrue(ladder, originalIssue != null)
+            val issued = checkNotNull(originalIssue)
+            val physical = kit.joined(issued)
+            assertTrue("precondition(C02M-R9):original-sent-issue-physical-identity",
+                physical.isNotEmpty() && s64cK().any { it === physical.first().exchange } &&
+                    issued.owner.grant == command.generalLifetime.grant)
+            // Product properties use the locked ladder first; Delivered keeps the reopen first below.
+            assertTrue(ladder, physical.size == 1 && issued.marker == command.marker &&
+                issued.use == command.krxUse && issued.job.isCompleted &&
+                physical.single().exchange.bodyEnd != null && physical.single().exchange.status == 200)
+            println("S64C-I40 R9 originalSent=1 originalIssue=JOINED originalJob=COMPLETED p=$p")
+            assertEquals(ladder, 1, kit.entries().count { it.marker.permitSeq == p })
+            kit.kProof(ladder, total)
+            assertTrue(reopen, kit.entries().filter { it.marker.permitSeq == p }.all { it.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Delivered })
+            assertEquals(reopen, total, socket.inputs().count { it.request.type == "subscribe" && S64cRRows.K in it.request.topics })
+            val settledSample = s6OnRuntime { kit.sample() }
+            kit.checkpoint("R9_PERMIT_$p", settledSample)
+            assertTrue(reopen, settledSample.consumed == p && settledSample.permitOwed == null)
+            invariant()
+        }
+        val p1 = publish(true).krxPermitSeq
+        assertTrue("precondition(C02M-R9):p1-positive", p1 > initialSnapshot.krxPermitSeq)
+        settled(p1, 1)
+        val active1 = checkNotNull(s6OnRuntime { kit.sample().active })
+        val use1 = S64cRRows.field(active1, "use") as com.jay.fxi.data.entitlements.KrxUseLifetime
+        val request1 = S64cRRows.field(active1, "requestId")
+        val beforeDuplicate = coordinator.accessSnapshot
+        val publications = pac.check.published.size
+        val queryCount = entitlementsSends()
+        val duplicateStart = nowMillis()
+        coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+        assertTrue("precondition(C02M-R9):duplicate-query-delivery-deadline", nowMillis() <= minOf(kit.deadline, duplicateStart + 2_000))
+        assertEquals("precondition(C02M-R9):duplicate-physical-CALLER-query", queryCount + 1, entitlementsSends())
+        suspend fun duplicateInvariant() {
+            assertSame(reopen, beforeDuplicate, coordinator.accessSnapshot)
+            assertEquals(reopen, beforeDuplicate.revision, coordinator.accessSnapshot.revision)
+            assertEquals(reopen, publications, pac.check.published.size)
+            assertEquals(reopen, p1, coordinator.accessSnapshot.krxPermitSeq)
+            assertEquals(reopen, 1, kit.attempts().count { S64cRRows.K in it.topics })
+            assertEquals(ladder, 1, kit.entries().size)
+            assertEquals(ladder, 1, s64cK().size)
+            assertEquals(reopen, 1, socket.inputs().count { it.request.type == "subscribe" && S64cRRows.K in it.request.topics })
+            invariant()
+        }
+        s64cRWindow(kit, nowMillis() + 1_000) { duplicateInvariant() }
+        val hidden = publish(false)
+        assertEquals(reopen, p1, hidden.krxPermitSeq)
+        assertEquals(reopen, beforeDuplicate.capabilityInvalidations + 1, hidden.capabilityInvalidations)
+        assertNotEquals(reopen, beforeDuplicate.lastCapabilityEnd, hidden.lastCapabilityEnd)
+        s64cRWait(kit, reopen, nowMillis() + 2_000) {
+            s6OnRuntime { s6Session().krxRetirementRecords.any { (tuple, record) ->
+                tuple.requestId == request1 && tuple !in retirementBefore && record != null
+            } && kit.sample().active == null && kit.sample().zero } && kit.jobsDone()
+        }
+        assertEquals(reopen, 1, socket.inputs().count { it.request.type == "unsubscribe" && it.request.topics == listOf(S64cRRows.K) })
+        assertFalse(reopen, coordinator.accessSnapshot.facts.capabilityAllowed)
+        assertEquals(reopen, use1.capabilityInvalidations + 1, hidden.capabilityInvalidations)
+        invariant()
+        val p2 = publish(true).krxPermitSeq
+        assertTrue("precondition(C02M-R9):p2-greater", p2 > p1)
+        settled(p2, 2)
+        val use2 = kit.entries().single { it.marker.permitSeq == p2 }.use
+        assertEquals(general, use1.lifetime, use2.lifetime)
+        assertNotSame(ladder, kit.entries()[0].job, kit.entries()[1].job)
+        s64cRWindow(kit, nowMillis() + 1_000) {
+            assertEquals(reopen, 2, kit.attempts().count { S64cRRows.K in it.topics })
+            assertEquals(ladder, 2, kit.entries().size)
+            assertEquals(ladder, 2, s64cK().size)
+            assertEquals(reopen, 2, socket.inputs().count { it.request.type == "subscribe" && S64cRRows.K in it.request.topics })
+            assertTrue(ladder, kit.jobsDone() && s6OnRuntime { kit.sample().zero })
+            invariant()
+        }
+        val queryDuty = "contract(R9):planned-CALLER-queries-no-extra-FE"
+        assertEquals(queryDuty, initialQueries + 4, entitlementsSends())
+        assertEquals(queryDuty, initialQueryEvents + 4, kit.trace.snapshot().count { it.kind == "QUERY_START" })
+        val windowQueries = kit.trace.snapshot().drop(initialTraceSize).filter { it.kind.startsWith("QUERY_FACTS/") }
+        assertTrue(queryDuty, windowQueries.size == 4 && windowQueries.all {
+            it.kind.contains("/origin=CALLER/intent=FORCE_ENTITLEMENTS/reapprovalOnly=false")
+        })
+        assertTrue(queryDuty, coordinator.recheckDiagnostics().let { it.registeredQueryCount == 0 && it.owedIntent == null })
+        kit.audit()
+    }
+    // S64C-I3 END
+}
+
+// S64C-I1 BEGIN: 공통 window builder·exact equality의 mutation 경계는 PGCAT 파일에 둔다.
+internal fun s64cI1WindowInventory(all: List<SendRecorder.Exchange>, baseline: List<SendRecorder.Exchange>,
+    since: Long, newWindow: Boolean): List<SendRecorder.Exchange> =
+    all.filter { x -> !newWindow || baseline.none { it === x } && x.start >= since }
+internal fun s64cI1ExactInventory(actual: Set<String>, expected: Set<String>): Boolean = actual == expected
+// S64C-I1 END
+
+// Validate against the rig-provided HTTP source before a fetch or result-list observation.
+// Referential identity rejects replacement sources without trusting an origin label.
+internal fun s64cK1rAValidateSource(
+    input: EntitlementsSource,
+    httpOrigin: EntitlementsSource
+): EntitlementsSource {
+    if (input !== httpOrigin) {
+        throw AssertionError("precondition(C02M-K1r-A):no-http-krx-outcome")
+    }
+    return input
+}
+
+class S64cK1rAInputOriginTest {
+    @Test
+    fun directTypedKrxIsRejectedAtSourceOrigin() {
+        // This premise checks reference preservation; the original row supplies real HTTP evidence.
+        val untouched = object : EntitlementsSource {
+            override suspend fun fetch(freshPremium: Boolean): EntitlementsResult =
+                throw AssertionError("origin corpus must not fetch")
+            override suspend fun currentIdentity(): com.jay.fxi.data.entitlements.EntitlementsIdentity? =
+                throw AssertionError("origin corpus must not read identity")
+        }
+        assertSame("precondition(m061/local): HTTP source preserved",
+            untouched, s64cK1rAValidateSource(untouched, untouched))
+        val wrong = object : EntitlementsSource by untouched {
+            override suspend fun fetch(freshPremium: Boolean): EntitlementsResult =
+                EntitlementsResult.Answered(
+                    com.jay.fxi.data.entitlements.EntitlementsIdentity("user-a", 1),
+                    EntitlementsOutcome.KrxEntitlementRequired)
+        }
+        var rejected: Throwable? = null
+        try { s64cK1rAValidateSource(wrong, untouched) } catch (caught: Throwable) { rejected = caught }
+        assertTrue("contract(m061/local): direct typed origin rejected", rejected is AssertionError)
+        assertEquals("contract(m061/local): exact first assertion",
+            "precondition(C02M-K1r-A):no-http-krx-outcome", rejected?.message)
+        println("S64C-I40 m061 origin-validator positive=1 negative=direct-typed-krx first=precondition(C02M-K1r-A):no-http-krx-outcome")
+    }
+}
+
+// S64C-I40 S2: actual inputs and observations, never mutant labels.
+internal fun s64cM1kValidateAck(ack: com.jay.fxi.data.remote.dto.SubscriptionAck) {
+    val leases = ack.acceptedTopics + ack.activeSubscriptions
+    if (leases.any { it.leaseDurationSeconds != 660L || it.leaseId.isNullOrEmpty() } ||
+        (ack.operation == "subscribe" && leases.isEmpty())) {
+        throw AssertionError("precondition(C02M-M1k-K):lease-660-jitter-zero")
+    }
+}
+
+// Exchange has reference identity; count every occurrence, including repeated physical keys.
+internal fun <T : Any> s64cM1kSameExchangeMultiset(recorder: List<T>, budget: List<T>): Boolean {
+    val counts = java.util.IdentityHashMap<T, Int>()
+    recorder.forEach { counts[it] = (counts[it] ?: 0) + 1 }
+    for (item in budget) {
+        val count = counts[item] ?: return false
+        if (count == 1) counts.remove(item) else counts[item] = count - 1
+    }
+    return counts.isEmpty()
+}
+
+internal fun s64cM1kStimuliAccepted(times: List<Long>): Boolean =
+    times.size == 3 && times.first() >= 0 &&
+        times.zipWithNext().all { (a, b) -> b >= a } && times.last() - times.first() <= 2_000L
+
+internal fun s64cM1kWindowNegativeCorpus() {
+    // Fixed same-order raw trace, exactly 2001 ms. Independent of the acceptance constant.
+    val raw = listOf(10_000L, 10_001L, 12_001L)
+    if (s64cM1kStimuliAccepted(raw)) {
+        throw AssertionError("precondition(C02M-M1k-K):three-stimuli-within-2s")
+    }
+}
+
+internal data class S64cM1kQuietRead(val at: Long, val queries: Int, val fetches: Int, val exchanges: Int)
+
+internal fun s64cM1kTailCovered(times: List<Long>, t0: Long, observedAt: Long): Boolean {
+    if (t0 < 0 || t0 > Long.MAX_VALUE - 91_000L || times.isEmpty()) return false
+    val end = t0 + 90_000L
+    return observedAt >= end && times.all { it in t0..end } &&
+        times.first() <= t0 + 1_000L && times.last() >= end - 1_000L &&
+        times.zipWithNext().all { (a, b) -> b >= a && b - a <= 1_000L }
+}
+
+internal fun s64cM1kQuietCovered(times: List<Long>, t0: Long): Boolean {
+    if (t0 < 0 || t0 > Long.MAX_VALUE - 91_000L || times.isEmpty()) return false
+    val begin = t0 + 65_000L
+    val end = t0 + 90_000L
+    return times.all { it in begin..(end + 1_000L) } &&
+        times.first() <= begin + 100L && times.last() >= end &&
+        times.zipWithNext().all { (a, b) -> b >= a && b - a <= 1_000L }
+}
+
+class S64cM1kInputObservationTest {
+    @Test
+    fun validatorsRejectInvalidInputs() {
+        val ack = com.jay.fxi.data.remote.dto.SubscriptionAck("original", "subscribe",
+            listOf(com.jay.fxi.data.remote.dto.SubscriptionAckTopic("K", "original-K", 660L)),
+            emptyList(), emptyList(),
+            listOf(com.jay.fxi.data.remote.dto.SubscriptionAckTopic("K", "original-K", 660L)))
+        s64cM1kValidateAck(ack)
+        var wrongLease: AssertionError? = null
+        try { s64cM1kValidateAck(ack.copy(acceptedTopics = ack.acceptedTopics.map { it.copy(leaseDurationSeconds = 600L) })) }
+        catch (caught: AssertionError) { wrongLease = caught }
+        assertEquals("precondition(C02M-M1k-K):lease-660-jitter-zero", wrongLease?.message)
+        assertTrue(s64cM1kStimuliAccepted(listOf(0L, 0L, 2_000L)))
+        assertFalse(s64cM1kStimuliAccepted(emptyList()))
+        assertFalse(s64cM1kStimuliAccepted(listOf(2L, 1L, 2L)))
+        assertFalse(s64cM1kStimuliAccepted(listOf(-1L, 0L, 1L)))
+        s64cM1kWindowNegativeCorpus()
+        val a = Any(); val b = Any()
+        assertTrue(s64cM1kSameExchangeMultiset(listOf(a, b, a), listOf(a, a, b)))
+        assertFalse(s64cM1kSameExchangeMultiset(listOf(a, b), listOf(b)))
+        assertFalse(s64cM1kSameExchangeMultiset(listOf(a, b), listOf(a, a)))
+        assertTrue(s64cM1kSameExchangeMultiset(emptyList<Any>(), emptyList()))
+        val tail = (0L..90_000L step 500L).toList()
+        assertTrue(s64cM1kTailCovered(tail, 0L, 90_000L))
+        assertFalse(s64cM1kTailCovered(emptyList(), 0L, 90_000L))
+        assertFalse(s64cM1kTailCovered(tail.drop(3), 0L, 90_000L))
+        assertFalse(s64cM1kTailCovered(tail, 0L, 89_999L))
+        assertFalse(s64cM1kTailCovered(tail.reversed(), 0L, 90_000L))
+        val quiet = (65_000L..90_000L step 25L).toList()
+        assertTrue(s64cM1kQuietCovered(quiet, 0L))
+        assertFalse(s64cM1kQuietCovered(emptyList(), 0L))
+        assertFalse(s64cM1kQuietCovered(quiet.drop(5), 0L))
+        assertFalse(s64cM1kQuietCovered(quiet.dropLast(1), 0L))
+        assertFalse(s64cM1kQuietCovered(quiet.reversed(), 0L))
+        assertFalse(s64cM1kQuietCovered(quiet, Long.MAX_VALUE))
+        println("S64C-I40 S2 corpus=GREEN scope=local-only MI=NOT_RUN")
+    }
 }

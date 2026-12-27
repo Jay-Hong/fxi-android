@@ -308,7 +308,14 @@ internal class S6Krx4Rig(test: TestScope, val id: String, val subcase: String,
      * True for the restart composition: the coordinator gets a real restart coordinator on the world's real store.
      * False for a scene, which drives its coordinator without one, as the S6 scenes were accepted.
      */
-    restores: Boolean = false) : AutoCloseable {
+    restores: Boolean = false,
+    samePermitInput: S64cSamePermitInput? = null) : AutoCloseable {
+    init {
+        require(!restores || samePermitInput == null)
+        require(samePermitInput == null || (on && !worker && id == "D06-SAMEP" &&
+            subcase in setOf("BOUNDARY_INPUT/loss-candidate", "BOUNDARY_INPUT/derived-seal",
+                "BOUNDARY_INPUT/hidden-reconnect", "BOUNDARY_INPUT/conflated")))
+    }
     private var beta: KrxBetaPac? = null
     /** The restart composition's settlement pass; null for a scene. */
     var purge: S64LatePurge? = null
@@ -318,7 +325,7 @@ internal class S6Krx4Rig(test: TestScope, val id: String, val subcase: String,
         private set
     private val publicationWorker = if (worker) Executors.newSingleThreadExecutor().asCoroutineDispatcher() else null
     private val publicationDelays = mutableListOf<Pair<Long,Long>>()
-    val world = S64HeadWorld(test, "$id/$subcase", tab,
+    val world = S64HeadWorld(test, "$id/$subcase", tab, samePermitInput = samePermitInput,
         pacFactory = S64HeadPacFactory { p ->
             val restart = if (restores) s64Restart(p, S64LatePurge(p.store).also { purge = it }) else null
             if (on) krxBetaPac(p.source, p.store, p.purger, p.purger, p.scope, p.clock,

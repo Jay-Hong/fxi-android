@@ -261,6 +261,52 @@ class S6KrxK1FollowupContractTest {
         }
     }
 
+    @Test fun m132_degradedKrxTerminalLeavesNoRecheckDemand() = s64Test("m132", "unavailable", worker = false) { r ->
+        r.world.bodyHold = setOf(K)
+        r.start()
+        r.world.until("K endpoint waiting for its response", 3_000) { r.krxCalls.any { it.physicalAt != null } }
+        val first = r.krxCalls.single()
+        val issue = checkNotNull(first.issue)
+        val grant = checkNotNull(r.snapshot.facts.token)
+        val owner = checkNotNull(r.display.owner)
+        val contest = checkNotNull(r.pac.krxContestView)
+        val fetches = r.world.h.source.calls.size
+        val queries = r.queries.size
+        val schedule = KrxSessionIntegrationRig.privateValue(r.pac, "schedule") as RecheckSchedule
+        val scheduleRevision = schedule.revision
+        r.pre("original K call, grant and OPEN contest before response",
+            first.outcome == null && first.job.isActive && issue.owner.grant == grant && contest.state.phase == KrxContestPhase.OPEN)
+        r.pre("no recheck timer before response", !schedule.isArmed)
+
+        r.http.reply(first, replyForK(404, "topic_unavailable")(K))
+        r.eq("one actual HTTP 404", listOf(404), first.source.exchanges.map { it.status })
+        r.yes("endpoint and service returned", first.endpointReturned && first.bodyEnd != null && first.serviceReturned)
+        r.eq("actual terminal outcome", TopicSnapshotOutcome.Degraded, first.outcome)
+        r.yes("original K Job settled normally", first.job.isCompleted && !first.job.isCancelled)
+        r.eq("original K bootstrap registration settled", null, r.observation.bootstrapFor(first.job))
+        r.yes("session consumed the original K issue", r.observation.restIssues.none { it.id == issue.id })
+
+        suspend fun assertNoRecheck(at: String) {
+            val diagnostics = r.pac.recheckDiagnostics()
+            r.eq("$at: no owed query", null, diagnostics.owedIntent)
+            r.eq("$at: no registered query", 0, diagnostics.registeredQueryCount)
+            r.eq("$at: no in-flight query", emptyList<Long>(), diagnostics.inFlightOrders)
+            r.eq("$at: no additional FE", fetches, r.world.h.source.calls.size)
+            r.eq("$at: no additional query start", queries, r.queries.size)
+            r.eq("$at: no rejection reservation", 0, r.world.issuer.reserved.size)
+            r.eq("$at: no recheck timer", false, schedule.isArmed)
+            r.eq("$at: no new recheck arm", scheduleRevision, schedule.revision)
+            r.eq("$at: no K retry", 1, r.krxCalls.size)
+            r.eq("$at: original PAC grant", grant, r.snapshot.facts.token)
+            r.eq("$at: original session owner", owner, r.display.owner)
+            r.eq("$at: original contest", contest, r.pac.krxContestView)
+        }
+
+        assertNoRecheck("at terminal")
+        r.world.advance(PremiumAccessReducer.DEFAULT_BACKOFF_FLOOR_MILLIS + 1)
+        assertNoRecheck("past the default recheck floor")
+    }
+
     private fun replyForK(status: Int,error: String?): (String) -> S64Http.Reply = { topic ->
         if (topic == K) S64Http.Reply(status,if (error == null) "{}" else """{"error":"$error","supported_topics":[]}""")
         else S64Http.Reply(200,S64HeadWorld.frame(topic,1555.0))

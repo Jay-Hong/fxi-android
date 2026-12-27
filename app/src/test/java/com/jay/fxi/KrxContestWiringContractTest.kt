@@ -1163,6 +1163,69 @@ class KrxContestWiringContractTest {
             setOf(fakeNested.first), unchecked(tests + fakeNested + fakeImported))
         assertEquals("KW15 self-check (b)", setOf(fake2.first), assigning(tests + fake2))
         assertEquals("KW15 self-check (c)", ON_SWITCH_FILES + fake3.first, files(switchesOn, tests + fake3))
+
+        val fixture = "${T}budget/S64cI1D19Fixture.kt"
+        val measures = "${T}budget/S64cI2Measures.kt"
+        val input = "${T}data/remote/S64cSamePermitInput.kt"
+        val trace = "${T}data/remote/S64cSamePermitRealTrace.kt"
+        val assembly = "${T}budget/S64cAssembly.kt"
+        val driver = "${T}budget/S64cI1D19Driver.kt"
+        val hooks = "${T}budget/S64cRigHooks.kt"
+        val cold = "${T}budget/PremiumGraphColdStartBudgetTest.kt"
+        val cutover = "${T}budget/PremiumGraphCutoverAcceptanceTest.kt"
+        val approved = mapOf(
+            BETA_FACTORY to "fd465a54b84756a717d0a0b798629bc3d54830ab1ccd683e4d224733968ce68e",
+            fixture to "8c09c41dfa317c5c91442e8bb3566f30728bcf10d419a789bfe695bcebd96819",
+            measures to "9f25691bb716cbb10a6684c73d829257b6176d0bdee0b644a6b274233a7544a4",
+            input to "143c6fada80549bb11f67f2a5b0f76a5ca7fcdd5e9a88fa4d96180c284502593",
+            trace to "9cf2dca6280847418bb3847448fc1c6eb4e33223869bac44a1381ca028b1be6b",
+            assembly to "34f6bba9b183986dcdb59d049db34d72fa615771c52586c942490b1b6f6e3cd9",
+            driver to "b816249ad5af9a6508a04df131e2cf64777c16db204453b4ccfdd2430f37df7c",
+            hooks to "c23300f324cf1540c74e5f17bf22e5931dee0fbc79d90bb10485ed7f5e80990d"
+        )
+        val hosts = setOf(cold, cutover)
+        val raw = (approved.keys + hosts).associateWith { path ->
+            check(path in tests)
+            File(path).readText()
+        }
+        fun checked4c(map: Map<String, String>): Boolean {
+            if (approved.any { (path, digest) ->
+                    S6KrxReagreementContractTest.sha(map.getValue(path).toByteArray()) != digest
+                }) return false
+            val issuer = Regex("""\bS64cD19On\s*\(""")
+            val rows = Regex("""\bS64cI1D19Fixture\s*\(""")
+            val clients = tests + map.mapValues { strip(it.value) }
+            fun calls(pattern: Regex) = clients.mapValues { (_, value) ->
+                pattern.findAll(withoutImports(value)).count()
+            }.filterValues { it != 0 }
+            if (calls(issuer) != mapOf(fixture to 1)) return false
+            if (calls(rows) != mapOf(fixture to 1, cold to 1, cutover to 1)) return false
+            return hosts.all { path ->
+                val body = clients.getValue(path)
+                !direct.containsMatchIn(body) && listOf(
+                    "kit.checkedRow { driveD19(case, negative, generic, kit) }",
+                    "val rig = Rig(s64cHooks = kit.hooks)",
+                    "krxContest = s64cHooks.contest",
+                    "factory.installKrxDesiredProducer(s64cHooks.contest)",
+                    ").also { s64cHooks.pacReady(it) }",
+                    ").also { s64cHooks.pacReady(it.coordinator) }"
+                ).all { token -> body.indexOf(token) >= 0 && body.indexOf(token) == body.lastIndexOf(token) }
+            }
+        }
+        assertTrue("KW15 4c issuance, binding, observers and teardown", checked4c(raw))
+        for ((path, token) in listOf(
+            BETA_FACTORY to "pac.onAccessPublishedForTest = checker",
+            fixture to "issued.bind(ready)", fixture to "on.checker.assertHeld()",
+            input to "checker.observe", measures to "observing = false",
+            trace to "b.check.observe", trace to "it.check.assertHeld()",
+            cold to "kit.checkedRow", cutover to "s64cHooks.pacReady(it)"
+        )) {
+            val original = raw.getValue(path)
+            check(token in original)
+            assertFalse("KW15 4c lost $path/$token", checked4c(raw + (path to original.replaceFirst(token, "Unit"))))
+        }
+        assertEquals("KW15 real trace end check cannot be omitted", setOf(trace),
+            betaViolations(tests + (trace to tests.getValue(trace).replace("it.check.assertHeld()", "Unit"))))
     }
 
     /**

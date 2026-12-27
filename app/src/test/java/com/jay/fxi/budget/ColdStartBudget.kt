@@ -21,6 +21,9 @@ import org.junit.Assert.assertTrue
  */
 internal class SendRecorder(private val nowMillis: () -> Long) {
 
+    /** S64c: 원 allocation 직후·proceed 전. 합성/복구는 실행 중인 교환 밖에서 한다. */
+    @Volatile var onExchangeAllocated: ((Exchange, okhttp3.Request) -> Unit)? = null
+
     /**
      * One physical exchange. [end] is when the response headers arrived — an approximation of when it stopped counting.
      * [bodyEnd] (S4 INT-b) is when the client saw a REST response body end: the first of a normal EOF, a normal return from the
@@ -33,8 +36,27 @@ internal class SendRecorder(private val nowMillis: () -> Long) {
         @Volatile var bodyEnd: Long? = null
             private set
         private val bodyEnded = AtomicBoolean(false)
+        private var miObserver: ((Exchange) -> Unit)? = null
+        private var miInstalled = false
+        internal fun observeMiBodyEnd(observer: (Exchange) -> Unit): () -> Unit {
+            synchronized(bodyEnded) {
+                check(!bodyEnded.get() && !miInstalled)
+                miInstalled = true
+                miObserver = observer
+            }
+            return {
+                synchronized(bodyEnded) {
+                    check(miObserver === observer)
+                    miObserver = null
+                }
+            }
+        }
         internal fun endBody(at: Long) {
-            if (bodyEnded.compareAndSet(false, true)) bodyEnd = at
+            if (bodyEnded.compareAndSet(false, true)) {
+                bodyEnd = at
+                val observer = synchronized(bodyEnded) { miObserver }
+                observer?.invoke(this)
+            }
         }
         fun param(name: String): String? = query[name]
         /** The same key [MockWebServer] requests are described by in these gates. */
@@ -52,6 +74,7 @@ internal class SendRecorder(private val nowMillis: () -> Long) {
             nowMillis(), path, url.queryParameterNames.associateWith { url.queryParameter(it) }, if (path == "/ws") "ws" else "api"
         )
         recorded += exchange
+        onExchangeAllocated?.invoke(exchange, request)
         val response = try {
             chain.proceed(request)
         } catch (failed: IOException) {

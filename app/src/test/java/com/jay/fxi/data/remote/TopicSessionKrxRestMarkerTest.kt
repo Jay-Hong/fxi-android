@@ -25,6 +25,7 @@ import com.jay.fxi.data.entitlements.rejectKrx
 import com.jay.fxi.data.entitlements.settleKrx
 import com.jay.fxi.data.entitlements.traceLine
 import com.jay.fxi.data.entitlements.undecidedRejection
+import com.jay.fxi.data.remote.KrxSessionIntegrationRig.Companion.privateValue
 import com.jay.fxi.data.remote.TopicSessionKrxHarness.Companion.KRX
 import com.jay.fxi.data.remote.TopicSessionKrxHarness.Companion.TETHER
 import com.jay.fxi.data.remote.TopicSessionKrxHarness.Companion.TEST_DESIRED
@@ -807,6 +808,81 @@ internal class TopicSessionKrxRestMarkerTest {
         "05-21 grant/cancel-first" to { onRig { h, s -> grantEpochVariant("05-21 grant/cancel-first", h, s, queued = false) } },
         "05-21 grant/queued" to { onRig { h, s -> grantEpochVariant("05-21 grant/queued", h, s, queued = true) } }
     )
+
+    @Test fun m130_oldKrxCleanupKeepsTheNewGeneralRegistration() = onRig { _, s ->
+        val row = "m130"
+        s.goLive()
+        val old = s.krxIssue(row)
+        assertOnAllowedAt(row, "old KRX issue", old.snapshotAtCall)
+        s.quietWire(row)
+
+        val bootstraps = privateValue(s.coordinator, "bootstrapsOut") as Map<*, *>
+        val issues = privateValue(s.coordinator, "krxRestIssues") as Map<*, *>
+        val oldJob = checkNotNull(old.job)
+        assertTrue("$row premise: old KRX Job is active", oldJob.isActive)
+        val oldId = bootstraps.entries.single { privateValue(checkNotNull(it.value), "job") === oldJob }.key
+        val oldIssue = checkNotNull(issues[oldId])
+        val oldEpoch = privateValue(oldIssue, "grantEpoch") as Long
+        val oldUsdCount = s.bootstrapCalls.count { it.topic == USD }
+        val fence = s.granted.last()
+        val gate = s.InputGate(row, "BootstrapAnswered", "BootstrapSettled")
+        try {
+            s.produceQueued(row, old, gate)
+            assertTrue("$row premise: old KRX Job finished", oldJob.isCompleted && !oldJob.isCancelled)
+            assertEquals("$row premise: original settlement is queued", 1, gate.count("BootstrapSettled"))
+
+            s.coordinator.setAccess(false, fence, TopicGrantOrigin.NewContext)
+            s.coordinator.setAccess(true, fence, TopicGrantOrigin.NewContext)
+            s.step(1)
+            assertTrue("$row premise: withdrawal ended the original authority", s.authorityEnded(TopicGraphEventReason.GRANT_WITHDRAWN).isNotEmpty())
+            val usdCount = s.bootstrapCalls.count { it.topic == USD }
+            assertEquals("$row premise: new epoch issued one USD call", oldUsdCount + 1, usdCount)
+            val usd = s.bootstrapOf(USD, row)
+            val usdJob = checkNotNull(usd.job)
+            val entry = bootstraps.entries.single { privateValue(checkNotNull(it.value), "job") === usdJob }
+            val usdId = entry.key
+            val registration = checkNotNull(entry.value)
+            val newEpoch = privateValue(s.coordinator, "grantEpoch") as Long
+            assertTrue("$row premise: session epoch advanced", newEpoch > oldEpoch)
+            assertEquals("$row premise: registered epoch is current", newEpoch, privateValue(registration, "grantEpoch"))
+            assertEquals("$row premise: registration is for USD", USD, privateValue(registration, "topic"))
+            assertTrue("$row premise: new USD exchange is held", usdJob.isActive && usd.exchanges.isEmpty())
+            assertSame("$row premise: the old answer still owns its issue", oldIssue, issues[oldId])
+            assertTrue("$row premise: old settlement still has its registration", bootstraps.containsKey(oldId))
+            val expected = bootstraps.toMap() - oldId
+            val undeliveredBefore = s.undelivered.size
+            val markersBefore = s.markerRejections.size
+
+            gate.release("BootstrapAnswered")
+            gate.release("BootstrapSettled")
+            s.step(1)
+            assertFalse("$row: the loop consumed the old KRX answer and its issue", issues.containsKey(oldId))
+            assertFalse("$row: the loop settled the old KRX registration", bootstraps.containsKey(oldId))
+            assertEquals("$row: stale answer did not reach undelivered handover", undeliveredBefore, s.undelivered.size)
+            assertEquals("$row: stale answer did not reach marker handover", markersBefore, s.markerRejections.size)
+            assertSame("$row: original USD registration survives", registration, bootstraps[usdId])
+            assertSame("$row: original USD Job survives", usdJob, privateValue(checkNotNull(bootstraps[usdId]), "job"))
+            assertTrue("$row: original USD Job is still active", usdJob.isActive && !usdJob.isCancelled && !usdJob.isCompleted)
+            assertEquals("$row: old KRX cleanup leaves every other registration", expected, bootstraps)
+
+            s.coordinator.requestBootstrap(USD)
+            s.step(1)
+            assertEquals("$row: repeat request issues no extra USD call", usdCount, s.bootstrapCalls.count { it.topic == USD })
+            assertEquals("$row: repeat request keeps existing registrations", expected, bootstraps)
+
+            val rate = 1_432.0
+            val answer = s.delivered(usdFrame(rate))
+            assertFalse("$row premise: USD price is absent before release", s.coordinator.rates.value.quotes.values.any { it.rate == rate })
+            s.releaseCall(usd, answer)
+            s.step(1)
+            assertSame("$row: the original USD call produced its result", answer, usd.answered)
+            assertTrue("$row: the session applied the USD price", s.coordinator.rates.value.quotes.values.any { it.rate == rate })
+            assertTrue("$row: the original USD Job ended normally", usdJob.isCompleted && !usdJob.isCancelled)
+            assertEquals("$row: USD settlement removes only its own registration", expected - usdId, bootstraps)
+        } finally {
+            gate.close()
+        }
+    }
 
     private fun TopicSessionKrxHarness.assertCancelledBeforeProduction(row: String, call: TopicSessionKrxHarness.BootstrapCall) {
         assertTrue("$row contract(05-21): transition actually cancels the held job", call.job?.isCancelled == true && call.cancellation != null)

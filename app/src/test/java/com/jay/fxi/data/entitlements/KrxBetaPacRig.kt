@@ -46,3 +46,22 @@ internal fun krxBetaPac(
     coordinator.onAccessPublishedForTest = check
     return KrxBetaPac(coordinator, check, sharedSwitch)
 }
+
+/** D19 일반 rig가 PAC를 직접 조립할 때만 발급한다. 한 행에 한 번만 연결한다. */
+internal class S64cD19On {
+    val sharedSwitch = KrxContestSwitch(true)
+    val checker = KrxOnPublicationCheck()
+    private var installed: PremiumAccessCoordinator? = null
+
+    fun bind(pac: PremiumAccessCoordinator) {
+        check(installed == null && pac.onAccessPublishedForTest == null)
+        checkNotNull(pac.krxContestView)
+        check(com.jay.fxi.budget.S64cAssembly.field(pac, "krxContest") === sharedSwitch)
+        pac.onAccessPublishedForTest = checker
+        installed = pac
+    }
+
+    fun verify() {
+        check(checkNotNull(installed).onAccessPublishedForTest === checker)
+    }
+}

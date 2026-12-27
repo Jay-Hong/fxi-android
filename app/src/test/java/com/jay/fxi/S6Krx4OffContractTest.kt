@@ -38,7 +38,17 @@ class S6Krx4OffContractTest {
     @Test fun o42_probeProvenanceAndOldOffEvidenceStayIntact() {
         val cases = listOf("A1a-alias","TBO-rename","legacy-bytes","HEAD-API-only","provenance-binding","tamper-head","tamper-trace-hash","tamper-probe-hash","tamper-exit","candidate-API","trace-column","HEAD-tree","execution-tree","execution-manifest","XML")
         for (sub in s64Cases("O42",cases)) {
-            val r = File("src/test/resources/krx/s64a"); val probe = File("src/test/java/com/jay/fxi/S6Krx4HeadProbe.kt").readBytes()
+            val r = File("src/test/resources/krx/s64a")
+            val candidate = File("src/test/java/com/jay/fxi/S6Krx4HeadProbe.kt").readBytes()
+            val probe = historicalProbe(candidate)
+            if (sub == "HEAD-API-only") {
+                val altered = candidate.toString(Charsets.UTF_8).replaceFirst("sendSnapshot()", "sendSnapshotX()").toByteArray()
+                assertFalse(candidate.contentEquals(altered))
+                assertTrue("contract(O42): reject a changed delta", runCatching { historicalProbe(altered) }.isFailure)
+                assertTrue("contract(O42): reject a changed hunk even without the outer lock",
+                    runCatching { reverseFour(altered) }.isFailure)
+                assertTrue(forbiddenProbe(candidate + "getDeclaredField".toByteArray()))
+            }
             when (sub) {
                 "A1a-alias" -> {
                     val a1a = File("src/test/java/com/jay/fxi/data/remote/A1aHeadTopicSessionCoordinator.kt").readText()
@@ -96,6 +106,37 @@ class S6Krx4OffContractTest {
                 }
             }
         }
+    }
+
+    private fun historicalProbe(candidate: ByteArray): ByteArray {
+        require(sha(candidate) == "9076f6ca46d659b9f967da583c245f14755d51bc0975a52466cf82ffc0df9557")
+        require(!forbiddenProbe(candidate))
+        return reverseFour(candidate).also {
+            require(sha(it) == "584231e68f7303a2f7f3af50cc8b6f254c9ca3ab96cd0719daf7513d6575aef5")
+            require(!forbiddenProbe(it))
+        }
+    }
+
+    // W 1-based inclusive lines, in reverse order. Preserve LF and the final empty span.
+    private fun reverseFour(candidate: ByteArray): ByteArray {
+        var source = candidate.toString(Charsets.UTF_8)
+        fun restore(first: Int, last: Int, expected: String, historical: String) {
+            val rows = source.split('\n')
+            require(last < rows.size)
+            val block = rows.subList(first - 1, last).joinToString("\n", postfix = "\n")
+            require(sha(block.toByteArray()) == expected)
+            require(source.indexOf(block) == source.lastIndexOf(block) && block in source)
+            source = source.replaceFirst(block, Base64.getDecoder().decode(historical).toString(Charsets.UTF_8))
+        }
+        restore(346, 352, "a1ce45c538f7c59615d1900ffe93344288565858213667a7ecaf7d167c4a1d18",
+            "ICAgICAgICBuZXdCb290c3RyYXBGbG9vciA9IHsgZmxvb3JTdGF0ZSB9LCBuZXdTY29wZSA9IHsgcnVudGltZVNjb3BlIH0sCiAgICAgICAgZW5jb2RlID0geyByZXF1ZXN0IC0+IGVuY29kZWQgKz0gcmVxdWVzdDsgd2lyZUpzb24uZW5jb2RlVG9TdHJpbmcocmVxdWVzdCkgfSwKICAgICAgICBuZXdSZXF1ZXN0SWQgPSB7ICJyZXF1ZXN0LSR7KytzZXJpYWx9IiB9LCBqaXR0ZXIgPSB7IDAuMCB9LAogICAgICAgIGtyeFNlbmRSZWFkZXIgPSByZWFkZXIsIGtyeE1lbW9yeVNuYXBzaG90ID0geyBzbmFwc2hvdC5hbHNvIHsgbWVtb3J5UmVhZHMgKz0gaXQgfSB9CiAgICApCiAgICB2YWwgcnVudGltZTogVG9waWNSdW50aW1lCiAgICBpbml0IHsK")
+        restore(313, 328, "497f884ab566cf25733192930e997e1c997a89b474a200580bcc524f78ea742d",
+            "ICAgICAgICB2YWwgY2xpZW50ID0gQXV0aGVudGljYXRlZEFwaUNsaWVudChlbmRwb2ludCxBdXRoZW50aWNhdGVkVHJhbnNwb3J0KHByb3ZpZGVyKSB7IHRydWUgfSxKc29uIHsgaWdub3JlVW5rbm93bktleXMgPSB0cnVlIH0pCiAgICAgICAgcmV0dXJuIFRvcGljU25hcHNob3RCb290c3RyYXBTZXJ2aWNlKGNsaWVudCxkZWNvZGVyKS5ib290c3RyYXAoY2FsbC5vd25lcixjYWxsLnRvcGljLGNhbGwuYWRtaXR0ZWQpCiAgICB9CiAgICB2YWwgaXNzdWVyID0gUmVjb3JkaW5nVG9waWNHcmFudElzc3VlcihQcmVtaXVtQWNjZXNzVG9waWNHcmFudElzc3VlcihwYWMpKQogICAgcHJpdmF0ZSB2YWwgZmFjdG9yeSA9IFRvcGljUnVudGltZUZhY3RvcnkoCiAgICAgICAgd2ViU29ja2V0RmFjdG9yeSA9IHsgS3J4V2lyZSB7IHRleHQsIGFjY2VwdGVkIC0+CiAgICAgICAgICAgIHZhbCByZXF1ZXN0ID0gcnVuQ2F0Y2hpbmcgeyB3aXJlSnNvbi5kZWNvZGVGcm9tU3RyaW5nPFRvcGljU3Vic2NyaWJlUmVxdWVzdD4odGV4dCkgfS5nZXRPck51bGwoKQogICAgICAgICAgICBpZiAocmVxdWVzdCA9PSBudWxsKSBjb250cm9scyArPSB0ZXh0IHRvIGNsb2NrLm5vd01pbGxpcygpCiAgICAgICAgICAgIGVsc2UgeyBzZW5kcyArPSBUcmlwbGUocmVxdWVzdCxhY2NlcHRlZCxjbG9jay5ub3dNaWxsaXMoKSk7IG91dGdvaW5nRnJhbWVzICs9IEpzb24ucGFyc2VUb0pzb25FbGVtZW50KHRleHQpOyBzZW5kUHVibGljYXRpb25zICs9IHNuYXBzaG90IH0KICAgICAgICB9LmFsc28geyBpdC5mYWlsU2VuZHMgPSBmYWlsTmV4dFdpcmU7IGZhaWxOZXh0V2lyZSA9IDA7IHdpcmVzICs9IGl0IH0gfSwKICAgICAgICB3ZWJTb2NrZXRVcmwgPSAid3NzOi8vZml4dHVyZS5pbnZhbGlkL3dzIiwgZGVjb2RlID0gZGVjb2Rlcjo6ZGVjb2RlLAogICAgICAgIGJvb3RzdHJhcCA9IHsgb3duZXIsIHRvcGljLCBhZG1pdHRlZCAtPgo=")
+        restore(210, 225, "06a7eaee6d4af5745a11636f9ca1760a1efac473e175959d5d37a84d8200a36e",
+            "ICAgIHZhbCBoID0gUzY0SGVhZEhhcm5lc3MocGFydHMsIHBhY0ZhY3RvcnkuY3JlYXRlKHBhcnRzKSkKICAgIHZhbCBwYWMgZ2V0KCkgPSBoLmNvb3JkaW5hdG9yCiAgICB2YWwgc25hcHNob3QgZ2V0KCkgPSBwYWMuYWNjZXNzU25hcHNob3QKICAgIHZhciBpZGVudGl0eSA9IEF1dGhJZGVudGl0eUZlbmNlKCJ1c2VyLWEiLCAxKQogICAgcHJpdmF0ZSB2YXIgZmVuY2VDYWxsYmFjazogKChBdXRoSWRlbnRpdHlGZW5jZT8pIC0+IFVuaXQpPyA9IG51bGwKICAgIHByaXZhdGUgdmFyIHJlY292ZXJ5Q2FsbGJhY2s6ICgoQXV0aENyZWRlbnRpYWxSZWNvdmVyeSkgLT4gVW5pdCk/ID0gbnVsbAogICAgdmFsIHJlYWRzID0gbXV0YWJsZUxpc3RPZjxUb3BpY0FjY2Vzc1NuYXBzaG90PigpCiAgICB2YWwgbWVtb3J5UmVhZHMgPSBtdXRhYmxlTGlzdE9mPFRvcGljQWNjZXNzU25hcHNob3Q+KCkKICAgIHZhbCB1c2VzID0gU25hcHNob3RUb3BpY1VzZUF1dGhvcml0eSB7IHNuYXBzaG90LmFsc28geyBzeW5jaHJvbml6ZWQocmVhZHMpIHsgcmVhZHMgKz0gaXQgfSB9IH0KICAgIHZhbCByZWFkZXI6IEtyeFNlbmRSZWFkQXV0aG9yaXR5ID0gdXNlcwogICAgdmFsIHJ1bnRpbWVTY29wZSA9IENvcm91dGluZVNjb3BlKFN1cGVydmlzb3JKb2Ioam9iKSArIFN0YW5kYXJkVGVzdERpc3BhdGNoZXIodGVzdC50ZXN0U2NoZWR1bGVyKSkKICAgIHZhbCB0b2tlblNjb3BlID0gQ29yb3V0aW5lU2NvcGUoam9iICsgU3RhbmRhcmRUZXN0RGlzcGF0Y2hlcih0ZXN0LnRlc3RTY2hlZHVsZXIpKQo=")
+        restore(191, 200, "387cac5d7dee18e7802d2e6946c35ab5a7a0aeac92eb7ca0485ced3ee9d6057b",
+            "ICAgICAgICBzY29wZSA9IHAuc2NvcGUsIGNsb2NrID0gcC5jbG9jaywgbGl2ZUZlbmNlID0geyBwLnNvdXJjZS5saXZlRmVuY2UgfSwgb3JkZXJzID0gcC5vcmRlcnMsCiAgICAgICAgaml0dGVyID0gUHJvYmVKaXR0ZXIuTm9uZSwga3J4Q29udGVzdCA9IEtyeENvbnRlc3RTd2l0Y2guT0ZGKSB9LAogICAgY29uZmlndXJlOiAoUzY0SGVhZFdvcmxkLCBUb3BpY1J1bnRpbWVGYWN0b3J5KSAtPiBVbml0ID0geyBfLCBfIC0+IH0sCiAgICBwcml2YXRlIHZhbCBwYWNEaXNwYXRjaGVyOiBDb3JvdXRpbmVEaXNwYXRjaGVyPyA9IG51bGwKKSA6IEF1dG9DbG9zZWFibGUgewogICAgcHJpdmF0ZSB2YWwgam9iID0gU3VwZXJ2aXNvckpvYigpCiAgICBwcml2YXRlIHZhbCBwZXJzaXN0ZW5jZURpcmVjdG9yeSA9IEZpbGVzLmNyZWF0ZVRlbXBEaXJlY3RvcnkoInM2NGEtYWNjZXNzLSIpLnRvRmlsZSgpCg==")
+        return source.toByteArray()
     }
 
     /** Canonical manifest hash binds every original tracked blob and the sole probe overlay. */

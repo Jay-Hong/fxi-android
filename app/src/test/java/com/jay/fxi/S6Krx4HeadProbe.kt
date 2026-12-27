@@ -191,7 +191,10 @@ internal class S64HeadWorld(
         scope = p.scope, clock = p.clock, liveFence = { p.source.liveFence }, orders = p.orders,
         jitter = ProbeJitter.None, krxContest = KrxContestSwitch.OFF) },
     configure: (S64HeadWorld, TopicRuntimeFactory) -> Unit = { _, _ -> },
-    private val pacDispatcher: CoroutineDispatcher? = null
+    private val pacDispatcher: CoroutineDispatcher? = null,
+    // S64C-I1 BEGIN: L1 §5 BOUNDARY_INPUT에서만 snapshot/revision을 함께 공급한다.
+    private val samePermitInput: com.jay.fxi.data.remote.S64cSamePermitInput? = null
+    // S64C-I1 END
 ) : AutoCloseable {
     private val job = SupervisorJob()
     private val persistenceDirectory = Files.createTempDirectory("s64a-access-").toFile()
@@ -207,12 +210,16 @@ internal class S64HeadWorld(
     val h = S64HeadHarness(parts, pacFactory.create(parts))
     val pac get() = h.coordinator
     val snapshot get() = pac.accessSnapshot
+    // S64C-I1 BEGIN
+    init { samePermitInput?.attach(pac) }
+    private fun sendSnapshot() = samePermitInput?.read() ?: snapshot
+    // S64C-I1 END
     var identity = AuthIdentityFence("user-a", 1)
     private var fenceCallback: ((AuthIdentityFence?) -> Unit)? = null
     private var recoveryCallback: ((AuthCredentialRecovery) -> Unit)? = null
     val reads = mutableListOf<TopicAccessSnapshot>()
     val memoryReads = mutableListOf<TopicAccessSnapshot>()
-    val uses = SnapshotTopicUseAuthority { snapshot.also { synchronized(reads) { reads += it } } }
+    val uses = SnapshotTopicUseAuthority { sendSnapshot().also { synchronized(reads) { reads += it } } }
     val reader: KrxSendReadAuthority = uses
     val runtimeScope = CoroutineScope(SupervisorJob(job) + StandardTestDispatcher(test.testScheduler))
     val tokenScope = CoroutineScope(job + StandardTestDispatcher(test.testScheduler))
@@ -306,12 +313,16 @@ internal class S64HeadWorld(
         val client = AuthenticatedApiClient(endpoint,AuthenticatedTransport(provider) { true },Json { ignoreUnknownKeys = true })
         return TopicSnapshotBootstrapService(client,decoder).bootstrap(call.owner,call.topic,call.admitted)
     }
-    val issuer = RecordingTopicGrantIssuer(PremiumAccessTopicGrantIssuer(pac))
+    // S64C-I1 BEGIN
+    val issuer = RecordingTopicGrantIssuer(PremiumAccessTopicGrantIssuer(pac).let { real ->
+        samePermitInput?.issuer(real) ?: real
+    })
+    // S64C-I1 END
     private val factory = TopicRuntimeFactory(
         webSocketFactory = { KrxWire { text, accepted ->
             val request = runCatching { wireJson.decodeFromString<TopicSubscribeRequest>(text) }.getOrNull()
             if (request == null) controls += text to clock.nowMillis()
-            else { sends += Triple(request,accepted,clock.nowMillis()); outgoingFrames += Json.parseToJsonElement(text); sendPublications += snapshot }
+            else { sends += Triple(request,accepted,clock.nowMillis()); outgoingFrames += Json.parseToJsonElement(text); sendPublications += sendSnapshot() }
         }.also { it.failSends = failNextWire; failNextWire = 0; wires += it } },
         webSocketUrl = "wss://fixture.invalid/ws", decode = decoder::decode,
         bootstrap = { owner, topic, admitted ->
@@ -335,7 +346,7 @@ internal class S64HeadWorld(
         newBootstrapFloor = { floorState }, newScope = { runtimeScope },
         encode = { request -> encoded += request; wireJson.encodeToString(request) },
         newRequestId = { "request-${++serial}" }, jitter = { 0.0 },
-        krxSendReader = reader, krxMemorySnapshot = { snapshot.also { memoryReads += it } }
+        krxSendReader = reader, krxMemorySnapshot = { sendSnapshot().also { memoryReads += it } }
     )
     val runtime: TopicRuntime
     init {

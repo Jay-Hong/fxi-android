@@ -784,4 +784,110 @@ class S6KrxDesiredProducerContractTest {
         FreeTab.USD -> listOf("fx:usd-krw", "dxy:spot", "usdt:krw", "fx:jpy-krw", "fx:eur-krw")
         else -> listOf("usdt:krw", "dxy:spot", "fx:usd-krw", "fx:jpy-krw", "fx:eur-krw")
     }
+    // S64C-I1 BEGIN
+    @Test fun d06SamePermit_realQueryCandidateStaleLiveAhead() = runTest { S64cSamePermitRealTrace.run(this) }
+    @Test fun d06SamePermit_boundaryLossCandidate() = s64cSamePermitBoundary("loss-candidate")
+    @Test fun d06SamePermit_boundaryDerivedSeal() = s64cSamePermitBoundary("derived-seal")
+    @Test fun d06SamePermit_boundaryHiddenReconnect() = s64cSamePermitBoundary("hidden-reconnect")
+    @Test fun d06SamePermit_boundaryConflated() = s64cSamePermitBoundary("conflated")
+
+    private fun s64cSamePermitBoundary(kind: String) = runTest {
+        com.jay.fxi.budget.S64cAssembly.isolated { runBoundary(kind) }
+    }
+
+    private suspend fun kotlinx.coroutines.test.TestScope.runBoundary(kind: String) {
+        val input = S64cSamePermitInput()
+        val r = S6Krx4Rig(this, "D06-SAMEP", "BOUNDARY_INPUT/$kind", samePermitInput = input)
+        var primary: Throwable? = null
+        try {
+            com.jay.fxi.budget.S64cAssembly.requireNoGate()
+            r.start(fullActiveAck = true)
+            r.world.until("original-p-ladder-started-and-body-ended", 5_000) {
+                r.krxCalls.size == 1 && r.krxCalls.single().issue != null &&
+                    r.krxCalls.single().physicalAt != null && r.krxCalls.single().bodyEnd != null &&
+                    r.krxCalls.single().serviceReturned
+            }
+            val originalCall = r.krxCalls.single()
+            val completion = java.util.concurrent.atomic.AtomicBoolean(false)
+            originalCall.job.invokeOnCompletion { completion.set(true) }
+            r.world.until("original-p-job-complete") { originalCall.job.isCompleted && completion.get() }
+            val open = r.snapshot
+            val original = checkNotNull(r.observation.connection())
+            r.pre("full-active original GENERAL lease inventory", original.generalLeases.keys == G)
+            val owner = r.display.owner
+            val general = r.calls.filter { it.topic in G }.toList()
+            val generalFrames = r.sends.filter { it.first.topics.any(G::contains) }.toList()
+            val before = r.krxSends.size
+            // Locked boundary setup: one original K subscribe before any hide/release input.
+            // This baseline is an input prerequisite, not a post-release product oracle.
+            r.pre("boundary baseline one original K subscribe", before == 1)
+            val block = if (kind == "derived-seal") TopicAccessBlock.DERIVED_SEAL else TopicAccessBlock.LOSS_CANDIDATE
+            val held = open.copy(revision = open.revision + 1,
+                capabilityInvalidations = open.capabilityInvalidations + 1,
+                facts = open.facts.copy(capabilityBlocks = setOf(block)))
+            val released = open.copy(revision = held.revision + 1,
+                capabilityInvalidations = held.capabilityInvalidations)
+            if (kind != "conflated") {
+                input.supply(held); r.world.drain()
+                r.eq("boundary hide removes only K", G, r.desired)
+                if (kind == "hidden-reconnect") {
+                    r.world.wire.drop(); r.world.drain()
+                    r.world.until("hidden reconnect", 3_000) { r.world.wires.size == 2 }
+                    r.world.open()
+                    org.junit.Assert.assertTrue("contract(D06-SAMEP):BOUNDARY_INPUT/hidden-reconnect/first-excludes-k",
+                        K !in r.sends.last().first.topics)
+                    r.ackAllFullActive()
+                }
+            }
+            // conflated는 false를 읽히지 않고 ci 증가가 남은 release publication만 공급한다.
+            input.supply(released); r.world.drain()
+            // All four boundary inputs use the original 2000ms window and 10ms stride.
+            // Missing sends reach the existing RT count; observation itself never throws.
+            val releaseEnd = r.world.clock.nowMillis() + 2_000L
+            r.world.drain()
+            while (r.krxSends.size < before + 1 && r.world.clock.nowMillis() < releaseEnd) {
+                r.world.advance(minOf(10L, releaseEnd - r.world.clock.nowMillis()))
+            }
+            // Correlate the supplied publication with an actual subject read. Original
+            // job/completion/body facts were already established before boundary input.
+            // The display owner, resend, new capture and consumed value are RT outputs.
+            r.pre("original boundary input read and original job complete",
+                input.reads.any { it === released } && originalCall.job.isCompleted &&
+                completion.get() && originalCall.bodyEnd != null)
+            println("S64C-S1A SAMEP kind=BOUNDARY_INPUT/$kind releaseInput=READ originalJob=COMPLETED originalBody=ENDED baselineK=1")
+            org.junit.Assert.assertEquals("contract(D06-SAMEP):BOUNDARY_INPUT/$kind/one-k-resend", before + 1, r.krxSends.size)
+            val sent = r.boundaries.last { it.name == "sent" && it.attempt.source == KrxAttemptSource.PERMIT }.attempt
+            r.eq("boundary K-only scope", setOf(K), sent.topics)
+            r.eq("boundary original p", open.krxPermitSeq, sent.stamp.permitSeq)
+            r.eq("boundary ci edge", released.capabilityInvalidations, sent.stamp.capabilityInvalidations)
+            r.eq("boundary original grant", original.fence.grant, checkNotNull(sent.krxUse).lifetime.grant)
+            r.ackAllFullActive(); r.acceptKrx(2777.0)
+            repeat(3) { input.repeatRevision(); r.world.drain() }
+            r.world.advance(3_000)
+            org.junit.Assert.assertEquals("contract(D06-SAMEP):BOUNDARY_INPUT/$kind/one-automatic-ladder-per-p", 1, r.krxCalls.size)
+            org.junit.Assert.assertEquals("contract(D06-SAMEP):BOUNDARY_INPUT/$kind/one-k-resend", before + 1, r.krxSends.size)
+            r.eq("same p consumed", open.krxPermitSeq, r.observation.consumed)
+            r.eq("same grant", owner, r.display.owner)
+            if (kind != "hidden-reconnect") {
+                val after = checkNotNull(r.observation.connection())
+                r.eq("same connection", original.generation, after.generation)
+                r.eq("same GENERAL use", original.use, after.use)
+                r.eq("same GENERAL leases", original.generalLeases, after.generalLeases)
+                r.eq("same GENERAL control frames", generalFrames, r.sends.filter { it.first.topics.any(G::contains) })
+                r.eq("same GENERAL REST objects", general, r.calls.filter { it.topic in G })
+            } else {
+                r.eq("reconnect FIRST GENERAL once", 2, r.world.wires.size)
+                r.yes("new ACK leases own new request", checkNotNull(r.observation.connection()).generalLeases != original.generalLeases)
+            }
+            r.yes("original job/body are complete before cleanup", originalCall.job.isCompleted && completion.get() && originalCall.bodyEnd != null)
+            r.yes("all issued K bodies before cleanup", r.krxCalls.all { it.bodyEnd != null && it.job.isCompleted })
+            r.yes("original retirement observed", r.observation.retirements.isNotEmpty() || kind == "conflated")
+            println("S64C-I1 SAMEP kind=BOUNDARY_INPUT/$kind p=${open.krxPermitSeq} ci=${released.capabilityInvalidations} reads=${input.reads.map { Triple(it.revision, it.krxPermitSeq, it.capabilityInvalidations) }} Kservice=${r.krxCalls.size}")
+        } catch (failure: Throwable) { primary = failure; throw failure }
+        finally { try { r.close() } catch (secondary: Throwable) {
+            if (primary == null) throw secondary else primary!!.addSuppressed(secondary)
+        } }
+    }
+    // S64C-I1 END
+
 }

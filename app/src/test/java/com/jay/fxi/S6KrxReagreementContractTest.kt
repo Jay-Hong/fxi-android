@@ -25,6 +25,7 @@ class S6KrxReagreementContractTest {
             "delta-unlisted-fixture-path","delta-alias","delta-duplicate-key",
             "delta-actual-not-to-modules","delta-actual-not-added-journal","delta-missing-journal337","delta-missing-journal349")
         for (sub in s64Cases("D20",cases)) {
+            println("D20/legacy selected=$sub")
             val inventory = resource("source_inventory.json").jsonObject
             val expected = inventory.getValue("source_files").jsonObject
             val roots = inventory.getValue("roots").jsonArray.map { it.jsonPrimitive.content }
@@ -201,6 +202,59 @@ class S6KrxReagreementContractTest {
             }
         }
     }
+    /** Local D18 overlay evidence; the original 37 D20 subcases above remain selected unchanged. */
+    @Test fun d20_d18EvidenceCallersAreExact() {
+        val baseline = S64cD18CallerOverlay.load()
+        assertEquals("precondition(D20/D18-local): exact approved callers baseline", emptyList<String>(),
+            S64cD18CallerOverlay.errors(baseline))
+        println("D20/D18-local positive=1 scope=local-only full-D20=PENDING")
+        val negatives = S64cD18CallerOverlay.negatives()
+        assertEquals("contract(D20/D18-local): frozen negative fixture count", 23, negatives.size)
+        for (fixture in negatives) {
+            // A pre-existing RED baseline must never make an injected negative pass.
+            assertEquals("precondition(D20/D18-local/${fixture.name}): GREEN same-validator baseline",
+                emptyList<String>(), S64cD18CallerOverlay.errors(baseline))
+            val changed = fixture.alter(baseline)
+            assertTrue("precondition(D20/D18-local/${fixture.name}): fixture changes its input",
+                changed.raw != baseline.raw || changed.paths != baseline.paths ||
+                    changed.sources.keys != baseline.sources.keys || changed.sources.any { (path, bytes) ->
+                        baseline.sources[path]?.contentEquals(bytes) != true
+                    })
+            val errors = S64cD18CallerOverlay.errors(changed)
+            assertTrue("contract(D20/D18-local/${fixture.name}): exact rejection/${fixture.expected}: $errors",
+                fixture.expected in errors)
+            if (fixture.name == "04-new-observer" || fixture.name == "05-new-installer") {
+                assertTrue("contract(D20/D18-local/${fixture.name}): discovery also rejects a new path", "test-path-set" in errors)
+            }
+            println("D20/D18-local negative=${fixture.name} expected=${fixture.expected} actual=$errors")
+        }
+    }
+
+    /** Full changed-caller boundary; legacy37 and D18-local1/23 retain their own methods. */
+    @Test fun d20_changedTestCallersAreExact() {
+        val baseline = S64cD20CallerOverlay.load()
+        assertEquals("precondition(D20/full): exact independently approved baseline", emptyList<String>(),
+            S64cD20CallerOverlay.errors(baseline))
+        val approved = Json.parseToJsonElement(baseline.raw).jsonObject
+        println("D20/full positive=1 callers=" + baseline.sources.size + " baseline=" + baseline.baseline.size +
+            " paths=" + baseline.paths.size + " stages=" + approved.getValue("stage_chain").jsonArray.size +
+            " sites=" + approved.getValue("sites").jsonArray.size)
+        val fixtures = S64cD20CallerOverlay.negatives()
+        assertEquals("contract(D20/full): independent negative count", 14, fixtures.size)
+        assertEquals("contract(D20/full): unique negative names", fixtures.size, fixtures.map { it.name }.toSet().size)
+        for (fixture in fixtures) {
+            assertEquals("precondition(D20/full/${fixture.name}): GREEN same-validator baseline",
+                emptyList<String>(), S64cD20CallerOverlay.errors(baseline))
+            val altered = fixture.alter(baseline)
+            assertTrue("precondition(D20/full/${fixture.name}): altered independent input",
+                S64cD20CallerOverlay.differs(baseline, altered))
+            val errors = S64cD20CallerOverlay.errors(altered)
+            assertTrue("contract(D20/full/${fixture.name}): exact rejection/${fixture.expected}: $errors",
+                fixture.expected in errors)
+            println("D20/full negative=${fixture.name} expected=${fixture.expected} actual=${JsonArray(errors.map { JsonPrimitive(it) })}")
+        }
+    }
+
     /** The same actual-input validator serves the preserved positives and the independent negatives. */
     /** Internal so the post-S6 contract can call one branch alone (s6delta_review.codex.r1.md R1). */
     internal fun assertActual(sub: String, inventory: JsonObject, delta: S64bFixtureDelta.Delta, actual: Map<String, ByteArray>) {
@@ -450,4 +504,618 @@ internal object S64bFixtureDelta {
             else -> error("unregistered D20 delta negative $sub")
         }
     }
+}
+
+/**
+ * A frozen local overlay, independent of the 4b deltas. All accepted bytes and regions are
+ * approval inputs below; no expectation is derived from a file at validation time.
+ * This is an exact-byte allowlist, not a Kotlin resolver. Any unapproved spelling, including
+ * aliases, function references and forwarding, is rejected even when its semantics are unknown.
+ * Existing non-overlay test bytes remain outside this local claim; only their path set is frozen.
+ */
+internal object S64cD18CallerOverlay {
+    const val D18 = "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt"
+    const val PGCAT = "app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt"
+    const val UNIT = "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt"
+    const val RESOURCE = "krx/s64c/d18_evidence_callers.b04.r1.json"
+    private const val NEW = "app/src/test/java/com/jay/fxi/budget/UnapprovedD18.kt"
+    private const val approvedRawSha = "fbec31b89ef106a239ed5bbe1eac2db133b90ba9155ca63b3f66de8210b0161d"
+    private const val approvedPathSha = "0ea300db52422586121f27ebfc2b2e810e335910698362fb16516805e525a13f"
+    private val approvedFrom = mapOf(
+        PGCAT to "407a31e0a5c68b49e32722b7e3c4c40984ecf9d20abb5c2eaa46fe4adfdd0576"
+    )
+    private val approvedTo = mapOf(
+        PGCAT to "23ca108e88f8629b27c0fe546858a980a394d3e40e678d37c8ea88f326a0df8a",
+        D18 to "f32c0a1c2bbbd32bbcd6c8de472c6b412e1a4fa092133cae6341cdb75ce3e409",
+        UNIT to "da9f81c264a305c4ecaae83ea0487f18a30615bddaee64d5ed3d40d14b4ea1b5",
+        "app/src/test/java/com/jay/fxi/budget/S64cA2.kt" to "38fc2ecc26ec86c941a13801ea78779adc7de336d183850831fcb25b5db73a99",
+        "app/src/test/java/com/jay/fxi/budget/S64cA2MeasurementTest.kt" to "87ae25233138235dbb3a0cd88efc0bea4ca44929b6f0f0fe970f32ead2e82aa6",
+        "app/src/test/java/com/jay/fxi/budget/S64cA2StructureTest.kt" to "e54660333e02464e83ad406eacbc31d0ab757d41c6bdd96f2f954baf8ea629be"
+    )
+    private val approvedSites = Json.parseToJsonElement("""[{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","symbol":"S64cI1D18.readMain","enclosing":"cycle","receiver":"callback","count":1,"begin":"    private suspend fun cycle(): Cycle {","end":"    private fun reject(","code":"read(\"first\") { readMain() }","region_sha256":"e06c20fe8de06509024f9d0e2870574b3db12cc87126da1b68038df247149fc6"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","symbol":"S64cI1D18.readExternal","enclosing":"cycle","receiver":"callback","count":1,"begin":"    private suspend fun cycle(): Cycle {","end":"    private fun reject(","code":"read(\"outside\") { readExternal() }","region_sha256":"e06c20fe8de06509024f9d0e2870574b3db12cc87126da1b68038df247149fc6"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","symbol":"S64cI1D18.readMain","enclosing":"cycle","receiver":"callback","count":1,"begin":"    private suspend fun cycle(): Cycle {","end":"    private fun reject(","code":"read(\"second\") { readMain() }","region_sha256":"e06c20fe8de06509024f9d0e2870574b3db12cc87126da1b68038df247149fc6"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","symbol":"S64cI1D18.readExternal","enclosing":"cycle","receiver":"callback","count":1,"begin":"    private suspend fun cycle(): Cycle {","end":"    private fun reject(","code":"read(\"last\") { readExternal() }","region_sha256":"e06c20fe8de06509024f9d0e2870574b3db12cc87126da1b68038df247149fc6"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","symbol":"S64cI1D18.nanoTime","enclosing":"cycle","receiver":"callback","count":1,"begin":"    private suspend fun cycle(): Cycle {","end":"    private fun reject(","code":"read(\"nanoTime\") { nanoTime() }","region_sha256":"e06c20fe8de06509024f9d0e2870574b3db12cc87126da1b68038df247149fc6"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","symbol":"S64cI1D18.nanoTime","enclosing":"run/settle","receiver":"callback","count":1,"begin":"    suspend fun run(lifecycleLine: (() -> String)? = null) {","end":"    private fun dump() {","code":"read(\"settle-nanoTime\") { nanoTime() }","region_sha256":"220859f69c21ee0e247365f80fc6690f1d4ac91a0c0cd71330fd6d21b494457e"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","symbol":"S64cI1D18.nanoTime","enclosing":"run/quiet","receiver":"callback","count":1,"begin":"    suspend fun run(lifecycleLine: (() -> String)? = null) {","end":"    private fun dump() {","code":"read(\"quiet-nanoTime\") { nanoTime() }","region_sha256":"220859f69c21ee0e247365f80fc6690f1d4ac91a0c0cd71330fd6d21b494457e"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","symbol":"S64cI1D18.evidenceNanoTime","enclosing":"stamp","receiver":"callback","count":1,"begin":"    private fun stamp(stage: String): Long? = try {","end":"    // inline lambda","code":"evidenceNanoTime()","region_sha256":"80baa76089a54675911c364210b46e92b260834cfff62ff5feb5a99ab9a6cdbf"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","symbol":"S64cI1D18.emitLine","enclosing":"emit","receiver":"callback","count":1,"begin":"    private fun emit(label: String, format: () -> String) {","end":"    private val ids","code":"emitLine(format())","region_sha256":"2a65e7a667f1106efebfbb4d7e333b6352fc49befe493f35911e6084edc18794"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","symbol":"S64cI1D18.lifecycleLine","enclosing":"run/finally","receiver":"emit","count":1,"begin":"    suspend fun run(lifecycleLine: (() -> String)? = null) {","end":"    private fun dump() {","code":"if (lifecycleLine != null) emit(\"lifecycle\", lifecycleLine)","region_sha256":"220859f69c21ee0e247365f80fc6690f1d4ac91a0c0cd71330fd6d21b494457e"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","symbol":"com.jay.fxi.budget.S64cI1D18.<init>","enclosing":"S6BetaOnRig.s64cD18Prelude","receiver":"constructor","count":1,"begin":"    private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {","end":"    // S64C-I1 END","code":"S64cI1D18(row, t0, drow, ::read, ::external)","region_sha256":"c15cce448f397667983a96dab93f99fbf5ef6ddcc4c9bab1363160c5be495bef"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","symbol":"com.jay.fxi.budget.S64cI1D18.run","enclosing":"S6BetaOnRig.s64cD18Prelude","receiver":"observation","count":1,"begin":"    private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {","end":"    // S64C-I1 END","code":"observation.run { \"S64C-I1 D18 row=\u0024row lifecycle=\u0024{sends.timeline()}\" }","region_sha256":"c15cce448f397667983a96dab93f99fbf5ef6ddcc4c9bab1363160c5be495bef"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","symbol":"com.jay.fxi.budget.S64cI1D18.MainRead.<init>","enclosing":"s64cD18Prelude/read","receiver":"constructor","count":1,"begin":"    private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {","end":"    // S64C-I1 END","code":"S64cI1D18.MainRead(a, System.nanoTime(), source, context, key, entry.online200At, demand, tabsCopy, budgets)","region_sha256":"c15cce448f397667983a96dab93f99fbf5ef6ddcc4c9bab1363160c5be495bef"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","symbol":"com.jay.fxi.budget.S64cI1D18.ExternalRead.<init>","enclosing":"s64cD18Prelude/external","receiver":"constructor","count":1,"begin":"    private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {","end":"    // S64C-I1 END","code":"S64cI1D18.ExternalRead(fence, lifetime, exchanges.map { it to it.bodyEnd })","region_sha256":"c15cce448f397667983a96dab93f99fbf5ef6ddcc4c9bab1363160c5be495bef"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt","symbol":"com.jay.fxi.budget.S64cI1D18.<init>","enclosing":"Fixture.execute","receiver":"constructor","count":1,"begin":"        suspend fun execute(): Throwable? {","end":"    private fun assertValues(","code":"S64cI1D18(\"C04\", t0, deadline,","region_sha256":"67dbd23498a01a89ab6ffbe308c614ff176b89e6c90d609cdf0ccb16397b65fa"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt","symbol":"com.jay.fxi.budget.S64cI1D18.run","enclosing":"Fixture.execute","receiver":"observation","count":1,"begin":"        suspend fun execute(): Throwable? {","end":"    private fun assertValues(","code":"observation.run {","region_sha256":"67dbd23498a01a89ab6ffbe308c614ff176b89e6c90d609cdf0ccb16397b65fa"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt","symbol":"com.jay.fxi.budget.S64cI1D18.MainRead.<init>","enclosing":"Fixture.execute/readMain","receiver":"constructor","count":1,"begin":"        suspend fun execute(): Throwable? {","end":"    private fun assertValues(","code":"S64cI1D18.MainRead(now, now, source, context, key,","region_sha256":"67dbd23498a01a89ab6ffbe308c614ff176b89e6c90d609cdf0ccb16397b65fa"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt","symbol":"com.jay.fxi.budget.S64cI1D18.ExternalRead.<init>","enclosing":"Fixture.execute/readExternal","receiver":"constructor","count":1,"begin":"        suspend fun execute(): Throwable? {","end":"    private fun assertValues(","code":"S64cI1D18.ExternalRead(fence, lifetime, listOf(one to one.bodyEnd, two to two.bodyEnd))","region_sha256":"67dbd23498a01a89ab6ffbe308c614ff176b89e6c90d609cdf0ccb16397b65fa"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt","symbol":"com.jay.fxi.data.graph.GraphRequestSource.<init>","enclosing":"Fixture/init","receiver":"constructor","count":1,"begin":"    private class Fixture(private val scope: TestScope) {","end":"        private fun called(stage: String) {","code":"GraphRequestSource(fence, lifetime)","region_sha256":"5cd15f2e78efec82b41658ded2c363e14c29e554d8df4b8db692af797ea6e176"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt","symbol":"com.jay.fxi.budget.SendRecorder.Exchange.endBody","enclosing":"Fixture/init/one","receiver":"it","count":1,"begin":"    private class Fixture(private val scope: TestScope) {","end":"        private fun called(stage: String) {","code":"SendRecorder.Exchange(0L, \"/fixture/one\", emptyMap(), \"api\").also { it.endBody(7L) }","region_sha256":"5cd15f2e78efec82b41658ded2c363e14c29e554d8df4b8db692af797ea6e176"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt","symbol":"com.jay.fxi.budget.SendRecorder.Exchange.endBody","enclosing":"Fixture/init/two","receiver":"it","count":1,"begin":"    private class Fixture(private val scope: TestScope) {","end":"        private fun called(stage: String) {","code":"SendRecorder.Exchange(0L, \"/fixture/two\", emptyMap(), \"api\").also { it.endBody(9L) }","region_sha256":"5cd15f2e78efec82b41658ded2c363e14c29e554d8df4b8db692af797ea6e176"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","symbol":"onA2Cycle?.invoke","enclosing":"private suspend fun cycle(): Cycle {","receiver":"A2","count":1,"begin":"    private suspend fun cycle(): Cycle {","end":"    private fun reject(","code":"onA2Cycle?.invoke(cycles.size, it)","region_sha256":"e06c20fe8de06509024f9d0e2870574b3db12cc87126da1b68038df247149fc6"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","symbol":"a2?.sample","enclosing":"private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {","receiver":"A2","count":1,"begin":"    private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {","end":"    // S64C-I1 END","code":"a2?.sample(assembly, coordinator.accessSnapshot, graph())","region_sha256":"c15cce448f397667983a96dab93f99fbf5ef6ddcc4c9bab1363160c5be495bef"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","symbol":"probe.audit","enclosing":"private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {","receiver":"A2","count":1,"begin":"    private suspend fun S6BetaOnRig.s64cD18Prelude(row: String, deadline: Long) {","end":"    // S64C-I1 END","code":"probe.audit(observation, first, assembly, coordinator.accessSnapshot, graph())","region_sha256":"c15cce448f397667983a96dab93f99fbf5ef6ddcc4c9bab1363160c5be495bef"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2.kt","symbol":"a.krxGraphIngress.topicUnavailable","enclosing":"fun sent(","receiver":"A2","count":1,"begin":"    fun sent(","end":"    fun ready(","code":"a.krxGraphIngress.topicUnavailable(stamp.scope)","region_sha256":"adf0c419d5b2dd51d3f21ea6cd93a2950757d6430f3cea1695302592fd1450b0"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2.kt","symbol":"a.coordinator.onRefreshRequested","enclosing":"fun force(","receiver":"A2","count":1,"begin":"    fun force(","end":"    fun complete(","code":"a.coordinator.onRefreshRequested(force = true)","region_sha256":"8da1a0275230badb93a39509d879789c562665b746f1802ef5679b5e1a717460"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2.kt","symbol":"gates[1].countDown","enclosing":"fun complete(","receiver":"A2","count":1,"begin":"    fun complete(","end":"    fun sample(","code":"gates[1].countDown()","region_sha256":"b035547bd8af2226301dc9db081c0b94d78beb943bcb52214e9a5e1e94fce32b"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2MeasurementTest.kt","symbol":"PremiumGraphCutoverAcceptanceTest","enclosing":"@Test fun fresh()","receiver":"A2","count":1,"begin":"    @Test fun fresh()","end":"internal object S64cA2Selection","code":"PremiumGraphCutoverAcceptanceTest().runA2(S64cA2(row, variant))","region_sha256":"b1b6af1d66726b95e42cd8479d6357628341c6bfcb9b1de5efba15fcc6d73082"}]""").jsonArray
+
+    data class Input(val raw: String, val sources: Map<String, ByteArray>, val paths: Set<String>)
+    data class Negative(val name: String, val expected: String, val alter: (Input) -> Input)
+
+    private fun sha(bytes: ByteArray) = S6KrxReagreementContractTest.sha(bytes)
+    private fun normalized(path: String) = path.isNotEmpty() && !path.startsWith('/') && '\\' !in path &&
+        path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+    private fun compact(text: String) = text.filterNot { it.isWhitespace() }
+    private fun occurrences(text: String, token: String): Int {
+        require(token.isNotEmpty())
+        var at = 0
+        var total = 0
+        while (true) {
+            val next = text.indexOf(token, at)
+            if (next < 0) return total
+            total++
+            at = next + token.length
+        }
+    }
+
+    private fun file(path: String): File = if (File("src/test/java").isDirectory)
+        File(path.removePrefix("app/")) else File(path)
+
+    private fun regular(file: File) {
+        require(java.nio.file.Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            "precondition(D20/D18-local): regular source required"
+        }
+        require(file.canonicalFile == file.absoluteFile.normalize()) {
+            "precondition(D20/D18-local): canonical source required"
+        }
+    }
+
+    fun load(): Input {
+        val stream = S64cD18CallerOverlay::class.java.classLoader.getResourceAsStream(RESOURCE)
+        requireNotNull(stream) { "precondition(D20/D18-local): overlay resource exists" }
+        val raw = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val sources = approvedTo.keys.associateWith { path ->
+            val source = file(path)
+            regular(source)
+            source.readBytes()
+        }
+        val root = file("app/src/test/java")
+        require(root.isDirectory) { "precondition(D20/D18-local): test root exists" }
+        // Names only: this does not inspect or grant approval to other existing test bytes.
+        val paths = root.walkTopDown().onEnter { directory ->
+            require(!java.nio.file.Files.isSymbolicLink(directory.toPath())) {
+                "precondition(D20/D18-local): symlink directory forbidden"
+            }
+            true
+        }.filter { it.isFile && it.extension == "kt" }.map { source ->
+            regular(source)
+            "app/src/test/java/" + source.relativeTo(root).invariantSeparatorsPath
+        }.toSet()
+        return Input(raw, sources, paths)
+    }
+
+    /** Same validator for the actual positive, every negative's premise, and every altered input. */
+    fun errors(input: Input): List<String> {
+        val out = mutableListOf<String>()
+        if (sha(input.raw.toByteArray(Charsets.UTF_8)) != approvedRawSha) out += "raw-hash"
+        val json = try {
+            val duplicates = RawMembers(input.raw).scan()
+            if (duplicates.isNotEmpty()) out += "duplicate-key"
+            Json.parseToJsonElement(input.raw).jsonObject
+        } catch (invalid: IllegalArgumentException) {
+            out += "raw-json/${invalid.javaClass.simpleName}"
+            return out
+        }
+        try {
+            if (json.keys != setOf("schema", "scope", "changed", "added", "test_paths_sha256", "sites")) out += "keys"
+            if (json["schema"]?.jsonPrimitive?.content != "1") out += "schema"
+            if (json["scope"]?.jsonPrimitive?.content != "D18-local-only") out += "scope"
+            val changed = json.getValue("changed").jsonObject
+            val added = json.getValue("added").jsonObject
+            if (changed.keys != setOf(PGCAT)) out += "changed-keys"
+            if (added.keys != setOf(D18, UNIT, "app/src/test/java/com/jay/fxi/budget/S64cA2.kt", "app/src/test/java/com/jay/fxi/budget/S64cA2MeasurementTest.kt", "app/src/test/java/com/jay/fxi/budget/S64cA2StructureTest.kt")) out += "added-keys"
+            if ((changed.keys intersect added.keys).isNotEmpty()) out += "overlap"
+            for ((section, entries) in listOf("changed" to changed, "added" to added)) for ((path, element) in entries) {
+                if (!normalized(path)) out += "path-form"
+                if (section == "added" && path in approvedFrom) out += "added-existing"
+                val entry = element.jsonObject
+                if (entry.keys != setOf("from", "to")) out += "entry-keys"
+                val from = entry["from"]?.jsonPrimitive?.content
+                val to = entry["to"]?.jsonPrimitive?.content
+                val expectedFrom = if (path in setOf(D18, UNIT, "app/src/test/java/com/jay/fxi/budget/S64cA2.kt", "app/src/test/java/com/jay/fxi/budget/S64cA2MeasurementTest.kt", "app/src/test/java/com/jay/fxi/budget/S64cA2StructureTest.kt") && section == "added") "ABSENT" else approvedFrom[path]
+                if (from != expectedFrom || expectedFrom == null) out += "from"
+                if (to != approvedTo[path]) out += "to-not-approved"
+                if (to != input.sources[path]?.let(::sha)) out += "source-to"
+            }
+            if (json["sites"]?.jsonArray != approvedSites) out += "site-manifest"
+            if (json["test_paths_sha256"]?.jsonPrimitive?.content != approvedPathSha) out += "path-manifest"
+        } catch (invalid: IllegalArgumentException) { out += "manifest-shape" }
+          catch (invalid: NoSuchElementException) { out += "manifest-missing" }
+          catch (invalid: IllegalStateException) { out += "manifest-type" }
+        if (input.sources.keys != approvedTo.keys) out += "source-keys"
+        if (input.paths.any { !normalized(it) }) out += "path-form"
+        if (!input.paths.containsAll(approvedTo.keys)) out += "path-missing"
+        val pathBytes = (input.paths.sorted().joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)
+        if (sha(pathBytes) != approvedPathSha) out += "test-path-set"
+        // The independent approvedTo check also applies when an attacker rewrites manifest.to.
+        for ((path, bytes) in input.sources) if (approvedTo[path] != sha(bytes)) out += "unapproved-syntax-or-bytes/$path"
+        for (siteElement in approvedSites) {
+            val site = siteElement.jsonObject
+            fun field(name: String) = site.getValue(name).jsonPrimitive.content
+            val path = field("path")
+            val text = input.sources[path]?.toString(Charsets.UTF_8)
+            if (text == null) { out += "site-source"; continue }
+            val begin = field("begin"); val end = field("end")
+            val start = text.indexOf(begin)
+            if (start < 0 || text.indexOf(begin, start + begin.length) >= 0) { out += "site-anchor"; continue }
+            val finish = text.indexOf(end, start + begin.length)
+            if (finish < 0) { out += "site-anchor"; continue }
+            val region = compact(text.substring(start, finish))
+            if (sha(region.toByteArray(Charsets.UTF_8)) != field("region_sha256")) out += "site-region"
+            if (occurrences(region, compact(field("code"))) != field("count").toInt()) out += "site-count"
+        }
+        val d18 = input.sources[D18]?.toString(Charsets.UTF_8)?.let(::compact).orEmpty()
+        for ((token, count) in listOf("readMain()" to 2, "readExternal()" to 2,
+                "nanoTime()" to 3, "evidenceNanoTime()" to 1, "emitLine(format())" to 1))
+            if (occurrences(d18, token) != count) out += "callback-count/$token"
+        for (path in listOf(PGCAT, UNIT)) {
+            val text = input.sources[path]?.toString(Charsets.UTF_8)?.let(::compact).orEmpty()
+            if (occurrences(text, "S64cI1D18(") != 1 || occurrences(text, "observation.run{") != 1) out += "observer-count"
+        }
+        val unit = input.sources[UNIT]?.toString(Charsets.UTF_8).orEmpty()
+        for (token in listOf("installKrxDesiredProducer", ".load(", ".pull(", "capture("))
+            if (token in unit) out += "unit-forbidden/$token"
+        return out.distinct()
+    }
+
+    private fun source(input: Input, path: String, transform: (String) -> String): Input =
+        input.copy(sources = input.sources + (path to transform(input.sources.getValue(path).toString(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)))
+    private fun append(input: Input, path: String, code: String) = source(input, path) { it + "\n" + code + "\n" }
+    private fun manifest(input: Input, transform: (JsonObject) -> JsonObject) =
+        input.copy(raw = transform(Json.parseToJsonElement(input.raw).jsonObject).toString())
+    private fun entry(input: Input, section: String, path: String, field: String, value: String) = manifest(input) { json ->
+        val entries = json.getValue(section).jsonObject
+        val old = entries.getValue(path).jsonObject
+        JsonObject(json + (section to JsonObject(entries + (path to JsonObject(old + (field to JsonPrimitive(value)))))))
+    }
+    private fun newSource(input: Input, code: String): Input {
+        require(NEW !in input.paths && NEW !in input.sources) { "precondition(D20/D18-local): unregistered fixture path absent" }
+        return input.copy(sources = input.sources + (NEW to code.toByteArray(Charsets.UTF_8)), paths = input.paths + NEW)
+    }
+
+    // 15 logical responsibilities, split into 23 independent negative fixtures.
+    fun negatives(): List<Negative> = listOf(
+        Negative("01-extra-readMain", "callback-count/readMain()") { input ->
+            source(input, D18) { it.replaceFirst("        val first = read(\"first\")", "        readMain()\n        val first = read(\"first\")") }
+        },
+        Negative("02-pgcat-installer", "unapproved-syntax-or-bytes/$PGCAT") { append(it, PGCAT, "fun bad() { factory.installKrxDesiredProducer(other) }") },
+        Negative("03a-unit-store", "unit-forbidden/.load(") { append(it, UNIT, "fun bad() { store.load() }") },
+        Negative("03b-unit-grant", "unit-forbidden/.pull(") { append(it, UNIT, "fun bad() { grants.pull() }") },
+        Negative("03c-unit-capture", "unit-forbidden/capture(") { append(it, UNIT, "fun bad() { owner.capture(identity) }") },
+        // Match runtime discovery: reject the new observer path without reading its bytes.
+        Negative("04-new-observer", "test-path-set") { input ->
+            newSource(input, "fun bad() = S64cI1D18(row, t0, end, main, external)").copy(sources = input.sources)
+        },
+        Negative("05-new-installer", "source-keys") { newSource(it, "fun bad() { factory.installKrxDesiredProducer(other) }") },
+        Negative("06-alias-installer", "unapproved-syntax-or-bytes/$UNIT") { input ->
+            source(input, UNIT) {
+                it.replaceFirst("package com.jay.fxi.budget\n", "package com.jay.fxi.budget\n\nimport fake.installKrxDesiredProducer as disguised\n") +
+                    "\nfun bad() { factory.disguised(other) }\n"
+            }
+        },
+        Negative("07a-qualified-installer", "unapproved-syntax-or-bytes/$UNIT") { append(it, UNIT, "fun bad() { com.jay.fxi.fake.factory.installKrxDesiredProducer(other) }") },
+        Negative("07b-other-receiver", "unapproved-syntax-or-bytes/$UNIT") { append(it, UNIT, "fun bad() { differentReceiver.installKrxDesiredProducer(other) }") },
+        Negative("08a-reference", "unapproved-syntax-or-bytes/$UNIT") { append(it, UNIT, "val bad = factory::installKrxDesiredProducer") },
+        Negative("08b-forwarding", "unapproved-syntax-or-bytes/$UNIT") { append(it, UNIT, "fun forward(f: () -> Unit) = f(); fun bad() = forward { factory.installKrxDesiredProducer(other) }") },
+        Negative("09-bytes-not-to", "source-to") { append(it, D18, "// unapproved bytes") },
+        Negative("10-forged-to", "raw-hash") { input ->
+            val altered = append(input, D18, "// unapproved bytes")
+            entry(altered, "added", D18, "to", sha(altered.sources.getValue(D18)))
+        },
+        Negative("11-forged-from", "from") { entry(it, "changed", PGCAT, "from", "f".repeat(64)) },
+        Negative("12a-added-existing", "added-existing") { input -> manifest(input) { json ->
+            val added = json.getValue("added").jsonObject
+            JsonObject(json + ("added" to JsonObject(added + (PGCAT to JsonObject(mapOf("from" to JsonPrimitive("ABSENT"), "to" to JsonPrimitive(approvedTo.getValue(PGCAT))))))))
+        } },
+        Negative("12b-fourth-entry", "added-keys") { input -> manifest(input) { json ->
+            val added = json.getValue("added").jsonObject
+            val forged = JsonObject(mapOf("from" to JsonPrimitive("ABSENT"), "to" to JsonPrimitive("0".repeat(64))))
+            JsonObject(json + ("added" to JsonObject(added + (NEW to forged))))
+        } },
+        Negative("13a-traversal", "path-form") { input -> manifest(input) { json ->
+            val added = json.getValue("added").jsonObject
+            JsonObject(json + ("added" to JsonObject(mapOf("app/src/test/java/../UnapprovedD18.kt" to added.getValue(UNIT)))))
+        } },
+        Negative("13b-dot-alias", "path-form") { input -> manifest(input) { json ->
+            val added = json.getValue("added").jsonObject
+            JsonObject(json + ("added" to JsonObject(mapOf(UNIT.replace("/budget/", "/budget/./") to added.getValue(UNIT)))))
+        } },
+        Negative("14-duplicate-key", "duplicate-key") { input ->
+            input.copy(raw = input.raw.replaceFirst("\"schema\": 1,", "\"schema\": 1, \"schema\": 1,"))
+        },
+        Negative("15a-missing-site", "site-count") { input -> source(input, D18) {
+            it.replaceFirst("read(\"first\") { readMain() }", "read(\"first\") { throw IllegalStateException() }")
+        } },
+        Negative("15b-moved-function", "site-count") { input ->
+            val altered = source(input, D18) { it.replaceFirst("read(\"first\") { readMain() }", "read(\"first\") { throw IllegalStateException() }") }
+            append(altered, D18, "suspend fun moved() { read(\"first\") { readMain() } }")
+        },
+        Negative("15c-moved-site", "site-region") { input -> source(input, D18) {
+            it.replaceFirst("read(\"first\") { readMain() }", "TEMP_D18_FIRST")
+                .replaceFirst("read(\"second\") { readMain() }", "read(\"first\") { readMain() }")
+                .replaceFirst("TEMP_D18_FIRST", "read(\"second\") { readMain() }")
+        } }
+    )
+
+    /** Duplicate names are checked in raw JSON before JsonObject can discard earlier members. */
+    internal class RawMembers(private val raw: String) {
+        private var at = 0
+        private val duplicates = mutableListOf<String>()
+        private fun space() { while (at < raw.length && raw[at] in " \t\r\n") at++ }
+        private fun take(c: Char): Boolean {
+            space()
+            if (at >= raw.length || raw[at] != c) return false
+            at++
+            return true
+        }
+        private fun string(): String {
+            space()
+            val start = at
+            require(at < raw.length && raw[at++] == '"')
+            while (at < raw.length) when (raw[at++]) {
+                '\\' -> { require(at < raw.length); at++ }
+                '"' -> return Json.parseToJsonElement(raw.substring(start, at)).jsonPrimitive.content
+            }
+            throw IllegalArgumentException("unterminated string")
+        }
+        private fun value() {
+            space()
+            require(at < raw.length)
+            when (raw[at]) {
+                '{' -> {
+                    at++
+                    val keys = mutableSetOf<String>()
+                    if (take('}')) return
+                    do {
+                        val key = string()
+                        if (!keys.add(key)) duplicates += key
+                        require(take(':'))
+                        value()
+                        if (take('}')) return
+                    } while (take(','))
+                    throw IllegalArgumentException("object delimiter")
+                }
+                '[' -> {
+                    at++
+                    if (take(']')) return
+                    do { value(); if (take(']')) return } while (take(','))
+                    throw IllegalArgumentException("array delimiter")
+                }
+                '"' -> { string() }
+                else -> {
+                    val start = at
+                    while (at < raw.length && raw[at] !in ",]} \t\r\n") at++
+                    require(at > start)
+                    require(Json.parseToJsonElement(raw.substring(start, at)) is JsonPrimitive)
+                }
+            }
+        }
+        fun scan(): List<String> {
+            value(); space()
+            require(at == raw.length)
+            return duplicates
+        }
+    }
+}
+
+/** Frozen preapproved full caller input. Scanner bytes are guarded externally, avoiding self hash cycles.
+ * No expectation is learned from the actual source. Regions are exact UTF-16 source intervals of
+ * independently recorded domain expressions; this is deliberately not a general Kotlin resolver.
+ */
+internal object S64cD20CallerOverlay {
+    private const val RESOURCE = "krx/s64c/d20_test_callers.b04.r1.json"
+    private const val approvedRawSha = "0cdb57d972fa05d41727394042b7890d91ada0370a78fcf5c4bdeb616ae75e77"
+    private const val approvedPathSha = "0ea300db52422586121f27ebfc2b2e810e335910698362fb16516805e525a13f"
+    private const val scannerPath = "app/src/test/java/com/jay/fxi/S6KrxReagreementContractTest.kt"
+    private val approvedTo = mapOf(
+        "app/src/test/java/com/jay/fxi/KrxContestWiringContractTest.kt" to "7d9a38a153b4f34f1905ff8698089bf35d33c9895c007e30922db90ea24a8f59",
+        "app/src/test/java/com/jay/fxi/S6Krx4HeadProbe.kt" to "9076f6ca46d659b9f967da583c245f14755d51bc0975a52466cf82ffc0df9557",
+        "app/src/test/java/com/jay/fxi/S6Krx4OffContractTest.kt" to "416687d01f4cb0dba4fe79f078c9b402ef158ba7020547de9934e52bd63320b7",
+        "app/src/test/java/com/jay/fxi/S6SceneStoreStructureLockTest.kt" to "fe64c7ce5ffa5ad92248e58de9b3dc3f4891177fd94180edc48dbb8c38ec8b25",
+        "app/src/test/java/com/jay/fxi/budget/ColdStartBudget.kt" to "724f11eba32304206f47c24c42b46c84864e1cf351fc6f478aa8a0710fc3506d",
+        "app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt" to "8826c92398ff798ebdd308f06b1851ba560b71ae310ec857e8aac932dc943ec1",
+        "app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt" to "23ca108e88f8629b27c0fe546858a980a394d3e40e678d37c8ea88f326a0df8a",
+        "app/src/test/java/com/jay/fxi/data/entitlements/KrxBetaPacRig.kt" to "fd465a54b84756a717d0a0b798629bc3d54830ab1ccd683e4d224733968ce68e",
+        "app/src/test/java/com/jay/fxi/data/remote/S6Krx4Rig.kt" to "49b5ec7f951210ce0a43f20591bb01059424becc7a46d1f9b7e1d413d373caf0",
+        "app/src/test/java/com/jay/fxi/data/remote/S6KrxDesiredProducerContractTest.kt" to "d3bcbad28728774a1c1f83348bfb4ab774c7f00ccc5484ae636ad722d697fd8d",
+        "app/src/test/java/com/jay/fxi/budget/C02K1Followup.kt" to "923ea049d4d9b7fd3301cd51f0cb60b131a8d1f8006f163b9801aff684fd56ef",
+        "app/src/test/java/com/jay/fxi/budget/KrxObligationTrace.kt" to "472675c2dee99d297d58a42ad9441566a8474d8e66805a17efb2f15c15d41e4d",
+        "app/src/test/java/com/jay/fxi/budget/S64cAssembly.kt" to "34f6bba9b183986dcdb59d049db34d72fa615771c52586c942490b1b6f6e3cd9",
+        "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt" to "f32c0a1c2bbbd32bbcd6c8de472c6b412e1a4fa092133cae6341cdb75ce3e409",
+        "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt" to "da9f81c264a305c4ecaae83ea0487f18a30615bddaee64d5ed3d40d14b4ea1b5",
+        "app/src/test/java/com/jay/fxi/budget/S64cI1D19Cases.kt" to "10018154fbbd873d39da82df51b7de87e529dd49fa7a0d9db182b8b5f7bc7ecb",
+        "app/src/test/java/com/jay/fxi/budget/S64cI1D19Driver.kt" to "b816249ad5af9a6508a04df131e2cf64777c16db204453b4ccfdd2430f37df7c",
+        "app/src/test/java/com/jay/fxi/budget/S64cI1D19Fixture.kt" to "8c09c41dfa317c5c91442e8bb3566f30728bcf10d419a789bfe695bcebd96819",
+        "app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt" to "9f25691bb716cbb10a6684c73d829257b6176d0bdee0b644a6b274233a7544a4",
+        "app/src/test/java/com/jay/fxi/budget/S64cI2Wire.kt" to "8fce9415a0b2252d09cb23c8a242a4963c0695b3c78baa7f87ade3566c15f758",
+        "app/src/test/java/com/jay/fxi/budget/S64cLinkedHttp.kt" to "e9d324514bf7b36cd225325a68d1d2bf3c81100978516d35e856b5a3bba286f8",
+        "app/src/test/java/com/jay/fxi/budget/S64cObservation.kt" to "83eb45ce3bb1280c85616bacb68b554a98b9340d2fa1a9db0962fb609edcb60f",
+        "app/src/test/java/com/jay/fxi/budget/S64cRRows.kt" to "528693d0026ed197a8355eed2bc111d15fa61e3dfff481a92fbd0a02f5ca5183",
+        "app/src/test/java/com/jay/fxi/budget/S64cRigHooks.kt" to "c23300f324cf1540c74e5f17bf22e5931dee0fbc79d90bb10485ed7f5e80990d",
+        "app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitInput.kt" to "143c6fada80549bb11f67f2a5b0f76a5ca7fcdd5e9a88fa4d96180c284502593",
+        "app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt" to "9cf2dca6280847418bb3847448fc1c6eb4e33223869bac44a1381ca028b1be6b",
+        "app/src/test/java/com/jay/fxi/budget/S64cA2.kt" to "38fc2ecc26ec86c941a13801ea78779adc7de336d183850831fcb25b5db73a99",
+        "app/src/test/java/com/jay/fxi/budget/S64cA2MeasurementTest.kt" to "87ae25233138235dbb3a0cd88efc0bea4ca44929b6f0f0fe970f32ead2e82aa6",
+        "app/src/test/java/com/jay/fxi/budget/S64cA2StructureTest.kt" to "e54660333e02464e83ad406eacbc31d0ab757d41c6bdd96f2f954baf8ea629be",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiAdmission.kt" to "1e3a0b0e23d0a4b50ac7645fabbf37637d360b5f5e003c9be474bb38d46de0fc",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiAudit.kt" to "6ffc2940cac1c7386cae5a012a8fad5c25d89b9391324fb6b93ff7bfb2633233",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiBoundaryTest.kt" to "ace9002c9dd256c8311650e24f49ce553415d3221c5f7319d8b08dc36b0e8cfb",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiCommands.kt" to "a04070310f84b81aef800dfc8104a470a42c6a73eeb385e4bdc783f808dbf387",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiDump.kt" to "b51d759da104f62137a0784a7ee801942ead0d22dfaf75cd6dd9a1ec77f87ce6",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiEvidence.kt" to "8e93373900415265cd17b57046c3946baf94b88039e8538e9e5b7a0a926fc2dc",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiEvidenceTest.kt" to "1aa5f480a73474b80503089371d7a860a5e49db524ca9511194a4f90bee767bb",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiFixture.kt" to "1fa29fa08be061902d610388bc01e97f41b17fe0735ff638dcb1fe833aef7969",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiPins.kt" to "7a165320c037a967e471d4e8cbaccbd9160002425297372b9c11facd58cb5755",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiQueue.kt" to "ea0d520eee215390885aacd386d7c6d9ef1092ac56c37b2974caa70ea9a63ad3",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiRecorder.kt" to "35696eab3710c7bca7a296b069bd0c41427ec25dab70851b9a917cc18e2c6b2a",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiRecorderTest.kt" to "9e4a14812296979847514c924164b6d2016b56474d559fed45aff376b66dd205",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiRig.kt" to "84af319d26cc8c2e11afbaa788ccb2b3518255d80c3bfac7d4c78b838bd4f9b3",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiSettlement.kt" to "1c6bdaf1be37f4bc29c1da4e07952b2da3a95ae7c9d6950ccb90a5dda436e219",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiSockets.kt" to "57b57e250900628675eea536fdf6aa88e5ebf408b8ac934fe509538fc7c8122f",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiWireTest.kt" to "cb801c9200680bc32bab3140359744976b1e9e5c3bd98e3a2c6edac127bd3074",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiWithdrawal.kt" to "d586b68acc06a2f6986549c315d859dc5c6968047380f945da8ade9093846c58",
+        "app/src/test/java/com/jay/fxi/data/entitlements/RecheckP1Test.kt" to "d8785d6e3ac5356ff4d2a362c90b5bbe7637ce51d20a9bea3fe0aebee998cafd"
+    )
+    private val approvedFrom = mapOf(
+        "app/src/test/java/com/jay/fxi/KrxContestWiringContractTest.kt" to "60097657431fb491b3097e936655d87a7d46fc55f08cbae849f51256c2ebf5ff",
+        "app/src/test/java/com/jay/fxi/S6Krx4HeadProbe.kt" to "584231e68f7303a2f7f3af50cc8b6f254c9ca3ab96cd0719daf7513d6575aef5",
+        "app/src/test/java/com/jay/fxi/S6Krx4OffContractTest.kt" to "34a57cc801aabee7945b8f2cc88b63420dd2636917a4929a2aedbb143f6c60be",
+        "app/src/test/java/com/jay/fxi/S6SceneStoreStructureLockTest.kt" to "f1d8abf10e01e4439310d96216810c08278ff86c66e0af247e86fb68bdff24a7",
+        "app/src/test/java/com/jay/fxi/budget/ColdStartBudget.kt" to "25370ebbd380dd43fd7917503a37774edf67ed9ff7c1dae5caa35765242cef36",
+        "app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt" to "33a0d2b2e3f8da7f00d5e9743836666ce4952591e9542ba87382ae39e9461bca",
+        "app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt" to "407a31e0a5c68b49e32722b7e3c4c40984ecf9d20abb5c2eaa46fe4adfdd0576",
+        "app/src/test/java/com/jay/fxi/data/entitlements/KrxBetaPacRig.kt" to "10a1d5a1316ea876825c3558306b8353b50bd420df18a87d735e004235ff4a1e",
+        "app/src/test/java/com/jay/fxi/data/remote/S6Krx4Rig.kt" to "d14af2a2ae0c7b059001ce1d86029331f1912541c1fdb15de5928eade1980e4f",
+        "app/src/test/java/com/jay/fxi/data/remote/S6KrxDesiredProducerContractTest.kt" to "46eaf68d5f53703209fe376a2370d545a7488713a2ae9e5e5268735320a76b08",
+        "app/src/test/java/com/jay/fxi/budget/C02K1Followup.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/KrxObligationTrace.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cAssembly.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cI1D19Cases.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cI1D19Driver.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cI1D19Fixture.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cI2Wire.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cLinkedHttp.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cObservation.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cRRows.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cRigHooks.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitInput.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cA2.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cA2MeasurementTest.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cA2StructureTest.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiAdmission.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiAudit.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiBoundaryTest.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiCommands.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiDump.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiEvidence.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiEvidenceTest.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiFixture.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiPins.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiQueue.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiRecorder.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiRecorderTest.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiRig.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiSettlement.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiSockets.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiWireTest.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/budget/S64cMiWithdrawal.kt" to "ABSENT",
+        "app/src/test/java/com/jay/fxi/data/entitlements/RecheckP1Test.kt" to "ABSENT"
+    )
+    private val approvedSectionSha = mapOf(
+        "sites" to "855220be58f703c45b8d1755f92609a8cf702746458f62b19a1586b860da1cbf",
+        "counts" to "0540717672a714821610b17d81ca9f4fd04023d9fa6169db8b1c7afc614566c2",
+        "stage_chain" to "767f4bf1d38d5f9a705703c1ebb52cb155de7685f07219e80f514bd93198383e",
+        "head_overlay" to "9559a9ee6ae42dd9e3432146fe610be32f940dade1b402531a47e4e11ec42b27",
+        "non_target_baseline" to "5f5c51d4f074ce470e11103f3782172cffe4a96013e248ddbf8173161951860e",
+        "target_paths" to "acd5740f00d92506d649332c6734f39b37b2d0c879dc053c992cff138a5eb84a",
+        "scanner" to "7a32d43edaba812c1408e358c07b13528c8e7c974eb501f75b81c3bd7a80e887",
+        "final_delta" to "0b418a3666c18e16b1cf04acbd29a7570ea2b2ff28075823855374f6909af382"
+    )
+    private val approvedCounts = Json.parseToJsonElement("""[{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\binstallKrxDesiredProducer\\s*\\(","count":2,"diagnostic":"installer-count/PGCSB"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\binstallKrxDesiredProducer\\s*\\(","count":2,"diagnostic":"installer-count/PGCAT"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S6Krx4Rig.kt","pattern":"\\binstallKrxDesiredProducer\\s*\\(","count":1,"diagnostic":"installer-count/Rig"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt","pattern":"\\binstallKrxDesiredProducer\\s*\\(","count":1,"diagnostic":"installer-count/RealTrace"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\breal\\s*\\.\\s*load\\s*\\(","count":1,"diagnostic":"store-call-count"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\breal\\s*\\.\\s*fetch\\s*\\(","count":1,"diagnostic":"source-call-count/I2"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\breal\\s*\\.\\s*reserveRejection\\s*\\(","count":2,"diagnostic":"reserve-call-count/I2"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\breal\\s*\\.\\s*abandonRejection\\s*\\(","count":1,"diagnostic":"abandon-call-count/I2"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\breal\\s*\\.\\s*onTopicRejected\\s*\\(","count":1,"diagnostic":"rejection-call-count/I2"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cRRows.kt","pattern":"\\boriginal\\s*\\.\\s*topicGrantResult\\s*\\(","count":1,"diagnostic":"grant-pull-count/R"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cRRows.kt","pattern":"\\boriginal\\s*\\.\\s*reserveRejection\\s*\\(","count":2,"diagnostic":"reserve-call-count/R"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cRRows.kt","pattern":"\\boriginal\\s*\\.\\s*abandonRejection\\s*\\(","count":1,"diagnostic":"abandon-call-count/R"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cRRows.kt","pattern":"\\boriginal\\s*\\.\\s*onTopicRejected\\s*\\(","count":1,"diagnostic":"rejection-call-count/R"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cLinkedHttp.kt","pattern":"\\boriginal\\s*\\.\\s*newCall\\s*\\(","count":2,"diagnostic":"http-call-count"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cObservation.kt","pattern":"\\boriginal\\s*\\.\\s*fetch\\s*\\(","count":1,"diagnostic":"source-call-count/observation"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitInput.kt","pattern":"\\bchecker\\.observe\\s*\\{","count":1,"diagnostic":"H-boundary-00"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S6Krx4Rig.kt","pattern":"\\bit\\.check\\.assertHeld\\s*\\(","count":1,"diagnostic":"H-boundary-01"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bs64cI1D19Barrier\\(","count":4,"diagnostic":"H-boundary-02"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bDeletionGate\\.install\\s*\\(","count":1,"diagnostic":"H-boundary-03"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\.set\\(null, priorGate\\)","count":1,"diagnostic":"H-boundary-04"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bDeletionGate\\.process\\b","count":2,"diagnostic":"H-boundary-05"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bS64cAssembly\\.isolated\\s*\\{","count":11,"diagnostic":"H-boundary-06"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bS64cAssembly\\.isolated\\s*\\{","count":1,"diagnostic":"H-boundary-07"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S6KrxDesiredProducerContractTest.kt","pattern":"\\bS64cAssembly\\.isolated\\s*\\{","count":1,"diagnostic":"H-boundary-08"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt","pattern":"\\bS64cAssembly\\.isolated\\s*\\{","count":1,"diagnostic":"H-boundary-09"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cAssembly.kt","pattern":"\\brequireNoGate\\s*\\(","count":4,"diagnostic":"H-boundary-10"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bS64cAssembly\\.requireNoGate\\s*\\(","count":2,"diagnostic":"H-boundary-11"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bS64cAssembly\\.requireNoGate\\s*\\(","count":2,"diagnostic":"H-boundary-12"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S6KrxDesiredProducerContractTest.kt","pattern":"\\bS64cAssembly\\.requireNoGate\\s*\\(","count":1,"diagnostic":"H-boundary-13"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt","pattern":"\\bS64cAssembly\\.requireNoGate\\s*\\(","count":2,"diagnostic":"H-boundary-14"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bkit\\.checkedRow\\s*\\{","count":1,"diagnostic":"H-boundary-15"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bkit\\.checkedRow\\s*\\{","count":1,"diagnostic":"H-boundary-16"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bS64cAssembly\\.assertConnected\\s*\\(","count":2,"diagnostic":"H-boundary-17"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bS64cAssembly\\.assertConnected\\s*\\(","count":2,"diagnostic":"H-boundary-18"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bpac\\.check\\.assertHeld\\s*\\(","count":1,"diagnostic":"H-boundary-19"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bpac\\.check\\.assertHeld\\s*\\(","count":1,"diagnostic":"H-boundary-20"},{"path":"app/src/test/java/com/jay/fxi/data/entitlements/KrxBetaPacRig.kt","pattern":"\\bonAccessPublishedForTest\\s*=(?!=)","count":2,"diagnostic":"H-boundary-21"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Fixture.kt","pattern":"\\bissued\\.bind\\s*\\(","count":1,"diagnostic":"H-boundary-22"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Fixture.kt","pattern":"\\.assertHeld\\s*\\(","count":2,"diagnostic":"H-boundary-23"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt","pattern":"\\bit\\.check\\.assertHeld\\s*\\(","count":1,"diagnostic":"H-boundary-24"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt","pattern":"\\bb\\.check\\.observe\\s*\\{","count":1,"diagnostic":"H-boundary-25"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\bchecker\\.observe\\s*\\{","count":1,"diagnostic":"H-boundary-26"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\bobserving = false","count":1,"diagnostic":"H-boundary-27"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bm\\.restorePublications\\s*\\(","count":1,"diagnostic":"H-boundary-28"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Driver.kt","pattern":"\\bkit\\.beginCleanup\\(","count":1,"diagnostic":"H-boundary-29"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Driver.kt","pattern":"\\bhost\\.finish\\(","count":1,"diagnostic":"H-boundary-30"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Driver.kt","pattern":"\\.closeAfterHttp\\(","count":1,"diagnostic":"H-boundary-31"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Driver.kt","pattern":"\\.physicalKBodyEnded\\(","count":1,"diagnostic":"H-boundary-32"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bs64cI1D19Barrier\\(","count":6,"diagnostic":"H-boundary-33"},{"path":"app/src/test/java/com/jay/fxi/KrxContestWiringContractTest.kt","pattern":"\\bchecked4c\\(raw\\)","count":1,"diagnostic":"H-boundary-34"},{"path":"app/src/test/java/com/jay/fxi/S6Krx4OffContractTest.kt","pattern":"\\breverseFour\\(candidate\\)","count":1,"diagnostic":"H-boundary-35"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2.kt","pattern":"\\.topicUnavailable\\s*\\(","count":1,"diagnostic":"A2-51"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2.kt","pattern":"\\.onRefreshRequested\\s*\\(","count":1,"diagnostic":"A2-52"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2.kt","pattern":"\\.(captureKrxGraph|purgeKrxMemoryNow|openCycle)\\s*\\(","count":0,"diagnostic":"A2-53"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2.kt","pattern":"gates\\[1\\]\\.countDown\\(","count":1,"diagnostic":"A2-54"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","pattern":"onA2Cycle\\?\\.invoke\\(","count":1,"diagnostic":"A2-55"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2MeasurementTest.kt","pattern":"\\.runA2\\(","count":1,"diagnostic":"A2-56"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\.armA2\\(it,","count":2,"diagnostic":"A2-57"}]""").jsonArray
+    private val approvedChanged = approvedFrom.filterValues { it != "ABSENT" }.keys
+    private val approvedAdded = approvedFrom.filterValues { it == "ABSENT" }.keys
+    private const val PGCSB = "app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt"
+    private const val I2 = "app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt"
+    private const val CATEGORY = "app/src/test/java/com/jay/fxi/budget/C02K1Followup.kt"
+    private const val BASELINE = "app/src/test/java/com/jay/fxi/C4StructureLedgerTest.kt"
+    private const val NEW = "app/src/test/java/com/jay/fxi/budget/UnapprovedD20.kt"
+
+    data class Input(val raw: String, val sources: Map<String, ByteArray>, val paths: Set<String>,
+        val baseline: Map<String, ByteArray>)
+    data class Negative(val name: String, val expected: String, val alter: (Input) -> Input)
+    private fun sha(bytes: ByteArray) = S6KrxReagreementContractTest.sha(bytes)
+    private fun sha(text: String) = sha(text.toByteArray(Charsets.UTF_8))
+    private fun normalized(path: String) = path.isNotEmpty() && !path.startsWith('/') && '\\' !in path &&
+        path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+    private fun file(path: String): File = if (File("src/test/java").isDirectory)
+        File(path.removePrefix("app/")) else File(path)
+    private fun regular(source: File) {
+        require(java.nio.file.Files.isRegularFile(source.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            source.canonicalFile == source.absoluteFile.normalize()) { "precondition(D20/full): canonical regular source" }
+    }
+    private fun bytes(path: String): ByteArray {
+        require(normalized(path) && path.startsWith("app/src/test/java/") && path.endsWith(".kt"))
+        return file(path).also(::regular).readBytes()
+    }
+    fun load(): Input {
+        val stream = S64cD20CallerOverlay::class.java.classLoader.getResourceAsStream(RESOURCE)
+        requireNotNull(stream) { "precondition(D20/full): frozen resource required" }
+        val raw = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        // Validate before using any resource path to read bytes.
+        require(sha(raw) == approvedRawSha) { "precondition(D20/full): raw approval input hash" }
+        val expected = Json.parseToJsonElement(raw).jsonObject.getValue("non_target_baseline").jsonObject
+        val root = file("app/src/test/java")
+        require(root.isDirectory && !java.nio.file.Files.isSymbolicLink(root.toPath()))
+        val paths = root.walkTopDown().onEnter { directory ->
+            require(!java.nio.file.Files.isSymbolicLink(directory.toPath())) { "precondition(D20/full): directory alias" }
+            true
+        }.filter { it.isFile && it.extension == "kt" }.map { source ->
+            regular(source)
+            "app/src/test/java/" + source.relativeTo(root).invariantSeparatorsPath
+        }.toSet()
+        return Input(raw, approvedTo.keys.associateWith(::bytes), paths, expected.keys.associateWith(::bytes))
+    }
+    private fun occurrences(text: String, token: String): Int {
+        require(token.isNotEmpty())
+        var at = 0
+        var count = 0
+        while (true) {
+            val next = text.indexOf(token, at)
+            if (next < 0) return count
+            count++
+            at = next + token.length
+        }
+    }
+    /** Same validator for positive, every GREEN premise, and each independent negative. */
+    fun errors(input: Input): List<String> {
+        val out = mutableListOf<String>()
+        if (sha(input.raw) != approvedRawSha) out += "raw-hash"
+        val json = try {
+            if (S64cD18CallerOverlay.RawMembers(input.raw).scan().isNotEmpty()) out += "duplicate-key"
+            Json.parseToJsonElement(input.raw).jsonObject
+        } catch (invalid: IllegalArgumentException) {
+            return (out + "raw-json").distinct()
+        }
+        try {
+            if (json.keys != setOf("schema", "scope", "head", "changed", "added", "scanner", "target_paths",
+                    "test_paths_sha256", "non_target_baseline", "stage_chain", "head_overlay", "sites", "counts", "final_delta", "site_scope")) out += "keys"
+            if (json.getValue("schema").jsonPrimitive.int != 1 ||
+                json.getValue("scope").jsonPrimitive.content != "D20-final-callers-exact" ||
+                json.getValue("head").jsonPrimitive.content != "1cc240027b8510895c65290aa31c4dc578cde68a") out += "base"
+            for ((section, expected) in approvedSectionSha) {
+                if (sha(json.getValue(section).toString()) != expected) out += when (section) {
+                    "stage_chain", "head_overlay" -> "stage-chain"
+                    "sites" -> "site-manifest"
+                    "non_target_baseline" -> "baseline-manifest"
+                    else -> "manifest/$section"
+                }
+            }
+            val changed = json.getValue("changed").jsonObject
+            val added = json.getValue("added").jsonObject
+            if (changed.keys != approvedChanged) out += "changed-keys"
+            if (added.keys != approvedAdded) out += "added-keys"
+            if ((changed.keys intersect added.keys).isNotEmpty()) out += "overlap"
+            for ((kind, entries) in listOf("changed" to changed, "added" to added)) for ((path, value) in entries) {
+                if (!normalized(path)) out += "path-form"
+                if (kind == "added" && path in approvedChanged) out += "added-existing"
+                val entry = value.jsonObject
+                if (entry.keys != setOf("from", "to")) out += "entry-keys"
+                if (entry.getValue("from").jsonPrimitive.content != approvedFrom[path]) out += "head-from"
+                if (entry.getValue("to").jsonPrimitive.content != approvedTo[path]) out += "to-not-approved"
+                if (entry.getValue("to").jsonPrimitive.content != input.sources[path]?.let { sha(it) }) out += "source-to"
+            }
+            val targets = json.getValue("target_paths").jsonArray.map { it.jsonPrimitive.content }.toSet()
+            if (targets != approvedTo.keys + scannerPath) out += "target-keys"
+            val baseline = json.getValue("non_target_baseline").jsonObject
+            if (baseline.size != 811 || (baseline.keys intersect targets).isNotEmpty() ||
+                input.baseline.keys != baseline.keys || baseline.any { (path, value) ->
+                    value.jsonPrimitive.content != input.baseline[path]?.let { sha(it) }
+                }) out += "unchanged-baseline"
+            if (json.getValue("test_paths_sha256").jsonPrimitive.content != approvedPathSha) out += "path-manifest"
+            for (element in json.getValue("sites").jsonArray) {
+                val site = element.jsonObject
+                fun field(name: String) = site.getValue(name).jsonPrimitive.content
+                val text = input.sources[field("path")]?.toString(Charsets.UTF_8)
+                if (text == null) { out += "site-source"; continue }
+                val a = field("start_utf16").toInt(); val b = field("end_utf16").toInt()
+                val ra = field("region_start_utf16").toInt(); val rb = field("region_end_utf16").toInt()
+                if (a < 0 || b < a || b > text.length || text.substring(a, b) != field("expression")) out += "site-expression"
+                if (ra < 0 || rb < ra || rb > text.length) { out += "site-region"; continue }
+                val region = text.substring(ra, rb)
+                if (sha(region) != field("region_sha256")) out += "site-region"
+                if (occurrences(region, field("expression")) != field("static_count_in_region").toInt()) out += "site-count"
+            }
+        } catch (invalid: IllegalArgumentException) { out += "manifest-shape" }
+          catch (invalid: NoSuchElementException) { out += "manifest-missing" }
+          catch (invalid: IllegalStateException) { out += "manifest-type" }
+        if (input.sources.keys != approvedTo.keys) out += "source-keys"
+        if (input.paths.any { !normalized(it) }) out += "path-form"
+        if (!input.paths.containsAll(approvedTo.keys + scannerPath)) out += "path-missing"
+        if (sha(input.paths.sorted().joinToString("\n") + "\n") != approvedPathSha) out += "test-path-set"
+        // A forged manifest.to never changes this independent expected map.
+        for ((path, bytes) in input.sources) if (approvedTo[path] != sha(bytes)) out += "unapproved-bytes/$path"
+        for (element in approvedCounts) {
+            val spec = element.jsonObject
+            val path = spec.getValue("path").jsonPrimitive.content
+            val text = input.sources[path]?.toString(Charsets.UTF_8).orEmpty()
+            if (Regex(spec.getValue("pattern").jsonPrimitive.content).findAll(text).count() !=
+                    spec.getValue("count").jsonPrimitive.int) out += spec.getValue("diagnostic").jsonPrimitive.content
+        }
+        // The locked Category has no invocation expressions, including initializers.
+        if (Regex("""\b[A-Za-z_]\w*\s*\(""").containsMatchIn(input.sources[CATEGORY]?.toString(Charsets.UTF_8).orEmpty())) out += "zero-call"
+        return out.distinct()
+    }
+    fun differs(a: Input, b: Input): Boolean = a.raw != b.raw || a.paths != b.paths ||
+        a.sources.keys != b.sources.keys || a.baseline.keys != b.baseline.keys ||
+        a.sources.any { (p, bytes) -> b.sources[p]?.contentEquals(bytes) != true } ||
+        a.baseline.any { (p, bytes) -> b.baseline[p]?.contentEquals(bytes) != true }
+    private fun source(input: Input, path: String, transform: (String) -> String) =
+        input.copy(sources = input.sources + (path to transform(input.sources.getValue(path).toString(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)))
+    private fun append(input: Input, path: String, code: String) = source(input, path) { it + "\n" + code + "\n" }
+    private fun manifest(input: Input, transform: (JsonObject) -> JsonObject) =
+        input.copy(raw = transform(Json.parseToJsonElement(input.raw).jsonObject).toString())
+    private fun entry(input: Input, kind: String, path: String, field: String, value: String) = manifest(input) { json ->
+        val members = json.getValue(kind).jsonObject
+        val old = members.getValue(path).jsonObject
+        JsonObject(json + (kind to JsonObject(members + (path to JsonObject(old + (field to JsonPrimitive(value)))))))
+    }
+    // These independent input edits are literals. They do not copy expectations out of errors().
+    fun negatives(): List<Negative> = listOf(
+        Negative("N01-extra-installer-other-function", "installer-count/PGCSB") {
+            append(it, PGCSB, "fun forbiddenD20() { factory.installKrxDesiredProducer(other) }")
+        },
+        Negative("N02-moved-installer", "site-expression") { input ->
+            val moved = source(input, PGCSB) { it.replaceFirst("factory.installKrxDesiredProducer(s64cHooks.contest)", "Unit") }
+            append(moved, PGCSB, "fun movedD20() { factory.installKrxDesiredProducer(s64cHooks.contest) }")
+        },
+        Negative("N03-installer-receiver-argument", "site-expression") { input ->
+            source(input, PGCSB) { it.replaceFirst("factory.installKrxDesiredProducer(s64cHooks.contest)", "other.installKrxDesiredProducer(otherSwitch)") }
+        },
+        Negative("N04-extra-store-load", "store-call-count") { input ->
+            source(input, I2) { it.replaceFirst("val record = real.load()", "val extra = real.load(); val record = real.load()") }
+        },
+        Negative("N05-category-initializer-call", "zero-call") { append(it, CATEGORY, "val forbiddenD20 = acquire()") },
+        Negative("N06-new-test-path", "test-path-set") { input ->
+            require(NEW !in input.paths)
+            input.copy(paths = input.paths + NEW)
+        },
+        Negative("N07-dot-alias-path", "path-form") { input -> manifest(input) { json ->
+            val entries = json.getValue("changed").jsonObject
+            JsonObject(json + ("changed" to JsonObject(entries - PGCSB + (PGCSB.replace("/budget/", "/budget/./") to entries.getValue(PGCSB)))))
+        } },
+        Negative("N08-raw-duplicate-key", "duplicate-key") {
+            it.copy(raw = it.raw.replaceFirst("\"schema\": 1,", "\"schema\": 1, \"schema\": 1,"))
+        },
+        Negative("N09-forged-head-from", "head-from") { entry(it, "changed", PGCSB, "from", "f".repeat(64)) },
+        Negative("N10-wrong-c1-predecessor", "stage-chain") { input -> manifest(input) { json ->
+            val chain = json.getValue("stage_chain").jsonArray.toMutableList()
+            val c1 = chain[1].jsonObject
+            val rows = c1.getValue("changes").jsonArray.toMutableList()
+            rows[0] = JsonObject(rows[0].jsonObject + ("from" to JsonPrimitive("ABSENT")))
+            chain[1] = JsonObject(c1 + ("changes" to JsonArray(rows)))
+            JsonObject(json + ("stage_chain" to JsonArray(chain)))
+        } },
+        Negative("N11-source-and-to-forged", "to-not-approved") { input ->
+            val altered = append(input, PGCSB, "// forged normal bytes")
+            entry(altered, "changed", PGCSB, "to", sha(altered.sources.getValue(PGCSB)))
+        },
+        Negative("N12-missing-caller-input", "source-keys") { it.copy(sources = it.sources - I2) },
+        Negative("N13-existing-nontarget-bytes", "unchanged-baseline") { input ->
+            input.copy(baseline = input.baseline + (BASELINE to (input.baseline.getValue(BASELINE) + byteArrayOf(10))))
+        },
+        Negative("N14-added-existing-overlap", "overlap") { input -> manifest(input) { json ->
+            val added = json.getValue("added").jsonObject
+            val forged = JsonObject(mapOf("from" to JsonPrimitive("ABSENT"), "to" to JsonPrimitive(approvedTo.getValue(PGCSB))))
+            JsonObject(json + ("added" to JsonObject(added + (PGCSB to forged))))
+        } }
+    )
 }

@@ -613,7 +613,8 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 // S4 CUT-C01·C02: the production-composition cutover acceptance runs on the real clock for many minutes, so no ordinary
 // unit-test task runs it; its own task runs it once per candidate in a required CI job, which checks the exact case list.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
-    if (name != "testCutoverAcceptance" && name != "testC02Measurement") {
+    if (name != "testCutoverAcceptance" && name != "testC02Measurement" &&
+        name != "testC02MeasurementBetaOriginal" && name != "testC02MeasurementBetaFinal") {
         filter.excludeTestsMatching("*.PremiumGraphCutoverAcceptanceTest")
     }
 }
@@ -631,7 +632,7 @@ tasks.register<org.gradle.api.tasks.testing.Test>("testCutoverAcceptance") {
     reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/cutoverAcceptance"))
     reports.html.outputLocation.set(layout.buildDirectory.dir("reports/tests/cutoverAcceptance"))
     // S4 CUT-C02 (b′): the same class's measurement rows run only in testC02Measurement, so this list stays the cutover's.
-    useJUnit { excludeCategories("com.jay.fxi.budget.C02Measurement") }
+    useJUnit { excludeCategories("com.jay.fxi.budget.C02Measurement", "com.jay.fxi.budget.C02K1Followup") }
     // Every candidate runs it again: its evidence is the physical sends of this run, never a cached result.
     outputs.upToDateWhen { false }
     testLogging.showStandardStreams = true
@@ -655,6 +656,51 @@ tasks.register<org.gradle.api.tasks.testing.Test>("testC02Measurement") {
     outputs.upToDateWhen { false }
     testLogging.showStandardStreams = true
 }
+
+
+// S64C-I2 BEGIN
+// Original OFF measurement task above is byte-preserved.
+listOf("Original", "Final").forEach { side ->
+    val stem = "c02MeasurementBeta$side"
+    val xml = layout.buildDirectory.dir("test-results/$stem")
+    val html = layout.buildDirectory.dir("reports/tests/$stem")
+    val binary = layout.buildDirectory.dir("test-results-binary/$stem")
+    // Test의 output 준비보다 먼저 검사한다. 이 task에는 output을 선언하지 않는다.
+    val preflight = tasks.register("preflightC02MeasurementBeta$side") {
+        doLast {
+            listOf(xml, html, binary).forEach { directory ->
+                check(!Files.exists(directory.get().asFile.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    "not_run/path_exists: " + directory.get().asFile
+                }
+            }
+        }
+    }
+    tasks.register<org.gradle.api.tasks.testing.Test>("testC02MeasurementBeta$side") {
+        val debugUnit = tasks.named<org.gradle.api.tasks.testing.Test>("testDebugUnitTest").get()
+        group = "verification"
+        description = "S64c manual beta $side measurement; fresh physical results only"
+        dependsOn(preflight, "compileDebugUnitTestKotlin", "compileDebugUnitTestJavaWithJavac", "processDebugUnitTestJavaRes")
+        testClassesDirs = debugUnit.testClassesDirs
+        classpath = debugUnit.classpath
+        filter.includeTestsMatching("*.PremiumGraphCutoverAcceptanceTest")
+        filter.isFailOnNoMatchingTests = true
+        useJUnit {
+            if (side == "Original") includeCategories("com.jay.fxi.budget.C02Measurement")
+            else includeCategories("com.jay.fxi.budget.C02Measurement", "com.jay.fxi.budget.C02K1Followup")
+        }
+        if (side == "Final") filter.excludeTestsMatching(
+            "com.jay.fxi.budget.PremiumGraphCutoverAcceptanceTest.C02M-K1x the production build subscribes no KRX topic and draws no KRX refusal"
+        )
+        reports.junitXml.outputLocation.set(xml)
+        reports.junitXml.isOutputPerTestCase = true
+        reports.html.outputLocation.set(html)
+        binaryResultsDirectory.set(binary)
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+        testLogging.showStandardStreams = true
+    }
+}
+// S64C-I2 END
 
 // The accumulation suite is deliberately opt-in; keep the shared manifest setup above intact.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
@@ -906,4 +952,74 @@ dependencies {
     add("e5dJourneyImplementation", libs.okhttp.mockwebserver)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+// A2의 별도 fresh 표본. 일반 Debug, cutover 및 C02 어느 쪽에도 포함하지 않는다.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    if (name != "testS64cA2") filter.excludeTestsMatching("*.S64cA2MeasurementTest")
+}
+tasks.register<org.gradle.api.tasks.testing.Test>("testS64cA2") {
+    val debug = tasks.named<org.gradle.api.tasks.testing.Test>("testDebugUnitTest").get()
+    val selection = providers.gradleProperty("s64cA2").orNull.orEmpty()
+    dependsOn("compileDebugUnitTestKotlin", "compileDebugUnitTestJavaWithJavac", "processDebugUnitTestJavaRes")
+    testClassesDirs = debug.testClassesDirs
+    classpath = debug.classpath
+    filter.includeTestsMatching("com.jay.fxi.budget.S64cA2MeasurementTest.fresh")
+    filter.isFailOnNoMatchingTests = true
+    useJUnit()
+    systemProperty("s64c.a2.selection", selection)
+    doFirst {
+        require(selection in setOf("C03.normal", "C04.normal", "C12.normal", "C04.m008", "C04.m009"))
+    }
+    reports.junitXml.isOutputPerTestCase = true
+    testLogging.showStandardStreams = true
+    outputs.upToDateWhen { false }
+    outputs.doNotCacheIf("fresh measurement") { true }
+}
+
+// B04: the boundary cases each own a fresh result and run only through this task.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    if (name != "testS64cMiBoundary") filter.excludeTestsMatching("*.S64cMiBoundaryTest")
+}
+
+val s64cMiBoundaryMethod = providers.gradleProperty("s64cMiBoundary").orNull?.takeIf {
+    it in setOf(
+        "closedRenewalWireRejectsSingleSend",
+        "decodedRenewalDroppedByEndedGeneration",
+        "renewalAckDeniedByLiveIdentity"
+    )
+}
+val s64cMiBoundaryCase = s64cMiBoundaryMethod ?: "invalid"
+val s64cMiBoundaryXml = layout.buildDirectory.dir("test-results/s64cMiBoundary/$s64cMiBoundaryCase")
+val s64cMiBoundaryHtml = layout.buildDirectory.dir("reports/tests/s64cMiBoundary/$s64cMiBoundaryCase")
+val s64cMiBoundaryBinary = layout.buildDirectory.dir("test-results-binary/s64cMiBoundary/$s64cMiBoundaryCase")
+
+// Check freshness before Gradle prepares the Test outputs.
+val preflightS64cMiBoundary = tasks.register("preflightS64cMiBoundary") {
+    doLast {
+        require(s64cMiBoundaryMethod != null) { "not_run/invalid_selector: -Ps64cMiBoundary=<test method>" }
+        listOf(s64cMiBoundaryXml, s64cMiBoundaryHtml, s64cMiBoundaryBinary).forEach { directory ->
+            check(!Files.exists(directory.get().asFile.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                "not_run/path_exists: " + directory.get().asFile
+            }
+        }
+    }
+}
+tasks.register<org.gradle.api.tasks.testing.Test>("testS64cMiBoundary") {
+    val debug = tasks.named<org.gradle.api.tasks.testing.Test>("testDebugUnitTest").get()
+    group = "verification"
+    description = "Runs one S64c MI boundary regression with fresh results"
+    dependsOn(preflightS64cMiBoundary, "compileDebugUnitTestKotlin", "compileDebugUnitTestJavaWithJavac", "processDebugUnitTestJavaRes")
+    testClassesDirs = debug.testClassesDirs
+    classpath = debug.classpath
+    filter.includeTestsMatching("com.jay.fxi.budget.S64cMiBoundaryTest.$s64cMiBoundaryCase")
+    filter.isFailOnNoMatchingTests = true
+    useJUnit()
+    reports.junitXml.outputLocation.set(s64cMiBoundaryXml)
+    reports.junitXml.isOutputPerTestCase = true
+    reports.html.outputLocation.set(s64cMiBoundaryHtml)
+    binaryResultsDirectory.set(s64cMiBoundaryBinary)
+    outputs.upToDateWhen { false }
+    outputs.doNotCacheIf("fresh MI boundary evidence") { true }
+    testLogging.showStandardStreams = true
 }

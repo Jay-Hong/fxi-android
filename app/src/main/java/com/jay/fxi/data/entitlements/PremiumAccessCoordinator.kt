@@ -1746,7 +1746,11 @@ class PremiumAccessCoordinator internal constructor(
             schedule.recordQueryStarted()
             val startedAt = clock.elapsedMillis()
             if (krxContest.enabled) lastEntitlementsStartedAt = startedAt
-            inFlightQueries[order] = InFlightQuery(probeEpoch, queryIntent)
+            inFlightQueries[order] = InFlightQuery(
+                probeEpoch,
+                queryIntent,
+                if (origin == QueryOrigin.SCHEDULED) currentCoroutineContext()[Job] else null
+            )
             onQueryStartedForTest?.invoke(
                 order, startedAt, origin, queryIntent, krxContest.enabled && recheckDemand?.reapprovalOnly == true
             )
@@ -2176,7 +2180,11 @@ class PremiumAccessCoordinator internal constructor(
         var clearedSlot: RecheckDemand? = null
     }
 
-    private data class InFlightQuery(val binding: Long, val intent: RefreshIntent)
+    private data class InFlightQuery(
+        val binding: Long,
+        val intent: RefreshIntent,
+        val scheduledJob: Job?
+    )
 
     private fun currentStartLocked(order: Long): Boolean =
         restart == null || PurgeScope.entries.all { fresh.eligible(it, order) }
@@ -2456,7 +2464,11 @@ class PremiumAccessCoordinator internal constructor(
         if (demand.binding != probeEpoch || !accessAdmittedLocked() || authStopped) return
         // A query at least as strong is still running, whenever it started: its end looks again.
         if (inFlightCoversLocked(demand.binding, demand.intent)) return
-        if (!schedule.foldIntoUnfired(demand.intent)) {
+        // A different weaker query does not own the fired timer waiting for this mutex.
+        val registeredScheduledJobs = inFlightQueries.values.mapNotNull {
+            if (it.binding == demand.binding) it.scheduledJob else null
+        }
+        if (!schedule.retainForDemand(demand.intent, registeredScheduledJobs)) {
             schedule.schedule(RecheckRequest(demand.intent, minDelayMillis = 0L), bindingEpoch = demand.binding)
         }
         unreportedReapproval?.let { reapproval ->

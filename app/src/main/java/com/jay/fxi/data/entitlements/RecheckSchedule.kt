@@ -130,6 +130,23 @@ class RecheckSchedule(
     }
 
     /**
+     * Keeps a timer responsible for the current demand while the coordinator holds its mutex.
+     * A fired timer reads the current demand on entry to refresh. Once its own query is
+     * registered, that query cannot take a stronger intent.
+     */
+    internal suspend fun retainForDemand(
+        intent: RefreshIntent,
+        registeredScheduledJobs: List<Job>
+    ): Boolean = mutex.withLock {
+        val job = pending ?: return false
+        if (pendingFired) {
+            return job.isActive && registeredScheduledJobs.none { it === job }
+        }
+        pendingIntent = strongest(pendingIntent, intent)
+        true
+    }
+
+    /**
      * Records a later floor without arming anything: at least [minDelayMillis] from now, never earlier than the floor already
      * held. Whatever is armed is cancelled, fired or not, so it cannot run inside the new floor; intent and attempts stay for
      * whoever arms next.

@@ -1,0 +1,33 @@
+{
+  "class": "com.jay.fxi.budget.PremiumGraphCutoverAcceptanceTest",
+  "note": "S6-4c beta final only: selection_outputs.l1.r2.md and rows_lists.r4.md; exact original twelve plus fifteen C02K1Followup rows; PENDING_EVIDENCE.",
+  "cases": [
+    "C02M-A05tpre a same-user change merged right after the cold start's preconditions is measured",
+    "C02M-A05t2000 a same-user change merged 2_0 s after the cold start's first send is measured",
+    "C02M-A05t2500 a same-user change merged 2_5 s after the cold start's first send is measured",
+    "C02M-A05t3000 a same-user change merged 3_0 s after the cold start's first send is measured",
+    "C02M-B1 a sign-out recovery barrier release asks the server once and is measured",
+    "C02M-G1 three identity generations over held bodies apply only the latest and are measured",
+    "C02M-L1a five more forced premium calls while the first fetch is held send nothing",
+    "C02M-L1b a forced premium call entering between the latch release and the apply sends a second request",
+    "C02M-L1c six back-to-back forced entitlements calls are measured against the budget",
+    "C02M-M1a a purchase probe in flight then a same-user generation change within 2 s through the binder are measured",
+    "C02M-M1b a same-user generation change's binder query in flight then a purchase signal within 2 s are measured",
+    "C02M-P1 a purchase probe against inactive answers sends five ticks and joins further signals",
+    "C02M-K1w repeated WS KRX refusals give each permit one effect and drop duplicates within the budget",
+    "C02M-K1r-A a REST unknown_topic alone gives each permit one effect without an HTTP outcome within the budget",
+    "C02M-K1r-B1 WS then REST refusals of one permit join into one query within the budget",
+    "C02M-K1r-B2 REST then WS refusals of one permit join into one query within the budget",
+    "C02M-K1j-W an additional WS refusal cancels the held scheduled query then one follow-up within the budget",
+    "C02M-K1j-R an additional REST unknown_topic cancels the held scheduled query then one follow-up within the budget",
+    "C02M-K1e shared ON with KRX hidden subscribes no KRX and draws no refusal within the budget",
+    "C02M-M1k-K a KRX scheduled query first then a generation change and purchase within 2 s are measured",
+    "C02M-M1k-I a generation ask first then an old grant refusal and purchase within 2 s are measured",
+    "C02M-R1 a visible cold start with KRX REST 200 stays inside the budget",
+    "C02M-R2a KRX transient failures stop after three sends and stay inside the budget",
+    "C02M-R2b an accepted WS during a KRX retry wait ends the ladder early within the budget",
+    "C02M-R3 a prior grant's KRX unknown_topic keeps the new grant and GENERAL within the budget",
+    "C02M-R4 a KRX REST topic_unavailable degrades without entitlements sends within the budget",
+    "C02M-R9 the same grant's KRX false to true reopens KRX only within the budget"
+  ]
+}

@@ -115,6 +115,8 @@
     "S6B C11 a longer Retry-After floor holds the next round",
     "S6B C12 an old completion after a user end holds the refills floor",
     "S6B C13 an observed USER hold resumes only on a fresh lifetime",
-    "S6B C14 an unobserved USER hold resumes only on a fresh lifetime"
+    "S6B C14 an unobserved USER hold resumes only on a fresh lifetime",
+    "d18_u10AndB05KeepTheirOriginalMeaning",
+    "d19_settlementUsesPhysicalColumnAndKrxObligation"
   ]
 }

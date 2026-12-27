@@ -155,6 +155,19 @@ class PremiumGraphColdStartBudgetTest {
     private lateinit var server: MockWebServer
     private val received: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
+    // S64C-I1 BEGIN
+    @Volatile private var s64cI1Fixture: S64cI1D19Fixture? = null
+    private var s64cI1D19Check: (suspend () -> Boolean)? = null
+    private suspend fun s64cI1D19Barrier() {
+        val kit = checkNotNull(s64cI1Fixture)
+        if (kit.cleanupStarted) return
+        while (!checkNotNull(s64cI1D19Check).invoke()) {
+            if (nowMillis() > kit.rowDeadline) throw AssertionError("precondition(D19):helper-deadline")
+            delay(20)
+        }
+    }
+    // S64C-I1 END
+
     // --- server scripts -------------------------------------------------------------------------------------------------------
 
     /** Entitlement answers in order; once spent, a premium (KRX hidden) 200. */
@@ -176,9 +189,24 @@ class PremiumGraphColdStartBudgetTest {
                 val url = request.requestUrl!!
                 received += SendRecorder.describe(url.encodedPath, url.queryParameterNames.associateWith { url.queryParameter(it) })
                 return when (url.encodedPath) {
-                    "/ws" -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {})
+                    "/ws" -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        // S64C-I1 BEGIN
+                        override fun onMessage(socket: okhttp3.WebSocket, text: String) {
+                            s64cI1Fixture?.receive(socket, text)
+                        }
+                        // S64C-I1 END
+                    })
                     "/api/entitlements" -> entitlements.poll() ?: ok(PREMIUM_HIDDEN)
                     "/api/v2/topics/snapshot" ->
+                        // S64C-I1 BEGIN
+                        if (s64cI1Fixture != null) {
+                            val kit = checkNotNull(s64cI1Fixture)
+                            val topic = checkNotNull(url.queryParameter("topic"))
+                            if (topic == TopicCatalogue.KRX_FUTURES && kit.retryResponse)
+                                MockResponse().setResponseCode(503).setBody("{}")
+                            else ok(S64cI1D19Fixture.frame(topic))
+                        } else
+                        // S64C-I1 END
                         if (url.queryParameter("topic") == TETHER && tetherCalls.getAndIncrement() == 0) unauthorized()
                         else MockResponse().setResponseCode(404).setBody("""{"error":"topic_unavailable"}""")
                     "/api/v2/graph/catalog" -> onCatalog(request)
@@ -218,16 +246,19 @@ class PremiumGraphColdStartBudgetTest {
                 interceptors()[0] = ReleaseAdmissionInterceptor(admitted = { true })
             }
             .addNetworkInterceptor(sends.interceptor)
+            // S64C-I1 BEGIN
+            .apply { s64cI1Fixture?.let { addNetworkInterceptor(it.bodyInterceptor) } }
+            // S64C-I1 END
             .build()
 
-    private inner class Rig(identity: AuthIdentity? = AuthIdentity("user-a", 1)) {
+    private inner class Rig(identity: AuthIdentity? = AuthIdentity("user-a", 1), private val s64cHooks: S64cRigHooks = S64cRigHooks()) {
         val source = TokenSource(identity)
         val provider = AuthTokenProvider(source, orders = accessOrders)
         private val wireJson = NetworkModule.provideWireJson()
         val api = AuthenticatedApiClient(
             Retrofit.Builder().baseUrl(server.url("/")).client(harnessClient(provider))
                 .addConverterFactory(wireJson.asConverterFactory("application/json".toMediaType())).build()
-                .create(AuthenticatedApiService::class.java),
+                .let(s64cHooks.service),
             AuthenticatedTransport(provider, admitted = { true }),
             wireJson
         )
@@ -235,7 +266,7 @@ class PremiumGraphColdStartBudgetTest {
         val mainJob = SupervisorJob()
         val runtimeJob = SupervisorJob()
         val graphParent = Job()
-        val coordinator = budgetCoordinator(api, provider, CoroutineScope(mainJob + main))
+        val coordinator = budgetCoordinator(api, provider, CoroutineScope(mainJob + main), s64cHooks)
         val uses = SnapshotTopicUseAuthority { coordinator.accessSnapshot }
         val failures: MutableList<Throwable> = Collections.synchronizedList(mutableListOf())
         val assembly = GraphRuntimeAssembly(
@@ -254,6 +285,26 @@ class PremiumGraphColdStartBudgetTest {
             onEventFailure = { failures += it }
         )
         private var topics: TopicRuntimeOwner? = null
+        private var s64cRuntimeScope: CoroutineScope? = null
+
+        // S64C-I1 BEGIN
+        fun s64cI1Session() = S64cAssembly.ownerSession(checkNotNull(topics))
+        suspend fun s64cI1Sample(kit: S64cI1D19Fixture): KrxObligationTrace.Sample =
+            withContext(checkNotNull(s64cRuntimeScope).coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!) {
+                kit.trace.sample(s64cI1Session())
+            }
+        // S64C-I1 END
+
+        // S64C-I0 BEGIN: I1의 잠긴 D19 fresh 하위열에서만 명시적으로 판독한다.
+        private var s64cFactory: TopicRuntimeFactory? = null
+        var s64cOtherPac: S64cOtherPacPublication? = null
+        suspend fun s64cAssertAssembly() {
+            val owned = checkNotNull(topics) { "precondition(ASM): no original owner" }
+            withContext(checkNotNull(s64cRuntimeScope).coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!) {
+                S64cAssembly.assertConnected("PGCSB-Rig", checkNotNull(s64cFactory), S64cAssembly.ownerSession(owned), coordinator, uses)
+            }
+        }
+        // S64C-I0 END
 
         /** S1 order: the issuer approves first (entitlements over this client). */
         suspend fun approve(intent: RefreshIntent = RefreshIntent.FORCE_PREMIUM) {
@@ -270,14 +321,14 @@ class PremiumGraphColdStartBudgetTest {
             val clock = object : TopicCommandClock {
                 override fun nowMillis(): Long = this@PremiumGraphColdStartBudgetTest.nowMillis()
                 override suspend fun sleep(duration: Duration) = delay(duration)
-            }
+            }.let(s64cHooks.topicClock)
             val ws = OkHttpClient.Builder().addInterceptor(sends.interceptor).build()
             val factory = TopicRuntimeFactory(
                 webSocketFactory = { ws },
                 webSocketUrl = server.url("/ws").toString(),
                 decode = TopicFrameDecoder(wireJson)::decode,
-                bootstrap = { fence, topic, useAdmitted -> service.bootstrap(fence, topic, useAdmitted) },
-                issuer = PremiumAccessTopicGrantIssuer(coordinator),
+                bootstrap = s64cHooks.bootstrap { fence, topic, useAdmitted -> service.bootstrap(fence, topic, useAdmitted) },
+                issuer = s64cHooks.issuer(PremiumAccessTopicGrantIssuer(coordinator)),
                 fences = AuthFenceStream { it(owner) },
                 liveFence = { owner },
                 recoveries = AuthCredentialRecoveryStream { },
@@ -285,13 +336,17 @@ class PremiumGraphColdStartBudgetTest {
                 credentials = AuthTokenTopicCommandCredentials(provider),
                 orders = accessOrders,
                 authority = uses,
+                krxSendReader = uses,
+                krxMemorySnapshot = { coordinator.accessSnapshot },
                 clock = clock,
                 newBootstrapFloor = { TopicBootstrapRetryFloor(it) { Clock.System.now() } },
-                newScope = { CoroutineScope(runtimeJob + Dispatchers.Default.limitedParallelism(1)) },
+                newScope = { s64cHooks.scope(CoroutineScope(runtimeJob + Dispatchers.Default.limitedParallelism(1))).also { s64cRuntimeScope = it } },
                 encode = { wireJson.encodeToString(TopicSubscribeRequest.serializer(), it) },
                 newRequestId = { java.util.UUID.randomUUID().toString() },
                 jitter = { 0.0 }
             )
+            factory.installKrxDesiredProducer(s64cHooks.contest)
+            s64cFactory = factory
             val owned = TopicRuntimeOwner(
                 factory = factory,
                 online = MutableStateFlow(true),
@@ -305,7 +360,10 @@ class PremiumGraphColdStartBudgetTest {
                 main = CoroutineScope(mainJob + main)
             )
             topics = owned
-            withContext(main) { owned.start() }
+            withContext(main) {
+                S64cAssembly.requireNoGate()
+                owned.start()
+            }
         }
 
         /** Starts the assembly on Main and hands its bridge [fence] directly (the fixture bridge); activates usd 1d if asked. */
@@ -321,6 +379,10 @@ class PremiumGraphColdStartBudgetTest {
 
         /** Ends everything this rig started, then waits for every REST body to end. */
         suspend fun finish() {
+            // S64C-I1 BEGIN
+            if (s64cI1Fixture != null) s64cI1D19Barrier()
+            s64cI1Fixture?.let { if (it.firstClose.compareAndSet(false, true)) it.trace.observation.event("FIRST_CLOSE_BEGIN", it) }
+            // S64C-I1 END
             withContext(main) { assembly.close() }
             assertTrue("the assembly's children ended", graphParent.children.none { it.isActive })
             runtimeJob.cancelAndJoin()
@@ -332,7 +394,7 @@ class PremiumGraphColdStartBudgetTest {
         }
     }
 
-    private fun budgetCoordinator(api: AuthenticatedApiClient, provider: AuthTokenProvider, scope: CoroutineScope): PremiumAccessCoordinator {
+    private fun budgetCoordinator(api: AuthenticatedApiClient, provider: AuthTokenProvider, scope: CoroutineScope, s64cHooks: S64cRigHooks = S64cRigHooks()): PremiumAccessCoordinator {
         var n = 0
         val ids = EpochIdGenerator { "budget-${n++}" }
         var record = AccessEpochRecord()
@@ -360,16 +422,17 @@ class PremiumGraphColdStartBudgetTest {
             override suspend fun purgeCapabilityScope(namespace: PurgeNamespace) = PurgeResult.Completed
         }
         return PremiumAccessCoordinator(
-            source = AuthenticatedEntitlementsSource(api),
-            store = store,
+            source = s64cHooks.source(AuthenticatedEntitlementsSource(api)),
+            store = s64cHooks.store(store),
             userPurger = purger,
             capabilityPurger = purger,
-            scope = scope,
-            clock = { nowMillis() },
-            jitter = ProbeJitter.None,
+            scope = s64cHooks.scope(scope),
+            clock = s64cHooks.recheckClock(com.jay.fxi.data.entitlements.RecheckClock { nowMillis() }),
+            jitter = s64cHooks.jitter(ProbeJitter.None),
             liveFence = provider::currentIdentityFence,
-            orders = accessOrders
-        )
+            orders = accessOrders,
+            krxContest = s64cHooks.contest
+        ).also { s64cHooks.pacReady(it) }
     }
 
     // --- helpers ---------------------------------------------------------------------------------------------------------------
@@ -427,7 +490,10 @@ class PremiumGraphColdStartBudgetTest {
     private fun assertTopicSide(label: String, entitlementStatuses: List<Int?> = listOf(401, 200)) {
         val all = sends.all()
         assertEquals("$label: entitlements", entitlementStatuses, statuses(all.filter { it.path == "/api/entitlements" }))
-        assertEquals("$label: every desired topic", DESIRED, snapshotTopics())
+        // S64C-I1 BEGIN
+        if (s64cI1D19Check != null) assertTrue(checkNotNull(s64cI1Fixture).case.first, runBlocking { checkNotNull(s64cI1D19Check).invoke() })
+        else assertEquals("$label: every desired topic", DESIRED, snapshotTopics())
+        // S64C-I1 END
         assertTrue("$label: a handshake", all.any { it.zone == "ws" && it.status == 101 })
     }
 
@@ -457,7 +523,7 @@ class PremiumGraphColdStartBudgetTest {
     private fun Rig.catalogAdopted(): Boolean = assembly.coordinator.state.value.catalog != null
 
     private suspend fun Rig.awaitTopics(deadline: Long) =
-        awaitTrue("topics and handshake", deadline) { snapshotTopics() == DESIRED && sends.all().any { it.zone == "ws" } }
+        awaitTrue("topics and handshake", deadline) { s64cI1D19Check?.invoke() ?: (snapshotTopics() == DESIRED && sends.all().any { it.zone == "ws" }) }
 
     // --- J00, S01, S02 ---------------------------------------------------------------------------------------------------------
 
@@ -753,7 +819,10 @@ class PremiumGraphColdStartBudgetTest {
     // --- B05 -------------------------------------------------------------------------------------------------------------------
 
     @Test
-    fun `B05 a same-scope context change overlaps the old tab's body with the new tab`() = runBlocking {
+    fun `B05 a same-scope context change overlaps the old tab's body with the new tab`() = s64cB05()
+
+    // S64C-I1 BEGIN: 원 B05 비시험 driver. OFF/fixture bridge/containsAll 원 책임 보존.
+    private fun s64cB05() = runBlocking {
         val start = nowMillis()
         entitlements += ok(PREMIUM_VISIBLE)
         val catalogCalls = AtomicInteger()
@@ -807,6 +876,8 @@ class PremiumGraphColdStartBudgetTest {
         assertEquals(emptyList<Throwable>(), rig.failures)
         ColdStartBudget.assertWithin(judgeRow("B05"))
     }
+
+    // S64C-I1 END
 
     // --- B06 -------------------------------------------------------------------------------------------------------------------
 
@@ -880,14 +951,14 @@ class PremiumGraphColdStartBudgetTest {
     }
     // S6B BEGIN
     // β ON fixture; in-memory transitions and Completed purgers stay distinct from PGCAT.
-    private inner class S6BetaColdRig(identity: AuthIdentity? = AuthIdentity("user-a", 1)) {
+    private inner class S6BetaColdRig(identity: AuthIdentity? = AuthIdentity("user-a", 1), private val s64cHooks: S64cRigHooks = S64cRigHooks()) {
         val source = TokenSource(identity)
         val provider = AuthTokenProvider(source, orders = accessOrders)
         private val wireJson = NetworkModule.provideWireJson()
         val api = AuthenticatedApiClient(
             Retrofit.Builder().baseUrl(server.url("/")).client(harnessClient(provider))
                 .addConverterFactory(wireJson.asConverterFactory("application/json".toMediaType())).build()
-                .create(AuthenticatedApiService::class.java),
+                .let(s64cHooks.service),
             AuthenticatedTransport(provider, admitted = { true }),
             wireJson
         )
@@ -896,7 +967,7 @@ class PremiumGraphColdStartBudgetTest {
         val runtimeJob = SupervisorJob()
         val graphParent = Job()
         var identityReadable = true
-        val pac = s6ColdCoordinator(api, provider, CoroutineScope(mainJob + main)) { identityReadable }
+        val pac = s6ColdCoordinator(api, provider, CoroutineScope(mainJob + main), s64cHooks) { identityReadable }
         val coordinator = pac.coordinator
         val uses = SnapshotTopicUseAuthority { coordinator.accessSnapshot }
         val failures: MutableList<Throwable> = Collections.synchronizedList(mutableListOf())
@@ -916,6 +987,34 @@ class PremiumGraphColdStartBudgetTest {
             onEventFailure = { failures += it }
         )
         private var topics: TopicRuntimeOwner? = null
+        private var s64cRuntimeScope: CoroutineScope? = null
+
+        // S64C-I1 BEGIN
+        val s64cI1Krx = KrxObligationTrace("PGCSB-ON", ::nowMillis)
+        suspend fun s64cI1Terminal(): Boolean = withContext(checkNotNull(s64cRuntimeScope).coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!) {
+            val session = S64cAssembly.ownerSession(checkNotNull(topics))
+            s64cI1Krx.terminal(s64cI1Krx.sample(session), coordinator.accessSnapshot, sends.all())
+        }
+        // S64C-I1 END
+
+        // S64C-I1 BEGIN
+        fun s64cI1Session() = S64cAssembly.ownerSession(checkNotNull(topics))
+        suspend fun s64cI1Sample(kit: S64cI1D19Fixture): KrxObligationTrace.Sample =
+            withContext(checkNotNull(s64cRuntimeScope).coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!) {
+                kit.trace.sample(s64cI1Session())
+            }
+        // S64C-I1 END
+
+        // S64C-I0 BEGIN: I1의 잠긴 D19 fresh 하위열에서만 명시적으로 판독한다.
+        private var s64cFactory: TopicRuntimeFactory? = null
+        var s64cOtherPac: S64cOtherPacPublication? = null
+        suspend fun s64cAssertAssembly() {
+            val owned = checkNotNull(topics) { "precondition(ASM): no original owner" }
+            withContext(checkNotNull(s64cRuntimeScope).coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!) {
+                S64cAssembly.assertConnected("S6BetaColdRig", checkNotNull(s64cFactory), S64cAssembly.ownerSession(owned), coordinator, uses)
+            }
+        }
+        // S64C-I0 END
 
         /** S1 order: the issuer approves first (entitlements over this client). */
         suspend fun approve(intent: RefreshIntent = RefreshIntent.FORCE_PREMIUM) {
@@ -932,14 +1031,20 @@ class PremiumGraphColdStartBudgetTest {
             val clock = object : TopicCommandClock {
                 override fun nowMillis(): Long = this@PremiumGraphColdStartBudgetTest.nowMillis()
                 override suspend fun sleep(duration: Duration) = delay(duration)
-            }
+            }.let(s64cHooks.topicClock)
             val ws = OkHttpClient.Builder().addInterceptor(sends.interceptor).build()
             val factory = TopicRuntimeFactory(
                 webSocketFactory = { ws },
                 webSocketUrl = server.url("/ws").toString(),
                 decode = TopicFrameDecoder(wireJson)::decode,
-                bootstrap = { fence, topic, useAdmitted -> service.bootstrap(fence, topic, useAdmitted) },
-                issuer = PremiumAccessTopicGrantIssuer(coordinator),
+                // S64C-I1 BEGIN
+                bootstrap = s64cHooks.bootstrap { fence, topic, useAdmitted ->
+                    s64cI1Krx.bootstrap(S64cAssembly.ownerSession(checkNotNull(topics)), fence, topic) {
+                        service.bootstrap(fence, topic, useAdmitted)
+                    }
+                },
+                // S64C-I1 END
+                issuer = s64cHooks.issuer(PremiumAccessTopicGrantIssuer(coordinator)),
                 fences = AuthFenceStream { it(owner) },
                 liveFence = { owner },
                 recoveries = AuthCredentialRecoveryStream { },
@@ -947,13 +1052,17 @@ class PremiumGraphColdStartBudgetTest {
                 credentials = AuthTokenTopicCommandCredentials(provider),
                 orders = accessOrders,
                 authority = uses,
+                krxSendReader = uses,
+                krxMemorySnapshot = { coordinator.accessSnapshot },
                 clock = clock,
                 newBootstrapFloor = { TopicBootstrapRetryFloor(it) { Clock.System.now() } },
-                newScope = { CoroutineScope(runtimeJob + Dispatchers.Default.limitedParallelism(1)) },
+                newScope = { s64cHooks.scope(CoroutineScope(runtimeJob + Dispatchers.Default.limitedParallelism(1))).also { s64cRuntimeScope = it } },
                 encode = { wireJson.encodeToString(TopicSubscribeRequest.serializer(), it) },
                 newRequestId = { java.util.UUID.randomUUID().toString() },
                 jitter = { 0.0 }
             )
+            factory.installKrxDesiredProducer(pac.sharedSwitch)
+            s64cFactory = factory
             val owned = TopicRuntimeOwner(
                 factory = factory,
                 online = MutableStateFlow(true),
@@ -967,7 +1076,10 @@ class PremiumGraphColdStartBudgetTest {
                 main = CoroutineScope(mainJob + main)
             )
             topics = owned
-            withContext(main) { owned.start() }
+            withContext(main) {
+                S64cAssembly.requireNoGate()
+                owned.start()
+            }
         }
 
         /** Starts the assembly on Main and hands its bridge [fence] directly (the fixture bridge); activates usd 1d if asked. */
@@ -983,24 +1095,34 @@ class PremiumGraphColdStartBudgetTest {
 
         /** Ends everything this rig started, then waits for every REST body to end. */
         suspend fun s6ColdFinish() {
+            val audit = S64cAssembly.Cleanup()
             try {
-            withContext(main) { assembly.close() }
-            assertTrue("the assembly's children ended", graphParent.children.none { it.isActive })
-            runtimeJob.cancelAndJoin()
-            mainJob.cancelAndJoin()
-            graphParent.cancelAndJoin()
-            awaitTrue("every REST body ended", nowMillis() + 3_000) {
-                sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null }
-            }
+                // S64C-I1 BEGIN
+                if (s64cI1Fixture != null) s64cI1D19Barrier()
+                s64cI1Fixture?.let { if (it.firstClose.compareAndSet(false, true)) it.trace.observation.event("FIRST_CLOSE_BEGIN", it) }
+                // S64C-I1 END
+                withContext(main) { assembly.close() }
+                assertTrue("the assembly's children ended", graphParent.children.none { it.isActive })
+                runtimeJob.cancelAndJoin()
+                mainJob.cancelAndJoin()
+                graphParent.cancelAndJoin()
+                awaitTrue("every REST body ended", nowMillis() + 3_000) {
+                    sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null }
+                }
+            } catch (failure: Throwable) {
+                audit.first = failure
+                throw failure
             } finally {
-                assertTrue("contract(ON-B): installed checker", coordinator.onAccessPublishedForTest === pac.check)
-                pac.check.assertHeld()
-                println("S6B cold publications: " + pac.check.published.joinToString("\n"))
+                audit.attempt { assertTrue("contract(ON-B): installed checker", coordinator.onAccessPublishedForTest === pac.check) }
+                audit.attempt { pac.check.assertHeld() }
+                audit.attempt { println("S6B cold publications: " + pac.check.published.joinToString("\n")) }
+                audit.attempt { s64cI1Krx.dump() }
+                audit.finish()
             }
         }
     }
 
-    private fun s6ColdCoordinator(api: AuthenticatedApiClient, provider: AuthTokenProvider, scope: CoroutineScope, identityReadable: () -> Boolean): com.jay.fxi.data.entitlements.KrxBetaPac {
+    private fun s6ColdCoordinator(api: AuthenticatedApiClient, provider: AuthTokenProvider, scope: CoroutineScope, s64cHooks: S64cRigHooks = S64cRigHooks(), identityReadable: () -> Boolean): com.jay.fxi.data.entitlements.KrxBetaPac {
         var n = 0
         val ids = EpochIdGenerator { "budget-${n++}" }
         var record = AccessEpochRecord()
@@ -1028,21 +1150,21 @@ class PremiumGraphColdStartBudgetTest {
             override suspend fun purgeCapabilityScope(namespace: PurgeNamespace) = PurgeResult.Completed
         }
         return com.jay.fxi.data.entitlements.krxBetaPac(
-            source = AuthenticatedEntitlementsSource(api).let { real ->
+            source = s64cHooks.source(AuthenticatedEntitlementsSource(api).let { real ->
                 object : com.jay.fxi.data.entitlements.EntitlementsSource {
                     override suspend fun fetch(freshPremium: Boolean) = real.fetch(freshPremium)
                     override suspend fun currentIdentity() = if (identityReadable()) real.currentIdentity() else null
                 }
-            },
-            store = store,
+            }),
+            store = s64cHooks.store(store),
             userPurger = purger,
             capabilityPurger = purger,
-            scope = scope,
-            clock = { nowMillis() },
-            jitter = ProbeJitter.None,
+            scope = s64cHooks.scope(scope),
+            clock = s64cHooks.recheckClock(com.jay.fxi.data.entitlements.RecheckClock { nowMillis() }),
+            jitter = s64cHooks.jitter(ProbeJitter.None),
             liveFence = provider::currentIdentityFence,
             orders = accessOrders
-        )
+        ).also { s64cHooks.pacReady(it.coordinator) }
     }
 
     private suspend fun S6BetaColdRig.s6ColdStart(activate: Boolean = true): TopicSessionFence {
@@ -1055,11 +1177,23 @@ class PremiumGraphColdStartBudgetTest {
 
     private fun S6BetaColdRig.s6ColdCatalogAdopted(): Boolean = assembly.coordinator.state.value.catalog != null
 
+    // S64C-I1 BEGIN
     private suspend fun S6BetaColdRig.s6ColdAwaitTopics(deadline: Long) =
-        awaitTrue("topics and handshake", deadline) { snapshotTopics() == DESIRED && sends.all().any { it.zone == "ws" } }
+        awaitTrue("topics and handshake", deadline) {
+            if (s64cI1D19Check != null) return@awaitTrue checkNotNull(s64cI1D19Check).invoke()
+            snapshotTopics() - TopicCatalogue.KRX_FUTURES == DESIRED &&
+                snapshotTopics().all { it in DESIRED || it == TopicCatalogue.KRX_FUTURES } &&
+                sends.all().any { it.zone == "ws" } && s64cI1Terminal()
+        }
+    // S64C-I1 END
 
     private suspend fun S6BetaColdRig.s6ColdRow(body: suspend () -> Unit) {
-        try { body() } catch (failure: Throwable) {
+        try {
+            body()
+            // S64C-I1 BEGIN
+            if (s64cI1Fixture != null) s64cI1D19Barrier()
+            // S64C-I1 END
+        } catch (failure: Throwable) {
             runCatching { s6ColdFinish() }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
         }
@@ -1103,7 +1237,10 @@ class PremiumGraphColdStartBudgetTest {
     }
 
     @Test
-    fun `S6B B01 a same-scope refusal reapproval overlaps old and new tab bodies`() = runBlocking {
+    fun `S6B B01 a same-scope refusal reapproval overlaps old and new tab bodies`() = s64cB01()
+
+    // S64C-I1 BEGIN
+    private fun s64cB01() = runBlocking {
         val start = nowMillis()
         entitlements += ok(PREMIUM_VISIBLE)
         val catalogCalls = AtomicInteger()
@@ -1161,6 +1298,8 @@ class PremiumGraphColdStartBudgetTest {
         s6ColdAssertBudget("B01")
     }
 
+    // S64C-I1 END
+
     @Test
     fun `S6B ON-B the cold-start PAC reaches OPEN with a positive permit`() = runBlocking {
         entitlements += ok(PREMIUM_VISIBLE)
@@ -1173,7 +1312,10 @@ class PremiumGraphColdStartBudgetTest {
     }
 
     @Test
-    fun `S6B B02 a capability-only rotation keeps the session and GENERAL`() = runBlocking {
+    fun `S6B B02 a capability-only rotation keeps the session and GENERAL`() = s64cB02()
+
+    // S64C-I1 BEGIN
+    private fun s64cB02() = runBlocking {
         val deadline = nowMillis() + ROW_DEADLINE_MS
         entitlements += ok(PREMIUM_VISIBLE)
         onCatalog = { ok(fixture("catalog-krx-visible.json")) }
@@ -1234,4 +1376,156 @@ class PremiumGraphColdStartBudgetTest {
         catch (failure: AssertionError) { throw AssertionError("contract($row): physical budget", failure) }
     }
     // S6B END
+    // S64C-I1 BEGIN
+    // S64C-I1 END
+
+    @Test
+    fun d18_b05KeepsOffAndOnMeaning() {
+        s64cI1Fresh { s64cB05() }
+        s64cI1Fresh { s64cB01() }
+        s64cI1Fresh { s64cB02() }
+    }
+    // S64C-I1 END
+    // S64C-I1 BEGIN
+    private fun s64cI1Fresh(body: PremiumGraphColdStartBudgetTest.() -> Unit): Unit = S64cAssembly.isolated {
+        val fresh = PremiumGraphColdStartBudgetTest()
+        var primary: Throwable? = null
+        var started = false
+        try { fresh.setUp(); started = true; fresh.body() }
+        catch (failure: Throwable) { primary = failure }
+        finally { if (started) try { fresh.tearDown() } catch (secondary: Throwable) {
+            if (primary == null) primary = secondary else primary!!.addSuppressed(secondary)
+        } }
+        primary?.let { throw it }
+    }
+    // S64C-I1 END
+    // S64C-I1 BEGIN
+    @Test
+    fun d19_coldSettlementUsesPhysicalColumn() {
+        val selected = S64cI1D19Cases.selected("PGCSB")
+        for (assembly in selected.second) s64cI1Fresh { s64cI1D19Assembly(assembly) }
+        for (case in selected.first) {
+            if (!case.applied) {
+                println("S64C-I1 D19 id=${case.id} status=NOT_APPLICABLE reason=${case.reason}")
+                continue
+            }
+            s64cI1Fresh { s64cI1D19Case(case, negative = false) }
+            if (case.kind == "unexpected-extra-topic") s64cI1Fresh { s64cI1D19Case(case, negative = true) }
+        }
+    }
+
+    private fun s64cI1Token(kit: S64cI1D19Fixture, original: AuthTokenSource) {
+        val source = object : AuthTokenSource by original {
+            override suspend fun fetchToken(identity: AuthIdentity, forceRefresh: Boolean): String {
+                kit.tokenEntered = true
+                kit.tokenRelease.await()
+                return original.fetchToken(identity, forceRefresh)
+            }
+        }
+        val provider = AuthTokenProvider(source, processScope = CoroutineScope(kit.tokenJob + Dispatchers.IO), orders = accessOrders)
+        val json = NetworkModule.provideWireJson()
+        val api = AuthenticatedApiClient(Retrofit.Builder().baseUrl(server.url("/")).client(harnessClient(provider))
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType())).build()
+            .create(AuthenticatedApiService::class.java), AuthenticatedTransport(provider, admitted = { true }), json)
+        val service = TopicSnapshotBootstrapService(api, TopicFrameDecoder(json), TopicSnapshotBootstrapService.ATTEMPT_BUDGET)
+        kit.tokenBootstrap = { fence, topic, admitted -> service.bootstrap(fence, topic, admitted) }
+    }
+    private suspend fun s64cI1Transition(kit: S64cI1D19Fixture, pac: PremiumAccessCoordinator,
+        generation: () -> com.jay.fxi.data.auth.AuthIdentityFence, kind: String) {
+        val hidden = PREMIUM_HIDDEN
+        suspend fun answer(body: String, intent: RefreshIntent = RefreshIntent.FORCE_ENTITLEMENTS) {
+            kit.expectedEntitlements += 1
+            entitlements += ok(body)
+            pac.refresh(intent)
+        }
+        when (kind) {
+            "HIDDEN_ONLY" -> answer(hidden)
+            "OLD_PERMIT" -> { answer(hidden); answer(PREMIUM_VISIBLE) }
+            "N01", "N03", "N04" -> answer(hidden)
+            "N02", "N07" -> { answer("""{"premium_active":false,"krx_visible":false}"""); answer(hidden, RefreshIntent.FORCE_PREMIUM) }
+            "N05", "N11" -> { pac.onIdentityChanged(generation()); answer(hidden, RefreshIntent.FORCE_PREMIUM) }
+            else -> {
+                val before = checkNotNull(pac.topicGrantResult().fence)
+                val queries = sends.all().count { it.path == "/api/entitlements" }
+                kit.expectedEntitlements += 1
+                entitlements += ok(if (kind == "N06" || kind == "N08") hidden else PREMIUM_VISIBLE)
+                kit.identityReadable = false
+                try { pac.onTopicRejected(before.grant, listOf(com.jay.fxi.domain.model.TopicRejectionReason.PREMIUM_REQUIRED)) }
+                finally { kit.identityReadable = true }
+                awaitTrue("precondition(D19):actual-refusal-reapproval", minOf(kit.rowDeadline, nowMillis() + 10_000)) {
+                    sends.all().count { it.path == "/api/entitlements" && it.bodyEnd != null } > queries &&
+                        pac.recheckDiagnostics().registeredQueryCount == 0
+                }
+                val result = pac.topicGrantResult()
+                assertTrue("precondition(D19):actual-RefusalReapproval-cause", result.cause is com.jay.fxi.data.entitlements.TopicGrantCause.RefusalReapproval)
+                assertNotEquals("precondition(D19):actual-new-grant", before.grant, checkNotNull(result.fence).grant)
+            }
+        }
+        pac.topicGrantResult()
+    }
+
+    private fun s64cI1D19Case(case: S64cI1D19Cases.Case, negative: Boolean) = runBlocking {
+        val generic = case.target in setOf("C01", "C02", "L01", "H01")
+        val kit = S64cI1D19Fixture(case, ::nowMillis, generic = generic)
+        kit.checkedRow { driveD19(case, negative, generic, kit) }
+    }
+
+    private suspend fun driveD19(case: S64cI1D19Cases.Case, negative: Boolean,
+        generic: Boolean, kit: S64cI1D19Fixture) {
+        s64cI1Fixture = kit
+        entitlements += ok(PREMIUM_VISIBLE)
+        var finished = false
+        val host = if (generic) {
+            val rig = Rig(s64cHooks = kit.hooks)
+            kit.session = { rig.s64cI1Session() }
+            S64cI1D19Driver.Host({ rig.approve() }, { rig.startTopics() }, { rig.coordinator.accessSnapshot },
+                { rig.s64cI1Sample(kit) }, { rig.issued() },
+                { kind -> s64cI1Transition(kit, rig.coordinator, { error("precondition(D19):PGCSB-no-generation-input") }, kind) },
+                { s64cI1Token(kit, rig.source) }, rig.api,
+                { deadline -> when (case.target) {
+                    "C01" -> rig.awaitTopics(deadline)
+                    "C02" -> assertTopicSide(case.id, List(kit.expectedEntitlements) { 200 })
+                    "L01" -> { rig.row {}; finished = true }
+                    "H01" -> { rig.finish(); finished = true }
+                } }, { if (!finished) rig.finish(); kit.tokenJob.cancelAndJoin() }, isClosed = { finished })
+        } else {
+            val rig = S6BetaColdRig(s64cHooks = kit.hooks)
+            kit.session = { rig.s64cI1Session() }
+            S64cI1D19Driver.Host({ rig.approve() }, { rig.startTopics() }, { rig.coordinator.accessSnapshot },
+                { rig.s64cI1Sample(kit) }, { rig.issued() },
+                { kind -> s64cI1Transition(kit, rig.coordinator, { error("precondition(D19):PGCSB-no-generation-input") }, kind) },
+                { s64cI1Token(kit, rig.source) }, rig.api,
+                { deadline -> when (case.target) {
+                    "C03" -> rig.s6ColdAwaitTopics(deadline)
+                    "L02" -> { rig.s6ColdRow {}; finished = true }
+                    "H02" -> { rig.s6ColdFinish(); finished = true }
+                } }, { if (!finished) rig.s6ColdFinish(); kit.tokenJob.cancelAndJoin() }, isClosed = { finished })
+        }
+        val driver = S64cI1D19Driver(kit, host, { sends.all() }, { synchronized(received) { received.toList() } }, negative)
+        s64cI1D19Check = { driver.predicate() }
+        try { driver.run() }
+        finally { s64cI1D19Check = null; s64cI1Fixture = null }
+    }
+    private fun s64cI1D19Assembly(id: String) = runBlocking {
+        val other = S64cOtherPacPublication.create()
+        try {
+            entitlements += ok(PREMIUM_VISIBLE)
+            if (id == "assembly/PGCSB-Rig") {
+                val rig = Rig()
+                rig.s64cOtherPac = other
+                try { rig.approve(); rig.startTopics(); rig.s64cAssertAssembly() }
+                finally { rig.finish() }
+            } else {
+                check(id == "assembly/S6BetaColdRig")
+                val rig = S6BetaColdRig()
+                rig.s64cOtherPac = other
+                try { rig.approve(); rig.startTopics(); rig.s64cAssertAssembly() }
+                finally { rig.s6ColdFinish() }
+            }
+        } finally {
+            other.close()
+        }
+    }
+    // S64C-I1 END
+
 }

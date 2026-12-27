@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "4ba5ce10626aa4253bf79de5fd9c4455a34995e5c9c1ebfe0e6af7d987b9aca1"
+    const val APPROVED_SHA256 = "01191645c79bfb2fe138a7f4ada86fb372a2023198674ee59fb36672dd7cc52e"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -675,6 +675,8 @@ internal object PostS6ApprovedDelta {
      *   its last core link. Each exception retains the previous comment-free KRX lines.
      * - S10-45 (R4c/S10/s10_9/release_review/decision_s1045_s6_scope.r1.md): the graph series names outside the forbidden scope, continuing an ordinary
      *   S10-28 link from KRX-free bytes. The exception pins the comment-free KRX lines of its exact changed link.
+     * - B05-P1 (R4c/release_h/krx_on/b11_binding_r1/binding.md) continues S10-42 for the coordinator
+     *   and first changes the schedule. Both forbidden paths retain their KRX lines (none for the schedule).
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -874,6 +876,9 @@ internal object PostS6ApprovedDelta {
     // One core continues its S10-28 ordinary link from KRX-free bytes; no ordinary change, no addition.
     internal const val S1045_PARENT = "33012f790d1ad6622ed844e8534ef27fa8ad4ac0"
     internal const val S1045_DECISION = "732123c44af1c497fea389dee69a5bd219b316e34f63f97eee3b12ce5f77117e"
+
+    internal const val B05P1_PARENT = "b99cbfdf1f40a3a7a97424e1f32952a2cef0067a"
+    internal const val B05P1_DECISION = "4ff0d19d6815581b7dc19fd145ee75b91e4602e7fcda04835c4399c2d332cd03"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -965,6 +970,14 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("B05-P1", B05P1_PARENT, B05P1_DECISION, BASE + "data/entitlements/PremiumAccessCoordinator.kt",
+            "1e5d6afc0004197e9cdc92eb8fe1cd0302cda2c6a3b95e19ebd23dc252d1e7ce",
+            "a19beb217301b2f5490f6ce17f08becabe46bc3b2a508b3bda1eb598162452ac",
+            "0a4a00eb92147d5229c916e0220191a6b6c3bbfd8e260f0b20a0e484cadf8052"),
+        CoreException("B05-P1", B05P1_PARENT, B05P1_DECISION, BASE + "data/entitlements/RecheckSchedule.kt",
+            "0c1bd5cddc2bcf64e60bb1162e3e6a38f49791789d5561b55034bf8982dd6e02",
+            "4a38a1967886194c2d38c6ae2d02b0e6ae6759d6d6fff6cf282d9bc01ea8ecf1",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         CoreException("S10-45", S1045_PARENT, S1045_DECISION, BASE + "ui/graph/GraphSeriesStyle.kt",
             "728459d6b57f85c6ba31b4f1a59b356036d033e0bf1db233d5672b1a84c91eb7",
             "161b5fe3c114e3936f8c078685d1684eebc7e9a7e58bd33c1624497e5823b9bd",
