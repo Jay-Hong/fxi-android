@@ -31,7 +31,11 @@ jobs:
     # the job took 88.2, 91.1 and 99.4 minutes (4ca4ef6d, 18a72816, 6c8164e6), and the run for 48fa8cc1 was cancelled at
     # 100 minutes in the R8 minified lane with no failed step (its Unit tests step alone took 69.8 minutes). With that step
     # at 165-166 s the job took 74.3 and 74.4 minutes (2bc34a0e, 6d483c69).
-    timeout-minutes: 150
+    # 2026-12-28: attempt 1 of the pull request run for b99cbfdf reached 150 minutes in the Macrobenchmark compile step with no
+    # failed step (Unit tests 122.7 minutes against 72-102 in the twelve completed runs before it; the "Benchmark gate parser
+    # and evidence fixtures" step took 328 s). The ciMinified and benchmark unit tests moved to unit-tests-release-like, which
+    # runs beside this job.
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v5
 
@@ -179,8 +183,6 @@ jobs:
       - name: Unit tests
         run: |
           ./gradlew testDebugUnitTest
-          ./gradlew testCiMinifiedUnitTest
-          ./gradlew testBenchmarkUnitTest
           ./gradlew testS5BenchmarkUnitTest
 
       # BridgeTest(test_s5_purity.py)는 testS5BenchmarkUnitTest가 만든 app/build/s5purity-bridge-r1의 실제 Kotlin 산출물을
@@ -346,6 +348,62 @@ jobs:
           name: android-ci-reports
           path: |
             build/reports/
+            app/build/reports/
+            app/build/test-results/
+          retention-days: 7
+
+  # The other two of the four unit test variants. Same commands and settings as before, in their own job so that the build job
+  # does not carry all four (2026-12-28, see build above). No later step reads their outputs.
+  unit-tests-release-like:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Set CI Kotlin daemon heap
+        run: |
+          mkdir -p "$HOME/.gradle"
+          printf '%s\n' 'kotlin.daemon.jvmargs=-Xmx6g -Xss4m -Dfile.encoding=UTF-8' >> "$HOME/.gradle/gradle.properties"
+
+      - name: Assert no production signing material
+        run: |
+          for f in fxi-release.jks local.properties; do
+            if [ -e "$f" ]; then echo "::error::production 산출물이 CI checkout 에 존재: $f"; exit 1; fi
+          done
+          # Do not require -type f: a final-component symlink must be reported too.
+          firebase_configs="$(find app -name google-services.json -print)"
+          if [ -n "$firebase_configs" ]; then
+            echo "::error::Firebase 설정이 fixture 공급 전에 CI checkout 에 존재"
+            printf '%s\n' "$firebase_configs"
+            exit 1
+          fi
+
+      - name: Supply non-production google-services.json
+        run: |
+          mkdir -p app/src/debug app/src/ciMinified app/src/benchmark app/src/s5Benchmark
+          cp ci/google-services.ci-fixture.json app/src/debug/google-services.json
+          cp ci/google-services.ci-fixture.json app/src/ciMinified/google-services.json
+          cp ci/google-services.ci-fixture.json app/src/benchmark/google-services.json
+          cp ci/google-services.ci-fixture.json app/src/s5Benchmark/google-services.json
+
+      - name: Unit tests (ciMinified, benchmark)
+        run: |
+          ./gradlew testCiMinifiedUnitTest
+          ./gradlew testBenchmarkUnitTest
+
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-ci-release-like-reports
+          path: |
             app/build/reports/
             app/build/test-results/
           retention-days: 7
