@@ -5,6 +5,7 @@ import com.jay.fxi.data.entitlements.purge.PurgeCause
 import com.jay.fxi.data.graph.GraphKey
 import com.jay.fxi.data.graph.GraphV2Domain
 import com.jay.fxi.data.graph.GraphV2RequestCoordinator
+import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.remote.*
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.GraphCatalog
@@ -18,6 +19,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -137,7 +139,8 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
         /** The capability as the issuer itself holds it, whatever the contest lets anyone see. */
         val krx: KrxCapabilityState,
         /** The queries that are out. */
-        val out: Set<Long>
+        val out: Set<Long>,
+        val generation: Long
     )
 
     enum class StepEvent { HIDE, KEY, ANSWER, VISIBLE, HOLD }
@@ -152,7 +155,8 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
     class Answer(val order: Long, val active: Boolean) : What
     /** The answer is through: the last thing under the very hold of the lock it was taken in with. */
     class After(val order: Long) : What
-    class Publish(val snapshot: TopicAccessSnapshot) : What
+    /** [byStore] says that the issuer's store wrapper published it on its own, as it does behind each of its calls. */
+    class Publish(val snapshot: TopicAccessSnapshot, val byStore: Boolean) : What
     /** What anyone outside the issuer sees of KRX, from here on: every write of it, also one that changes nothing. */
     class EffectiveKrx(val value: KrxCapabilityState) : What
     /** [callers] are the issuer's own methods, without the wrapper every one of its store calls goes through. */
@@ -165,8 +169,8 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
     class Promoted(val request: String) : What
     /** A subscribe with KRX in it passed its last check, under the publication [revision], and goes out next. */
     class Ready(val request: String, val revision: Long) : What
-    /** The session numbered a logical KRX read, a retry's too, under the publication [revision]. */
-    class Booked(val issue: Long, val revision: Long?) : What
+    /** The session numbered a logical KRX read, a retry's too, under the publication [revision]; [floor] is the shared one it read just before. */
+    class Booked(val issue: Long, val revision: Long?, val floor: Long) : What
     /** The session let an answer in, by its own clock; what the answer brings is applied in the same turn. */
     data object Admitted : What
     /** The connection's leases besides KRX's, as an acknowledgement that changed any of them left them. */
@@ -188,9 +192,20 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
         val satisfied get() = issuedEpoch == epoch || receiptEpoch == epoch
     }
 
-    class Issue(val id: Long, val at: Long, val permit: Long, val epoch: Long, val origin: String, val marker: KrxSendMarker)
+    /** A read as the session issued it, and at the entry of its service: the identity the call itself came with, and the grant's turn by then. */
+    class Issue(
+        val id: Long, val at: Long, val permit: Long, val epoch: Long, val origin: String, val marker: KrxSendMarker, val owner: TopicSessionFence, val use: Any,
+        private val called: AuthIdentityFence?, private val turn: Long
+    ) {
+        val own get() = owner.identity == called && epoch == turn
+    }
     /** The session as an issue's answer came back to the ladder. [open] leaves the number of attempts as the one thing that could end it. */
-    class Return(val issue: Long, val at: Long, val floor: Long, val open: Boolean, val why: String)
+    class Return(val issue: Long, val at: Long, val floor: Long, val open: Boolean, val why: String) {
+        /** The ladder's next clock read: the one that says whether there is anything left to wait for. */
+        @Volatile var again: Long? = null
+    }
+    /** A wait of a ladder's own job on the session's clock, [behind] the issue whose answer it had by then; [over] stays null when it was cancelled. */
+    class Wait(val behind: Long?) { @Volatile var over: Long? = null }
     class Ladder(val id: Long, val at: Long, val permit: Long?, val revision: Long) {
         @Volatile var job: Job? = null
         @Volatile var endedAt: Long? = null
@@ -198,6 +213,7 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
         /** Whether the job left its last answer with the session, which it does only when the ladder is over. */
         @Volatile var answered = false
         val returns = java.util.concurrent.CopyOnWriteArrayList<Return>()
+        val waits = java.util.concurrent.CopyOnWriteArrayList<Wait>()
         /** Every logical issue of this ladder, the retries' too; [seen] holds those that reached a request. */
         val issues = java.util.concurrent.CopyOnWriteArrayList(listOf(id))
         val seen = java.util.concurrent.ConcurrentHashMap<Long, Issue>()
@@ -208,6 +224,8 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
     private val faults = mutableListOf<String>()
     private val ladders = java.util.concurrent.CopyOnWriteArrayList<Ladder>()
     private val registered = java.util.WeakHashMap<Job, Long>()
+    /** The identity each ladder's job last asked the KRX service with. */
+    private val calls = java.util.WeakHashMap<Job, AuthIdentityFence>()
     /** The answer being taken in. Set and read by whoever holds the issuer's lock, and gone with that hold. */
     private var answering: Long? = null
     private lateinit var measures: S64cI2Measures
@@ -256,7 +274,7 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
         },
         peek(pac, "probeEpoch") as Long, peek(handover, "rejectedPermit") as Long, peek(handover, "withheld"), peek(handover, "reopenOwed"),
         peek(pac, "reapprovalEvidence") as KrxReapprovalEvidence?, peek(checkNotNull(peek(pac, "_krx")), "value") as KrxCapabilityState,
-        (peek(pac, "inFlightQueries") as Map<*, *>).keys.mapTo(mutableSetOf()) { it as Long }
+        (peek(pac, "inFlightQueries") as Map<*, *>).keys.mapTo(mutableSetOf()) { it as Long }, peek(pac, "decisionGeneration") as Long
     )
 
     /** [base] with every reading of this observer around it, and the tether graph's when the row has one on screen. */
@@ -266,7 +284,15 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
         val graph = if (active) W09Graph(now, host::graph) { where, block -> watch(where, block) } else null
         this.graph = graph
         return S64cRigHooks(
-            contest = base.contest, observeJobs = base.observeJobs, source = base.source, bootstrap = base.bootstrap, jitter = base.jitter,
+            contest = base.contest, observeJobs = base.observeJobs, source = base.source, jitter = base.jitter,
+            bootstrap = { real ->
+                val service = base.bootstrap(real)
+                val called: S64cBootstrap = { fence, topic, admitted ->
+                    if (topic == KRX) currentCoroutineContext()[Job]?.let { synchronized(calls) { calls[it] = fence } }
+                    service(fence, topic, admitted)
+                }
+                called
+            },
             service = { retrofit ->
                 val client = retrofit.callFactory() as OkHttpClient
                 // Names the issue to the server alone; the recorder's key has no headers.
@@ -314,6 +340,8 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
 
     private fun attach(ready: PremiumAccessCoordinator) {
         pac = ready
+        // With a restart coordinator an answer could be turned down for more reasons than this observer tells apart.
+        check(peek(ready, "restart") == null) { "an issuer with a restart coordinator" }
         schedule = checkNotNull(peek(ready, "schedule"))
         handover = checkNotNull(peek(ready, "krxHandoverState"))
         val mutex = peek(ready, "mutex") as Mutex
@@ -335,7 +363,9 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
                     watch("shown") { add(now(), EffectiveKrx(value)) }
                 }
         })
-        (ready.onAccessPublishedForTest as KrxOnPublicationCheck).observe { snapshot -> watch("publish") { add(now(), Publish(snapshot), view()) } }
+        (ready.onAccessPublishedForTest as KrxOnPublicationCheck).observe { snapshot ->
+            watch("publish") { add(now(), Publish(snapshot, Throwable().stackTrace.any { it.className.startsWith(OBSERVED_STORE) }), view()) }
+        }
         val started = ready.onQueryStartedForTest
         val startedHere: (Long, Long, QueryOrigin, RefreshIntent, Boolean) -> Unit = { order, at, origin, intent, only ->
             started?.invoke(order, at, origin, intent, only)
@@ -455,6 +485,16 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
                 }
             }
         }
+
+        override suspend fun sleep(duration: Duration) {
+            val job = currentCoroutineContext()[Job]
+            val wait = ladders.singleOrNull { it.job === job }?.let { ladder ->
+                val last = ladder.issues.last()
+                Wait(last.takeIf { ladder.returns.any { it.issue == last } }).also { ladder.waits += it }
+            }
+            real.sleep(duration)
+            wait?.over = now()
+        }
     }
 
     /** The session has just taken an acknowledgement's leases into its own registry. */
@@ -471,11 +511,14 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
     fun received(topics: Set<String>): Map<String, Long> =
         (peek(session(), "store") as TopicSubscriptionStateStore).snapshot.let { state -> topics.associateWith { state.stateFor(it).receiveGeneration } }
 
+    @Suppress("UNCHECKED_CAST")
+    private fun sharedFloor(): Long = (peek(session(), "bootstrapNotBeforeMillis") as () -> Long)()
+
     /** The session has just numbered a logical issue; its job is known once this turn of the dispatcher ends. */
     private fun issued(at: Long, first: Boolean) {
         val session = session()
         val id = peek(session, "nextBootstrapRequestId") as Long
-        add(at, Booked(id, (peek(session, "krxSession") as KrxSessionStamp?)?.revision))
+        add(at, Booked(id, (peek(session, "krxSession") as KrxSessionStamp?)?.revision, sharedFloor()))
         if (first) {
             val ladder = Ladder(id, at, (peek(session, "krxSession") as KrxSessionStamp?)?.permitSeq, peek(session, "krxSnapshotRevision") as Long)
             ladders += ladder
@@ -499,11 +542,14 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
         val job = S64cCurrentCoroutine.job() ?: return
         val ladder = ladders.singleOrNull { it.job === job } ?: return
         val sent = ladder.seen[ladder.issues.last()] ?: return
-        if (ladder.returns.any { it.issue == sent.id }) return
+        ladder.returns.singleOrNull { it.issue == sent.id }?.let { back ->
+            if (back.again == null) back.again = at
+            return
+        }
         val session = session()
         val issue = (peek(session, "krxRestIssues") as Map<*, *>)[sent.id]
         val admits = issue != null && session.javaClass.getDeclaredMethod("krxIssueAdmitted", issue.javaClass).apply { isAccessible = true }.invoke(session, issue) == true
-        @Suppress("UNCHECKED_CAST") val floor = (peek(session, "bootstrapNotBeforeMillis") as () -> Long)()
+        val floor = sharedFloor()
         val spent = at - sent.at
         val revision = peek(session, "krxSnapshotRevision") as Long
         ladder.returns += Return(
@@ -528,7 +574,9 @@ internal class W09Observer(private val label: String, private val now: () -> Lon
             }
             check(peek(issue, "requestId") == id) { "precondition(D19):original-issue-exchange-direct-join:number-$id" }
             ladder.seen[id] = Issue(id, peek(issue, "issuedAtMillis") as Long, (peek(issue, "stamp") as KrxSessionStamp).permitSeq,
-                peek(issue, "grantEpoch") as Long, peek(issue, "origin").toString(), peek(issue, "marker") as KrxSendMarker)
+                peek(issue, "grantEpoch") as Long, peek(issue, "origin").toString(), peek(issue, "marker") as KrxSendMarker,
+                peek(issue, "owner") as TopicSessionFence, checkNotNull(peek(issue, "use")),
+                synchronized(calls) { calls[job] }, peek(session(), "grantEpoch") as Long)
             issue
         }
     }
@@ -856,7 +904,9 @@ internal class W09Graph(private val now: () -> Long, private val coordinator: ()
 internal class W09Story(
     val raws: List<W09Observer.Raw>, private val ladders: List<W09Observer.Ladder>,
     /** What the server had got by [readAt], read before [raws]: of what is older, [raws] has the sending too. */
-    val wire: List<S64cI2Wire.Pending>, val readAt: Long, private val graph: W09Graph?, private val breaks: Boolean = false
+    val wire: List<S64cI2Wire.Pending>, val readAt: Long,
+    /** How many of a permit's own ladder's reads the server had got by then, by its own count. */
+    private val reads: Map<Long?, Int>, private val graph: W09Graph?, private val breaks: Boolean = false
 ) {
     class Handover(val refusal: W09Observer.Reserve, val at: Long, val demand: W09Observer.Demand)
     class Asked(
@@ -865,6 +915,8 @@ internal class W09Story(
     enum class Effect { APPLIED, HIDDEN, DISCARDED, FAILED }
     class Answered(
         val at: Long, val seq: Int, val outcome: EntitlementsOutcome, val effect: Effect, val settled: Boolean, val behind: W09Observer.Raw,
+        /** The rotation a [Effect.DISCARDED] answer was too late for. */
+        val outrun: W09Observer.Raw?,
         /** The contest's own step for this answer, under the same hold of the lock. */
         val answerStep: W09Observer.Raw?
     )
@@ -962,13 +1014,16 @@ internal class W09Story(
             val again = demand != null && asked.any { it.original === demand.original }
             val last = if (again) queries.values.last { it.raw.view!!.demand?.original === demand!!.original }.query.order else null
             demand?.let { asked += it }
+            // What a refusal asks for is the schedule's own question, at the refusal's strength, on the binding it was raised on.
+            val own = root != null && query.origin == QueryOrigin.SCHEDULED && query.intent == RefreshIntent.FORCE_ENTITLEMENTS &&
+                root.demand.run { intent == query.intent && !only && binding == raw.view.binding }
             val found = when {
                 query.origin == QueryOrigin.SCHEDULED && query.only -> Asked(raw, query, W09Origin.DEDICATED, null)
                 demand == null && queries.isEmpty() && query.origin == QueryOrigin.CALLER && query.intent == RefreshIntent.FORCE_PREMIUM ->
                     Asked(raw, query, W09Origin.INITIAL, null)
-                root != null && last != null && answered[last]?.effect == Effect.DISCARDED -> Asked(raw, query, W09Origin.B2_REQUERY, root, dropped = last)
-                root != null -> Asked(raw, query, if (again) W09Origin.REARM else W09Origin.HANDOVER_FE, root)
-                else -> Asked(raw, query, W09Origin.UNVERIFIED, null, "query ${query.order} of no known demand")
+                own && last != null && answered[last]?.effect == Effect.DISCARDED -> Asked(raw, query, W09Origin.B2_REQUERY, root, dropped = last)
+                own -> Asked(raw, query, if (again) W09Origin.REARM else W09Origin.HANDOVER_FE, root)
+                else -> Asked(raw, query, W09Origin.UNVERIFIED, null, "query ${query.order}, ${query.origin} ${query.intent}, of no known demand or not as it was asked for")
             }
             queries[query.order] = found
             val reservation = root?.refusal?.reservation?.order
@@ -994,24 +1049,41 @@ internal class W09Story(
             val steps = own.mapNotNull { (it.what as? W09Observer.Step)?.event }
             val load = own.mapNotNull { it.what as? W09Observer.Loaded }.firstOrNull { "apply" in it.callers }
             val fence = load?.record?.fence()
+            val start = raws.firstOrNull { (it.what as? W09Observer.Query)?.order == answer.order }
+            val outrun = start?.let { outrun(it, raw, end, own, judged.fence, fence) }
             val effect = when {
                 W09Observer.StepEvent.VISIBLE in steps -> Effect.APPLIED
                 W09Observer.StepEvent.ANSWER in steps -> Effect.HIDDEN
-                fence != null && fence != judged.fence -> Effect.DISCARDED
+                outrun != null -> Effect.DISCARDED
                 else -> Effect.FAILED.also { if (answer.order !in lost) faults += "answer ${answer.order} was neither applied nor discarded" }
             }
             val owed = raw.view!!.demand
             val settled = owed != null && end.view!!.demand?.original !== owed.original
-            val start = raws.firstOrNull { (it.what as? W09Observer.Query)?.order == answer.order }
             // An answer the seal keeps from showing was still taken in, and settles what it was asked for.
             val taken = effect == Effect.APPLIED || breaks && effect == Effect.HIDDEN
             val due = owed != null && start != null && taken && judged.outcome is EntitlementsOutcome.StableActive &&
                 start.view!!.binding == owed.binding && (start.what as W09Observer.Query).intent >= owed.intent && answer.order > owed.raisedAt
             if (settled != due) unsettled += "answer ${answer.order} settled=$settled, due=$due"
             val answerStep = own.singleOrNull { (it.what as? W09Observer.Step)?.event == W09Observer.StepEvent.ANSWER }
-            answered[answer.order] = Answered(raw.at, raw.seq, judged.outcome, effect, settled, end, answerStep)
+            answered[answer.order] = Answered(raw.at, raw.seq, judged.outcome, effect, settled, end, outrun, answerStep)
             event(raw, raw.at, W09Kind.ANSWER, "query" to answer.order, "result" to result(judged.outcome), "startFence" to fences.of(judged.fence),
                 "judgeFence" to fences.of(fence), "effect" to effect, "settled" to settled)
+        }
+    }
+
+    /**
+     * The one rotation that landed between a query's [start] and its answer [raw], when it alone turned the answer down: the record moved from
+     * the fence the query was [asked] under to the one the answer [found] by that rotation and by nothing else, every check the issuer makes
+     * ahead of the fence was passed, and until the [end] of the hold the answer published and settled nothing. Null for anything less.
+     */
+    private fun outrun(start: W09Observer.Raw, raw: W09Observer.Raw, end: W09Observer.Raw, own: List<W09Observer.Raw>, asked: AccessFence, found: AccessFence?): W09Observer.Raw? {
+        val turn = turns.filter { it.seq in start.seq until raw.seq && (it.what as W09Observer.Rotated).changed }.singleOrNull() ?: return null
+        val rotated = turn.what as W09Observer.Rotated
+        return turn.takeIf {
+            asked.krxCapabilityEpoch == rotated.before && found == asked.copy(krxCapabilityEpoch = rotated.after) &&
+                listOf(raw, end).all { it.view!!.generation == start.view!!.generation && it.view.binding == start.view.binding } &&
+                raw.view!!.demand?.original === end.view!!.demand?.original &&
+                own.none { (it.what as? W09Observer.Publish)?.byStore == false }
         }
     }
 
@@ -1029,7 +1101,7 @@ internal class W09Story(
             if (shown == null || until != null && until.seq < shown.seq) { faults += "permit $permit was issued without its publication"; continue }
             val key = checkNotNull(shown.view!!.key)
             issued += Issued(raw, permit)
-            event(shown, shown.at, W09Kind.PERMIT, "permit" to permit, "key" to keys.of(key), "counted" to !opened.add(key))
+            event(shown, shown.at, W09Kind.PERMIT, "permit" to permit, "key" to keys.of(key), "counted" to !opened.add(key), "reads" to (reads[permit] ?: 0))
         }
     }
 
@@ -1379,10 +1451,12 @@ internal open class W09Normal(protected val host: W09Host, protected val input: 
 
     /** [issue] reached the server once, was answered 503 there, in one exchange of its own, and that answer is back in the ladder's job. */
     private fun failed(ladder: W09Observer.Ladder, issue: Long): Boolean {
-        val exchange = host.measures.calls.all().filter { link -> link.callLink.issue?.originalIssue?.let { peek(it, "requestId") } == issue }
-        return arrivals.filter { it.issue == issue }.map { it.refusedAt != null } == listOf(true) && exchange.map { it.exchange.status } == listOf(503) &&
+        return arrivals.filter { it.issue == issue }.map { it.refusedAt != null } == listOf(true) && exchanges(issue).map { it.exchange.status } == listOf(503) &&
             host.returned(issue, checkNotNull(ladder.job)) == TopicSnapshotOutcome.TemporarilyUnavailable
     }
+
+    /** The exchanges [issue] itself was asked in. */
+    private fun exchanges(issue: Long) = host.measures.calls.all().filter { link -> link.callLink.issue?.originalIssue?.let { peek(it, "requestId") } == issue }
 
     /** The first permit's REST refusal reaches the issuer first and waits at its door; the subscribe's own refusal comes second. */
     private suspend fun refusedTwice(a: S64cI2Attempt, wire: S64cI2Wire.Pending): TopicRejectionReservation {
@@ -1465,7 +1539,8 @@ internal open class W09Normal(protected val host: W09Host, protected val input: 
     protected fun story(): W09Story {
         val readAt = host.now()
         val wire = host.wire.all()
-        return W09Story(observer.raws(), observer.ladders(), wire, readAt, observer.graph, input.breaks)
+        val reads = arrivals.mapNotNull { it.issue }.distinct().groupingBy { observer.ladderOf(it)?.permit }.eachCount()
+        return W09Story(observer.raws(), observer.ladders(), wire, readAt, reads, observer.graph, input.breaks)
     }
 
     private fun sends(story: W09Story): List<W09Send> {
@@ -1612,6 +1687,9 @@ internal open class W09Normal(protected val host: W09Host, protected val input: 
         evidence.event(W09Kind.SETTLED, settled)
         evidence.fact("ladder-origins", observer.ladders().map { l -> "i${l.id}:p${l.permit}:" + l.issues.joinToString("/") { l.seen[it]?.run { "$origin@$epoch" } ?: "unsent" } })
         evidence.fact("krx-rest-refusals", arrivals.count { it.refusedAt != null })
+        // Counted before the record is put together: a permit and a frame are no exchange, so the server's receipts say nothing of a lost line.
+        evidence.fact("permits-issued-count", story.issued.size)
+        evidence.fact("krx-subscribes-count", story.raws.count { raw -> (raw.what as? W09Observer.Sent)?.let { KRX in it.attempt.topics } == true })
         evidence.fact("ladder-returns", observer.ladders().flatMap { l -> l.returns.map { "i${l.id}/i${it.issue}: ${it.why}" } })
         val verdict = judge(reading)
         val record = evidence.close(reading.all, reading.received, verdict) { claims(story, it, reading.all, reading.links) }
@@ -1653,6 +1731,30 @@ internal open class W09Normal(protected val host: W09Host, protected val input: 
         holds("no-refusal-after-release", host.wire.all().none { it.refused && checkNotNull(it.answered) > checkNotNull(releasedAt) } &&
             arrivals.none { (it.refusedAt ?: 0) > checkNotNull(releasedAt) })
         holds("ladder-cap", observer.ladders().all { l -> l.permit == null || arrived(l.permit).size <= 3 })
+        // One approval, one contest: its key stands from then on, and only its own first permit is left out of the count.
+        val contests = observer.raws().mapNotNull { it.view }.dropWhile { it.key == null }.map { it.binding to it.key }.distinct()
+        holds("one-contest: ${contests.size}", contests.size == 1 && story.count(W09Kind.PERMIT) { flag(it, "counted") != "true" } == 1)
+        observer.ladders().forEach { ladder ->
+            holds("issue-of-its-own-call", ladder.seen.values.all { it.own })
+            retries(ladder)
+        }
+    }
+
+    /** Each retry of [ladder] asks again for the same thing, behind the server's own failure and once the wait that brought is over. */
+    private fun retries(ladder: W09Observer.Ladder) = ladder.issues.zipWithNext().forEachIndexed { n, (first, again) ->
+        val back = ladder.returns.singleOrNull { it.issue == first }
+        holds("retry-behind-a-failure", back != null && failed(ladder, first))
+        val (before, after) = ladder.seen[first] to ladder.seen[again]
+        // One that never reached a request has nothing to compare, and nothing at the server either.
+        val asked = exchanges(again).size
+        holds("retry-in-its-own-exchange", again > first && asked <= (if (after == null) 0 else 1) && arrivals.count { it.issue == again } <= asked)
+        holds("retry-of-the-same-read", before != null && (after == null || before.owner == after.owner && before.epoch == after.epoch && before.use == after.use &&
+            before.marker.permitSeq == after.marker.permitSeq))
+        val booked = observer.raws().single { (it.what as? W09Observer.Booked)?.issue == again }
+        val due = maxOf(back!!.at + RETRY_WAITS[n], back.floor)
+        val waits = ladder.waits.filter { it.behind == first }
+        holds("retry-waited: ${booked.at - back.at} of ${due - back.at}", booked.at >= maxOf(due, (booked.what as W09Observer.Booked).floor) &&
+            waits.all { wait -> wait.over?.let { it <= booked.at } == true } && (waits.isNotEmpty() || checkNotNull(back.again) >= due))
     }
 
     protected open fun terms(story: W09Story, record: W09Record) {
@@ -1661,6 +1763,9 @@ internal open class W09Normal(protected val host: W09Host, protected val input: 
             flag(it, "query").toLong() in fe && flag(it, "effect") == "\"APPLIED\"" && flag(it, "result") == "\"STABLE_TRUE\""
         } >= 2)
         holds("rotated", story.count(W09Kind.ROTATION) { flag(it, "ok") == "true" } >= 1 && story.count(W09Kind.ROTATION) { flag(it, "ok") != "true" } == 0)
+        holds("no-seal", story.raws.mapNotNull { (it.what as? W09Observer.Publish)?.snapshot?.facts }.none {
+            TopicAccessBlock.EXPLICIT_SEAL in it.userBlocks + it.capabilityBlocks
+        })
         holds("no-dedicated-query-or-retry", story.queries.values.none { it.claim in setOf(W09Origin.DEDICATED, W09Origin.REARM, W09Origin.B2_REQUERY) })
         if (input == W09Input.N4) listOf(firstPermit, spentPermit).forEach { p ->
             val ladder = observer.ladders().single { it.permit == p }
@@ -1698,6 +1803,8 @@ internal open class W09Normal(protected val host: W09Host, protected val input: 
 
     companion object {
         const val PRESSURE_MILLIS = 90_000L
+        /** This row's own account of how long a read waits behind its first and its second failure, with the rig's least jitter. */
+        private val RETRY_WAITS = longArrayOf(400, 1_200)
         val LIMITS = linkedMapOf("handover_fe" to 5, "permit" to 4, "consume_subscribe" to 5, "fe_plus_ladder" to 17, "flip_tab" to 14, "flip_catalog" to 14, "loop_api" to 45)
     }
 }

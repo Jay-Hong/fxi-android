@@ -17,6 +17,7 @@ SAMPLE = os.path.join(ROOT, "app/src/test/resources/krx/w09/evidence_sample.r1.t
 SHA, RUN = "a" * 40, "1-1-final"
 B = w.PREFIX
 OTHER_RUN = "00000000-0000-4000-8000-000000000002"
+DEDICATED = {"raisedAt": 1, "origin": "SCHEDULED", "reapprovalOnly": True, "reservation": None, "attempt": 1, "source": None, "class": "DEDICATED"}
 
 
 def sample():
@@ -61,6 +62,34 @@ class W09EvidenceTest(unittest.TestCase):
     def like(self, name, kind, at, /, **changes):
         """One more event of [kind], as the row's last one but for [changes]."""
         self.event(name, kind, at, **{**self.of(name, "EVENT", kind=kind)[-1]["ref"], **changes})
+
+    def ask(self, name, at, /, answered=None, **changes):
+        """One more query with all that a query brings, its own send and an answer: as the row's last one but for [changes]."""
+        self.like(name, "QUERY", at, **changes)
+        query = next(e["ref"] for e in self.of(name, "EVENT", kind="QUERY") if e["ref"]["order"] == changes["order"])
+        ref = {"query": query["order"], "why": "more", **{mine: query[its] for mine, its in [w.QUERY_REFS.get(query["class"], ("attempt", "attempt"))]}}
+        self.records[B + name].append(["SEND", {**self.of(name, "SEND", key="/api/entitlements")[-1], "start": at, "end": at, "bodyEnd": at + 1,
+                                                "origin": query["class"], "ref": ref}])
+        self.like(name, "ANSWER", at + 1 if answered is None else answered, query=query["order"])
+
+    def counted(self, name, fact):
+        """One more of what the row counted before it wrote its record. [rewrite] leaves these alone, as it could not know them."""
+        next(b for b in self.of(name, "FACT") if b["name"] == fact)["value"] += 1
+
+    def permit(self, name, at, /, **changes):
+        self.like(name, "PERMIT", at, **changes)
+        self.counted(name, "permits-issued-count")
+
+    def subscribe(self, name, at, /, **changes):
+        """One more subscribe with the accepted ACK that a subscribe brings."""
+        self.like(name, "K_SUBSCRIBE", at, **changes)
+        self.like(name, "K_ACK", at, request=changes["request"], accepted=True)
+        self.counted(name, "krx-subscribes-count")
+
+    def without(self, name, gone):
+        """The row's record without every line [gone] picks, its own figures made to agree again."""
+        self.records[B + name][:] = [entry for entry in self.records[B + name] if not gone(*entry)]
+        self.rewrite(name)
 
     def rewrite(self, name):
         """Makes the row's own figures agree with its sends and events again, so that only the change itself can be found."""
@@ -313,21 +342,22 @@ class W09EvidenceTest(unittest.TestCase):
 
     def test_one_more_than_each_limit_does_not_pass(self):
         def handover(name):
+            last = next(e["ref"] for e in reversed(self.of(name, "EVENT", kind="QUERY")) if e["ref"]["class"] == "HANDOVER_FE")
             for n in range(6):
-                self.like(name, "QUERY", 20_000 + n, order=100 + n, **{"class": "HANDOVER_FE", "origin": "CALLER", "reapprovalOnly": False})
+                self.ask(name, 60_000 + n * 1_000, **{**last, "order": 100 + n})
 
         def dedicated(name):
             for n in range(13):
-                self.event(name, "QUERY", 20_000 + n, order=100 + n, binding=1, raisedAt=1, intent="FORCE_PREMIUM", origin="SCHEDULED", reapprovalOnly=True,
-                           reservation=None, attempt=1, floor=None, source=None, **{"class": "DEDICATED"})
+                self.ask(name, 20_000 + n * 1_000, order=100 + n, **DEDICATED)
 
         def permits(name):
             for n in range(5):
-                self.like(name, "PERMIT", 20_000 + n, permit=100 + n)
+                self.permit(name, 20_000 + n, permit=100 + n, reads=0)
 
         def consumed(name):
             for n in range(6):
-                self.like(name, "K_SUBSCRIBE", 20_000 + n, request=f"x{n}", permit=101 + n, before=100 + n, after=101 + n)
+                self.permit(name, 20_000 + n, permit=101 + n, counted=False, reads=0)
+                self.subscribe(name, 20_000 + n, request=f"x{n}", permit=101 + n, before=100 + n, after=101 + n)
 
         for name, metric, more in (("N1", "handover_fe", handover), ("N1", "permit", permits), ("N1", "consume_subscribe", consumed), ("F", "dedicated", dedicated),
                                    ("L1", "dedicated_no_retry", dedicated), ("B2", "dedicated", dedicated)):
@@ -361,11 +391,19 @@ class W09EvidenceTest(unittest.TestCase):
         self.records[B + "N1"].append(["SEND", {**ladder, "ref": {**ladder["ref"], "attempt": 3}}])  # a fourth exchange, whatever it is called
         self.rewrite("N1")
         self.found("N1", w.COMPLETE, "물리 시도 4 > 3")
+        self.records, self.rest = sample()
+        opening = next(s for s in self.of("N1", "SEND", origin="INITIAL") if s["ref"]["first"] == "G1I")  # the first grant's own ladder
+        self.records[B + "N1"] += [["SEND", {**opening, "ref": {**opening["ref"], "id": f"i{n}"}}] for n in (101, 102)]
+        self.rewrite("N1")
+        self.assertTrue(self.rows()[0][B + "N1"].ok)
+        self.records[B + "N1"].append(["SEND", {**opening, "ref": {**opening["ref"], "id": "i103"}}])
+        self.rewrite("N1")
+        self.found("N1", w.COMPLETE, "물리 시도 4 > 3")
 
     def test_a_renewal_spends_no_permit(self):
         before = self.rows()[0][B + "N1"].windows["consume_subscribe"]
-        self.like("N1", "K_SUBSCRIBE", 20_000, request="renewal", frame="RENEWAL", before=1, permit=2, after=2)
-        self.event("N1", "K_SUBSCRIBE", 1, **{**self.of("N1", "EVENT", kind="K_SUBSCRIBE")[0]["ref"], "request": "early", "frame": "OTHER"})
+        self.subscribe("N1", 20_000, request="renewal", frame="RENEWAL", before=1, permit=2, after=2)
+        self.subscribe("N1", 150, **{**self.of("N1", "EVENT", kind="K_SUBSCRIBE")[0]["ref"], "request": "early", "frame": "OTHER"})
         self.rewrite("N1")
         self.assertEqual(before, self.rows()[0][B + "N1"].windows["consume_subscribe"])
 
@@ -410,29 +448,29 @@ class W09EvidenceTest(unittest.TestCase):
 
         def judged(*events):
             self.records, self.rest = sample()
-            for kind, at, changes in events:
-                self.like("B2", kind, at, **changes)
+            for at, changes in events:
+                self.ask("B2", at, **changes)
             self.rewrite("B2")
             return self.rows()[0][B + "B2"]
 
         def more(n):  # n other requeries of the dropped query, each answered
-            return [entry for i in range(n) for entry in (("QUERY", asked + 100 + i, {"order": 100 + i}), ("ANSWER", asked + 200 + i, {"query": 100 + i}))]
+            return [(asked + 100 + i, {"order": 100 + i, "answered": asked + 200 + i}) for i in range(n)]
 
         self.assertTrue(judged(*more(5)).ok)
         judged(*more(6))
         self.found("B2", w.COMPLETE, "b2_requery: 7 > 6")
         handover = {"class": "HANDOVER_FE", "origin": "CALLER", "order": 200, "binding": 200, "source": 1, "reservation": 1, "attempt": 1}
-        row = judged(*more(6), ("QUERY", asked - 1, handover))
+        row = judged(*more(6), (asked - 1, handover))
         self.assertEqual((False, True), (row.b2_premise, row.ok), row.problems)
         self.assertIn("전제가 깨져", w.show(row, {}))
-        self.assertTrue(judged(("QUERY", asked + 5_000, handover)).b2_premise)  # after the requery was answered
+        self.assertTrue(judged((asked + 5_000, handover)).b2_premise)  # after the requery was answered
 
         # The same demand once more breaks it only as a scheduled retry after a failed answer.
         again = {"class": "OTHER", "order": 201, "source": None}
-        self.assertTrue(judged(("QUERY", asked - 1, {**again, "attempt": 1})).b2_premise)
-        self.assertTrue(judged(("QUERY", asked + 5_000, {**again, "attempt": 3})).b2_premise)
+        self.assertTrue(judged((asked - 1, {**again, "attempt": 1})).b2_premise)
+        self.assertTrue(judged((asked + 5_000, {**again, "attempt": 3})).b2_premise)
         for attempt, holds in ((2, True), (3, False)):
-            judged(("QUERY", asked + 5_000, {**again, "attempt": attempt}))
+            judged((asked + 5_000, {**again, "attempt": attempt}))
             requery = next(e["ref"]["order"] for e in self.of("B2", "EVENT", kind="QUERY") if e["ref"]["class"] == "B2_REQUERY")
             next(e["ref"] for e in self.of("B2", "EVENT", kind="ANSWER") if e["ref"]["query"] == requery)["effect"] = "FAILED"
             self.rewrite("B2")
@@ -618,6 +656,120 @@ class W09EvidenceTest(unittest.TestCase):
                 self.rewrite("F")
                 self.found("F", w.MISMATCH, why)
 
+    # ---- what a record without its beginning still shows
+
+    def test_what_went_before_the_busiest_window_cannot_be_left_out(self):
+        """The figures are made again from what is left, so only what the rest of the record says of the missing lines can tell."""
+        def sealed(name, kind="SEAL_OPEN"):
+            return self.of(name, "EVENT", kind=kind)[0]["at"]
+
+        def handover(name):
+            return next(e["ref"]["order"] for e in self.of(name, "EVENT", kind="QUERY") if e["ref"]["class"] == "HANDOVER_FE")
+
+        def duty(order, sent_only=False):
+            return lambda kind, b: (kind == "SEND" and b["ref"].get("query") == order or not sent_only and kind == "EVENT" and (
+                b["kind"] == "QUERY" and b["ref"]["order"] == order or b["kind"] == "ANSWER" and b["ref"]["query"] == order))
+
+        def before(at):
+            return lambda kind, b: kind == "SEND" and b["start"] < at or kind == "EVENT" and b["kind"] != "SEGMENT" and b["at"] < at
+
+        def events(*kinds, until=10**9):
+            return lambda kind, b: kind == "EVENT" and b["kind"] in kinds and b["at"] <= until
+
+        def either(*several):
+            return lambda kind, b: any(one(kind, b) for one in several)
+
+        def ladder(permit, line=False, send=True):
+            return lambda kind, b: (send and kind == "SEND" and b["origin"] == "K_LADDER" and b["ref"]["permit"] == permit
+                                    or line and kind == "EVENT" and b["kind"] == "LADDER" and b["ref"]["permit"] == permit)
+
+        def frame(permit):
+            return lambda kind, b: kind == "EVENT" and (b["kind"] == "K_SUBSCRIBE" and b["ref"]["permit"] == permit or b["kind"] == "K_ACK" and b["ref"]["request"] == f"r{permit}")
+
+        def whole(permit):
+            return either(ladder(permit, line=True), frame(permit), lambda kind, b: kind == "EVENT" and b["kind"] == "PERMIT" and b["ref"]["permit"] == permit)
+
+        def last(name):
+            return self.of(name, "EVENT", kind="PERMIT")[-1]["ref"]["permit"]
+
+        cases = [case for name in ("L1", "L2") for case in (
+            (name, "its permit's read", lambda name: ladder(2), "PERMIT 2의 사다리에서 서버가 받은 송신 1건"),
+            (name, "that read's ladder", lambda name: ladder(2, line=True, send=False), "사다리 p"),
+            (name, "the ladder with its read", lambda name: ladder(2, line=True), "PERMIT 2의 사다리에서 서버가 받은 송신 1건"),
+            (name, "all that the last permit did", lambda name: whole(last(name)), "서버까지 간 필수 허가"),
+            (name, "the frame that spent it with its ACK", lambda name: frame(last(name)), "서버까지 간 필수 허가"),
+            (name, "the duty", lambda name: duty(handover(name)), "뒤선 인계 조회"),
+            (name, "its send alone", lambda name: duty(handover(name), sent_only=True), "의 송신"),
+            (name, "the first permit behind it", lambda name: lambda kind, b: kind == "EVENT" and b["kind"] == "PERMIT" and b["ref"]["permit"] == 2, "앞선 허가 2"),
+            (name, "all before the seal", lambda name: before(sealed(name)), "앞선 회전"),
+            (name, "all until the seal comes off", lambda name: before(sealed(name, "SEAL_CLOSE")), "앞선 봉인"),
+        )] + [
+            ("B2", "the release", lambda name: events("SEAL_CLOSE"), "해제에서 시작한 b2-window"),
+            ("B2", "the release and its rotation", lambda name: lambda kind, b: kind == "EVENT" and (b["kind"] == "SEAL_CLOSE" or b["kind"] == "ROTATION" and b["ref"]["ok"]),
+             "해제에서 시작한 b2-window"),
+            ("B2", "the reservation", lambda name: events("REFUSAL"), "원 거절"),
+            ("B2", "the reservation and its duty", lambda name: either(events("REFUSAL"), duty(handover(name))), "앞에 없음"),
+        ]
+        for name, what, gone, why in cases:
+            with self.subTest(f"{name} without {what}"):
+                self.records, self.rest = sample()
+                self.without(name, gone(name))
+                self.found(name, w.MISMATCH, why)
+
+    def test_no_line_the_others_name_can_be_left_out(self):
+        named = {"REFUSAL", "QUERY", "ANSWER", "PERMIT", "K_SUBSCRIBE", "K_ACK", "LADDER", "SEAL_OPEN", "SEAL_CLOSE", "FLIP"}
+        for name in ("N1", "N6", "F", "L1", "L2", "B2"):
+            for place, (kind, body) in enumerate(self.records[B + name]):
+                if not (kind == "EVENT" and body["kind"] in named or kind == "SEND" and "topic" not in body["ref"]):
+                    continue
+                with self.subTest(f"{name} {body.get('kind', body.get('key'))} {body.get('at', body.get('start'))}"):
+                    self.records, self.rest = sample()
+                    del self.records[B + name][place]
+                    self.rewrite(name)
+                    self.found(name, w.MISMATCH)
+
+    def test_what_no_receipt_counts_is_counted_by_the_row(self):
+        def over():
+            for permit in (5, 6):
+                self.permit("N6", 60_000 + permit, permit=permit, reads=0)
+
+        def spent(kind, b):
+            return kind == "EVENT" and (b["kind"] == "K_SUBSCRIBE" and b["ref"]["permit"] == 4 or b["kind"] == "K_ACK" and b["ref"]["request"] == "r4")
+
+        over()
+        self.rewrite("N6")
+        self.found("N6", w.COMPLETE, "permit: 5 > 4")
+        for what, change, gone, why in (
+            ("a permit nobody used", over, lambda kind, b: kind == "EVENT" and b["kind"] == "PERMIT" and b["ref"]["permit"] == 6, "permits-issued-count [6]"),
+            ("a frame with its ACK", lambda: None, spent, "krx-subscribes-count [4]"),
+            ("the count of permits", lambda: None, lambda kind, b: kind == "FACT" and b["name"] == "permits-issued-count", "permits-issued-count []"),
+            ("the count of frames", lambda: None, lambda kind, b: kind == "FACT" and b["name"] == "krx-subscribes-count", "krx-subscribes-count []"),
+        ):
+            with self.subTest(what):
+                self.records, self.rest = sample()
+                change()
+                self.without("N6", gone)
+                self.found("N6", w.MISMATCH, why)
+
+    def test_l1_goes_on_with_the_permit_that_came_behind_its_seal(self):
+        closed = self.of("L1", "EVENT", kind="SEAL_CLOSE")[0]["at"]
+
+        def permit():
+            return next(e for e in self.of("L1", "EVENT", kind="PERMIT") if e["ref"]["permit"] == 2)
+
+        def spent():
+            return next(e for e in self.of("L1", "EVENT", kind="K_SUBSCRIBE") if e["ref"]["permit"] == 2)
+
+        for what, change in (("issued after the release", lambda: permit().update(at=closed + 1)), ("spent behind the seal", lambda: spent().update(at=closed - 1)),
+                             ("two behind the seal", lambda: self.like("L1", "PERMIT", closed - 1, permit=3)),
+                             ("another one spent first", lambda: (self.like("L1", "PERMIT", closed + 1, permit=3),
+                                                                  self.subscribe("L1", closed + 2, request="r3", permit=3, before=1, after=3)))):
+            with self.subTest(what):
+                self.records, self.rest = sample()
+                change()
+                self.rewrite("L1")
+                self.found("L1", w.MISMATCH, "해제 뒤 처음 소비된 허가 하나")
+
     # ---- BASE
 
     def test_base_needs_each_source_to_have_passed_once(self):
@@ -630,8 +782,7 @@ class W09EvidenceTest(unittest.TestCase):
         self.found("BASE", w.MISMATCH, "L1: 원 행이")
         self.records, self.rest = sample()
         for n in range(13):
-            self.event("F", "QUERY", 20_000 + n, order=100 + n, binding=1, raisedAt=1, intent="FORCE_PREMIUM", origin="SCHEDULED", reapprovalOnly=True,
-                       reservation=None, attempt=1, floor=None, source=None, **{"class": "DEDICATED"})
+            self.ask("F", 20_000 + n * 1_000, order=100 + n, **DEDICATED)
         self.rewrite("F")
         self.found("F", w.COMPLETE, "dedicated: ")  # complete, but over its limit
         self.found("BASE", w.MISMATCH, "F: 원 행이")

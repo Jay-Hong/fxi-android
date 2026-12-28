@@ -68,7 +68,7 @@ EVENTS = {
     "QUERY": "order:int binding:id? raisedAt:int? intent:str? origin:str reapprovalOnly:bool reservation:id? attempt:int floor:int? "
              "class:INITIAL|" + FAMILY + "|OTHER|UNVERIFIED source:id?",
     "ANSWER": "query:int result:str startFence:id judgeFence:id? effect:APPLIED|HIDDEN|DISCARDED|FAILED settled:bool",
-    "PERMIT": "permit:int key:id counted:bool",
+    "PERMIT": "permit:int key:id counted:bool reads:int",
     "K_SUBSCRIBE": "request:id frame:FIRST|PERMIT|RENEWAL|OTHER generation:id first:bool permit:int before:int after:int received:bool",
     "K_ACK": "request:id accepted:bool handled:bool",
     "LADDER": "ladder:id permit:int? endedAt:int end:str",
@@ -445,6 +445,8 @@ class Row:
                 if origin in QUERY_REFS:
                     mine, its = QUERY_REFS[origin]
                     same(f"{where} {mine}", ref[mine], query.get(its))
+            elif origin == "INITIAL" and ref["first"] == "G1I":
+                attempts[("INITIAL", "G1I")] += 1
             elif origin == "K_LADDER":
                 attempts[ref["ladder"]] += 1
                 same(f"{where} 사다리 p", ref["permit"], ladders.get(ref["ladder"], {}).get("permit"))
@@ -458,7 +460,80 @@ class Row:
             if query["class"] == "HANDOVER_FE":
                 same(f"QUERY {number}의 원 거절", (query["source"], True), (query["reservation"], query["reservation"] in refused))
 
+        self.bind(sends, events, queries)
         self.judge(attempts, queries)
+
+    def bind(self, sends, events, queries):
+        """What one line names has to be in the record too, before it or after it as it happened. The windows see only the busiest
+        minute: lines from before it can be gone and every figure still agree with what is left."""
+        ordered = sorted(events, key=lambda e: e["at"])  # stable: one instant keeps the written order
+        place = {(e["kind"], e["ref"][UNIQUE[e["kind"]]]): n for n, e in enumerate(ordered) if e["kind"] in UNIQUE}
+        asked = {s["ref"].get("query") for s in sends} | {s["ref"]["id"] for s in sends if s["ref"].get("first") == "FP"}
+        reads = {s["ref"].get("issue") for s in sends} | {s["ref"]["id"] for s in sends if s["ref"].get("first") == "G1I"}
+        handed = {q["reservation"]: place["QUERY", n] for n, q in queries.items() if q["class"] == "HANDOVER_FE"}
+        turned = {r["rotation"]: r["ok"] for r in self.events("ROTATION")}
+        opening = {s["ref"]["id"] for s in sends if s["ref"].get("first") == "G1I"}
+        permits = {p["permit"]: p["reads"] for p in self.events("PERMIT")}
+        subscribes = self.events("K_SUBSCRIBE")
+        flips = {(s["origin"], s["ref"]["call"]) for s in sends if s["origin"] in ("FLIP_TAB", "FLIP_CATALOG")}
+
+        def asked_for(permit):
+            own = {ladder["ladder"] for ladder in self.events("LADDER") if ladder["permit"] == permit}
+            return {s["ref"]["issue"] for s in sends if s["origin"] == "K_LADDER" and s["ref"]["ladder"] in own} | (opening if opening & own else set())
+
+        def need(what, there):
+            if not there:
+                self.fail(MISMATCH, f"{what} 없음")
+
+        def before(kind, name, n):
+            return place.get((kind, name), n) < n
+
+        for first in ("FP", "G1I"):
+            need(f"준비의 {first} 송신", any(s["ref"].get("first") == first for s in sends))
+        for n, event in enumerate(ordered):
+            kind, ref = event["kind"], event["ref"]
+            if kind == "QUERY":
+                need(f"QUERY {ref['order']}의 송신", ref["order"] in asked)
+                need(f"QUERY {ref['order']}의 뒤선 답", place.get(("ANSWER", ref["order"]), -1) > n)
+            elif kind == "ANSWER":
+                need(f"ANSWER {ref['query']}의 앞선 조회", before("QUERY", ref["query"], n))
+            elif kind == "REFUSAL":
+                need(f"REFUSAL {ref['order']}의 원 송신", before("K_SUBSCRIBE", ref["send"], n) if ref["cause"] == "WS" else ref["send"] in reads)
+                need(f"REFUSAL {ref['order']}의 뒤선 인계 조회", not ref["valid"] or handed.get(ref["order"], -1) > n)
+            elif kind == "PERMIT":
+                need(f"PERMIT {ref['permit']}의 사다리에서 서버가 받은 송신 {ref['reads']}건", len(asked_for(ref["permit"])) >= ref["reads"])
+            elif kind == "K_SUBSCRIBE":
+                need(f"K_SUBSCRIBE {ref['request']}의 앞선 허가 {ref['permit']}", before("PERMIT", ref["permit"], n))
+                need(f"K_SUBSCRIBE {ref['request']}의 연결 송신", any(s["ref"].get("generation") == ref["generation"] for s in sends))
+            elif kind == "FLIP":
+                need(f"FLIP {ref['call']}의 탭 송신", ref["registration"] is None or ref["joined"] or ("FLIP_TAB", ref["call"]) in flips)
+                need(f"FLIP {ref['call']}의 목록 송신", ref["catalog"] is None or ("FLIP_CATALOG", ref["call"]) in flips)
+            elif kind == "LADDER" and ref["permit"] is not None:
+                need(f"LADDER {ref['ladder']}의 앞선 허가 {ref['permit']}", before("PERMIT", ref["permit"], n))
+            elif kind in ("SEAL_OPEN", "SEAL_CLOSE"):
+                landed = kind == "SEAL_CLOSE"
+                need(f"{kind} {ref['seal']}의 앞선 회전 {ref['rotation']}", before("ROTATION", ref["rotation"], n) and turned[ref["rotation"]] == landed)
+                need(f"{kind} {ref['seal']}의 앞선 봉인", not landed or before("SEAL_OPEN", ref["seal"], n))
+                need(f"{kind} {ref['seal']}의 뒤선 해제", landed or place.get(("SEAL_CLOSE", ref["seal"]), -1) > n)
+        for name, there in (("permits-issued-count", len(permits)), ("krx-subscribes-count", len(subscribes))):
+            counted = [fact["value"] for fact in self.body["FACT"] if fact["name"] == name]
+            need(f"{name} {counted}과 같은 수의 사건({there})", len(counted) == 1 and is_int(counted[0]) and counted[0] == there)
+        need("구독 송신과 ACK의 일대일 대응", Counter(s["request"] for s in subscribes) == Counter(a["request"] for a in self.events("K_ACK")))
+        if self.id in ("L1", "L2"):
+            used = [fact["value"] for fact in self.body["FACT"] if fact["name"] == "permits-used"]
+            need(f"서버까지 간 필수 허가 {used}", len(used) == 1 and isinstance(used[0], list) and used[0] and all(
+                is_int(p) and permits.get(p, 0) > 0 and sum(s["permit"] == p and consumes(s) for s in subscribes) == 1 for p in used[0]))
+        if self.id == "L1":
+            for seal in self.events("SEAL_CLOSE"):
+                opened, closed = place.get(("SEAL_OPEN", seal["seal"]), -1), place["SEAL_CLOSE", seal["seal"]]
+                issued = [e["ref"]["permit"] for e in ordered[opened + 1:closed] if e["kind"] == "PERMIT"]
+                spent = [(n > closed, e["ref"]["permit"]) for n, e in enumerate(ordered) if n > opened and e["kind"] == "K_SUBSCRIBE" and consumes(e["ref"])]
+                need(f"봉인 {seal['seal']} 중 발급되어 해제 뒤 처음 소비된 허가 하나(발급 {issued}, 소비 {spent[:1]})",
+                     len(issued) == 1 and spent[:1] == [(True, issued[0])])
+        if self.id == "B2":
+            closed = [e["at"] for e in events if e["kind"] == "SEAL_CLOSE"]
+            need("해제에서 시작한 b2-window", [(s["start"], s["end"]) for s in self.events("SEGMENT") if s["name"] == "b2-window"]
+                 == [(at + 100, at + 100 + SPAN) for at in closed[:1]])
 
     def judge(self, attempts, queries):
         for ladder, tried in attempts.items():

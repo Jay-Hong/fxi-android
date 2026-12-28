@@ -2,7 +2,7 @@ W09 C02M-W09-N1 ID {"v":1,"run":"00000000-0000-4000-8000-000000000001","key":"1-
 W09 C02M-W09-N1 SEND {"i":0,"zone":"api","key":"/api/entitlements","start":0,"end":20,"bodyEnd":30,"status":200,"origin":"INITIAL","ref":{"first":"FP","id":1},"excess":0,"rejected":false}
 W09 C02M-W09-N1 SEND {"i":1,"zone":"ws","key":"/ws","start":100,"end":120,"bodyEnd":120,"status":101,"origin":"GENERAL","ref":{"generation":1},"excess":0,"rejected":false}
 W09 C02M-W09-N1 SEND {"i":2,"zone":"api","key":"/api/v2/topics/snapshot?topic=fx","start":120,"end":140,"bodyEnd":150,"status":200,"origin":"GENERAL","ref":{"topic":"fx"},"excess":640,"rejected":false}
-W09 C02M-W09-N1 SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":1},"excess":1610,"rejected":false}
+W09 C02M-W09-N1 SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":"i1"},"excess":1610,"rejected":false}
 W09 C02M-W09-N1 SEND {"i":4,"zone":"api","key":"/api/entitlements","start":10004,"end":10024,"bodyEnd":10034,"status":200,"origin":"HANDOVER_FE","ref":{"query":2,"reservation":1},"excess":0,"rejected":false}
 W09 C02M-W09-N1 SEND {"i":5,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":15220,"end":15240,"bodyEnd":15250,"status":200,"origin":"K_LADDER","ref":{"permit":2,"ladder":"b2","issue":"i2","attempt":1},"excess":0,"rejected":false}
 W09 C02M-W09-N1 SEND {"i":6,"zone":"api","key":"/api/entitlements","start":30004,"end":30024,"bodyEnd":30034,"status":200,"origin":"HANDOVER_FE","ref":{"query":3,"reservation":2},"excess":0,"rejected":false}
@@ -13,14 +13,15 @@ W09 C02M-W09-N1 SEND {"i":10,"zone":"api","key":"/api/entitlements","start":7000
 W09 C02M-W09-N1 SEND {"i":11,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":75220,"end":75240,"bodyEnd":75250,"status":200,"origin":"K_LADDER","ref":{"permit":5,"ladder":"b5","issue":"i5","attempt":1},"excess":0,"rejected":false}
 W09 C02M-W09-N1 EVENT {"at":0,"kind":"QUERY","ref":{"order":1,"binding":1,"raisedAt":null,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":null,"attempt":1,"floor":null,"class":"INITIAL","source":null}}
 W09 C02M-W09-N1 EVENT {"at":40,"kind":"ANSWER","ref":{"query":1,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":false}}
-W09 C02M-W09-N1 EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false}}
+W09 C02M-W09-N1 EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false,"reads":1}}
+W09 C02M-W09-N1 EVENT {"at":125,"kind":"LADDER","ref":{"ladder":"i1","permit":1,"endedAt":180,"end":"SETTLED"}}
 W09 C02M-W09-N1 EVENT {"at":200,"kind":"K_SUBSCRIBE","ref":{"request":"r1","frame":"FIRST","generation":1,"first":true,"permit":1,"before":0,"after":1,"received":true}}
 W09 C02M-W09-N1 EVENT {"at":205,"kind":"K_ACK","ref":{"request":"r1","accepted":false,"handled":true}}
 W09 C02M-W09-N1 EVENT {"at":10000,"kind":"REFUSAL","ref":{"order":1,"valid":true,"cause":"WS","reason":"krx_entitlement_required","grant":1,"permit":1,"send":"r1"}}
 W09 C02M-W09-N1 EVENT {"at":10001,"kind":"ROTATION","ref":{"rotation":"t10000","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-N1 EVENT {"at":10003,"kind":"QUERY","ref":{"order":2,"binding":1,"raisedAt":10000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":1,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":1}}
 W09 C02M-W09-N1 EVENT {"at":10040,"kind":"ANSWER","ref":{"query":2,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-N1 EVENT {"at":15100,"kind":"PERMIT","ref":{"permit":2,"key":1,"counted":true}}
+W09 C02M-W09-N1 EVENT {"at":15100,"kind":"PERMIT","ref":{"permit":2,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-N1 EVENT {"at":15200,"kind":"K_SUBSCRIBE","ref":{"request":"r2","frame":"PERMIT","generation":1,"first":false,"permit":2,"before":1,"after":2,"received":true}}
 W09 C02M-W09-N1 EVENT {"at":15205,"kind":"K_ACK","ref":{"request":"r2","accepted":false,"handled":true}}
 W09 C02M-W09-N1 EVENT {"at":15210,"kind":"LADDER","ref":{"ladder":"b2","permit":2,"endedAt":15260,"end":"SETTLED"}}
@@ -28,7 +29,7 @@ W09 C02M-W09-N1 EVENT {"at":30000,"kind":"REFUSAL","ref":{"order":2,"valid":true
 W09 C02M-W09-N1 EVENT {"at":30001,"kind":"ROTATION","ref":{"rotation":"t30000","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-N1 EVENT {"at":30003,"kind":"QUERY","ref":{"order":3,"binding":1,"raisedAt":30000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":2,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":2}}
 W09 C02M-W09-N1 EVENT {"at":30040,"kind":"ANSWER","ref":{"query":3,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-N1 EVENT {"at":35100,"kind":"PERMIT","ref":{"permit":3,"key":1,"counted":true}}
+W09 C02M-W09-N1 EVENT {"at":35100,"kind":"PERMIT","ref":{"permit":3,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-N1 EVENT {"at":35200,"kind":"K_SUBSCRIBE","ref":{"request":"r3","frame":"PERMIT","generation":1,"first":false,"permit":3,"before":2,"after":3,"received":true}}
 W09 C02M-W09-N1 EVENT {"at":35205,"kind":"K_ACK","ref":{"request":"r3","accepted":false,"handled":true}}
 W09 C02M-W09-N1 EVENT {"at":35210,"kind":"LADDER","ref":{"ladder":"b3","permit":3,"endedAt":35260,"end":"SETTLED"}}
@@ -36,7 +37,7 @@ W09 C02M-W09-N1 EVENT {"at":50000,"kind":"REFUSAL","ref":{"order":3,"valid":true
 W09 C02M-W09-N1 EVENT {"at":50001,"kind":"ROTATION","ref":{"rotation":"t50000","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-N1 EVENT {"at":50003,"kind":"QUERY","ref":{"order":4,"binding":1,"raisedAt":50000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":3,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":3}}
 W09 C02M-W09-N1 EVENT {"at":50040,"kind":"ANSWER","ref":{"query":4,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-N1 EVENT {"at":55100,"kind":"PERMIT","ref":{"permit":4,"key":1,"counted":true}}
+W09 C02M-W09-N1 EVENT {"at":55100,"kind":"PERMIT","ref":{"permit":4,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-N1 EVENT {"at":55200,"kind":"K_SUBSCRIBE","ref":{"request":"r4","frame":"PERMIT","generation":1,"first":false,"permit":4,"before":3,"after":4,"received":true}}
 W09 C02M-W09-N1 EVENT {"at":55205,"kind":"K_ACK","ref":{"request":"r4","accepted":false,"handled":true}}
 W09 C02M-W09-N1 EVENT {"at":55210,"kind":"LADDER","ref":{"ladder":"b4","permit":4,"endedAt":55260,"end":"SETTLED"}}
@@ -44,7 +45,7 @@ W09 C02M-W09-N1 EVENT {"at":70000,"kind":"REFUSAL","ref":{"order":4,"valid":true
 W09 C02M-W09-N1 EVENT {"at":70001,"kind":"ROTATION","ref":{"rotation":"t70000","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-N1 EVENT {"at":70003,"kind":"QUERY","ref":{"order":5,"binding":1,"raisedAt":70000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":4,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":4}}
 W09 C02M-W09-N1 EVENT {"at":70040,"kind":"ANSWER","ref":{"query":5,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-N1 EVENT {"at":75100,"kind":"PERMIT","ref":{"permit":5,"key":1,"counted":true}}
+W09 C02M-W09-N1 EVENT {"at":75100,"kind":"PERMIT","ref":{"permit":5,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-N1 EVENT {"at":75200,"kind":"K_SUBSCRIBE","ref":{"request":"r5","frame":"PERMIT","generation":1,"first":false,"permit":5,"before":4,"after":5,"received":true}}
 W09 C02M-W09-N1 EVENT {"at":75205,"kind":"K_ACK","ref":{"request":"r5","accepted":false,"handled":true}}
 W09 C02M-W09-N1 EVENT {"at":75210,"kind":"LADDER","ref":{"ladder":"b5","permit":5,"endedAt":75260,"end":"SETTLED"}}
@@ -61,13 +62,15 @@ W09 C02M-W09-N1 WINDOW {"metric":"dedicated","max":0}
 W09 C02M-W09-N1 WINDOW {"metric":"b2_requery","max":0}
 W09 C02M-W09-N1 WINDOW {"metric":"handover_fe_http","max":3}
 W09 C02M-W09-N1 FACT {"name":"graph","value":"inactive"}
-W09 C02M-W09-N1 END {"counts":{"ID":1,"SEND":12,"EVENT":38,"RECEIVED":1,"WINDOW":10,"FACT":1},"sha256":"503c728a04d5bd78e2c7093e211190fe66ffa11e997abada5a2f3f16f67e622f"}
+W09 C02M-W09-N1 FACT {"name":"permits-issued-count","value":5}
+W09 C02M-W09-N1 FACT {"name":"krx-subscribes-count","value":5}
+W09 C02M-W09-N1 END {"counts":{"ID":1,"SEND":12,"EVENT":39,"RECEIVED":1,"WINDOW":10,"FACT":3},"sha256":"8bb1b5fb81c1cbfc5ebbffb87ae4272ab8e05bc8f5fb4bd8cd8b7d74bc696401"}
 CUT-C02 C02M-W09-N1 verdict: Verdict(apiExcessMilli=1610, wsExcessMilli=0, apiInFlight=2, refused=[], answered429=0, apiInFlightHeaders=2, apiInFlightBodies=2)
 W09 C02M-W09-N6 ID {"v":1,"run":"00000000-0000-4000-8000-000000000001","key":"1-1","candidate":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","order":2,"input":"N6"}
 W09 C02M-W09-N6 SEND {"i":0,"zone":"api","key":"/api/entitlements","start":0,"end":20,"bodyEnd":30,"status":200,"origin":"INITIAL","ref":{"first":"FP","id":1},"excess":0,"rejected":false}
 W09 C02M-W09-N6 SEND {"i":1,"zone":"ws","key":"/ws","start":100,"end":120,"bodyEnd":120,"status":101,"origin":"GENERAL","ref":{"generation":1},"excess":0,"rejected":false}
 W09 C02M-W09-N6 SEND {"i":2,"zone":"api","key":"/api/v2/topics/snapshot?topic=fx","start":120,"end":140,"bodyEnd":150,"status":200,"origin":"GENERAL","ref":{"topic":"fx"},"excess":640,"rejected":false}
-W09 C02M-W09-N6 SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":1},"excess":1610,"rejected":false}
+W09 C02M-W09-N6 SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":"i1"},"excess":1610,"rejected":false}
 W09 C02M-W09-N6 SEND {"i":4,"zone":"api","key":"/api/entitlements","start":10004,"end":10024,"bodyEnd":10034,"status":200,"origin":"HANDOVER_FE","ref":{"query":2,"reservation":1},"excess":0,"rejected":false}
 W09 C02M-W09-N6 SEND {"i":5,"zone":"api","key":"/api/v2/graph/tab?period=1w&tab=tether","start":13005,"end":13025,"bodyEnd":13035,"status":200,"origin":"FLIP_TAB","ref":{"call":"f13000","registration":"g13000"},"excess":0,"rejected":false}
 W09 C02M-W09-N6 SEND {"i":6,"zone":"api","key":"/api/v2/graph/catalog","start":13006,"end":13026,"bodyEnd":13036,"status":200,"origin":"FLIP_CATALOG","ref":{"call":"f13000","registration":"c13000"},"excess":997,"rejected":false}
@@ -82,7 +85,8 @@ W09 C02M-W09-N6 SEND {"i":14,"zone":"api","key":"/api/v2/graph/catalog","start":
 W09 C02M-W09-N6 SEND {"i":15,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":55220,"end":55240,"bodyEnd":55250,"status":200,"origin":"K_LADDER","ref":{"permit":4,"ladder":"b4","issue":"i4","attempt":1},"excess":0,"rejected":false}
 W09 C02M-W09-N6 EVENT {"at":0,"kind":"QUERY","ref":{"order":1,"binding":1,"raisedAt":null,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":null,"attempt":1,"floor":null,"class":"INITIAL","source":null}}
 W09 C02M-W09-N6 EVENT {"at":40,"kind":"ANSWER","ref":{"query":1,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":false}}
-W09 C02M-W09-N6 EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false}}
+W09 C02M-W09-N6 EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false,"reads":1}}
+W09 C02M-W09-N6 EVENT {"at":125,"kind":"LADDER","ref":{"ladder":"i1","permit":1,"endedAt":180,"end":"SETTLED"}}
 W09 C02M-W09-N6 EVENT {"at":200,"kind":"K_SUBSCRIBE","ref":{"request":"r1","frame":"FIRST","generation":1,"first":true,"permit":1,"before":0,"after":1,"received":true}}
 W09 C02M-W09-N6 EVENT {"at":205,"kind":"K_ACK","ref":{"request":"r1","accepted":false,"handled":true}}
 W09 C02M-W09-N6 EVENT {"at":10000,"kind":"REFUSAL","ref":{"order":1,"valid":true,"cause":"WS","reason":"krx_entitlement_required","grant":1,"permit":1,"send":"r1"}}
@@ -90,7 +94,7 @@ W09 C02M-W09-N6 EVENT {"at":10001,"kind":"ROTATION","ref":{"rotation":"t10000","
 W09 C02M-W09-N6 EVENT {"at":10003,"kind":"QUERY","ref":{"order":2,"binding":1,"raisedAt":10000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":1,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":1}}
 W09 C02M-W09-N6 EVENT {"at":10040,"kind":"ANSWER","ref":{"query":2,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
 W09 C02M-W09-N6 EVENT {"at":13000,"kind":"FLIP","ref":{"call":"f13000","generation":1,"registration":"g13000","joined":false,"catalog":"c13000","held":false,"catalogAt":null,"ttl":null,"inFlight":null,"cold":false,"recovery":false,"floor":null,"adopted":false}}
-W09 C02M-W09-N6 EVENT {"at":15100,"kind":"PERMIT","ref":{"permit":2,"key":1,"counted":true}}
+W09 C02M-W09-N6 EVENT {"at":15100,"kind":"PERMIT","ref":{"permit":2,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-N6 EVENT {"at":15200,"kind":"K_SUBSCRIBE","ref":{"request":"r2","frame":"PERMIT","generation":1,"first":false,"permit":2,"before":1,"after":2,"received":true}}
 W09 C02M-W09-N6 EVENT {"at":15205,"kind":"K_ACK","ref":{"request":"r2","accepted":false,"handled":true}}
 W09 C02M-W09-N6 EVENT {"at":15210,"kind":"LADDER","ref":{"ladder":"b2","permit":2,"endedAt":15260,"end":"SETTLED"}}
@@ -99,7 +103,7 @@ W09 C02M-W09-N6 EVENT {"at":30001,"kind":"ROTATION","ref":{"rotation":"t30000","
 W09 C02M-W09-N6 EVENT {"at":30003,"kind":"QUERY","ref":{"order":3,"binding":1,"raisedAt":30000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":2,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":2}}
 W09 C02M-W09-N6 EVENT {"at":30040,"kind":"ANSWER","ref":{"query":3,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
 W09 C02M-W09-N6 EVENT {"at":33000,"kind":"FLIP","ref":{"call":"f33000","generation":1,"registration":"g33000","joined":false,"catalog":"c33000","held":false,"catalogAt":null,"ttl":null,"inFlight":null,"cold":false,"recovery":false,"floor":null,"adopted":false}}
-W09 C02M-W09-N6 EVENT {"at":35100,"kind":"PERMIT","ref":{"permit":3,"key":1,"counted":true}}
+W09 C02M-W09-N6 EVENT {"at":35100,"kind":"PERMIT","ref":{"permit":3,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-N6 EVENT {"at":35200,"kind":"K_SUBSCRIBE","ref":{"request":"r3","frame":"PERMIT","generation":1,"first":false,"permit":3,"before":2,"after":3,"received":true}}
 W09 C02M-W09-N6 EVENT {"at":35205,"kind":"K_ACK","ref":{"request":"r3","accepted":false,"handled":true}}
 W09 C02M-W09-N6 EVENT {"at":35210,"kind":"LADDER","ref":{"ladder":"b3","permit":3,"endedAt":35260,"end":"SETTLED"}}
@@ -108,7 +112,7 @@ W09 C02M-W09-N6 EVENT {"at":50001,"kind":"ROTATION","ref":{"rotation":"t50000","
 W09 C02M-W09-N6 EVENT {"at":50003,"kind":"QUERY","ref":{"order":4,"binding":1,"raisedAt":50000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":3,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":3}}
 W09 C02M-W09-N6 EVENT {"at":50040,"kind":"ANSWER","ref":{"query":4,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
 W09 C02M-W09-N6 EVENT {"at":53000,"kind":"FLIP","ref":{"call":"f53000","generation":1,"registration":"g53000","joined":false,"catalog":"c53000","held":false,"catalogAt":null,"ttl":null,"inFlight":null,"cold":false,"recovery":false,"floor":null,"adopted":false}}
-W09 C02M-W09-N6 EVENT {"at":55100,"kind":"PERMIT","ref":{"permit":4,"key":1,"counted":true}}
+W09 C02M-W09-N6 EVENT {"at":55100,"kind":"PERMIT","ref":{"permit":4,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-N6 EVENT {"at":55200,"kind":"K_SUBSCRIBE","ref":{"request":"r4","frame":"PERMIT","generation":1,"first":false,"permit":4,"before":3,"after":4,"received":true}}
 W09 C02M-W09-N6 EVENT {"at":55205,"kind":"K_ACK","ref":{"request":"r4","accepted":false,"handled":true}}
 W09 C02M-W09-N6 EVENT {"at":55210,"kind":"LADDER","ref":{"ladder":"b4","permit":4,"endedAt":55260,"end":"SETTLED"}}
@@ -124,13 +128,15 @@ W09 C02M-W09-N6 WINDOW {"metric":"loop_api","max":12}
 W09 C02M-W09-N6 WINDOW {"metric":"dedicated","max":0}
 W09 C02M-W09-N6 WINDOW {"metric":"b2_requery","max":0}
 W09 C02M-W09-N6 WINDOW {"metric":"handover_fe_http","max":3}
-W09 C02M-W09-N6 END {"counts":{"ID":1,"SEND":16,"EVENT":33,"RECEIVED":1,"WINDOW":10},"sha256":"b652f181efb3364b1d445fb6df5386a4e47e7a1a6739b0afd00008917261e757"}
+W09 C02M-W09-N6 FACT {"name":"permits-issued-count","value":4}
+W09 C02M-W09-N6 FACT {"name":"krx-subscribes-count","value":4}
+W09 C02M-W09-N6 END {"counts":{"ID":1,"SEND":16,"EVENT":34,"RECEIVED":1,"WINDOW":10,"FACT":2},"sha256":"923c768866e72c9edb6ccc91e04af0ecd9cd6101c606a221f5a0905bf0ded572"}
 CUT-C02 C02M-W09-N6 verdict: Verdict(apiExcessMilli=1610, wsExcessMilli=0, apiInFlight=2, refused=[], answered429=0, apiInFlightHeaders=2, apiInFlightBodies=2)
 W09 C02M-W09-F ID {"v":1,"run":"00000000-0000-4000-8000-000000000001","key":"1-1","candidate":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","order":6,"input":"F"}
 W09 C02M-W09-F SEND {"i":0,"zone":"api","key":"/api/entitlements","start":0,"end":20,"bodyEnd":30,"status":200,"origin":"INITIAL","ref":{"first":"FP","id":1},"excess":0,"rejected":false}
 W09 C02M-W09-F SEND {"i":1,"zone":"ws","key":"/ws","start":100,"end":120,"bodyEnd":120,"status":101,"origin":"GENERAL","ref":{"generation":1},"excess":0,"rejected":false}
 W09 C02M-W09-F SEND {"i":2,"zone":"api","key":"/api/v2/topics/snapshot?topic=fx","start":120,"end":140,"bodyEnd":150,"status":200,"origin":"GENERAL","ref":{"topic":"fx"},"excess":640,"rejected":false}
-W09 C02M-W09-F SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":1},"excess":1610,"rejected":false}
+W09 C02M-W09-F SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":"i1"},"excess":1610,"rejected":false}
 W09 C02M-W09-F SEND {"i":4,"zone":"api","key":"/api/entitlements","start":10004,"end":10024,"bodyEnd":10034,"status":200,"origin":"HANDOVER_FE","ref":{"query":2,"reservation":1},"excess":0,"rejected":false}
 W09 C02M-W09-F SEND {"i":5,"zone":"api","key":"/api/entitlements","start":15004,"end":15024,"bodyEnd":15034,"status":200,"origin":"DEDICATED","ref":{"query":3,"attempt":1},"excess":0,"rejected":false}
 W09 C02M-W09-F SEND {"i":6,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":15220,"end":15240,"bodyEnd":15250,"status":200,"origin":"K_LADDER","ref":{"permit":2,"ladder":"b2","issue":"i2","attempt":1},"excess":352,"rejected":false}
@@ -149,7 +155,8 @@ W09 C02M-W09-F SEND {"i":18,"zone":"api","key":"/api/v2/topics/snapshot?topic=kr
 W09 C02M-W09-F SEND {"i":19,"zone":"api","key":"/api/entitlements","start":100044,"end":100064,"bodyEnd":100074,"status":200,"origin":"DEDICATED","ref":{"query":12,"attempt":2},"excess":0,"rejected":false}
 W09 C02M-W09-F EVENT {"at":0,"kind":"QUERY","ref":{"order":1,"binding":1,"raisedAt":null,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":null,"attempt":1,"floor":null,"class":"INITIAL","source":null}}
 W09 C02M-W09-F EVENT {"at":40,"kind":"ANSWER","ref":{"query":1,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":false}}
-W09 C02M-W09-F EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false}}
+W09 C02M-W09-F EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false,"reads":1}}
+W09 C02M-W09-F EVENT {"at":125,"kind":"LADDER","ref":{"ladder":"i1","permit":1,"endedAt":180,"end":"SETTLED"}}
 W09 C02M-W09-F EVENT {"at":200,"kind":"K_SUBSCRIBE","ref":{"request":"r1","frame":"FIRST","generation":1,"first":true,"permit":1,"before":0,"after":1,"received":true}}
 W09 C02M-W09-F EVENT {"at":205,"kind":"K_ACK","ref":{"request":"r1","accepted":false,"handled":true}}
 W09 C02M-W09-F EVENT {"at":10000,"kind":"REFUSAL","ref":{"order":1,"valid":true,"cause":"WS","reason":"krx_entitlement_required","grant":1,"permit":1,"send":"r1"}}
@@ -159,10 +166,11 @@ W09 C02M-W09-F EVENT {"at":10002,"kind":"SEAL_OPEN","ref":{"seal":"s10000","rota
 W09 C02M-W09-F EVENT {"at":10003,"kind":"QUERY","ref":{"order":2,"binding":1,"raisedAt":10000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":1,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":1}}
 W09 C02M-W09-F EVENT {"at":10040,"kind":"ANSWER","ref":{"query":2,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"HIDDEN","settled":true}}
 W09 C02M-W09-F EVENT {"at":11500,"kind":"FAULT_OFF","ref":{"fault":"rotation","hits":1}}
+W09 C02M-W09-F EVENT {"at":12000,"kind":"ROTATION","ref":{"rotation":"t10000-ok","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-F EVENT {"at":12000,"kind":"SEAL_CLOSE","ref":{"seal":"s10000","rotation":"t10000-ok"}}
 W09 C02M-W09-F EVENT {"at":15003,"kind":"QUERY","ref":{"order":3,"binding":1,"raisedAt":12003,"intent":"FORCE_PREMIUM","origin":"SCHEDULED","reapprovalOnly":true,"reservation":null,"attempt":1,"floor":null,"class":"DEDICATED","source":null}}
 W09 C02M-W09-F EVENT {"at":15043,"kind":"ANSWER","ref":{"query":3,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-F EVENT {"at":15100,"kind":"PERMIT","ref":{"permit":2,"key":1,"counted":true}}
+W09 C02M-W09-F EVENT {"at":15100,"kind":"PERMIT","ref":{"permit":2,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-F EVENT {"at":15200,"kind":"K_SUBSCRIBE","ref":{"request":"r2","frame":"PERMIT","generation":1,"first":false,"permit":2,"before":1,"after":2,"received":true}}
 W09 C02M-W09-F EVENT {"at":15205,"kind":"K_ACK","ref":{"request":"r2","accepted":false,"handled":true}}
 W09 C02M-W09-F EVENT {"at":15210,"kind":"LADDER","ref":{"ladder":"b2","permit":2,"endedAt":15260,"end":"SETTLED"}}
@@ -173,10 +181,11 @@ W09 C02M-W09-F EVENT {"at":30002,"kind":"SEAL_OPEN","ref":{"seal":"s30000","rota
 W09 C02M-W09-F EVENT {"at":30003,"kind":"QUERY","ref":{"order":4,"binding":1,"raisedAt":30000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":3,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":3}}
 W09 C02M-W09-F EVENT {"at":30040,"kind":"ANSWER","ref":{"query":4,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"HIDDEN","settled":true}}
 W09 C02M-W09-F EVENT {"at":31500,"kind":"FAULT_OFF","ref":{"fault":"rotation","hits":1}}
+W09 C02M-W09-F EVENT {"at":32000,"kind":"ROTATION","ref":{"rotation":"t30000-ok","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-F EVENT {"at":32000,"kind":"SEAL_CLOSE","ref":{"seal":"s30000","rotation":"t30000-ok"}}
 W09 C02M-W09-F EVENT {"at":35003,"kind":"QUERY","ref":{"order":5,"binding":1,"raisedAt":32003,"intent":"FORCE_PREMIUM","origin":"SCHEDULED","reapprovalOnly":true,"reservation":null,"attempt":1,"floor":null,"class":"DEDICATED","source":null}}
 W09 C02M-W09-F EVENT {"at":35043,"kind":"ANSWER","ref":{"query":5,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-F EVENT {"at":35100,"kind":"PERMIT","ref":{"permit":3,"key":1,"counted":true}}
+W09 C02M-W09-F EVENT {"at":35100,"kind":"PERMIT","ref":{"permit":3,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-F EVENT {"at":35200,"kind":"K_SUBSCRIBE","ref":{"request":"r3","frame":"PERMIT","generation":1,"first":false,"permit":3,"before":2,"after":3,"received":true}}
 W09 C02M-W09-F EVENT {"at":35205,"kind":"K_ACK","ref":{"request":"r3","accepted":false,"handled":true}}
 W09 C02M-W09-F EVENT {"at":35210,"kind":"LADDER","ref":{"ladder":"b3","permit":3,"endedAt":35260,"end":"SETTLED"}}
@@ -187,10 +196,11 @@ W09 C02M-W09-F EVENT {"at":50002,"kind":"SEAL_OPEN","ref":{"seal":"s50000","rota
 W09 C02M-W09-F EVENT {"at":50003,"kind":"QUERY","ref":{"order":6,"binding":1,"raisedAt":50000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":5,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":5}}
 W09 C02M-W09-F EVENT {"at":50040,"kind":"ANSWER","ref":{"query":6,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"HIDDEN","settled":true}}
 W09 C02M-W09-F EVENT {"at":51500,"kind":"FAULT_OFF","ref":{"fault":"rotation","hits":1}}
+W09 C02M-W09-F EVENT {"at":52000,"kind":"ROTATION","ref":{"rotation":"t50000-ok","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-F EVENT {"at":52000,"kind":"SEAL_CLOSE","ref":{"seal":"s50000","rotation":"t50000-ok"}}
 W09 C02M-W09-F EVENT {"at":55003,"kind":"QUERY","ref":{"order":7,"binding":1,"raisedAt":52003,"intent":"FORCE_PREMIUM","origin":"SCHEDULED","reapprovalOnly":true,"reservation":null,"attempt":1,"floor":null,"class":"DEDICATED","source":null}}
 W09 C02M-W09-F EVENT {"at":55043,"kind":"ANSWER","ref":{"query":7,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-F EVENT {"at":55100,"kind":"PERMIT","ref":{"permit":4,"key":1,"counted":true}}
+W09 C02M-W09-F EVENT {"at":55100,"kind":"PERMIT","ref":{"permit":4,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-F EVENT {"at":55200,"kind":"K_SUBSCRIBE","ref":{"request":"r4","frame":"PERMIT","generation":1,"first":false,"permit":4,"before":3,"after":4,"received":true}}
 W09 C02M-W09-F EVENT {"at":55205,"kind":"K_ACK","ref":{"request":"r4","accepted":false,"handled":true}}
 W09 C02M-W09-F EVENT {"at":55210,"kind":"LADDER","ref":{"ladder":"b4","permit":4,"endedAt":55260,"end":"SETTLED"}}
@@ -201,10 +211,11 @@ W09 C02M-W09-F EVENT {"at":70002,"kind":"SEAL_OPEN","ref":{"seal":"s70000","rota
 W09 C02M-W09-F EVENT {"at":70003,"kind":"QUERY","ref":{"order":8,"binding":1,"raisedAt":70000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":7,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":7}}
 W09 C02M-W09-F EVENT {"at":70040,"kind":"ANSWER","ref":{"query":8,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"HIDDEN","settled":true}}
 W09 C02M-W09-F EVENT {"at":71500,"kind":"FAULT_OFF","ref":{"fault":"rotation","hits":1}}
+W09 C02M-W09-F EVENT {"at":72000,"kind":"ROTATION","ref":{"rotation":"t70000-ok","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-F EVENT {"at":72000,"kind":"SEAL_CLOSE","ref":{"seal":"s70000","rotation":"t70000-ok"}}
 W09 C02M-W09-F EVENT {"at":75003,"kind":"QUERY","ref":{"order":9,"binding":1,"raisedAt":72003,"intent":"FORCE_PREMIUM","origin":"SCHEDULED","reapprovalOnly":true,"reservation":null,"attempt":1,"floor":null,"class":"DEDICATED","source":null}}
 W09 C02M-W09-F EVENT {"at":75043,"kind":"ANSWER","ref":{"query":9,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-F EVENT {"at":75100,"kind":"PERMIT","ref":{"permit":5,"key":1,"counted":true}}
+W09 C02M-W09-F EVENT {"at":75100,"kind":"PERMIT","ref":{"permit":5,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-F EVENT {"at":75200,"kind":"K_SUBSCRIBE","ref":{"request":"r5","frame":"PERMIT","generation":1,"first":false,"permit":5,"before":4,"after":5,"received":true}}
 W09 C02M-W09-F EVENT {"at":75205,"kind":"K_ACK","ref":{"request":"r5","accepted":false,"handled":true}}
 W09 C02M-W09-F EVENT {"at":75210,"kind":"LADDER","ref":{"ladder":"b5","permit":5,"endedAt":75260,"end":"SETTLED"}}
@@ -215,12 +226,13 @@ W09 C02M-W09-F EVENT {"at":90002,"kind":"SEAL_OPEN","ref":{"seal":"s90000","rota
 W09 C02M-W09-F EVENT {"at":90003,"kind":"QUERY","ref":{"order":10,"binding":1,"raisedAt":90000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":9,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":9}}
 W09 C02M-W09-F EVENT {"at":90040,"kind":"ANSWER","ref":{"query":10,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"HIDDEN","settled":true}}
 W09 C02M-W09-F EVENT {"at":91500,"kind":"FAULT_OFF","ref":{"fault":"rotation","hits":1}}
+W09 C02M-W09-F EVENT {"at":92000,"kind":"ROTATION","ref":{"rotation":"t90000-ok","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-F EVENT {"at":92000,"kind":"SEAL_CLOSE","ref":{"seal":"s90000","rotation":"t90000-ok"}}
 W09 C02M-W09-F EVENT {"at":95003,"kind":"QUERY","ref":{"order":11,"binding":1,"raisedAt":92003,"intent":"FORCE_PREMIUM","origin":"SCHEDULED","reapprovalOnly":true,"reservation":null,"attempt":1,"floor":null,"class":"DEDICATED","source":null}}
 W09 C02M-W09-F EVENT {"at":95043,"kind":"ANSWER","ref":{"query":11,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"FAILED","settled":false}}
 W09 C02M-W09-F EVENT {"at":100043,"kind":"QUERY","ref":{"order":12,"binding":1,"raisedAt":92003,"intent":"FORCE_PREMIUM","origin":"SCHEDULED","reapprovalOnly":true,"reservation":null,"attempt":2,"floor":null,"class":"DEDICATED","source":null}}
 W09 C02M-W09-F EVENT {"at":100083,"kind":"ANSWER","ref":{"query":12,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-F EVENT {"at":95100,"kind":"PERMIT","ref":{"permit":6,"key":1,"counted":true}}
+W09 C02M-W09-F EVENT {"at":95100,"kind":"PERMIT","ref":{"permit":6,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-F EVENT {"at":95200,"kind":"K_SUBSCRIBE","ref":{"request":"r6","frame":"PERMIT","generation":1,"first":false,"permit":6,"before":5,"after":6,"received":true}}
 W09 C02M-W09-F EVENT {"at":95205,"kind":"K_ACK","ref":{"request":"r6","accepted":false,"handled":true}}
 W09 C02M-W09-F EVENT {"at":95210,"kind":"LADDER","ref":{"ladder":"b6","permit":6,"endedAt":95260,"end":"SETTLED"}}
@@ -239,19 +251,22 @@ W09 C02M-W09-F WINDOW {"metric":"dedicated","max":4}
 W09 C02M-W09-F WINDOW {"metric":"b2_requery","max":0}
 W09 C02M-W09-F WINDOW {"metric":"handover_fe_http","max":3}
 W09 C02M-W09-F WINDOW {"metric":"dedicated_no_retry","max":3}
-W09 C02M-W09-F END {"counts":{"ID":1,"SEND":20,"EVENT":80,"RECEIVED":1,"WINDOW":11},"sha256":"f5c031bbd8b01f91c194994f545d0d80abf6dcfd18cb7ef28e00755b495ea041"}
+W09 C02M-W09-F FACT {"name":"permits-issued-count","value":6}
+W09 C02M-W09-F FACT {"name":"krx-subscribes-count","value":6}
+W09 C02M-W09-F END {"counts":{"ID":1,"SEND":20,"EVENT":86,"RECEIVED":1,"WINDOW":11,"FACT":2},"sha256":"b661741bc7c8e9bcd79da7bcaf5d1dfb2973ada42656e59c56bae3dc136f3f26"}
 CUT-C02 C02M-W09-F verdict: Verdict(apiExcessMilli=1610, wsExcessMilli=0, apiInFlight=2, refused=[], answered429=0, apiInFlightHeaders=2, apiInFlightBodies=2)
 W09 C02M-W09-L1 ID {"v":1,"run":"00000000-0000-4000-8000-000000000001","key":"1-1","candidate":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","order":5,"input":"L1"}
 W09 C02M-W09-L1 SEND {"i":0,"zone":"api","key":"/api/entitlements","start":0,"end":20,"bodyEnd":30,"status":200,"origin":"INITIAL","ref":{"first":"FP","id":1},"excess":0,"rejected":false}
 W09 C02M-W09-L1 SEND {"i":1,"zone":"ws","key":"/ws","start":100,"end":120,"bodyEnd":120,"status":101,"origin":"GENERAL","ref":{"generation":1},"excess":0,"rejected":false}
 W09 C02M-W09-L1 SEND {"i":2,"zone":"api","key":"/api/v2/topics/snapshot?topic=fx","start":120,"end":140,"bodyEnd":150,"status":200,"origin":"GENERAL","ref":{"topic":"fx"},"excess":640,"rejected":false}
-W09 C02M-W09-L1 SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":1},"excess":1610,"rejected":false}
+W09 C02M-W09-L1 SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":"i1"},"excess":1610,"rejected":false}
 W09 C02M-W09-L1 SEND {"i":4,"zone":"api","key":"/api/entitlements","start":10004,"end":10024,"bodyEnd":10034,"status":200,"origin":"HANDOVER_FE","ref":{"query":2,"reservation":1},"excess":0,"rejected":false}
 W09 C02M-W09-L1 SEND {"i":5,"zone":"api","key":"/api/entitlements","start":15004,"end":15024,"bodyEnd":15034,"status":200,"origin":"DEDICATED","ref":{"query":3,"attempt":1},"excess":0,"rejected":false}
 W09 C02M-W09-L1 SEND {"i":6,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":15220,"end":15240,"bodyEnd":15250,"status":200,"origin":"K_LADDER","ref":{"permit":2,"ladder":"b2","issue":"i2","attempt":1},"excess":352,"rejected":false}
 W09 C02M-W09-L1 EVENT {"at":0,"kind":"QUERY","ref":{"order":1,"binding":1,"raisedAt":null,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":null,"attempt":1,"floor":null,"class":"INITIAL","source":null}}
 W09 C02M-W09-L1 EVENT {"at":40,"kind":"ANSWER","ref":{"query":1,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":false}}
-W09 C02M-W09-L1 EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false}}
+W09 C02M-W09-L1 EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false,"reads":1}}
+W09 C02M-W09-L1 EVENT {"at":125,"kind":"LADDER","ref":{"ladder":"i1","permit":1,"endedAt":180,"end":"SETTLED"}}
 W09 C02M-W09-L1 EVENT {"at":200,"kind":"K_SUBSCRIBE","ref":{"request":"r1","frame":"FIRST","generation":1,"first":true,"permit":1,"before":0,"after":1,"received":true}}
 W09 C02M-W09-L1 EVENT {"at":205,"kind":"K_ACK","ref":{"request":"r1","accepted":false,"handled":true}}
 W09 C02M-W09-L1 EVENT {"at":10000,"kind":"REFUSAL","ref":{"order":1,"valid":true,"cause":"WS","reason":"krx_entitlement_required","grant":1,"permit":1,"send":"r1"}}
@@ -262,10 +277,11 @@ W09 C02M-W09-L1 EVENT {"at":10002,"kind":"SEAL_OPEN","ref":{"seal":"s10000","rot
 W09 C02M-W09-L1 EVENT {"at":10003,"kind":"QUERY","ref":{"order":2,"binding":1,"raisedAt":10000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":1,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":1}}
 W09 C02M-W09-L1 EVENT {"at":10040,"kind":"ANSWER","ref":{"query":2,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"HIDDEN","settled":true}}
 W09 C02M-W09-L1 EVENT {"at":11500,"kind":"FAULT_OFF","ref":{"fault":"rotation","hits":2}}
+W09 C02M-W09-L1 EVENT {"at":12000,"kind":"ROTATION","ref":{"rotation":"t10000-ok","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-L1 EVENT {"at":12000,"kind":"SEAL_CLOSE","ref":{"seal":"s10000","rotation":"t10000-ok"}}
 W09 C02M-W09-L1 EVENT {"at":15003,"kind":"QUERY","ref":{"order":3,"binding":1,"raisedAt":12003,"intent":"FORCE_PREMIUM","origin":"SCHEDULED","reapprovalOnly":true,"reservation":null,"attempt":1,"floor":null,"class":"DEDICATED","source":null}}
 W09 C02M-W09-L1 EVENT {"at":15043,"kind":"ANSWER","ref":{"query":3,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-L1 EVENT {"at":15100,"kind":"PERMIT","ref":{"permit":2,"key":1,"counted":true}}
+W09 C02M-W09-L1 EVENT {"at":10041,"kind":"PERMIT","ref":{"permit":2,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-L1 EVENT {"at":15200,"kind":"K_SUBSCRIBE","ref":{"request":"r2","frame":"PERMIT","generation":1,"first":false,"permit":2,"before":1,"after":2,"received":true}}
 W09 C02M-W09-L1 EVENT {"at":15205,"kind":"K_ACK","ref":{"request":"r2","accepted":false,"handled":true}}
 W09 C02M-W09-L1 EVENT {"at":15210,"kind":"LADDER","ref":{"ladder":"b2","permit":2,"endedAt":15260,"end":"SETTLED"}}
@@ -284,13 +300,16 @@ W09 C02M-W09-L1 WINDOW {"metric":"dedicated","max":1}
 W09 C02M-W09-L1 WINDOW {"metric":"b2_requery","max":0}
 W09 C02M-W09-L1 WINDOW {"metric":"handover_fe_http","max":1}
 W09 C02M-W09-L1 WINDOW {"metric":"dedicated_no_retry","max":1}
-W09 C02M-W09-L1 END {"counts":{"ID":1,"SEND":7,"EVENT":23,"RECEIVED":1,"WINDOW":11},"sha256":"1546dff888a4c07ed89604a3043cdc213793f4b6bd799f12ec666d5bd955e2a4"}
+W09 C02M-W09-L1 FACT {"name":"permits-used","value":[2]}
+W09 C02M-W09-L1 FACT {"name":"permits-issued-count","value":2}
+W09 C02M-W09-L1 FACT {"name":"krx-subscribes-count","value":2}
+W09 C02M-W09-L1 END {"counts":{"ID":1,"SEND":7,"EVENT":25,"RECEIVED":1,"WINDOW":11,"FACT":3},"sha256":"4d0712b12293aae2fe07189b3c720fa5fe0df96b1132ad8f7a08d3b718f662de"}
 CUT-C02 C02M-W09-L1 verdict: Verdict(apiExcessMilli=1610, wsExcessMilli=0, apiInFlight=2, refused=[], answered429=0, apiInFlightHeaders=2, apiInFlightBodies=2)
 W09 C02M-W09-L2 ID {"v":1,"run":"00000000-0000-4000-8000-000000000001","key":"1-1","candidate":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","order":3,"input":"L2"}
 W09 C02M-W09-L2 SEND {"i":0,"zone":"api","key":"/api/entitlements","start":0,"end":20,"bodyEnd":30,"status":200,"origin":"INITIAL","ref":{"first":"FP","id":1},"excess":0,"rejected":false}
 W09 C02M-W09-L2 SEND {"i":1,"zone":"ws","key":"/ws","start":100,"end":120,"bodyEnd":120,"status":101,"origin":"GENERAL","ref":{"generation":1},"excess":0,"rejected":false}
 W09 C02M-W09-L2 SEND {"i":2,"zone":"api","key":"/api/v2/topics/snapshot?topic=fx","start":120,"end":140,"bodyEnd":150,"status":200,"origin":"GENERAL","ref":{"topic":"fx"},"excess":640,"rejected":false}
-W09 C02M-W09-L2 SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":1},"excess":1610,"rejected":false}
+W09 C02M-W09-L2 SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":"i1"},"excess":1610,"rejected":false}
 W09 C02M-W09-L2 SEND {"i":4,"zone":"api","key":"/api/entitlements","start":10004,"end":10024,"bodyEnd":10034,"status":200,"origin":"HANDOVER_FE","ref":{"query":2,"reservation":1},"excess":0,"rejected":false}
 W09 C02M-W09-L2 SEND {"i":5,"zone":"api","key":"/api/entitlements","start":15004,"end":15024,"bodyEnd":15034,"status":200,"origin":"DEDICATED","ref":{"query":3,"attempt":1},"excess":0,"rejected":false}
 W09 C02M-W09-L2 SEND {"i":6,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":15220,"end":15240,"bodyEnd":15250,"status":200,"origin":"K_LADDER","ref":{"permit":2,"ladder":"b2","issue":"i2","attempt":1},"excess":352,"rejected":false}
@@ -302,7 +321,8 @@ W09 C02M-W09-L2 SEND {"i":11,"zone":"api","key":"/api/entitlements","start":5500
 W09 C02M-W09-L2 SEND {"i":12,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":55220,"end":55240,"bodyEnd":55250,"status":200,"origin":"K_LADDER","ref":{"permit":4,"ladder":"b4","issue":"i4","attempt":1},"excess":352,"rejected":false}
 W09 C02M-W09-L2 EVENT {"at":0,"kind":"QUERY","ref":{"order":1,"binding":1,"raisedAt":null,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":null,"attempt":1,"floor":null,"class":"INITIAL","source":null}}
 W09 C02M-W09-L2 EVENT {"at":40,"kind":"ANSWER","ref":{"query":1,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":false}}
-W09 C02M-W09-L2 EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false}}
+W09 C02M-W09-L2 EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false,"reads":1}}
+W09 C02M-W09-L2 EVENT {"at":125,"kind":"LADDER","ref":{"ladder":"i1","permit":1,"endedAt":180,"end":"SETTLED"}}
 W09 C02M-W09-L2 EVENT {"at":200,"kind":"K_SUBSCRIBE","ref":{"request":"r1","frame":"FIRST","generation":1,"first":true,"permit":1,"before":0,"after":1,"received":true}}
 W09 C02M-W09-L2 EVENT {"at":205,"kind":"K_ACK","ref":{"request":"r1","accepted":false,"handled":true}}
 W09 C02M-W09-L2 EVENT {"at":10000,"kind":"REFUSAL","ref":{"order":1,"valid":true,"cause":"WS","reason":"krx_entitlement_required","grant":1,"permit":1,"send":"r1"}}
@@ -313,10 +333,11 @@ W09 C02M-W09-L2 EVENT {"at":10002,"kind":"SEAL_OPEN","ref":{"seal":"s10000","rot
 W09 C02M-W09-L2 EVENT {"at":10003,"kind":"QUERY","ref":{"order":2,"binding":1,"raisedAt":10000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":1,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":1}}
 W09 C02M-W09-L2 EVENT {"at":10040,"kind":"ANSWER","ref":{"query":2,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"HIDDEN","settled":true}}
 W09 C02M-W09-L2 EVENT {"at":11500,"kind":"FAULT_OFF","ref":{"fault":"rotation","hits":2}}
+W09 C02M-W09-L2 EVENT {"at":12000,"kind":"ROTATION","ref":{"rotation":"t10000-ok","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-L2 EVENT {"at":12000,"kind":"SEAL_CLOSE","ref":{"seal":"s10000","rotation":"t10000-ok"}}
 W09 C02M-W09-L2 EVENT {"at":15003,"kind":"QUERY","ref":{"order":3,"binding":1,"raisedAt":12003,"intent":"FORCE_PREMIUM","origin":"SCHEDULED","reapprovalOnly":true,"reservation":null,"attempt":1,"floor":null,"class":"DEDICATED","source":null}}
 W09 C02M-W09-L2 EVENT {"at":15043,"kind":"ANSWER","ref":{"query":3,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-L2 EVENT {"at":15100,"kind":"PERMIT","ref":{"permit":2,"key":1,"counted":true}}
+W09 C02M-W09-L2 EVENT {"at":15100,"kind":"PERMIT","ref":{"permit":2,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-L2 EVENT {"at":15200,"kind":"K_SUBSCRIBE","ref":{"request":"r2","frame":"PERMIT","generation":1,"first":false,"permit":2,"before":1,"after":2,"received":true}}
 W09 C02M-W09-L2 EVENT {"at":15205,"kind":"K_ACK","ref":{"request":"r2","accepted":false,"handled":true}}
 W09 C02M-W09-L2 EVENT {"at":15210,"kind":"LADDER","ref":{"ladder":"b2","permit":2,"endedAt":15260,"end":"SETTLED"}}
@@ -328,10 +349,11 @@ W09 C02M-W09-L2 EVENT {"at":30002,"kind":"SEAL_OPEN","ref":{"seal":"s30000","rot
 W09 C02M-W09-L2 EVENT {"at":30003,"kind":"QUERY","ref":{"order":4,"binding":1,"raisedAt":30000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":3,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":3}}
 W09 C02M-W09-L2 EVENT {"at":30040,"kind":"ANSWER","ref":{"query":4,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"HIDDEN","settled":true}}
 W09 C02M-W09-L2 EVENT {"at":31500,"kind":"FAULT_OFF","ref":{"fault":"rotation","hits":2}}
+W09 C02M-W09-L2 EVENT {"at":32000,"kind":"ROTATION","ref":{"rotation":"t30000-ok","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-L2 EVENT {"at":32000,"kind":"SEAL_CLOSE","ref":{"seal":"s30000","rotation":"t30000-ok"}}
 W09 C02M-W09-L2 EVENT {"at":35003,"kind":"QUERY","ref":{"order":5,"binding":1,"raisedAt":32003,"intent":"FORCE_PREMIUM","origin":"SCHEDULED","reapprovalOnly":true,"reservation":null,"attempt":1,"floor":null,"class":"DEDICATED","source":null}}
 W09 C02M-W09-L2 EVENT {"at":35043,"kind":"ANSWER","ref":{"query":5,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-L2 EVENT {"at":35100,"kind":"PERMIT","ref":{"permit":3,"key":1,"counted":true}}
+W09 C02M-W09-L2 EVENT {"at":35100,"kind":"PERMIT","ref":{"permit":3,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-L2 EVENT {"at":35200,"kind":"K_SUBSCRIBE","ref":{"request":"r3","frame":"PERMIT","generation":1,"first":false,"permit":3,"before":2,"after":3,"received":true}}
 W09 C02M-W09-L2 EVENT {"at":35205,"kind":"K_ACK","ref":{"request":"r3","accepted":false,"handled":true}}
 W09 C02M-W09-L2 EVENT {"at":35210,"kind":"LADDER","ref":{"ladder":"b3","permit":3,"endedAt":35260,"end":"SETTLED"}}
@@ -343,10 +365,11 @@ W09 C02M-W09-L2 EVENT {"at":50002,"kind":"SEAL_OPEN","ref":{"seal":"s50000","rot
 W09 C02M-W09-L2 EVENT {"at":50003,"kind":"QUERY","ref":{"order":6,"binding":1,"raisedAt":50000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":5,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":5}}
 W09 C02M-W09-L2 EVENT {"at":50040,"kind":"ANSWER","ref":{"query":6,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"HIDDEN","settled":true}}
 W09 C02M-W09-L2 EVENT {"at":51500,"kind":"FAULT_OFF","ref":{"fault":"rotation","hits":2}}
+W09 C02M-W09-L2 EVENT {"at":52000,"kind":"ROTATION","ref":{"rotation":"t50000-ok","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-L2 EVENT {"at":52000,"kind":"SEAL_CLOSE","ref":{"seal":"s50000","rotation":"t50000-ok"}}
 W09 C02M-W09-L2 EVENT {"at":55003,"kind":"QUERY","ref":{"order":7,"binding":1,"raisedAt":52003,"intent":"FORCE_PREMIUM","origin":"SCHEDULED","reapprovalOnly":true,"reservation":null,"attempt":1,"floor":null,"class":"DEDICATED","source":null}}
 W09 C02M-W09-L2 EVENT {"at":55043,"kind":"ANSWER","ref":{"query":7,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":true}}
-W09 C02M-W09-L2 EVENT {"at":55100,"kind":"PERMIT","ref":{"permit":4,"key":1,"counted":true}}
+W09 C02M-W09-L2 EVENT {"at":55100,"kind":"PERMIT","ref":{"permit":4,"key":1,"counted":true,"reads":1}}
 W09 C02M-W09-L2 EVENT {"at":55200,"kind":"K_SUBSCRIBE","ref":{"request":"r4","frame":"PERMIT","generation":1,"first":false,"permit":4,"before":3,"after":4,"received":true}}
 W09 C02M-W09-L2 EVENT {"at":55205,"kind":"K_ACK","ref":{"request":"r4","accepted":false,"handled":true}}
 W09 C02M-W09-L2 EVENT {"at":55210,"kind":"LADDER","ref":{"ladder":"b4","permit":4,"endedAt":55260,"end":"SETTLED"}}
@@ -366,20 +389,24 @@ W09 C02M-W09-L2 WINDOW {"metric":"dedicated","max":3}
 W09 C02M-W09-L2 WINDOW {"metric":"b2_requery","max":0}
 W09 C02M-W09-L2 WINDOW {"metric":"handover_fe_http","max":3}
 W09 C02M-W09-L2 WINDOW {"metric":"dedicated_no_retry","max":3}
-W09 C02M-W09-L2 END {"counts":{"ID":1,"SEND":13,"EVENT":54,"RECEIVED":1,"WINDOW":11},"sha256":"597418c24bc7cabf1c651aa20e707241c582ee6bcf639cf13c56963c094b4a13"}
+W09 C02M-W09-L2 FACT {"name":"permits-used","value":[2,3,4]}
+W09 C02M-W09-L2 FACT {"name":"permits-issued-count","value":4}
+W09 C02M-W09-L2 FACT {"name":"krx-subscribes-count","value":4}
+W09 C02M-W09-L2 END {"counts":{"ID":1,"SEND":13,"EVENT":58,"RECEIVED":1,"WINDOW":11,"FACT":3},"sha256":"884efeace941d86f4272332552f4ea1a41ce73d1d5bd0324a96a2a06729b789a"}
 CUT-C02 C02M-W09-L2 verdict: Verdict(apiExcessMilli=1610, wsExcessMilli=0, apiInFlight=2, refused=[], answered429=0, apiInFlightHeaders=2, apiInFlightBodies=2)
 W09 C02M-W09-B2 ID {"v":1,"run":"00000000-0000-4000-8000-000000000001","key":"1-1","candidate":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","order":4,"input":"B2"}
 W09 C02M-W09-B2 SEND {"i":0,"zone":"api","key":"/api/entitlements","start":0,"end":20,"bodyEnd":30,"status":200,"origin":"INITIAL","ref":{"first":"FP","id":1},"excess":0,"rejected":false}
 W09 C02M-W09-B2 SEND {"i":1,"zone":"ws","key":"/ws","start":100,"end":120,"bodyEnd":120,"status":101,"origin":"GENERAL","ref":{"generation":1},"excess":0,"rejected":false}
 W09 C02M-W09-B2 SEND {"i":2,"zone":"api","key":"/api/v2/topics/snapshot?topic=fx","start":120,"end":140,"bodyEnd":150,"status":200,"origin":"GENERAL","ref":{"topic":"fx"},"excess":640,"rejected":false}
-W09 C02M-W09-B2 SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":1},"excess":1610,"rejected":false}
+W09 C02M-W09-B2 SEND {"i":3,"zone":"api","key":"/api/v2/topics/snapshot?topic=krx","start":130,"end":150,"bodyEnd":160,"status":200,"origin":"INITIAL","ref":{"first":"G1I","id":"i1"},"excess":1610,"rejected":false}
 W09 C02M-W09-B2 SEND {"i":4,"zone":"api","key":"/api/entitlements","start":10004,"end":10024,"bodyEnd":10034,"status":200,"origin":"HANDOVER_FE","ref":{"query":2,"reservation":1},"excess":0,"rejected":false}
 W09 C02M-W09-B2 SEND {"i":5,"zone":"api","key":"/api/v2/graph/tab?period=1w&tab=tether","start":20005,"end":20025,"bodyEnd":20035,"status":200,"origin":"FLIP_TAB","ref":{"call":"f20000","registration":"g20000"},"excess":0,"rejected":false}
 W09 C02M-W09-B2 SEND {"i":6,"zone":"api","key":"/api/v2/graph/catalog","start":20006,"end":20026,"bodyEnd":20036,"status":200,"origin":"FLIP_CATALOG","ref":{"call":"f20000","registration":"c20000"},"excess":997,"rejected":false}
 W09 C02M-W09-B2 SEND {"i":7,"zone":"api","key":"/api/entitlements","start":22201,"end":22221,"bodyEnd":22231,"status":200,"origin":"B2_REQUERY","ref":{"query":3,"discarded":2},"excess":0,"rejected":false}
 W09 C02M-W09-B2 EVENT {"at":0,"kind":"QUERY","ref":{"order":1,"binding":1,"raisedAt":null,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":null,"attempt":1,"floor":null,"class":"INITIAL","source":null}}
 W09 C02M-W09-B2 EVENT {"at":40,"kind":"ANSWER","ref":{"query":1,"result":"PREMIUM","startFence":1,"judgeFence":1,"effect":"APPLIED","settled":false}}
-W09 C02M-W09-B2 EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false}}
+W09 C02M-W09-B2 EVENT {"at":50,"kind":"PERMIT","ref":{"permit":1,"key":1,"counted":false,"reads":1}}
+W09 C02M-W09-B2 EVENT {"at":125,"kind":"LADDER","ref":{"ladder":"i1","permit":1,"endedAt":180,"end":"SETTLED"}}
 W09 C02M-W09-B2 EVENT {"at":200,"kind":"K_SUBSCRIBE","ref":{"request":"r1","frame":"FIRST","generation":1,"first":true,"permit":1,"before":0,"after":1,"received":true}}
 W09 C02M-W09-B2 EVENT {"at":205,"kind":"K_ACK","ref":{"request":"r1","accepted":false,"handled":true}}
 W09 C02M-W09-B2 EVENT {"at":10000,"kind":"REFUSAL","ref":{"order":1,"valid":true,"cause":"WS","reason":"krx_entitlement_required","grant":1,"permit":1,"send":"r1"}}
@@ -389,6 +416,7 @@ W09 C02M-W09-B2 EVENT {"at":12001,"kind":"ROTATION","ref":{"rotation":"t2","ok":
 W09 C02M-W09-B2 EVENT {"at":13001,"kind":"ROTATION","ref":{"rotation":"t3","ok":false,"type":"CAPABILITY"}}
 W09 C02M-W09-B2 EVENT {"at":10002,"kind":"SEAL_OPEN","ref":{"seal":"s","rotation":"t0"}}
 W09 C02M-W09-B2 EVENT {"at":10003,"kind":"QUERY","ref":{"order":2,"binding":1,"raisedAt":10000,"intent":"FORCE_PREMIUM","origin":"CALLER","reapprovalOnly":false,"reservation":1,"attempt":1,"floor":null,"class":"HANDOVER_FE","source":1}}
+W09 C02M-W09-B2 EVENT {"at":17000,"kind":"ROTATION","ref":{"rotation":"ok","ok":true,"type":"CAPABILITY"}}
 W09 C02M-W09-B2 EVENT {"at":17000,"kind":"SEAL_CLOSE","ref":{"seal":"s","rotation":"ok"}}
 W09 C02M-W09-B2 EVENT {"at":17100,"kind":"SEGMENT","ref":{"name":"b2-window","start":17100,"end":77100}}
 W09 C02M-W09-B2 EVENT {"at":17200,"kind":"ANSWER","ref":{"query":2,"result":"PREMIUM","startFence":1,"judgeFence":2,"effect":"DISCARDED","settled":false}}
@@ -407,13 +435,15 @@ W09 C02M-W09-B2 WINDOW {"metric":"loop_api","max":4}
 W09 C02M-W09-B2 WINDOW {"metric":"dedicated","max":0}
 W09 C02M-W09-B2 WINDOW {"metric":"b2_requery","max":1}
 W09 C02M-W09-B2 WINDOW {"metric":"handover_fe_http","max":1}
-W09 C02M-W09-B2 END {"counts":{"ID":1,"SEND":8,"EVENT":19,"RECEIVED":1,"WINDOW":10},"sha256":"d3987976419f3d30c9daf8f0586f9465a349b3b3cb997e2f4e119b99c65923b4"}
+W09 C02M-W09-B2 FACT {"name":"permits-issued-count","value":1}
+W09 C02M-W09-B2 FACT {"name":"krx-subscribes-count","value":1}
+W09 C02M-W09-B2 END {"counts":{"ID":1,"SEND":8,"EVENT":21,"RECEIVED":1,"WINDOW":10,"FACT":2},"sha256":"9c8ad866d8387411e339da13efd6042e984d37c88b0ca0d40211f57c2be10dc8"}
 CUT-C02 C02M-W09-B2 verdict: Verdict(apiExcessMilli=1610, wsExcessMilli=0, apiInFlight=2, refused=[], answered429=0, apiInFlightHeaders=2, apiInFlightBodies=2)
 W09 C02M-W09-BASE ID {"v":1,"run":"00000000-0000-4000-8000-000000000001","key":"1-1","candidate":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","order":7,"input":"BASE"}
-W09 C02M-W09-BASE SOURCE {"row":"C02M-W09-F","order":6,"sha256":"f5c031bbd8b01f91c194994f545d0d80abf6dcfd18cb7ef28e00755b495ea041","dedicatedQueries":6,"removedSends":6,"commonSends":14,"verdict":{"api":1610,"ws":0,"inFlight":2,"refused":[],"429":0}}
-W09 C02M-W09-BASE SOURCE {"row":"C02M-W09-L1","order":5,"sha256":"1546dff888a4c07ed89604a3043cdc213793f4b6bd799f12ec666d5bd955e2a4","dedicatedQueries":1,"removedSends":1,"commonSends":6,"verdict":{"api":1610,"ws":0,"inFlight":2,"refused":[],"429":0}}
-W09 C02M-W09-BASE SOURCE {"row":"C02M-W09-L2","order":3,"sha256":"597418c24bc7cabf1c651aa20e707241c582ee6bcf639cf13c56963c094b4a13","dedicatedQueries":3,"removedSends":3,"commonSends":10,"verdict":{"api":1610,"ws":0,"inFlight":2,"refused":[],"429":0}}
-W09 C02M-W09-BASE SOURCE {"row":"C02M-W09-B2","order":4,"sha256":"d3987976419f3d30c9daf8f0586f9465a349b3b3cb997e2f4e119b99c65923b4","dedicatedQueries":0,"removedSends":0,"commonSends":8,"verdict":{"api":1610,"ws":0,"inFlight":2,"refused":[],"429":0}}
+W09 C02M-W09-BASE SOURCE {"row":"C02M-W09-F","order":6,"sha256":"b661741bc7c8e9bcd79da7bcaf5d1dfb2973ada42656e59c56bae3dc136f3f26","dedicatedQueries":6,"removedSends":6,"commonSends":14,"verdict":{"api":1610,"ws":0,"inFlight":2,"refused":[],"429":0}}
+W09 C02M-W09-BASE SOURCE {"row":"C02M-W09-L1","order":5,"sha256":"4d0712b12293aae2fe07189b3c720fa5fe0df96b1132ad8f7a08d3b718f662de","dedicatedQueries":1,"removedSends":1,"commonSends":6,"verdict":{"api":1610,"ws":0,"inFlight":2,"refused":[],"429":0}}
+W09 C02M-W09-BASE SOURCE {"row":"C02M-W09-L2","order":3,"sha256":"884efeace941d86f4272332552f4ea1a41ce73d1d5bd0324a96a2a06729b789a","dedicatedQueries":3,"removedSends":3,"commonSends":10,"verdict":{"api":1610,"ws":0,"inFlight":2,"refused":[],"429":0}}
+W09 C02M-W09-BASE SOURCE {"row":"C02M-W09-B2","order":4,"sha256":"9c8ad866d8387411e339da13efd6042e984d37c88b0ca0d40211f57c2be10dc8","dedicatedQueries":0,"removedSends":0,"commonSends":8,"verdict":{"api":1610,"ws":0,"inFlight":2,"refused":[],"429":0}}
 W09 C02M-W09-BASE DIFF {"row":"C02M-W09-F","k":0,"i":0,"zone":"api","start":0,"actual":0,"base":0,"diff":0}
 W09 C02M-W09-BASE DIFF {"row":"C02M-W09-F","k":0,"i":1,"zone":"ws","start":100,"actual":0,"base":0,"diff":0}
 W09 C02M-W09-BASE DIFF {"row":"C02M-W09-F","k":1,"i":2,"zone":"api","start":120,"actual":640,"base":640,"diff":0}
@@ -452,6 +482,6 @@ W09 C02M-W09-BASE DIFF {"row":"C02M-W09-B2","k":3,"i":4,"zone":"api","start":100
 W09 C02M-W09-BASE DIFF {"row":"C02M-W09-B2","k":4,"i":5,"zone":"api","start":20005,"actual":0,"base":0,"diff":0}
 W09 C02M-W09-BASE DIFF {"row":"C02M-W09-B2","k":5,"i":6,"zone":"api","start":20006,"actual":997,"base":997,"diff":0}
 W09 C02M-W09-BASE DIFF {"row":"C02M-W09-B2","k":6,"i":7,"zone":"api","start":22201,"actual":0,"base":0,"diff":0}
-W09 C02M-W09-BASE END {"counts":{"ID":1,"SOURCE":4,"DIFF":38},"sha256":"7b115d19a29e82b20ca7e9d7f6af1a3e50385568fdfb1a9e23156dd34fa5c7d2"}
-CUT-C02 C02M-W09-BASE timeline: f5c031bbd8b01f91c194994f545d0d80abf6dcfd18cb7ef28e00755b495ea041 1546dff888a4c07ed89604a3043cdc213793f4b6bd799f12ec666d5bd955e2a4 597418c24bc7cabf1c651aa20e707241c582ee6bcf639cf13c56963c094b4a13 d3987976419f3d30c9daf8f0586f9465a349b3b3cb997e2f4e119b99c65923b4
+W09 C02M-W09-BASE END {"counts":{"ID":1,"SOURCE":4,"DIFF":38},"sha256":"0d7a26e5a4554d7823c4c3b1de6d315cf1e830ad589b52b88710d9a613fcab1f"}
+CUT-C02 C02M-W09-BASE timeline: b661741bc7c8e9bcd79da7bcaf5d1dfb2973ada42656e59c56bae3dc136f3f26 4d0712b12293aae2fe07189b3c720fa5fe0df96b1132ad8f7a08d3b718f662de 884efeace941d86f4272332552f4ea1a41ce73d1d5bd0324a96a2a06729b789a 9c8ad866d8387411e339da13efd6042e984d37c88b0ca0d40211f57c2be10dc8
 CUT-C02 C02M-W09-BASE verdict: Verdict(apiExcessMilli=1610, wsExcessMilli=0, apiInFlight=2, refused=[], answered429=0, apiInFlightHeaders=2, apiInFlightBodies=2)

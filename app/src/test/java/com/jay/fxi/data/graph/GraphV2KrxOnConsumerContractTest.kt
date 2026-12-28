@@ -326,10 +326,13 @@ class GraphV2KrxOnConsumerContractTest {
             assertEquals(c("[$label] each tab is asked for by the flip itself"), tabs() to tabsAsked.map { it.requestId }, tabsAsked.map { it.at } to tabsAsked.map { it.flipRequestId })
             assertEquals(c("[$label] and the catalog by the very same turn, just ahead of it"),
                 if (catalogs) emptyList() else tabsAsked.map { it.turn to it.requestId - 1 }, catalogsAsked.map { it.turn to it.requestId })
+            assertEquals(c("[$label] no query beside the handovers and the row's own"),
+                if (blind) emptyList() else listOf(Triple(QueryOrigin.CALLER, RefreshIntent.FORCE_PREMIUM, false)), s.others())
             assertEquals(c("[$label] each handover answer applied"), queries().map { it + KrxTimedSession.TRIP }, s.handovers().map { it.appliedAt?.let(::rel) })
             assertEquals(c("[$label] one refusal a permit"), s.sends.map { it.attempt.marker }, s.refusals.map { it.marker })
             for (refusal in s.refusals)
                 assertEquals(c("[$label] the contest stands behind each refusal"), refusal.order to refusal.marker?.permitSeq, refusal.barrier to refusal.rejectedPermit)
+            assertEquals(c("[$label] each refusal the app could place gave KRX a new epoch"), if (blind) 0 else s.refusals.size, s.refusals.count { it.rotated })
             assertEquals(c("[$label] one grant"), listOf(g.fence?.grant), r.issuer.reserved.map { it.grant }.distinct())
             assertEquals(c("[$label] one USER lifetime in every publication"), setOf<TopicUseLifetime?>(lifetime), lifetimes.toSet())
             assertTrue(c("[$label] the session kept its first connection"), s.keptFirstConnection())

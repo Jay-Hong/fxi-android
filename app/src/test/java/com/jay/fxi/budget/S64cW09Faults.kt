@@ -307,7 +307,9 @@ internal class W09Released(host: W09Host) : W09Broken(host, W09Input.B2) {
         val answer = story.answered[order] ?: return
         if (!judged) {
             judged = true
-            holds("original-answer-discarded", stableTrue(answer, W09Story.Effect.DISCARDED) && !answer.settled && answer.seq > closed.seq)
+            // Turned down for the very rotation that took the seal off, and for nothing else.
+            holds("original-answer-discarded", stableTrue(answer, W09Story.Effect.DISCARDED) && !answer.settled && answer.seq > closed.seq &&
+                answer.outrun === turns().last { it.seq < closed.seq })
         }
     }
 

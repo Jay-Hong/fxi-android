@@ -869,8 +869,11 @@ class TopicSessionKrxPermitConsumptionTest {
         }
     }
 
-    /** What a refused permit led to: the contest's barrier behind that very refusal, and one query of its own, started by it and by no other. */
-    private fun assertHandovers(r: KrxSessionIntegrationRig, s: KrxTimedSession) {
+    /**
+     * What a refused permit led to: a new KRX epoch on the record, the contest's barrier behind that very refusal, and one query of its own,
+     * started by it and by no other. [own] is what the row itself asked besides.
+     */
+    private fun assertHandovers(r: KrxSessionIntegrationRig, s: KrxTimedSession, vararg own: Triple<QueryOrigin, RefreshIntent, Boolean>) {
         assertEquals(c(r, "each refusal is of its own permit"), s.refusals.size, s.refusals.map { it.marker?.permitSeq }.toSet().size)
         for (refusal in s.refusals) {
             val send = s.sends.single { it.request.requestId == refusal.request }
@@ -878,8 +881,10 @@ class TopicSessionKrxPermitConsumptionTest {
             assertEquals(c(r, "and the contest stands behind that refusal"), refusal.order to refusal.marker?.permitSeq, refusal.barrier to refusal.rejectedPermit)
             assertEquals(c(r, "one handover query for the refusal at ${s.since(refusal.at)}"), 1,
                 s.handovers().count { it.at == refusal.at && it.order > refusal.order })
+            assertTrue(c(r, "the refusal at ${s.since(refusal.at)} gave KRX a new epoch"), refusal.rotated)
         }
         assertEquals(c(r, "no query beside the handovers"), s.refusals.size, s.handovers().size)
+        assertEquals(c(r, "and the row's own"), own.toList(), s.others())
     }
 
     /** Only the row's own events came, and no KRX read goes on whose permit was taken back. */
@@ -905,6 +910,7 @@ class TopicSessionKrxPermitConsumptionTest {
 
         assertTrue(c(r, "kept its first connection"), s.keptFirstConnection())
         assertHandovers(r, s)
+        assertTrue(c(r, "one contest throughout"), s.contests.size == 1 && s.contests.single() != null)
         assertEquals(c(r, "the two waits"), listOf(400L to 5_400L, 5_600L to 15_600L), s.holds.map { s.since(it.from) to s.since(it.until) })
         for (hold in s.holds) assertEquals(c(r, "nothing about KRX is asked for in a wait"), emptyList<Long>(),
             (s.sends.map { it.at } + r.krxCalls.map { it.at }).filter { it >= hold.from && it < hold.until }.map(s::since))
@@ -1000,7 +1006,7 @@ class TopicSessionKrxPermitConsumptionTest {
         assertEquals(c(r, "subscribes with KRX"), listOf(0L, 31_100, 36_300), s.sends.map { s.since(it.at) })
         assertEquals(c(r, "accepted"), listOf(100L, 36_400), s.accepted.map(s::since))
         assertEquals(c(r, "refused"), listOf(31_200L), s.refusals.map { s.since(it.at) })
-        assertHandovers(r, s)
+        assertHandovers(r, s, Triple(QueryOrigin.CALLER, RefreshIntent.FORCE_PREMIUM, false))
         val renewal = s.sends[1]
         assertEquals("premise: CAP-W10 the lease's own renewal", KrxAttemptSource.RENEWAL, renewal.attempt.source)
         assertTrue("premise: CAP-W10 the renewal asks for the other topics too", renewal.request.topics.containsAll(TopicCatalogue.DESIRED))

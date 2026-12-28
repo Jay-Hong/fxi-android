@@ -255,7 +255,8 @@ internal abstract class W09Sealed(
         super.faults(evidence)
         evidence.fact("clock-drift", drift())
         evidence.fact("refusals-at", marks.map { it.at })
-        evidence.fact("permits-used", used.map { (permit, names) -> "$permit:${names.first}" })
+        evidence.fact("permits-used", used.keys.toList())
+        evidence.fact("permit-terms", used.map { (permit, names) -> "$permit:${names.first}" })
         evidence.fact("hold-timers", observer.raws().filter { (it.what as? W09Observer.Step)?.event == W09Observer.StepEvent.HOLD }.map { raw ->
             "${raw.at}: hold ${raw.view!!.state.holdSeq}, " + (latest.moves.singleOrNull { it.raw === raw }?.let { "${it.to.phase} expired=${it.to.holdExpired}" } ?: "ignored")
         })

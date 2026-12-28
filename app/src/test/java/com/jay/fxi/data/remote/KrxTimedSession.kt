@@ -24,7 +24,7 @@ import org.junit.Assert.assertTrue
 internal class KrxTimedSession(val r: KrxSessionIntegrationRig, private val reply: (Int) -> Reply) {
     enum class Reply { ACCEPT, REFUSE, DROP }
 
-    class Query(val order: Long, val at: Long, val origin: QueryOrigin, val intent: RefreshIntent) {
+    class Query(val order: Long, val at: Long, val origin: QueryOrigin, val intent: RefreshIntent, val only: Boolean) {
         val gate = CompletableDeferred<EntitlementsOutcome>()
         /** When its answer became the contest's newest truthful one, and what it left: phase, streak, KRX allowed. */
         var appliedAt: Long? = null
@@ -45,8 +45,12 @@ internal class KrxTimedSession(val r: KrxSessionIntegrationRig, private val repl
         }
     }
 
-    /** A refusal the app took in, and the contest's barrier and refused permit right behind it. */
-    class Refusal(val request: String, val at: Long, val marker: KrxSendMarker?, val order: Long, val barrier: Long?, val rejectedPermit: Long?)
+    /** A refusal the app took in, the contest's barrier and refused permit right behind it, and KRX's epoch on the record before and behind it. */
+    class Refusal(
+        val request: String, val at: Long, val marker: KrxSendMarker?, val order: Long, val barrier: Long?, val rejectedPermit: Long?, val epochs: Pair<String?, String?>
+    ) {
+        val rotated get() = epochs.second != null && epochs.first != epochs.second
+    }
     class Hold(val from: Long, val until: Long)
     /** A refusal that took their permit from KRX reads the server had already got: how many of them, and how many were cancelled right then. */
     data class Withdrawal(val at: Long, val reads: Int, val cancelled: Int)
@@ -69,6 +73,8 @@ internal class KrxTimedSession(val r: KrxSessionIntegrationRig, private val repl
     val states = mutableListOf<Pair<Long, TopicSubscriptionSnapshot>>()
     val heard = mutableListOf<Heard>()
     val withdrawals = mutableListOf<Withdrawal>()
+    /** The contest's key as it stood at the start and behind every refusal and answer. */
+    val contests = linkedSetOf<Any?>()
     /** The KRX reads found going on, once an instant was through, without the permit they were let out with. */
     val strays = linkedSetOf<KrxSessionIntegrationRig.Call>()
     var origin = 0L
@@ -96,15 +102,18 @@ internal class KrxTimedSession(val r: KrxSessionIntegrationRig, private val repl
     fun since(at: Long) = at - origin
     /** The session is still on the connection the first subscribe went out on, and never made another. */
     fun keptFirstConnection() = r.wires.size == 1 && connection() === firstConnection
-    fun handovers() = queries.filter { it.origin == QueryOrigin.SCHEDULED }
+    /** The queries the schedule asked at a refusal's own strength; [others] is what else was asked. */
+    fun handovers() = queries.filter(::handover)
+    fun others() = queries.filterNot(::handover).map { Triple(it.origin, it.intent, it.only) }
+    private fun handover(query: Query) = query.origin == QueryOrigin.SCHEDULED && query.intent == RefreshIntent.FORCE_ENTITLEMENTS && !query.only
     fun at(ms: Long, act: suspend () -> Unit) { due += Due(origin + ms, act) }
 
     /** Up to and with the first subscribe, which has KRX in it. */
     suspend fun start() {
         r.approve()
         val held = r.snapshot.krxPermitSeq
-        r.pac.onQueryStartedForTest = { order, at, origin, intent, _ ->
-            val query = Query(order, at, origin, intent)
+        r.pac.onQueryStartedForTest = { order, at, origin, intent, only ->
+            val query = Query(order, at, origin, intent, only)
             queries += query
             r.h.source.gates += query.gate
             due += Due(at + TRIP) { answered(query) }
@@ -125,6 +134,7 @@ internal class KrxTimedSession(val r: KrxSessionIntegrationRig, private val repl
         assertTrue("premise: ${r.row} the first subscribe has KRX in it", sends.size == 1)
         origin = sends.single().at
         firstConnection = checkNotNull(connection())
+        contests += r.pac.krxContestView?.key
     }
 
     /** The other topics are heard every ten seconds, and KRX as well while [krx] says so: nobody has to ask whether anything still comes. */
@@ -176,14 +186,17 @@ internal class KrxTimedSession(val r: KrxSessionIntegrationRig, private val repl
             Reply.REFUSE -> due += Due(send.at + TRIP) {
                 if (wire !== r.wire) return@Due
                 val before = r.issuer.reserved.size
+                val epoch = r.h.store.record.krxCapabilityEpoch
                 val reads = reading(r.snapshot, may = true)
                 refuse(send.request)
                 r.drain()
                 val taken = reads.filterNot { permitted(it, r.snapshot) }
                 if (taken.isNotEmpty()) withdrawals += Withdrawal(now, taken.size, taken.count { it.cancelled })
                 val view = r.pac.krxContestView
+                contests += view?.key
                 r.issuer.reserved.drop(before).forEach {
-                    refusals += Refusal(send.request.requestId, now, it.marker, it.reservation.order, view?.state?.barrier, view?.rejectedPermit)
+                    refusals += Refusal(send.request.requestId, now, it.marker, it.reservation.order, view?.state?.barrier, view?.rejectedPermit,
+                        epoch to r.h.store.record.krxCapabilityEpoch)
                 }
                 hearing = wire
             }
@@ -203,6 +216,7 @@ internal class KrxTimedSession(val r: KrxSessionIntegrationRig, private val repl
         query.gate.complete(answer(query))
         r.drain()
         val view = checkNotNull(r.pac.krxContestView)
+        contests += view.key
         if (view.reapproval.truthfulOrder != query.order) return
         query.appliedAt = now
         query.appliedState = Triple(view.state.phase, view.state.streak, r.snapshot.facts.capabilityAllowed)

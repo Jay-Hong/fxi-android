@@ -314,14 +314,18 @@ internal class W09Sample(label: String, input: String, orders: AtomicInteger = A
         answer(order, 40, "APPLIED", false)
         send(100, "/ws", W09Origin.GENERAL, "generation" to 1, zone = "ws")
         send(120, "/api/v2/topics/snapshot?topic=fx", W09Origin.GENERAL, "topic" to "fx")
-        send(130, "/api/v2/topics/snapshot?topic=krx", W09Origin.INITIAL, "first" to "G1I", "id" to 1)
+        send(130, "/api/v2/topics/snapshot?topic=krx", W09Origin.INITIAL, "first" to "G1I", "id" to "i1")
         permit = 1
-        event(W09Kind.PERMIT, 50, "permit" to 1, "key" to 1, "counted" to false)
+        event(W09Kind.PERMIT, 50, "permit" to 1, "key" to 1, "counted" to false, "reads" to 1)
+        event(W09Kind.LADDER, 125, "ladder" to "i1", "permit" to 1, "endedAt" to 180, "end" to "SETTLED")
         subscribe(200, "FIRST", 0)
     }
 
-    /** One refusal at [at]: the handover, its answer, the next permit, its subscribe and ladder; with [seal], a release and a dedicated query. */
-    fun round(at: Long, seal: Int = 0, graph: Boolean = false, applyFails: Boolean = false) {
+    /**
+     * One refusal at [at]: the handover, its answer, the next permit, its subscribe and ladder; with [seal], a release and a dedicated query.
+     * [carried] says that the permit comes with the handover's answer, behind the seal.
+     */
+    fun round(at: Long, seal: Int = 0, graph: Boolean = false, applyFails: Boolean = false, carried: Boolean = false) {
         val reservation = order
         event(W09Kind.REFUSAL, at, "order" to reservation, "valid" to true, "cause" to "WS", "reason" to "krx_entitlement_required",
             "grant" to 1, "permit" to permit, "send" to "r$permit")
@@ -336,12 +340,13 @@ internal class W09Sample(label: String, input: String, orders: AtomicInteger = A
         answer(order, at + 40, if (seal == 0) "APPLIED" else "HIDDEN", true)
         if (seal != 0) {
             event(W09Kind.FAULT_OFF, at + 1_500, "fault" to "rotation", "hits" to seal)
+            event(W09Kind.ROTATION, at + 2_000, "rotation" to "t$at-ok", "ok" to true, "type" to "CAPABILITY")
             event(W09Kind.SEAL_CLOSE, at + 2_000, "seal" to "s$at", "rotation" to "t$at-ok")
             dedicated(at + 5_003, applyFails)
         }
         if (graph) flip(at + 3_000)
         val before = permit++
-        event(W09Kind.PERMIT, at + 5_100, "permit" to permit, "key" to 1, "counted" to true)
+        event(W09Kind.PERMIT, at + if (carried) 41 else 5_100, "permit" to permit, "key" to 1, "counted" to true, "reads" to 1)
         subscribe(at + 5_200, "PERMIT", before)
         event(W09Kind.LADDER, at + 5_210, "ladder" to "b$permit", "permit" to permit, "endedAt" to at + 5_260, "end" to "SETTLED")
         send(at + 5_220, "/api/v2/topics/snapshot?topic=krx", W09Origin.K_LADDER, "permit" to permit, "ladder" to "b$permit",
@@ -374,6 +379,7 @@ internal class W09Sample(label: String, input: String, orders: AtomicInteger = A
         event(W09Kind.SEAL_OPEN, at + 2, "seal" to "s", "rotation" to "t0")
         query(++order, at + 3, W09Origin.HANDOVER_FE, 1, at)
         send(at + 4, "/api/entitlements", W09Origin.HANDOVER_FE, "query" to order, "reservation" to 1)
+        event(W09Kind.ROTATION, at + 7_000, "rotation" to "ok", "ok" to true, "type" to "CAPABILITY")
         event(W09Kind.SEAL_CLOSE, at + 7_000, "seal" to "s", "rotation" to "ok")
         event(W09Kind.SEGMENT, at + 7_100, "name" to "b2-window", "start" to at + 7_100, "end" to at + 67_100)
         answer(order, at + 7_200, "DISCARDED", false)
@@ -385,7 +391,10 @@ internal class W09Sample(label: String, input: String, orders: AtomicInteger = A
     }
 
     fun close(at: Long = 0): W09Record {
-        if (at > 0) evidence.event(W09Kind.SETTLED, at)
+        if (at > 0) {
+            evidence.event(W09Kind.SETTLED, at)
+            listOf("permits-issued-count", "krx-subscribes-count").forEach { evidence.fact(it, permit) }  // here every permit has its one frame
+        }
         val sorted = all.sortedBy { it.start }
         return evidence.close(sorted, sorted.map { it.key }.reversed(), ColdStartBudget.judge(sorted, bodyInFlight = true)) { listOfNotNull(claims[it]) }
     }
@@ -401,12 +410,14 @@ internal class W09Sample(label: String, input: String, orders: AtomicInteger = A
             val l2 = row("L2", orders, 90_000) {
                 listOf(10_000L, 30_000L, 50_000L).forEach { round(it, seal = 2) }
                 repeat(2) { event(W09Kind.LEASE, 20_000L + it, "request" to "l$it", "expiresAt" to 680_000) }
+                evidence.fact("permits-used", (2..4).toList())
                 event(W09Kind.SEGMENT, 0, "name" to W09Windows.NO_RETRY, "start" to 0, "end" to 90_000)
             }
             val b2 = row("B2", orders, 90_000) { releaseWithinAQuery(10_000) }
             val l1 = row("L1", orders, 80_000) {
-                round(10_000, seal = 2)
+                round(10_000, seal = 2, carried = true)
                 event(W09Kind.LEASE, 20_000, "request" to "l0", "expiresAt" to 680_000)
+                evidence.fact("permits-used", listOf(2))
                 event(W09Kind.SEGMENT, 0, "name" to W09Windows.NO_RETRY, "start" to 0, "end" to 80_000)
             }
             val f = row("F", orders, 120_000) {
