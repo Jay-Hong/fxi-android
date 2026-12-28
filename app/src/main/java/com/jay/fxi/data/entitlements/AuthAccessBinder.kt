@@ -10,6 +10,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -77,7 +78,9 @@ class AuthAccessBinder(
     /** Credential recoveries for [PremiumAccessCoordinator.onCredentialRecovered] (S1 recovery signal §2.2, §3). */
     private val recoveryStream: AuthCredentialRecoveryStream,
     /** Off only in tests that drive [recoverSignOut] themselves. */
-    private val recoverAutomatically: Boolean = true
+    private val recoverAutomatically: Boolean = true,
+    /** D5: returns to the foreground. Production hands over [ProcessForegroundReturns]; without one, a return asks nothing. */
+    private val foregroundReturns: ForegroundReturnStream = ForegroundReturnStream { }
 ) {
     private companion object {
         /** Barriers one recovery run may re-enqueue after RECAPTURE or NOT_READY, together. */
@@ -89,6 +92,9 @@ class AuthAccessBinder(
 
     private sealed interface Item {
         class Observed(val fence: AuthIdentityFence?) : Item
+
+        /** A return to the foreground, with the identity live where it was raised. */
+        class Returned(val fence: AuthIdentityFence) : Item
 
         /** A caller waits on it; failing it is how the consumer tells that caller it stopped. */
         sealed interface Request : Item {
@@ -143,6 +149,9 @@ class AuthAccessBinder(
     /** Confined to the single consumer, so it needs no synchronisation. */
     private var boundFence: AuthIdentityFence? = null
 
+    /** The `fresh_premium` query the latest binding was given; every binding that can be asked for gets its own. Confined like [boundFence]. */
+    private var bindingQuery: Job? = null
+
     /**
      * Whether the consumer has yet to finish its first observation. Confined like [boundFence].
      *
@@ -183,6 +192,7 @@ class AuthAccessBinder(
                         // edit, or this task's own. The coordinator decides which under its own
                         // lock, and the same event stays first either way.
                         is Item.Observed -> drive(item.fence)
+                        is Item.Returned -> askOnReturn(item.fence)
                         is Item.PrepareSignOut ->
                             serve(item) { item.reply.complete(coordinator.prepareSignOut(item.fence)) }
                         is Item.RecoveryBarrier -> serve(item) { runBarrier(item) }
@@ -199,6 +209,7 @@ class AuthAccessBinder(
         // AuthFenceStream replays the tracker's current fence when this subscriber registers.
         // The binder must not synthesize another initial observation.
         fenceStream.observe(::onFenceObserved)
+        foregroundReturns.observe(::onForegroundReturn)
     }
 
     private fun stopConsumer(cause: Throwable? = null) {
@@ -213,6 +224,14 @@ class AuthAccessBinder(
     /** Test seam. Production reaches this through the registered listener. */
     internal fun onFenceObserved(fence: AuthIdentityFence?) {
         inbox.trySend(Item.Observed(fence))
+    }
+
+    /**
+     * The identity is read here, where the return happened, and the return then takes its place behind the identity events
+     * already queued: one raised by an earlier identity is told apart from the binding that stands once it is reached.
+     */
+    private fun onForegroundReturn() {
+        coordinator.liveIdentity()?.let { inbox.trySend(Item.Returned(it)) }
     }
 
     /**
@@ -408,11 +427,7 @@ class AuthAccessBinder(
         boundFence = outcome.completed
         // Set only when the seal was released onto a bound candidate. Launched rather than awaited, and
         // pinned to that binding, for the reasons [handle] gives.
-        outcome.releasedGeneration?.let { generation ->
-            scope.launch {
-                coordinator.refresh(RefreshIntent.FORCE_PREMIUM, requireDecisionGeneration = generation)
-            }
-        }
+        outcome.releasedGeneration?.let(::askTheServer)
         item.reply.complete(outcome)
     }
 
@@ -539,8 +554,22 @@ class AuthAccessBinder(
      * ended.
      */
     private fun askTheServer(generation: AccessDecisionGeneration) {
-        scope.launch {
+        bindingQuery = scope.launch {
             coordinator.refresh(RefreshIntent.FORCE_PREMIUM, requireDecisionGeneration = generation)
         }
+    }
+
+    /**
+     * D5: asks once whether access changed while the app was away.
+     *
+     * Dropped when the binding is not the identity the return was raised under, or while that binding's own first query has not
+     * ended — it may not have reached the coordinator yet, where nothing would show it is coming. The rest is judged by
+     * [PremiumAccessCoordinator.refreshOnForegroundReturn] under its lock. The query is launched for the reason [askTheServer]
+     * gives, and pinned to the binding standing now, so one still queued when that binding ends asks nothing.
+     */
+    private suspend fun askOnReturn(signalled: AuthIdentityFence) {
+        if (signalled != boundFence || bindingQuery?.isCompleted == false) return
+        val binding = coordinator.probeEpochNow()
+        scope.launch { coordinator.refreshOnForegroundReturn(signalled, binding) }
     }
 }

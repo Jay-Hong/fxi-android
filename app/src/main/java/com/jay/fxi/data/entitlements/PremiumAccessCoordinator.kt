@@ -1684,7 +1684,9 @@ class PremiumAccessCoordinator internal constructor(
          * the teardown. The check has to happen where the state is captured.
          */
         requireProbeEpoch: Long? = null,
-        requireProbeCurrent: (() -> Boolean)? = null
+        requireProbeCurrent: (() -> Boolean)? = null,
+        /** The one identity this query may ask as, from the check here to the credential it is sent with. */
+        requireIdentity: AuthIdentityFence? = null
     ) {
         var token: Long? = null
         var queryIntent = intent
@@ -1701,6 +1703,8 @@ class PremiumAccessCoordinator internal constructor(
             ) {
                 return
             }
+            if (requireIdentity != null && !standsAsLocked(requireIdentity)) return
+            if (origin == QueryOrigin.FOREGROUND_RETURN && !returnMayAskLocked()) return
             // A caller asking again is what resumes re-queries an authentication answer stopped, before the floor is
             // consulted: a caller the floor holds back still gets its request armed below (S1r-2a §2.4).
             if (origin == QueryOrigin.CALLER) resumeAfterAuthStopLocked()
@@ -1720,6 +1724,8 @@ class PremiumAccessCoordinator internal constructor(
             if (!schedule.shouldQuery(queryIntent, origin, now = queryAt)) {
                 // A bound probe can try again on its next tick. The shared demand has no transaction binding.
                 if (requireProbeCurrent != null) return
+                // A return leaves nothing behind: no demand, no timer.
+                if (origin == QueryOrigin.FOREGROUND_RETURN) return
                 val heldByFloor = schedule.floorBlocksNow(now = queryAt)
                 schedule.deferUntilFloor(queryIntent, bindingEpoch = probeEpoch)
                 // The debounce alone is not a request; a floor holding a caller back is (S1r-2a §2.1).
@@ -1733,9 +1739,16 @@ class PremiumAccessCoordinator internal constructor(
             if (requireProbeCurrent?.invoke() == false) return
             if (restart != null && !restart.protect(record, PurgeScope.entries.toSet(), starting = true)) return
             if (queryIntent == RefreshIntent.FORCE_PREMIUM && forcePremiumToken != null && forcePremiumOwner == record.ownerUid) return
+            // Registering moves the requests stored for an earlier binding to this one: not for an identity already gone.
+            if (requireIdentity != null && !standsAsLocked(requireIdentity)) return
             val order = nextOrder()
             if (restart != null && !restart.registerQuery(order, record.fence(), boundIdentityLocked(), decisionGeneration,
                     probeEpoch, queryIntent, userAccessInvalidations)) return
+            // Everything above may have waited: the identity is looked at again with nothing left to wait for before the start.
+            if (requireIdentity != null && !standsAsLocked(requireIdentity)) {
+                restart?.endQuery(order)
+                return
+            }
             if (queryIntent == RefreshIntent.FORCE_PREMIUM) {
                 // Owner-bound, not a global flag: an escalation still running for a signed-out
                 // user must not suppress the new user's first query.
@@ -1761,7 +1774,7 @@ class PremiumAccessCoordinator internal constructor(
         }
 
         try {
-            fetchAndApply(queryIntent, started, requireProbeCurrent) { token }
+            fetchAndApply(queryIntent, started, requireProbeCurrent, requireIdentity) { token }
         } finally {
             // Around the fetch and the apply both, however they end: whatever this query was relied on to answer is looked at
             // again once it cannot answer any more (S1r-2a §2.4).
@@ -1775,15 +1788,36 @@ class PremiumAccessCoordinator internal constructor(
         }
     }
 
+    /** The binding a queued query may be pinned to, read when the identity consumer reaches it. */
+    internal suspend fun probeEpochNow(): Long = mutex.withLock { probeEpoch }
+
+    /**
+     * D5: the one query a return to the foreground may ask. [signalled] was live where the return was raised, and [binding] was
+     * the [probeEpochNow] when the identity consumer reached it. Whatever stands in its way drops the return and changes nothing.
+     */
+    internal suspend fun refreshOnForegroundReturn(signalled: AuthIdentityFence, binding: Long) = refresh(
+        RefreshIntent.IF_STALE, QueryOrigin.FOREGROUND_RETURN, requireProbeEpoch = binding, requireIdentity = signalled
+    )
+
+    /** What a return needs beyond its identity and the schedule's own gates. Reads only. Callers hold [mutex]. */
+    private fun returnMayAskLocked(): Boolean =
+        !authStopped && recheckDemand == null && inFlightQueries.values.none { it.binding == probeEpoch }
+
+    /** Whether [identity] is both the published binding and the live one. Callers hold [mutex]. */
+    private fun standsAsLocked(identity: AuthIdentityFence): Boolean =
+        boundIdentityLocked() == EntitlementsIdentity(identity.uid, identity.authGeneration) && liveFence() == identity
+
     private suspend fun fetchAndApply(
         intent: RefreshIntent,
         started: StartedQuery,
         requireProbeCurrent: (() -> Boolean)?,
+        requireIdentity: AuthIdentityFence?,
         token: () -> Long?
     ) {
         val result = try {
             if (requireProbeCurrent?.invoke() == false) return
-            source.fetch(freshPremium = intent.canGrantPremium)
+            if (requireIdentity == null) source.fetch(freshPremium = intent.canGrantPremium)
+            else source.fetchAs(requireIdentity, freshPremium = intent.canGrantPremium)
         } finally {
             // Released on every exit, including cancellation, but only by the request that took it.
             //
@@ -1801,12 +1835,12 @@ class PremiumAccessCoordinator internal constructor(
         when (result) {
             is EntitlementsResult.Answered -> {
                 beforeAnswerAppliedForTest?.invoke(started.order, started.fence, result.identity, result.outcome)
-                apply(intent, result.outcome, result.identity, started, requireProbeCurrent)
+                apply(intent, result.outcome, result.identity, started, requireProbeCurrent, requireIdentity)
             }
             // No credential was obtained, so there is no identity to match. The outcome is always
             // indeterminate, which can neither grant nor tear down, so applying it is safe.
             is EntitlementsResult.Unauthenticated ->
-                apply(intent, result.outcome, answeredAs = null, started = started, requireProbeCurrent = requireProbeCurrent)
+                apply(intent, result.outcome, answeredAs = null, started, requireProbeCurrent, requireIdentity)
         }
     }
 
@@ -2195,7 +2229,9 @@ class PremiumAccessCoordinator internal constructor(
         /** Transport identity the answer came from, or null when the input had none. */
         answeredAs: EntitlementsIdentity?,
         started: StartedQuery,
-        requireProbeCurrent: (() -> Boolean)?
+        requireProbeCurrent: (() -> Boolean)?,
+        /** The one identity the query asked as, or null when any may have. */
+        requireIdentity: AuthIdentityFence?
     ) {
         // One lock hold for the whole thing: decide *and* act on the schedule.
         //
@@ -2208,6 +2244,8 @@ class PremiumAccessCoordinator internal constructor(
         // reaches back through its fire-time callback, which runs in its own coroutine after both
         // locks are released.
         mutex.withLock {
+            // The identity such a query was for is gone, told to the binder or not: its answer owes nobody a re-query or a hold.
+            fun askerGone() = requireIdentity != null && liveFence() != requireIdentity
             onAnswerForTest?.invoke(started.order, intent, outcome is EntitlementsOutcome.StableActive)
             // Check the request order before an unreadable record can turn an old response into a durable hold.
             if (!accessAdmittedLocked() || requireProbeCurrent?.invoke() == false ||
@@ -2215,7 +2253,7 @@ class PremiumAccessCoordinator internal constructor(
             val record = try {
                 store.load()
             } catch (failed: Exception) {
-                if (requireProbeCurrent?.invoke() == false) return
+                if (requireProbeCurrent?.invoke() == false || askerGone()) return
                 holdUnreadableLossLocked(outcome, CandidateProvenance.Query(started, answeredAs), failed)
                 return
             }
@@ -2246,7 +2284,7 @@ class PremiumAccessCoordinator internal constructor(
                 reapproval = attemptTopicReapprovalLocked(issuing)
             }
             var publication: KrxQueryPublication? = null
-            suspend fun decideAnswer(): AccessDecision {
+            suspend fun decideAnswer(): AccessDecision? {
                 publication = krxQueryPublicationLocked(started, candidate = false)
                 if (outcome is EntitlementsOutcome.StableActive && restart != null && answeredAs != null) {
                     // A premium-forced answer approves what it grants. Any other answer grants no premium, so it can
@@ -2266,12 +2304,14 @@ class PremiumAccessCoordinator internal constructor(
                         requestSettlementLocked()
                     }
                 }
+                // The asker may be gone by now: the approval above can have waited.
+                if (askerGone()) return null
                 val origin = if (BuildConfig.C4_DIAGNOSTIC_LOG && answeredAs != null) C4Origin.HTTP else null
                 return decideLocked(record, intent, outcome, origin, publication, followUp)
             }
             // Null means the answer was held back rather than decided.
             val decision: AccessDecision? = if (answeredAs == null) {
-                decideAnswer()
+                decideAnswer() ?: return
             } else {
                 if (answeredAs.ownerUid != record.ownerUid) return
                 // ...and the session the binding was standing on, which the live check above
@@ -2281,10 +2321,11 @@ class PremiumAccessCoordinator internal constructor(
                 val live = source.currentIdentity()
                 if (requireProbeCurrent?.invoke() == false) return
                 when {
-                    live == answeredAs -> decideAnswer()
+                    live == answeredAs && !askerGone() -> decideAnswer() ?: return
                     // A *different* session superseded this answer, and whatever established it
                     // owns the schedule from here.
                     live != null -> return
+                    askerGone() -> return
                     // No credential to compare against. That supersedes nothing, so nobody else
                     // will arm a re-check — returning here too would make a transient credential
                     // failure terminal.
@@ -2293,6 +2334,8 @@ class PremiumAccessCoordinator internal constructor(
             }
 
             if (decision != null) {
+                // Writing the decision can have waited too: it stands, and nothing is owed for it.
+                if (askerGone()) return
                 if (krxContest.enabled) {
                     withContext(NonCancellable) {
                         val attempt = checkNotNull(reapproval)

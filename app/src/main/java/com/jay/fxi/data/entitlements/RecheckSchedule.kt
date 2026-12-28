@@ -24,7 +24,11 @@ enum class QueryOrigin {
 
     /** This schedule fired. Already rate-limited by its own floor, so the debounce must not
      *  suppress it — doing so silently drops the retry the server asked for. */
-    SCHEDULED
+    SCHEDULED,
+
+    /** The app came back to the foreground (D5). Held to the floor and the debounce both, and dropped by either: a return
+     *  leaves no retry behind. */
+    FOREGROUND_RETURN
 }
 
 /**
@@ -197,7 +201,7 @@ class RecheckSchedule(
         origin: QueryOrigin,
         now: Long = clock.elapsedMillis()
     ): Boolean {
-        if (origin == QueryOrigin.CALLER) {
+        if (origin != QueryOrigin.SCHEDULED) {
             earliestAllowedAtMillis?.let { if (now < it) return false }
         }
         if (origin == QueryOrigin.SCHEDULED) return true

@@ -17,9 +17,11 @@ import com.jay.fxi.data.entitlements.EntitlementsSource
 import com.jay.fxi.data.entitlements.EpochIdGenerator
 import com.jay.fxi.data.entitlements.KrxContestSwitch
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
+import com.jay.fxi.data.entitlements.ProcessForegroundReturns
 import com.jay.fxi.data.entitlements.RecheckClock
 import com.jay.fxi.data.entitlements.UnimplementedScopePurger
 import com.jay.fxi.data.entitlements.UserScopePurger
+import com.jay.fxi.data.remote.ProcessTopicForegroundStream
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -161,6 +163,7 @@ object EntitlementsModule {
         coordinator = coordinator,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         fenceStream = fenceStream,
-        recoveryStream = recoveryStream
+        recoveryStream = recoveryStream,
+        foregroundReturns = ProcessForegroundReturns(ProcessTopicForegroundStream())
     )
 }
