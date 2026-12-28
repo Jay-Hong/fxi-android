@@ -3,6 +3,7 @@ package com.jay.fxi.ui.graph
 import com.jay.fxi.domain.model.Bank
 import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.domain.model.GraphSource
+import com.jay.fxi.ui.rates.KRX_COLOR_HEX
 import com.jay.fxi.ui.rates.KRX_ROW_LABEL
 
 /** How one series is drawn and named. */
@@ -56,6 +57,7 @@ object GraphSeriesStyles {
     internal fun colorOf(seriesId: String): Long {
         LINE_OVERRIDES[seriesId]?.let { return it }
         if (seriesId == DXY) return GraphSource.DXY.colorHex
+        if (seriesId == KRX_SERIES) return KRX_COLOR_HEX
         val source = sourceOf(seriesId)
         FX_BANK_LINE_OVERRIDES[source]?.let { return it }
         // The graph's own colour wins over the bar's where a source has both.

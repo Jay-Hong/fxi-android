@@ -46,6 +46,8 @@ import com.jay.fxi.domain.model.Bank
 import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.ui.components.OneLineFitText
 import com.jay.fxi.ui.components.SourceIcon
+import com.jay.fxi.ui.rates.KRX_COLOR_HEX
+import com.jay.fxi.ui.rates.KRX_SOURCE
 import com.jay.fxi.ui.rates.RateBarAnimation
 import com.jay.fxi.ui.rates.RateCue
 import com.jay.fxi.ui.rates.RateCueTracker
@@ -164,7 +166,7 @@ fun RateBarRow(
                     .width(barWidth)
                     .height(metrics.barHeight)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(row.brandColor)
+                    .background(rateBarColorOf(row.id))
                     .then(
                         when {
                             row.isReference -> Modifier.border(2.dp, ReferenceBorder, RoundedCornerShape(6.dp))
@@ -271,10 +273,9 @@ private val FIGURE_GAP = 4.dp
 private val DarkBrandBarEdge = Color(0xFF8E8E93).copy(alpha = 0.4f)
 
 /** The bar's fill: the source's own brand colour, or a neutral one for a source we do not know. */
-private val RateRow.brandColor: Color
-    get() = Bank.fromCode(id)?.let { Color(it.colorHex) }
-        ?: Exchange.fromCode(id)?.let { Color(it.colorHex) }
-        ?: Color(0xFF4A4A4A)
+internal fun rateBarColorOf(id: String): Color = Color(
+    Bank.fromCode(id)?.colorHex ?: Exchange.fromCode(id)?.colorHex ?: if (id == KRX_SOURCE) KRX_COLOR_HEX else 0xFF4A4A4A
+)
 
 /** Everything the row draws that can move. One fraction carries all of it. */
 private data class RowFrame(

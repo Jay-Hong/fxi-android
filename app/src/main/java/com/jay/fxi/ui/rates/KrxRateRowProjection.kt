@@ -15,7 +15,9 @@ import com.jay.fxi.ui.free.RateRowEditEntry
 internal data class KrxRowGate(val visible: Boolean, val tetherReceived: Boolean, val quoteCurrent: Boolean = true)
 
 internal const val KRX_ROW_LABEL = "달러선물"
-private const val KRX_SOURCE = "krx"
+/** The futures' own colour, of its bar and of its graph line and switch (iOS `RateSourceDefinition.color`). */
+internal const val KRX_COLOR_HEX = 0xFF7C3AED
+internal const val KRX_SOURCE = "krx"
 private const val KRX_ASSET = "usd-krw-futures"
 
 /** Projects an already decided gate without changing the caller's stored preferences. */
