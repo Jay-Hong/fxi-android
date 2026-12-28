@@ -256,9 +256,9 @@ class W09EvidenceTest {
         }
         assertEquals(host.name, list.getValue("class").jsonPrimitive.content)
         assertEquals(measured.sorted(), listed.sorted())
-        assertEquals(38, listed.size)
+        assertEquals(39, listed.size)
         // In the original measurement's category too, the row would run where KRX is off.
-        for (name in listed.filter { it.startsWith("C02M-W09-") }) {
+        for (name in listed.filter { it.startsWith("C02M-W09-") || it.startsWith("C02M-D5 ") }) {
             assertEquals(
                 name,
                 listOf(C02K1Followup::class),

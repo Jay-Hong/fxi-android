@@ -264,7 +264,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 class BetaListTest(unittest.TestCase):
-    """The lists as they are in this repository: 13 rows without KRX, and the beta's 27 rows with W09's eleven after them."""
+    """The lists as they are in this repository: 13 rows without KRX, and the beta's 27 rows with W09's eleven and D5's one after them."""
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -303,10 +303,11 @@ class BetaListTest(unittest.TestCase):
             json.dump({"class": CLS, "cases": cases}, f)
         return t.table(listed, self.dir.name, sha=sha, run=run, status="success")
 
-    def test_the_beta_list_is_the_old_27_and_then_the_eleven(self):
-        self.assertEqual((38, 38), (len(self.beta), len(set(self.beta))))
+    def test_the_beta_list_is_the_old_27_and_then_the_eleven_and_d5(self):
+        self.assertEqual((39, 39), (len(self.beta), len(set(self.beta))))
         self.assertEqual("284aec7567a92e86b0a9f5b964b4723401bd7cbf17d6ac09e4dcee4e0f31bdb8", hashlib.sha256("\n".join(self.beta[:27]).encode()).hexdigest())
-        self.assertEqual("0f2578da96ee016bd801a652c7f3ffe6f1a8c51dfac5f8e169566803f3e21501", hashlib.sha256("\n".join(self.beta[27:]).encode()).hexdigest())
+        self.assertEqual("0f2578da96ee016bd801a652c7f3ffe6f1a8c51dfac5f8e169566803f3e21501", hashlib.sha256("\n".join(self.beta[27:38]).encode()).hexdigest())
+        self.assertEqual(["C02M-D5 a return to the foreground asks once in a long hold and neither right after the start nor during a handover"], self.beta[38:])
 
     def test_the_lists_without_w09_print_what_they_printed_before_it(self):
         """The hashes are of the tool's own output at 47935baf, before it knew W09."""
@@ -318,14 +319,14 @@ class BetaListTest(unittest.TestCase):
             passed, text = self.judge(cases, broken)
             self.assertEqual((not broken, before), (passed, hashlib.sha256(text.encode()).hexdigest()), text)
 
-    def test_all_38_rows_pass_together(self):
+    def test_all_39_rows_pass_together(self):
         passed, text = self.judge(self.beta)
         self.assertTrue(passed, text)
         self.assertEqual("C02 계량 묶음: 통과", text.splitlines()[0])
         self.assertEqual(11, sum(line.endswith("| 완전 |") for line in text.splitlines()))
 
-    def test_one_truncated_row_or_an_unnamed_run_stops_the_38(self):
-        for name in self.beta[27:]:
+    def test_one_truncated_row_or_an_unnamed_run_stops_the_39(self):
+        for name in self.beta[27:38]:
             label = t.label_of(name)
             passed, text = self.judge(self.beta, changed={label: lambda whole: whole[:-1]})
             # A source row that is not whole takes BASE down with it.
@@ -334,7 +335,7 @@ class BetaListTest(unittest.TestCase):
             self.assertEqual(lost, 11 - sum(line.endswith("| 완전 |") for line in text.splitlines()), text)
         self.assertEqual("C02 계량 묶음: 미통과 (W09 증거 미완 11)", self.judge(self.beta, run="1-2-final")[1].splitlines()[0])
 
-    def test_no_sha_and_a_short_sha_the_row_agrees_with_both_stop_the_38(self):
+    def test_no_sha_and_a_short_sha_the_row_agrees_with_both_stop_the_39(self):
         n1, short = t.W09_PREFIX + "N1", "a" * 12
         for sha, named in (("", None), (short, {n1: short})):
             passed, text = self.judge(self.beta, sha=sha, named=named)

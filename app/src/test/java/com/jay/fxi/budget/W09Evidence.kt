@@ -22,7 +22,7 @@ import org.junit.Assert.assertTrue
  * source only. Times are the row's monotonic milliseconds; no host name, path or wall time is written.
  */
 internal enum class W09Origin {
-    INITIAL, HANDOVER_FE, DEDICATED, B2_REQUERY, REARM, K_LADDER, FLIP_TAB, FLIP_CATALOG, GENERAL, OTHER, UNVERIFIED
+    INITIAL, HANDOVER_FE, DEDICATED, B2_REQUERY, REARM, K_LADDER, FLIP_TAB, FLIP_CATALOG, FOREGROUND_RETURN, GENERAL, OTHER, UNVERIFIED
 }
 
 internal enum class W09Kind {

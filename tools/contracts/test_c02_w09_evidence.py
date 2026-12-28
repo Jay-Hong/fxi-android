@@ -327,6 +327,54 @@ class W09EvidenceTest(unittest.TestCase):
         self.rewrite("F")
         self.found("F", w.MISMATCH, "전용 분류")
 
+    def ask_return(self, **changes):
+        self.ask("F", 21_000, **{"order": 100, "raisedAt": None, "origin": "FOREGROUND_RETURN", "intent": "IF_STALE", "reapprovalOnly": False,
+                                 "reservation": None, "attempt": 1, "source": None, "class": "FOREGROUND_RETURN", **changes})
+
+    def test_a_return_to_the_foreground_is_its_own_query_and_no_other_is_one(self):
+        def judged(**changes):
+            self.records, self.rest = sample()
+            self.ask_return(**changes)
+            self.rewrite("F")
+            return self.rows()[0][B + "F"]
+
+        row = judged()
+        self.assertTrue(row.ok, row.problems)
+        self.assertEqual([100], [s["ref"]["query"] for s in self.of("F", "SEND", origin="FOREGROUND_RETURN")])
+        # A query said to be one but for a single one of its four marks, its send saying the same; then one that has them all and is not said to be.
+        for change in ({"origin": "CALLER"}, {"intent": "FORCE_ENTITLEMENTS"}, {"reapprovalOnly": True}, {"raisedAt": 1}, {"class": "OTHER"}):
+            judged(**change)
+            self.found("F", w.MISMATCH, "복귀 분류")
+        # A return's query cannot be sent as anything else, nor another query as a return.
+        judged()
+        self.of("F", "SEND", origin="FOREGROUND_RETURN")[0].update(origin="DEDICATED", ref={"query": 100, "attempt": 1})
+        self.rewrite("F")
+        self.found("F", w.MISMATCH, "조회 분류", "복귀 송신")
+        judged()
+        self.of("F", "SEND", origin="FOREGROUND_RETURN")[0].update(origin="OTHER", ref={"query": 100, "why": "more"})
+        self.rewrite("F")
+        self.found("F", w.MISMATCH, "복귀 송신")
+        self.records, self.rest = sample()
+        send = self.of("F", "SEND", origin="DEDICATED")[0]
+        send.update(origin="FOREGROUND_RETURN", ref={"query": send["ref"]["query"]})
+        self.rewrite("F")
+        self.found("F", w.MISMATCH, "조회 분류")
+
+    def test_an_initial_fp_send_cannot_also_name_a_foreground_return_query(self):
+        self.ask_return()
+        send = self.of("F", "SEND", origin="FOREGROUND_RETURN")[0]
+        self.records[B + "F"].append(["SEND", {**send, "origin": "INITIAL", "ref": {"first": "FP", "id": 100}}])
+        self.rewrite("F")
+        row = self.found("F", w.MISMATCH, "QUERY 100의 복귀 송신")
+        self.assertEqual(1, len(row.problems), row.problems)
+
+    def test_a_foreground_return_send_must_be_in_the_api_zone(self):
+        self.ask_return()
+        self.of("F", "SEND", origin="FOREGROUND_RETURN")[0]["zone"] = "ws"
+        self.rewrite("F")
+        row = self.found("F", w.MISMATCH, "QUERY 100의 복귀 송신")
+        self.assertEqual(1, len(row.problems), row.problems)
+
     # ---- the arithmetic
 
     def test_a_window_is_half_open_and_keeps_equal_times(self):

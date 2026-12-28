@@ -180,7 +180,14 @@ internal class S64cObservation(val row: String, private val nowMillis: () -> Lon
     /** 원 source/classifier 전체를 IO에서 delegate한다. NonCancellable/취소 삼킴/가짜 fetch가 없다. */
     fun source(pac: () -> PremiumAccessCoordinator, original: EntitlementsSource): EntitlementsSource =
         object : EntitlementsSource by original {
-            override suspend fun fetch(freshPremium: Boolean): com.jay.fxi.data.entitlements.EntitlementsResult {
+            override suspend fun fetch(freshPremium: Boolean) = linked { original.fetch(freshPremium) }
+
+            override suspend fun fetchAs(owner: com.jay.fxi.data.auth.AuthIdentityFence, freshPremium: Boolean) =
+                linked { original.fetchAs(owner, freshPremium) }
+
+            private suspend fun linked(
+                ask: suspend () -> com.jay.fxi.data.entitlements.EntitlementsResult
+            ): com.jay.fxi.data.entitlements.EntitlementsResult {
                 val first = "precondition(K1j):query-exchange-original-job-join"
                 val job = requireSuspendJob(first)
                 val coordinator = pac()
@@ -196,7 +203,7 @@ internal class S64cObservation(val row: String, private val nowMillis: () -> Lon
                         mi?.observe { ioEntered(link, ioJob) }
                         event("IO_ENTRY", link, ioJob)
                         try {
-                            original.fetch(freshPremium).also { event("IO_RETURN", link, ioJob) }
+                            ask().also { event("IO_RETURN", link, ioJob) }
                         } catch (cancelled: CancellationException) {
                             event("IO_CANCEL_RETHROW", link, ioJob)
                             throw cancelled

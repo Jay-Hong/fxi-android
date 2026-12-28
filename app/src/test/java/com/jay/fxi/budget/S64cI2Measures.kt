@@ -1,5 +1,6 @@
 package com.jay.fxi.budget
 
+import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.entitlements.*
 import com.jay.fxi.data.remote.*
 import com.jay.fxi.domain.model.TopicRejectionReason
@@ -75,6 +76,8 @@ internal class S64cI2Measures(
     val arms = Collections.synchronizedList(mutableListOf<Arm>())
     val jitters = Collections.synchronizedList(mutableListOf<Tick>())
     private val rejectionJobs = IdentityHashMap<Job, TopicRejectionReservation>()
+    /** The refusal that [job] is handing over right now, if that is what it does. */
+    fun refusalOf(job: Job): TopicRejectionReservation? = synchronized(rejectionJobs) { rejectionJobs[job] }
     // A row-local observer only. Invoked under queries' monitor after the original callback.
     @Volatile var queryObserver: ((S64cQueryStart) -> Unit)? = null
     @Volatile var selectBody: (S64cQueryStart) -> Boolean = { false }
@@ -181,12 +184,15 @@ internal class S64cI2Measures(
             trace.source({ pac }, object : EntitlementsSource by real {
                 override suspend fun currentIdentity(): EntitlementsIdentity? =
                     real.currentIdentity().also { identityReads += now() to (it == null) }
-                override suspend fun fetch(freshPremium: Boolean): EntitlementsResult =
-                    real.fetch(freshPremium).also { answer ->
-                        sourceResults += answer
-                        trace.event("ORIGINAL_SOURCE_RESULT_" + answer.javaClass.simpleName, answer,
-                            trace.requireSuspendJob("precondition($row):original-source-result-job"))
-                    }
+                override suspend fun fetch(freshPremium: Boolean): EntitlementsResult = returned(real.fetch(freshPremium))
+                override suspend fun fetchAs(owner: AuthIdentityFence, freshPremium: Boolean): EntitlementsResult =
+                    returned(real.fetchAs(owner, freshPremium))
+                private suspend fun returned(answer: EntitlementsResult): EntitlementsResult {
+                    sourceResults += answer
+                    trace.event("ORIGINAL_SOURCE_RESULT_" + answer.javaClass.simpleName, answer,
+                        trace.requireSuspendJob("precondition($row):original-source-result-job"))
+                    return answer
+                }
             })
         },
         store = { real ->

@@ -59,6 +59,7 @@ ORIGINS = {
     "K_LADDER": "permit:int ladder:id issue:id attempt:int",
     "FLIP_TAB": "call:id registration:id",
     "FLIP_CATALOG": "call:id registration:id",
+    "FOREGROUND_RETURN": "query:int",
     "GENERAL": "",
     "OTHER": "why:str",
     "UNVERIFIED": "why:str",
@@ -66,7 +67,7 @@ ORIGINS = {
 EVENTS = {
     "REFUSAL": "order:id valid:bool cause:WS|REST reason:str grant:id permit:id? send:id?",
     "QUERY": "order:int binding:id? raisedAt:int? intent:str? origin:str reapprovalOnly:bool reservation:id? attempt:int floor:int? "
-             "class:INITIAL|" + FAMILY + "|OTHER|UNVERIFIED source:id?",
+             "class:INITIAL|" + FAMILY + "|FOREGROUND_RETURN|OTHER|UNVERIFIED source:id?",
     "ANSWER": "query:int result:str startFence:id judgeFence:id? effect:APPLIED|HIDDEN|DISCARDED|FAILED settled:bool",
     "PERMIT": "permit:int key:id counted:bool reads:int",
     "K_SUBSCRIBE": "request:id frame:FIRST|PERMIT|RENEWAL|OTHER generation:id first:bool permit:int before:int after:int received:bool",
@@ -201,6 +202,16 @@ def window_inside(times, start, end):
 
 def is_dedicated(query):
     return query["origin"] == "SCHEDULED" and query["reapprovalOnly"]
+
+
+def is_return(query):
+    return (query["origin"], query["intent"], query["raisedAt"]) == ("FOREGROUND_RETURN", "IF_STALE", None) and not query["reapprovalOnly"]
+
+
+def send_query_ids(send):
+    ref = send["ref"]
+    query = ref.get("query")
+    return (query, ref["id"]) if ref.get("first") == "FP" else (query,)
 
 
 def consumes(subscribe):
@@ -439,7 +450,7 @@ class Row:
         refused = {r["order"] for r in self.events("REFUSAL") if r["valid"]}
         for send in sends:
             origin, ref, where = send["origin"], send["ref"], f"SEND {send['i']}의"
-            if origin in FAMILY.split("|"):
+            if origin in (*FAMILY.split("|"), "FOREGROUND_RETURN"):
                 query = queries.get(ref["query"], {})
                 same(f"{where} 조회 분류", origin, query.get("class"))
                 if origin in QUERY_REFS:
@@ -457,6 +468,10 @@ class Row:
                     same(f"{where} flip 합류", False, call.get("joined"))
         for number, query in queries.items():
             same(f"QUERY {number}의 전용 분류", query["class"] == "DEDICATED", is_dedicated(query))
+            same(f"QUERY {number}의 복귀 분류", query["class"] == "FOREGROUND_RETURN", is_return(query))
+            if is_return(query):
+                same(f"QUERY {number}의 복귀 송신", {("api", "/api/entitlements", "FOREGROUND_RETURN")},
+                     {(s["zone"], s["key"], s["origin"]) for s in sends if number in send_query_ids(s)})
             if query["class"] == "HANDOVER_FE":
                 same(f"QUERY {number}의 원 거절", (query["source"], True), (query["reservation"], query["reservation"] in refused))
 
@@ -468,7 +483,7 @@ class Row:
         minute: lines from before it can be gone and every figure still agree with what is left."""
         ordered = sorted(events, key=lambda e: e["at"])  # stable: one instant keeps the written order
         place = {(e["kind"], e["ref"][UNIQUE[e["kind"]]]): n for n, e in enumerate(ordered) if e["kind"] in UNIQUE}
-        asked = {s["ref"].get("query") for s in sends} | {s["ref"]["id"] for s in sends if s["ref"].get("first") == "FP"}
+        asked = {number for send in sends for number in send_query_ids(send)}
         reads = {s["ref"].get("issue") for s in sends} | {s["ref"]["id"] for s in sends if s["ref"].get("first") == "G1I"}
         handed = {q["reservation"]: place["QUERY", n] for n, q in queries.items() if q["class"] == "HANDOVER_FE"}
         turned = {r["rotation"]: r["ok"] for r in self.events("ROTATION")}

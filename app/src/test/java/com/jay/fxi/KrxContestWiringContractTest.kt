@@ -1222,7 +1222,7 @@ class KrxContestWiringContractTest {
         val approved = mapOf(
             BETA_FACTORY to "009ea837da4fe760193aec327e5a99823eaed2c2eada26634e2cee220f5c6336",
             fixture to "8c09c41dfa317c5c91442e8bb3566f30728bcf10d419a789bfe695bcebd96819",
-            measures to "ad83e12295dde68d9436e660a13993395e730743ef8f7cc1bf4ea3f1fcba21dd",
+            measures to "26e9284a803a1e8392dcb87980b1914b03be6eeb382429aa8807048278f6a31a",
             input to "143c6fada80549bb11f67f2a5b0f76a5ca7fcdd5e9a88fa4d96180c284502593",
             trace to "9cf2dca6280847418bb3847448fc1c6eb4e33223869bac44a1381ca028b1be6b",
             assembly to "34f6bba9b183986dcdb59d049db34d72fa615771c52586c942490b1b6f6e3cd9",

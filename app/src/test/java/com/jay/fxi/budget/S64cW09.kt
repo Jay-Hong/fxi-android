@@ -1023,6 +1023,8 @@ internal class W09Story(
                     Asked(raw, query, W09Origin.INITIAL, null)
                 own && last != null && answered[last]?.effect == Effect.DISCARDED -> Asked(raw, query, W09Origin.B2_REQUERY, root, dropped = last)
                 own -> Asked(raw, query, if (again) W09Origin.REARM else W09Origin.HANDOVER_FE, root)
+                query.origin == QueryOrigin.FOREGROUND_RETURN && query.intent == RefreshIntent.IF_STALE && !query.only && demand == null ->
+                    Asked(raw, query, W09Origin.FOREGROUND_RETURN, null)
                 else -> Asked(raw, query, W09Origin.UNVERIFIED, null, "query ${query.order}, ${query.origin} ${query.intent}, of no known demand or not as it was asked for")
             }
             queries[query.order] = found
@@ -1217,6 +1219,7 @@ internal class W09Story(
                     W09Origin.B2_REQUERY -> claim(W09Origin.B2_REQUERY, "query" to order, "discarded" to asked.dropped)
                     W09Origin.REARM -> claim(W09Origin.REARM, "query" to order, "demand" to asked.raw.view!!.demand!!.raisedAt,
                         "obligation" to asked.handover!!.refusal.reservation.order, "root" to W09Origin.HANDOVER_FE)
+                    W09Origin.FOREGROUND_RETURN -> claim(W09Origin.FOREGROUND_RETURN, "query" to order)
                     else -> claim(W09Origin.UNVERIFIED, "why" to (asked.why ?: "query $order"))
                 }
             }

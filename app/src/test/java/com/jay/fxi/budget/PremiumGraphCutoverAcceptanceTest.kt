@@ -1198,6 +1198,8 @@ class PremiumGraphCutoverAcceptanceTest {
             source = s64cHooks.source(AuthenticatedEntitlementsSource(api).let { real ->
                 object : com.jay.fxi.data.entitlements.EntitlementsSource {
                     override suspend fun fetch(freshPremium: Boolean) = real.fetch(freshPremium).also { onFetchReturned() }
+                    override suspend fun fetchAs(owner: AuthIdentityFence, freshPremium: Boolean) =
+                        real.fetchAs(owner, freshPremium).also { onFetchReturned() }
                     override suspend fun currentIdentity(): com.jay.fxi.data.entitlements.EntitlementsIdentity? {
                         if (!identityReadable()) return null
                         // Read before any suspension, so the stack is the caller's: the candidate recovery's own check only.
@@ -11299,6 +11301,8 @@ class PremiumGraphCutoverAcceptanceTest {
             source = s64cHooks.source(AuthenticatedEntitlementsSource(api).let { real ->
                 object : com.jay.fxi.data.entitlements.EntitlementsSource {
                     override suspend fun fetch(freshPremium: Boolean) = real.fetch(freshPremium).also { onFetchReturned() }
+                    override suspend fun fetchAs(owner: AuthIdentityFence, freshPremium: Boolean) =
+                        real.fetchAs(owner, freshPremium).also { onFetchReturned() }
                     override suspend fun currentIdentity(): com.jay.fxi.data.entitlements.EntitlementsIdentity? {
                         if (!identityReadable()) return null
                         // Read before any suspension, so the stack is the caller's: the candidate recovery's own check only.
@@ -13431,6 +13435,11 @@ class PremiumGraphCutoverAcceptanceTest {
         S64cAssembly.isolated { S64cI2Run("C02M-W09-L2", "N").execute() }
     }
 
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-D5 a return to the foreground asks once in a long hold and neither right after the start nor during a handover`() =
+        runBlocking(S64cCurrentCoroutine()) { S64cAssembly.isolated { S64cI2Run("C02M-D5", "D5").execute() } }
+
     /** Reads what the four rows above left behind in this JVM; it assembles no app and sends nothing. */
     @Test
     @Category(C02K1Followup::class)
@@ -13468,6 +13477,7 @@ class PremiumGraphCutoverAcceptanceTest {
         var heartbeat = 0L
         lateinit var session: com.jay.fxi.data.remote.TopicSessionCoordinator
         val binderJob = SupervisorJob()
+        private val returns: S64cForegroundReturns? = if (route == "D5") S64cForegroundReturns(::nowMillis) else null
         var binderStarted = false
         var ownerStarted = false
         var prepareDeadline = 0L
@@ -13740,9 +13750,13 @@ class PremiumGraphCutoverAcceptanceTest {
             rig.online.value = false
             if (binder) {
                 binderStarted = true
+                returns?.attach(rig.coordinator, m::refusalOf)
+                returns?.drive(rig.foreground)
                 com.jay.fxi.data.entitlements.AuthAccessBinder(rig.coordinator,
                     CoroutineScope(binderJob + Dispatchers.Default + S64cCurrentCoroutine()),
-                    fenceStream = rig.firebase, recoveryStream = rig.provider).start()
+                    fenceStream = rig.firebase, recoveryStream = rig.provider,
+                    foregroundReturns = returns?.stream(rig.coordinator)
+                        ?: com.jay.fxi.data.entitlements.ForegroundReturnStream { }).start()
                 waitAt("binder-initial-approval", prepareDeadline) {
                     rig.coordinator.state.value.state == PremiumAccessState.PremiumConfirmed
                 }
@@ -13767,7 +13781,10 @@ class PremiumGraphCutoverAcceptanceTest {
                     object : com.jay.fxi.data.remote.KrxCommandAttemptBoundary {
                         override fun prepare(scope: com.jay.fxi.data.remote.KrxAttemptScope) = delegate.prepare(scope)
                             .also { mi?.prepare(scope, it) }
-                        override fun beforeEncode(attempt: S64cI2Attempt) = delegate.beforeEncode(attempt)
+                        override fun beforeEncode(attempt: S64cI2Attempt): com.jay.fxi.data.entitlements.KrxAttemptCheck {
+                            returns?.beforeKrxEncode(attempt.requestId)
+                            return delegate.beforeEncode(attempt)
+                        }
                         override fun discard(attempt: S64cI2Attempt) = delegate.discard(attempt)
                             .also { mi?.discarded(attempt) }
                         override fun sent(attempt: S64cI2Attempt) {
@@ -13783,7 +13800,7 @@ class PremiumGraphCutoverAcceptanceTest {
                 w09?.observer?.attach(session)
             }
             rig.online.value = true
-            rig.foreground.value = true
+            if (returns == null) rig.foreground.value = true else rig.onMain { returns.start() }
             if (w09 != null) return
             val holder = rig.openScreen(prepareDeadline)
             rig.showSurface(holder, prepareDeadline)
@@ -13883,10 +13900,12 @@ class PremiumGraphCutoverAcceptanceTest {
                     "JW", "JR" -> joinedCancellation()
                     "MK", "MI" -> mixedGeneration()
                     "N" -> checkNotNull(w09).run()
+                    "D5" -> foregroundReturns(checkNotNull(returns))
                     else -> throw AssertionError("precondition($label):unknown-route")
                 }
                 // A W09 row ends its jobs inside its own settlement.
                 if (w09 == null) endNormally()
+                returns?.let(::askedAndSent)
                 assertEquals("contract($label):graph-reports", emptyList<Throwable>(), rig.reports)
                 val fullPhysical = sends.all()
                 if (route == "MK" || route == "MI") checkDuty("contract(M1k-" + route.last() + "):budget-includes-preparation",
@@ -13932,6 +13951,19 @@ class PremiumGraphCutoverAcceptanceTest {
                 secondary { if (betaRig.isInitialized()) rig.observation?.let(observationPort::release) }
                 secondary { w09?.observer?.restore() }
                 secondary { m.restore() }
+            }
+            returns?.let { observed ->
+                val unread = observed.failure
+                if (unread != null) {
+                    failure = AssertionError("precondition($label):observation / UNVERIFIED", unread).apply { failure?.let { addSuppressed(it) } }
+                } else {
+                    unknownDemandSource(observed.raisedSnapshot(), q())?.let { unknown ->
+                        if (failure?.message != unknown.message) {
+                            failure?.let { unknown.addSuppressed(it) }
+                            failure = unknown
+                        }
+                    }
+                }
             }
             failure?.let {
                 val message = it.message.orEmpty()
@@ -14040,6 +14072,166 @@ class PremiumGraphCutoverAcceptanceTest {
             }
             pre("hidden-original-input-observed", hiddenInputJoined)
             println("S64C-I40 K1e hiddenWindow=60000 complete=1 Kws=0 Krest=0")
+        }
+
+        /**
+         * The process stops and starts again, and what stood when the coordinator decided about that return is handed over. [quiet]
+         * is what the return may not change: it is held to that from the moment the app is back until a second after the decision.
+         */
+        private suspend fun leaveAndReturn(returns: S64cForegroundReturns, quiet: (() -> Boolean)?): S64cForegroundReturns.Standing {
+            val (edges, judged) = returns.edges.size to returns.judged.size
+            rig.onMain { returns.stop() }
+            pre("the-app-left", returns.edges.size == edges + 1 && !returns.edges[edges].foreground && !rig.foreground.value)
+            until(nowMillis() + 200)
+            rig.onMain { returns.start() }
+            waitAt("the-return-was-decided", nowMillis() + 2_000) { returns.judged.size == judged + 1 }
+            val standing = returns.judged.last()
+            val reached = returns.consumed.last()
+            val back = returns.edges[edges + 1]
+            pre("one-return-from-the-start-to-its-decision", returns.edges.size == edges + 2 && returns.consumed.size == judged + 1 &&
+                back.foreground && rig.foreground.value && back.at <= reached.at && reached.at <= standing.at && reached.binding == standing.binding)
+            println("S64C-D5 stop=${returns.edges[edges].at} start=${back.at} consumed=${reached.at} " +
+                "same-identity=${reached.standsAs(back.live)},${standing.standsAs(back.live)} decided: $standing")
+            pre("the-return-s-identity-bound-and-live", reached.standsAs(back.live) && standing.standsAs(back.live))
+            if (quiet != null) until(nowMillis() + 1_000) { checkDuty("contract(D5):a-blocked-return-sends-nothing", quiet()) }
+            return standing
+        }
+
+        /**
+         * D5 on real sends. One KRX loop, refused until its fourth wait: the app comes back right after the start (the debounce
+         * alone is in the way), more than 10 seconds into a handover's own question (that question is, with the demand it is
+         * answering, which stands until the answer), and in the 20-second wait (nothing is). Only the last one asks, once, and
+         * the wait goes on as it was, to its end.
+         */
+        suspend fun foregroundReturns(returns: S64cForegroundReturns) {
+            fun asked() = sends.all().filter { it.path == "/api/entitlements" }
+            fun krxSends() = ks().size to sends.all().count { it.param("topic") == k }
+            socketPolicy = { p -> if (k in p.request.topics) null else false }
+            start(binder = true)
+            val a = first()
+            waitAt("the-start-s-own-query-over", prepareDeadline) { q().all { m.trace.retain(it.job).done } }
+            val started = q().size
+            val early = leaveAndReturn(returns) { q().size == started && asked().size == started }
+            pre("right-after-the-start-only-the-debounce", started == 1 && early.unstopped && early.nothingOwed && early.sinceLastQuery < 10_000)
+
+            m.selectBody = { it.origin == com.jay.fxi.data.entitlements.QueryOrigin.SCHEDULED }
+            firstInput = peer.answer(checkNotNull(pending(a)), true)
+            val refusal = accepted(a, 0, "contract(D5):the-refusal-was-handed-over").reservation
+            waitAt("the-handover-question-held", nowMillis() + 10_000) { m.bodies().any { it.entered != null } }
+            val held = m.bodies().single()
+            m.selectBody = { false }
+            val question = held.query
+            pre("one-handover-question", q().size == started + 1 && question.order == q().last().order && question.intent == RefreshIntent.FORCE_ENTITLEMENTS)
+            until(question.startedAt + 10_200)
+            val during = leaveAndReturn(returns) { q().size == started + 1 && asked().size == started + 1 }
+            // The demand that very refusal raised as it was handed over, and the one question that is to answer it.
+            val owed = checkNotNull(during.demand)
+            val raised = returns.raisedSnapshot().filter { it.at >= checkNotNull(firstInput) }
+            pre("during-the-handover-only-its-question", during.unstopped && !question.reapprovalOnly && !owed.reapprovalOnly &&
+                during.inFlight == mapOf(question.order to S64cForegroundReturns.Running(owed.binding, RefreshIntent.FORCE_ENTITLEMENTS)) &&
+                owed.binding == during.binding && owed.intent == RefreshIntent.FORCE_ENTITLEMENTS &&
+                refusal.order < owed.raisedAt && owed.raisedAt < question.order && returns.owedAtStart[question.order] == owed &&
+                raised.map { it.demand } == listOf(owed) && raised.single().let { it.refusal === refusal && it.by(q()) == null } &&
+                question.startedAt - checkNotNull(during.lastQueryAt) in 0L..50L && during.sinceLastQuery >= 10_000 && held.alive())
+            held.open()
+
+            socketPolicy = { p -> k in p.request.topics }
+            waitAt("the-20-second-wait", nowMillis() + 40_000) {
+                rig.coordinator.krxContestView?.state?.let { it.phase == com.jay.fxi.data.entitlements.KrxContestPhase.HOLD && it.streak == 4 } == true
+            }
+            val wait = checkNotNull(rig.coordinator.krxContestView).state
+            val end = checkNotNull(wait.holdUntilMillis)
+            waitAt("the-refusal-s-own-query-over", nowMillis() + 2_000) { q().all { m.trace.retain(it.job).done } }
+            val before = q().size
+            val krx = krxSends()
+            until(q().last().startedAt + 10_200)
+            val eligible = leaveAndReturn(returns, null)
+            pre("in-the-wait-nothing", eligible.unstopped && eligible.nothingOwed && eligible.sinceLastQuery >= 10_000 &&
+                eligible.contest == wait && end - checkNotNull(wait.lastStepAtMillis) == 20_000L && eligible.at < end - 5_000)
+            waitAt("contract(D5):an-eligible-return-asks", nowMillis() + 2_000, product = true) {
+                q().size > before && q().all { m.trace.retain(it.job).done }
+            }
+            val mine = q().last()
+            checkDuty("contract(D5):an-eligible-return-asks", mine.origin == com.jay.fxi.data.entitlements.QueryOrigin.FOREGROUND_RETURN &&
+                mine.intent == RefreshIntent.IF_STALE && !mine.reapprovalOnly && mine.startedAt >= eligible.at)
+            // The wait's own end is the first thing that may ask for KRX again.
+            until(end - 200) {
+                checkDuty("contract(D5):the-wait-goes-on", krxSends() == krx && q().size == before + 1 && asked().size == before + 1 &&
+                    rig.coordinator.krxContestView?.state == wait)
+            }
+            socketPolicy = { false }
+            waitAt("contract(D5):krx-asked-again-after-the-wait", end + 5_000, product = true) { ks().size > krx.first }
+            val again = synchronized(attempts) { attempts[krx.first] }
+            checkDuty("contract(D5):krx-asked-again-after-the-wait", again.first >= end && again.second.marker.permitSeq == wait.permitSeq + 1)
+            val againWindow = returns.sendWindow(again.second.requestId, again.first)
+            pre("observation-krx-asked-again-after-the-wait", againWindow != null && againWindow.first >= end)
+            waitAt("the-new-permit-s-wire", nowMillis() + 2_000) { pending(again.second)?.answered != null }
+            pre("the-new-permit-was-taken", pending(again.second)?.refused == false)
+            stopPressure = true
+            waitAt("final-open-wire", nowMillis() + 30_000) { feedCurrent(setOf(k)) }
+        }
+
+        private fun unknownDemandSource(raised: List<S64cForegroundReturns.Raised>, queries: List<S64cQueryStart>): AssertionError? =
+            if (raised.all { it.sourceKnown(queries) }) null
+            else AssertionError("precondition($label):observation-where-every-demand-comes-from / UNVERIFIED")
+
+        /**
+         * With every job over: which query each real entitlements send was made for, one each and no answer that asks again, and
+         * which query each query comes from, through the demand it served and whatever raised that. The return's own is one, once.
+         */
+        private fun askedAndSent(returns: S64cForegroundReturns) {
+            val queries = q()
+            println("S64C-D5 identity candidate=${System.getenv("S64C_CANDIDATE_SHA")} run=${System.getenv("S64C_RUN_KEY")}")
+            val raised = returns.raisedSnapshot()
+            unknownDemandSource(raised, queries)?.let { throw it }
+            fun raisedFor(order: Long) = returns.owedAtStart.getValue(order)?.let { owed -> raised.single { it.demand == owed } }
+            fun root(order: Long): Long = raisedFor(order)?.by(queries)?.let(::root) ?: order
+            val linked = m.calls.all().filter { it.exchange.path == "/api/entitlements" }.sortedBy { it.exchange.start }
+            println("S64C-D5 queries=" + linked.map { l -> checkNotNull(l.callLink.fetch).query.let {
+                "${it.order}:${it.origin}:${it.intent}:${it.reapprovalOnly}@${it.startedAt}->${l.exchange.start}:${l.exchange.status} " +
+                    "for=${raisedFor(it.order)?.let { r -> "${r.demand.raisedAt}:${r.demand.intent}@${r.at} by=${r.by(queries)} refusal=${r.refusal?.order}" }} from=${root(it.order)}" } })
+            val mine = queries.single { it.origin == com.jay.fxi.data.entitlements.QueryOrigin.FOREGROUND_RETURN }
+            checkDuty("contract(D5):one-send-each", linked.size == sends.all().count { it.path == "/api/entitlements" } &&
+                linked.all { it.exchange.status == 200 } && linked.map { checkNotNull(it.callLink.fetch).query.order } == queries.map { it.order } &&
+                queries.first().let { it.origin == com.jay.fxi.data.entitlements.QueryOrigin.CALLER && it.intent == RefreshIntent.FORCE_PREMIUM } &&
+                queries.all { (it.origin == com.jay.fxi.data.entitlements.QueryOrigin.SCHEDULED) == (raisedFor(it.order) != null) })
+            checkDuty("contract(D5):the-return-s-own-once", raised.none { it.by(queries) == mine.order } &&
+                queries.filter { root(it.order) == mine.order } == listOf(mine) &&
+                linked.count { root(checkNotNull(it.callLink.fetch).query.order) == mine.order } == 1)
+            waitedOut(returns, mine)
+        }
+
+        /**
+         * The long wait, from what was written down of it: it changed into nothing but its own end, and until then KRX was asked for
+         * nowhere, nobody but the return asked for the entitlements, and nothing was left to be asked. Each subscribe was told of
+         * once by the session and received once by the server.
+         */
+        private fun waitedOut(returns: S64cForegroundReturns, mine: S64cQueryStart) {
+            val eligible = returns.judged.last()
+            val wait = checkNotNull(eligible.contest)
+            val end = checkNotNull(wait.holdUntilMillis)
+            val waiting = checkNotNull(wait.lastStepAtMillis) until end
+            val (from, next) = synchronized(returns.contests) { returns.contests.toList() }.dropWhile { it.state != wait }.zipWithNext().first()
+            val subscribes = peer.all().filter { it.request.type == "subscribe" && k in it.request.topics }
+            val told = synchronized(attempts) { attempts.filter { k in it.second.topics } }
+            val sendWindows = told.map { (at, attempt) -> returns.sendWindow(attempt.requestId, at) }
+            println("S64C-D5 wait=$waiting written=${from.left} return=${eligible.at} ended=${next.taken}..${next.left} " +
+                "subscribes=${subscribes.map { it.at }} told=${told.map { it.first }} sendWindows=$sendWindows")
+            val receivedIds = subscribes.map { it.request.requestId }.toSet()
+            val toldIds = told.map { it.second.requestId }.toSet()
+            checkDuty("contract(D5):no-krx-subscribe-the-session-did-not-tell-of",
+                receivedIds.size == subscribes.size && toldIds.size == told.size && receivedIds == toldIds)
+            checkDuty("contract(D5):the-wait-went-on-to-its-end", from.left <= eligible.at && next.left >= end &&
+                next.state == wait.copy(phase = com.jay.fxi.data.entitlements.KrxContestPhase.OPEN, holdUntilMillis = null, permitSeq = wait.permitSeq + 1) &&
+                told.none { it.first in waiting } && subscribes.none { it.at in waiting } &&
+                sends.all().none { it.param("topic") == k && it.start in waiting } &&
+                q().filter { it.startedAt in eligible.at until end } == listOf(mine) &&
+                sends.all().count { it.path == "/api/entitlements" && it.start in eligible.at until end } == 1 &&
+                synchronized(returns.raised) { returns.raised.none { it.at in eligible.at until end } })
+            // The hold that ended the wait could have begun before the end: then this does not tell when in it the end was written.
+            pre("observation-the-end-of-the-wait", next.taken >= end)
+            pre("observation-no-krx-subscribe-during-the-wait",
+                sendWindows.all { it != null && (it.last < waiting.first || it.first >= end) })
         }
 
         suspend fun repeatRefusals() {

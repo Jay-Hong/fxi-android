@@ -1,6 +1,6 @@
 {
   "class": "com.jay.fxi.budget.PremiumGraphCutoverAcceptanceTest",
-  "note": "S6-4c beta final only: selection_outputs.l1.r2.md and rows_lists.r4.md; exact original twelve plus fifteen C02K1Followup rows plus eleven W09 rows; PENDING_EVIDENCE.",
+  "note": "S6-4c beta final only: selection_outputs.l1.r2.md and rows_lists.r4.md; exact original twelve plus fifteen C02K1Followup rows plus eleven W09 rows plus one D5 row; PENDING_EVIDENCE.",
   "cases": [
     "C02M-A05tpre a same-user change merged right after the cold start's preconditions is measured",
     "C02M-A05t2000 a same-user change merged 2_0 s after the cold start's first send is measured",
@@ -39,6 +39,7 @@
     "C02M-W09-L1 a 610 second seal preserves the prior permit and resets quiet",
     "C02M-W09-L2 a 1200 second seal preserves held permit obligations",
     "C02M-W09-B2 a prewindow release carries the same demand and graph requests",
-    "C02M-W09-BASE the same recorded timelines without dedicated requests are compared"
+    "C02M-W09-BASE the same recorded timelines without dedicated requests are compared",
+    "C02M-D5 a return to the foreground asks once in a long hold and neither right after the start nor during a handover"
   ]
 }
