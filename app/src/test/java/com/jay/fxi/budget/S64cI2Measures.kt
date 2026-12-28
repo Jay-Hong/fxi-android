@@ -122,6 +122,8 @@ internal class S64cI2Measures(
         }
     }
     fun hooks(): S64cRigHooks = S64cRigHooks(
+        contest = com.jay.fxi.di.EntitlementsModule.provideKrxContestSwitch(),
+        graphSwitch = { it },
         observeJobs = true,
         service = { retrofit ->
             val originalClient = retrofit.callFactory() as? OkHttpClient

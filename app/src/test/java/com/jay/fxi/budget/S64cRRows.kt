@@ -95,6 +95,8 @@ internal class S64cRRows(val row: String, val now: () -> Long, val deadline: Lon
     }
 
     fun hooks(recorder: SendRecorder): S64cRigHooks = S64cRigHooks(
+        contest = com.jay.fxi.di.EntitlementsModule.provideKrxContestSwitch(),
+        graphSwitch = { it },
         observeJobs = true,
         service = { retrofit ->
             calls = S64cLinkedCalls(retrofit.callFactory(), trace, requireKrxIssue = true)

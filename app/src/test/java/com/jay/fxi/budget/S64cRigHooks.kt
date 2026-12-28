@@ -7,11 +7,13 @@ import com.jay.fxi.data.entitlements.KrxContestSwitch
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
 import com.jay.fxi.data.entitlements.ProbeJitter
 import com.jay.fxi.data.entitlements.RecheckClock
+import com.jay.fxi.data.entitlements.S64cD19On
 import com.jay.fxi.data.entitlements.TopicGrantIssuer
 import com.jay.fxi.data.remote.AuthenticatedApiService
 import com.jay.fxi.data.remote.TopicCommandClock
 import com.jay.fxi.data.remote.TopicSnapshotOutcome
 import com.jay.fxi.data.remote.TopicUseAuthority
+import com.jay.fxi.di.EntitlementsModule
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.time.AppClock
 import kotlin.coroutines.CoroutineContext
@@ -45,8 +47,38 @@ internal class S64cRigHooks(
     val graphAuthority: (TopicUseAuthority) -> TopicUseAuthority = { it },
     val initialTab: FreeTab = FreeTab.USD,
     /** B12 βa ②: 두 scope에 더할 요소. Job·dispatcher는 넣지 않는다. */
-    val context: CoroutineContext = EmptyCoroutineContext
+    val context: CoroutineContext = EmptyCoroutineContext,
+    /** βb: rig가 어떻게 끝나든 정리 뒤에 부른다([finishing]). */
+    val finished: () -> Unit = {}
 ) {
+    companion object {
+        /** βb: 앱의 공급자가 주는 바로 그 스위치로 PAC·구독·그래프를 잇고, 켬 발행 검사기를 단다. rig 하나에 한 번만 쓴다. */
+        fun provided(): S64cRigHooks {
+            val on = S64cD19On(EntitlementsModule.provideKrxContestSwitch())
+            return S64cRigHooks(contest = on.sharedSwitch, graphSwitch = { it }, pacReady = on::bind, finished = {
+                S64cAssembly.Cleanup().run {
+                    attempt { on.verify() }
+                    attempt { on.checker.assertHeld() }
+                    finish()
+                }
+            })
+        }
+    }
+
+    /** βb: [teardown] 뒤에 반드시 [finished]를 부른다. 먼저 난 실패를 그대로 던지고 나중 것은 그 아래에 붙인다. */
+    inline fun finishing(teardown: () -> Unit) {
+        val audit = S64cAssembly.Cleanup()
+        try {
+            teardown()
+        } catch (failure: Throwable) {
+            audit.first = failure
+            throw failure
+        } finally {
+            audit.attempt(finished)
+            audit.finish()
+        }
+    }
+
     private val observer = S64cCurrentCoroutine()
     fun scope(original: CoroutineScope): CoroutineScope =
         if (observeJobs) CoroutineScope(original.coroutineContext + observer + context) else original

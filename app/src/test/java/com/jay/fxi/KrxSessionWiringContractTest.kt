@@ -23,6 +23,7 @@ class KrxSessionWiringContractTest {
     private fun found(text: String, expression: String) = Regex(expression).containsMatchIn(text)
     private fun called(text: String, name: String) = found(text, """(?<!fun )\b$name\s*\(""")
 
+    /** S6-2b-2β: the application's provider is ON; everything else Z01 locked stays. The name dates from the OFF stage (row_index.json). */
     @Test fun z01_alphaProductionIsOff_withoutKrxProducer() {
         val pac = main("data/entitlements/PremiumAccessCoordinator.kt")
         val module = main("di/EntitlementsModule.kt")
@@ -30,13 +31,17 @@ class KrxSessionWiringContractTest {
         assertTrue("premise: Z01 scan finds PAC constructor switch", found(pac, """krxContest\s*:\s*KrxContestSwitch"""))
         assertTrue("premise: Z01 module constructs real PAC", found(module, """PremiumAccessCoordinator\s*\("""))
         assertTrue("contract(Z01): PAC default OFF", found(pac, """krxContest\s*:\s*KrxContestSwitch\s*=\s*KrxContestSwitch\.OFF"""))
-        fun exactOff(text: String): Boolean =
-            Regex("""krxContest\s*=\s*provideKrxContestSwitch\(\)""").findAll(text).count() == 1 &&
-                Regex("""fun\s+provideKrxContestSwitch\(\)\s*:\s*KrxContestSwitch\s*=\s*KrxContestSwitch\.OFF\b""").findAll(text).count() == 1 &&
+        fun exactOn(text: String): Boolean =
+            Regex("""krxContest\s*=\s*provideKrxContestSwitch\(\)\s*[,)]""").findAll(text).count() == 1 &&
+                Regex("""fun\s+provideKrxContestSwitch\(\)\s*:\s*KrxContestSwitch\s*=\s*KrxContestSwitch\.ON(?=\s*(?:@Provides\b|\}))""").findAll(text).count() == 1 &&
                 Regex("""\bkrxContest\s*=""").findAll(text).count() == 1
-        assertTrue("contract(Z01): PAC explicitly receives shared OFF switch", exactOff(module))
-        assertFalse("contract(Z01): same validator rejects ON provider", exactOff(module.replace("= KrxContestSwitch.OFF", "= KrxContestSwitch(" + "true)")))
-        assertFalse("contract(Z01): same validator rejects alternate provider", exactOff(module.replace("krxContest = provideKrxContestSwitch()", "krxContest = other()")))
+        assertTrue("contract(Z01): PAC explicitly receives the shared ON switch", exactOn(module))
+        for (other in listOf("KrxContestSwitch(" + "true)", "KrxContestSwitch.OFF", "KrxContestSwitch.ON.copy(enabled = false)",
+                "KrxContestSwitch.ON?.copy(enabled = false) ?: KrxContestSwitch.OFF",
+                "KrxContestSwitch.ON @Suppress(\"unused\") { KrxContestSwitch.OFF }"))
+            assertFalse("contract(Z01): same validator rejects provider $other", exactOn(module.replace("= KrxContestSwitch.ON", "= $other")))
+        for (other in listOf("other()", "provideKrxContestSwitch().copy(enabled = false)", "provideKrxContestSwitch().copy()"))
+            assertFalse("contract(Z01): same validator rejects argument $other", exactOn(module.replace("krxContest = provideKrxContestSwitch()", "krxContest = $other")))
         assertEquals("contract(Z01): production DESIRED remains the five GENERAL topics", setOf("fx:usd-krw", "fx:jpy-krw", "fx:eur-krw", "usdt:krw", "dxy:spot"), TopicCatalogue.DESIRED)
         val all = listOf("src/main/java", "src/productionBindings/java", "src/s5Benchmark/java", "src/debug/java", "src/benchmark/java")
             .flatMap { File(it).walkTopDown().filter { f -> f.isFile && f.extension == "kt" }.toList() }

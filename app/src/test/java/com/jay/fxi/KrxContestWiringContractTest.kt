@@ -132,6 +132,29 @@ class KrxContestWiringContractTest {
             BETA_FACTORY
         )
 
+        /** KW15: the measured rig through the start of the next declaration. */
+        val MEASURED_RIG = """
+    private fun measuredRig(): Rig = when (val asked = System.getProperty("fxi.c02.switch")) {
+        null -> Rig()
+        "provided" -> Rig(s64cHooks = S64cRigHooks.provided()).also { assertProvided(it.coordinator, it.production) }
+        else -> throw AssertionError("precondition(C02M):unknown-switch/${'$'}asked")
+    }
+
+    private fun assertProvided(pac: PremiumAccessCoordinator, graph: AppProcessGraphBuilder) {
+"""
+        // KW15: the normalized body between the S64C-I2 markers.
+        const val BETA_BLOCK_SHA = "eea1868ca31e117f51521fb73c7a983f53b6d46c76e04840d7cf29c38d4305b6"
+
+        /** KW15 (S6-2b-2β): the measured rigs that run on the application's own switch, and the contracts that read its provider. */
+        val PROVIDED_SWITCH_FILES = setOf(
+            "${T}KrxSessionWiringContractTest.kt",
+            "${T}S6Krx3cOffContractTest.kt",
+            "${T}budget/PremiumGraphCutoverAcceptanceTest.kt",
+            "${T}budget/S64cI2Measures.kt",
+            "${T}budget/S64cRRows.kt",
+            "${T}budget/S64cRigHooks.kt"
+        )
+
         /**
          * KW22: the two parameters the internal constructor adds (design r5 §3 OD-B06 (a), D-8; the read seam's name is the stub's). KW14
          * (E-04): TopicRuntimeFactory's internal-constructor parameter for the send read carries the same name.
@@ -435,25 +458,44 @@ class KrxContestWiringContractTest {
         assertEquals("CALLER refresh(FORCE_ENTITLEMENTS)", emptySet<String>(), files(call("FORCE_ENTITLEMENTS")))
     }
 
-    /** KW-02: S6-3c shares the original OFF provider explicitly; no production ON constructor. */
+    /**
+     * KW-02 (S6-2b-2β): production has one ON object, declared once beside OFF in the PAC file; only the module's provider names it,
+     * and the PAC receives that provider. The function's name dates from the OFF stage and stays: the approved inventories
+     * (krx/alpha/a1a/row_index.json, D20's test callers) and O05 name it.
+     */
     @Test fun KW02_productionNeverEnablesTheContest() {
         assertTrue("positive control: the switch type is declared", files(Regex("""class\s+KrxContestSwitch\s*\(""")).isNotEmpty())
-        val enabling = Regex("""KrxContestSwitch\s*\(\s*(enabled\s*=\s*)?true\s*\)""")
-        assertEquals("KrxContestSwitch(true) in production", emptySet<String>(), files(enabling))
+        fun sites(pattern: String) = code.mapValues { (_, text) -> Regex(pattern).findAll(text).count() }.filterValues { it != 0 }
+        // The alert bus's constructor for tests takes its caller's value; the injected one takes the provider's object.
+        val bus = "src/main/java/com/jay/fxi/service/AlertEventBus.kt"
+        assertEquals("contract(KW02): production constructs OFF and ON in the PAC file and no other switch of its own",
+            mapOf(PAC to 2, bus to 1), sites("""(?<!class )\bKrxContestSwitch\s*\("""))
+        assertEquals("contract(KW02): the alert bus only repeats its caller's value", mapOf(bus to 1),
+            sites("""\bKrxContestSwitch\s*\(\s*enabled\s*\)"""))
+        assertEquals("contract(KW02): production never calls that constructor", emptyMap<String, Int>(),
+            sites("""(?<!class )\bAlertEventBus\s*\("""))
+        assertEquals("contract(KW02): ON is declared once", mapOf(PAC to 1),
+            sites("""\bval\s+ON\s*=\s*KrxContestSwitch\s*\(\s*(enabled\s*=\s*)?true\s*\)"""))
+        assertEquals("contract(KW02): only the provider names ON", mapOf(MODULE to 1),
+            sites("""\bKrxContestSwitch\s*\.\s*(Companion\s*\.\s*)?ON\b"""))
         val call = constructorCall(code.getValue(MODULE))
         assertTrue("positive control: the module call passes named arguments", Regex("""\bsource\s*=""").containsMatchIn(call))
-        fun exactOff(module: String): Boolean {
+        fun exactOn(module: String): Boolean {
             val construction = constructorCall(module)
-            return Regex("""\bkrxContest\s*=\s*provideKrxContestSwitch\(\)""").findAll(construction).count() == 1 &&
+            return Regex("""\bkrxContest\s*=\s*provideKrxContestSwitch\(\)\s*[,)]""").findAll(construction).count() == 1 &&
                 Regex("""\bkrxContest\b""").findAll(construction).count() == 1 &&
-                Regex("""fun\s+provideKrxContestSwitch\(\)\s*:\s*KrxContestSwitch\s*=\s*KrxContestSwitch\.OFF\b""").findAll(module).count() == 1
+                Regex("""fun\s+provideKrxContestSwitch\(\)\s*:\s*KrxContestSwitch\s*=\s*KrxContestSwitch\.ON(?=\s*(?:@Provides\b|\}))""").findAll(module).count() == 1
         }
-        assertTrue("contract(KW02): PAC receives the shared exact OFF provider", exactOff(code.getValue(MODULE)))
-        for (replacement in listOf("KrxContestSwitch(true)", "KrxContestSwitch(false)"))
-            assertFalse("contract(KW02): same validator rejects independent provider $replacement",
-                exactOff(code.getValue(MODULE).replace("= KrxContestSwitch.OFF", "= $replacement")))
+        assertTrue("contract(KW02): PAC receives the shared exact ON provider", exactOn(code.getValue(MODULE)))
+        for (replacement in listOf("KrxContestSwitch(true)", "KrxContestSwitch(false)", "KrxContestSwitch.OFF", "KrxContestSwitch.ON.copy(enabled = false)",
+                "KrxContestSwitch.ON?.copy(enabled = false) ?: KrxContestSwitch.OFF",
+                "KrxContestSwitch.ON @Suppress(\"unused\") { KrxContestSwitch.OFF }"))
+            assertFalse("contract(KW02): same validator rejects provider $replacement",
+                exactOn(code.getValue(MODULE).replace("= KrxContestSwitch.ON", "= $replacement")))
         assertFalse("contract(KW02): same validator rejects another PAC mode supplier",
-            exactOff(code.getValue(MODULE).replace("krxContest = provideKrxContestSwitch()", "krxContest = otherSwitch()")))
+            exactOn(code.getValue(MODULE).replace("krxContest = provideKrxContestSwitch()", "krxContest = otherSwitch()")))
+        for (copied in listOf(".copy(enabled = false)", ".copy()")) assertFalse("contract(KW02): same validator rejects the provider's $copied",
+            exactOn(code.getValue(MODULE).replace("krxContest = provideKrxContestSwitch()", "krxContest = provideKrxContestSwitch()$copied")))
     }
 
     /** KW-03: 정책 이름은 정책 파일과 PAC에만, 근거 타입 이름은 근거 파일과 PAC에만 있다. PAC는 둘 다 실제로 쓴다. */
@@ -1093,6 +1135,8 @@ class KrxContestWiringContractTest {
         assertEquals("KW15 CHECKED_ON files without one assertHeld( per CHECKED_ON", emptySet<String>(), unchecked(tests))
         assertEquals("KW15 check-using files assigning onAccessPublishedForTest directly", emptySet<String>(), assigning(tests))
         assertEquals("KW15 test files switching the contest on (addition: only the pre-S-4 ON factories and S-4)", ON_SWITCH_FILES, files(switchesOn, tests))
+        val provides = Regex("""\bprovideKrxContestSwitch\s*\(|\bKrxContestSwitch\s*\.\s*ON\b""")
+        assertEquals("KW15 test files taking the application's own switch", PROVIDED_SWITCH_FILES, files(provides, tests))
 
         // β r2 §8.1: inspect installation/return and every actual caller (including future budget rigs),
         // rather than allowing a helper name in place of checking its checker lifecycle.
@@ -1104,7 +1148,7 @@ class KrxContestWiringContractTest {
             val returnsBoth = Regex("""\breturn\s+KrxBetaPac\s*\(\s*coordinator\s*,\s*check\s*,\s*sharedSwitch\s*\)""")
             if (!constructsCheck.containsMatchIn(factory) || !installsCheck.containsMatchIn(factory) ||
                 !returnsBoth.containsMatchIn(factory) || callSpans(factory, "PremiumAccessCoordinator").size != 1 ||
-                !Regex("""\bval\s+sharedSwitch\s*=\s*KrxContestSwitch\s*\(\s*true\s*\)""").containsMatchIn(factory) ||
+                !Regex("""\bval\s+sharedSwitch\s*=\s*\(provided \?: KrxContestSwitch\(true\)\)\.also \{ require\(it\.enabled\) \}""").containsMatchIn(factory) ||
                 !Regex("""\bkrxContest\s*=\s*sharedSwitch\b""").containsMatchIn(factory)) {
                 broken += BETA_FACTORY
             }
@@ -1143,6 +1187,8 @@ class KrxContestWiringContractTest {
             betaViolations(tests + (BETA_FACTORY to factoryText.replace("coordinator.onAccessPublishedForTest = check", ""))))
         assertEquals("KW15 β negative: returned checker replaced", setOf(BETA_FACTORY),
             betaViolations(tests + (BETA_FACTORY to factoryText.replace("return KrxBetaPac(coordinator, check, sharedSwitch)", "return KrxBetaPac(coordinator, KrxOnPublicationCheck(), sharedSwitch)"))))
+        assertEquals("KW15 β negative: an OFF switch is let in", setOf(BETA_FACTORY),
+            betaViolations(tests + (BETA_FACTORY to factoryText.replace(".also { require(it.enabled) }", ""))))
         assertEquals("KW15 β negative: teardown assertion removed", setOf(probeKey),
             betaViolations(tests + (probeKey to probeText.replace("pac.check.assertHeld()", "Unit"))))
         val fakeBeta = "${T}FakeBetaCheckOutsideFinally.kt" to
@@ -1174,14 +1220,14 @@ class KrxContestWiringContractTest {
         val cold = "${T}budget/PremiumGraphColdStartBudgetTest.kt"
         val cutover = "${T}budget/PremiumGraphCutoverAcceptanceTest.kt"
         val approved = mapOf(
-            BETA_FACTORY to "fd465a54b84756a717d0a0b798629bc3d54830ab1ccd683e4d224733968ce68e",
+            BETA_FACTORY to "009ea837da4fe760193aec327e5a99823eaed2c2eada26634e2cee220f5c6336",
             fixture to "8c09c41dfa317c5c91442e8bb3566f30728bcf10d419a789bfe695bcebd96819",
-            measures to "9f25691bb716cbb10a6684c73d829257b6176d0bdee0b644a6b274233a7544a4",
+            measures to "ad83e12295dde68d9436e660a13993395e730743ef8f7cc1bf4ea3f1fcba21dd",
             input to "143c6fada80549bb11f67f2a5b0f76a5ca7fcdd5e9a88fa4d96180c284502593",
             trace to "9cf2dca6280847418bb3847448fc1c6eb4e33223869bac44a1381ca028b1be6b",
             assembly to "34f6bba9b183986dcdb59d049db34d72fa615771c52586c942490b1b6f6e3cd9",
             driver to "b816249ad5af9a6508a04df131e2cf64777c16db204453b4ccfdd2430f37df7c",
-            hooks to "c23300f324cf1540c74e5f17bf22e5931dee0fbc79d90bb10485ed7f5e80990d"
+            hooks to "97d5ab4b6d8332cc58ee01774688f7d700790d5acc2d30672e78d7fa0e679dd1"
         )
         val hosts = setOf(cold, cutover)
         val raw = (approved.keys + hosts).associateWith { path ->
@@ -1192,14 +1238,23 @@ class KrxContestWiringContractTest {
             if (approved.any { (path, digest) ->
                     S6KrxReagreementContractTest.sha(map.getValue(path).toByteArray()) != digest
                 }) return false
-            val issuer = Regex("""\bS64cD19On\s*\(""")
+            val issuer = Regex("""(?<!class )\bS64cD19On\s*\(""")
             val rows = Regex("""\bS64cI1D19Fixture\s*\(""")
             val clients = tests + map.mapValues { strip(it.value) }
             fun calls(pattern: Regex) = clients.mapValues { (_, value) ->
                 pattern.findAll(withoutImports(value)).count()
             }.filterValues { it != 0 }
-            if (calls(issuer) != mapOf(fixture to 1)) return false
+            if (calls(issuer) != mapOf(fixture to 1, hooks to 1)) return false
             if (calls(rows) != mapOf(fixture to 1, cold to 1, cutover to 1)) return false
+            // βb: the original rows take the measured rig, and it alone chooses between OFF and the provider's object.
+            val measured = clients.getValue(cutover)
+            if (measured.split(MEASURED_RIG).size != 2) return false
+            if (mapOf(
+                    "= s64cHooks.finishing {" to 1, "S64cRigHooks.provided()" to 1, "= measuredRig()" to 9,
+                    "if (label.startsWith(\"C02M-\")) measuredRig() else Rig()" to 1,
+                    "assertTopicsProvided(s64cHooks, factory, owner)" to 2, "assertProvided(it.coordinator, it.production)" to 2,
+                    "assertProvided(activeRig.coordinator, activeRig.production)" to 1
+                ).any { (token, times) -> measured.split(token).size - 1 != times }) return false
             return hosts.all { path ->
                 val body = clients.getValue(path)
                 !direct.containsMatchIn(body) && listOf(
@@ -1218,12 +1273,50 @@ class KrxContestWiringContractTest {
             fixture to "issued.bind(ready)", fixture to "on.checker.assertHeld()",
             input to "checker.observe", measures to "observing = false",
             trace to "b.check.observe", trace to "it.check.assertHeld()",
-            cold to "kit.checkedRow", cutover to "s64cHooks.pacReady(it)"
+            cold to "kit.checkedRow", cutover to "s64cHooks.pacReady(it)",
+            hooks to "pacReady = on::bind", hooks to "on.checker.assertHeld()", hooks to "audit.attempt(finished)",
+            cutover to "= s64cHooks.finishing {", cutover to "S64cRigHooks.provided()", cutover to "= measuredRig()",
+            cutover to "assertTopicsProvided(s64cHooks, factory, owner)", cutover to "assertProvided(it.coordinator, it.production)"
         )) {
             val original = raw.getValue(path)
             check(token in original)
             assertFalse("KW15 4c lost $path/$token", checked4c(raw + (path to original.replaceFirst(token, "Unit"))))
         }
+        for ((from, to) in listOf("null -> Rig()\n        \"provided\" ->" to "null, \"provided\" ->", "null -> Rig()" to "null -> Rig(s64cHooks = S64cRigHooks.provided())",
+            "else -> throw AssertionError(\"precondition(C02M):unknown-switch/" + "\$asked\")" to "else -> Rig()",
+            "\n    }\n\n    private fun assertProvided(" to "\n    }\n        .let { Rig() }\n\n    private fun assertProvided(")) {
+            val original = raw.getValue(cutover)
+            check(original.split(from).size == 2) { from }
+            assertFalse("KW15 the measured rig: $to", checked4c(raw + (cutover to original.replace(from, to))))
+        }
+        // βb: both β tasks set the application's switch, as a plain statement of the task they register; no other task names it.
+        fun onlyBetaAsks(text: String): Boolean {
+            val markers = Regex("""(?m)^[ \t]*// S64C-I2 (BEGIN|END)[ \t]*$""").findAll(text).toList()
+            if (markers.map { it.groupValues[1] } != listOf("BEGIN", "END")) return false
+            val (begin, end) = markers
+            val body = strip(text.substring(begin.range.last + 1, end.range.first))
+                .lines().filter { it.isNotBlank() }.joinToString("\n") { it.trim() }
+            return S6KrxReagreementContractTest.sha(body.toByteArray()) == BETA_BLOCK_SHA &&
+                strip(text).split("fxi.c02.switch").size == 2
+        }
+        val build = File("build.gradle.kts").readText()
+        val asks = "systemProperty(\"fxi.c02.switch\", \"provided\")"
+        val betaLoop = "listOf(\"Original\", \"Final\").forEach { side ->"
+        assertTrue("KW15 both β tasks ask for the application's switch and no other task does", onlyBetaAsks(build))
+        for ((from, to) in listOf(asks to "if (side == \"Original\") $asks", asks to "", "\"fxi.c02.switch\", \"provided\"" to "\"fxi.c02.switch\", side",
+            betaLoop to "listOf(\"Original\").forEach { side ->",
+            betaLoop to "$betaLoop\n    if (side == \"Final\") return@forEach",
+            "useJUnit { includeCategories(\"com.jay.fxi.budget.C02Measurement\") }" to "useJUnit { includeCategories(\"com.jay.fxi.budget.C02Measurement\") }\n    $asks")) {
+            check(build.split(from).size == 2) { from }
+            assertFalse("KW15 the β tasks: $to", onlyBetaAsks(build.replace(from, to)))
+        }
+        // The check that ends a rig runs after a failed teardown too.
+        val first = IllegalStateException("teardown")
+        val ended = runCatching {
+            com.jay.fxi.budget.S64cRigHooks(finished = { error("late") }).finishing { throw first }
+        }.exceptionOrNull()
+        assertTrue("KW15 the first failure of a teardown stays first", ended === first)
+        assertEquals("KW15 the end check ran after it", listOf("late"), ended?.suppressed?.map { it.message })
         assertEquals("KW15 real trace end check cannot be omitted", setOf(trace),
             betaViolations(tests + (trace to tests.getValue(trace).replace("it.check.assertHeld()", "Unit"))))
     }

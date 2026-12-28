@@ -224,14 +224,18 @@ class S6Krx3cOffContractTest {
 
     @Test fun o05_realSharedSwitchAndShellWiringAreExact() = marked("O05") {
         val module = File("src/main/java/com/jay/fxi/di/EntitlementsModule.kt").readText()
-        assertSame("contract(O05/DI): provider returns original OFF object", KrxContestSwitch.OFF, EntitlementsModule.provideKrxContestSwitch())
+        assertSame("contract(O05/DI): provider returns the one ON object", KrxContestSwitch.ON, EntitlementsModule.provideKrxContestSwitch())
         val busSource = File("src/main/java/com/jay/fxi/service/AlertEventBus.kt").readText()
         val stripped = S6Krx3cShellSourceContract.mask(busSource, false)
         assertTrue("contract(O05/mode): getter reads only same injected switch", Regex("pendingTapEnabled\\s*:\\s*Boolean\\s+get\\(\\)\\s*=\\s*krxContestSwitch\\.enabled\\b").containsMatchIn(stripped))
-        assertTrue("contract(O05/DI): explicit shared OFF PAC argument", Regex("krxContest\\s*=\\s*provideKrxContestSwitch\\(\\)").containsMatchIn(S6Krx3cShellSourceContract.mask(module)))
+        // The whole argument: a copy of the provider's switch is another switch.
+        fun sharedArgument(text: String) = Regex("krxContest\\s*=\\s*provideKrxContestSwitch\\(\\)\\s*[,)]").containsMatchIn(S6Krx3cShellSourceContract.mask(text))
+        assertTrue("contract(O05/DI): explicit shared PAC argument", sharedArgument(module))
+        for (copied in listOf(".copy(enabled = false)", ".copy()")) assertFalse("contract(O05/DI-control): same scan rejects the provider's $copied",
+            sharedArgument(module.replace("krxContest = provideKrxContestSwitch()", "krxContest = provideKrxContestSwitch()$copied")))
         fun independentSwitch(text: String) = Regex("(?<![A-Za-z_0-9])KrxContestSwitch\\s*\\(")
             .containsMatchIn(S6Krx3cShellSourceContract.mask(text))
-        val providerControl = "fun provideKrxContestSwitch(): KrxContestSwitch = KrxContestSwitch.OFF\n" +
+        val providerControl = "fun provideKrxContestSwitch(): KrxContestSwitch = KrxContestSwitch.ON\n" +
             "val pac = provideKrxContestSwitch()"
         assertFalse("contract(O05/DI-control): provider declaration/call is not a constructor", independentSwitch(providerControl))
         assertFalse("contract(O05/DI-control): larger identifier is not a constructor", independentSwitch("val x = otherKrxContestSwitch(" + "true)"))
@@ -239,7 +243,7 @@ class S6Krx3cOffContractTest {
             independentSwitch(providerControl + "\nval injected = KrxContestSwitch(" + "true)"))
         assertTrue("contract(O05/DI-control): same scan detects qualified constructor",
             independentSwitch("val injected = com.jay.fxi.data.entitlements.KrxContestSwitch(enabled = " + "true)"))
-        assertFalse("contract(O05/DI): production no independent ON switch", independentSwitch(module))
+        assertFalse("contract(O05/DI): the module builds no switch of its own", independentSwitch(module))
         assertTrue("contract(O05/DI-control): actual module plus constructor is rejected",
             independentSwitch(module + "\nval injected = KrxContestSwitch(" + "true)"))
         val rootControl = S6Krx3cShellArgumentContract.ROOT_ARGUMENT_CONTROL

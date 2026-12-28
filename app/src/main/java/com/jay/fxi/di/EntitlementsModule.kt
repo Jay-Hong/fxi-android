@@ -45,7 +45,7 @@ object EntitlementsModule {
 
     @Provides
     @Singleton
-    fun provideKrxContestSwitch(): KrxContestSwitch = KrxContestSwitch.OFF
+    fun provideKrxContestSwitch(): KrxContestSwitch = KrxContestSwitch.ON
 
     /** I4: epochs are opaque UUIDs, never reused and never reset to a sentinel. */
     @Provides

@@ -191,7 +191,7 @@ class S6KrxReagreementContractTest {
                     }
                 }
                 "allowed-file-bypass" -> assertNotEquals("contract(D20): allowed-file-bypass/receiver scan detects",calls(code),calls(code + (rtPath to rt+"\nfun bad() { session.installKrxDesiredProducer(other) }")))
-                "provider-OFF" -> assertTrue("contract(D20): provider-OFF/singleton",Regex("""fun\s+provideKrxContestSwitch\(\)\s*:\s*KrxContestSwitch\s*=\s*KrxContestSwitch\.OFF""").containsMatchIn(code.getValue(base+"di/EntitlementsModule.kt")))
+                "provider-OFF" -> assertTrue("contract(D20): provider-OFF/singleton is the one ON object since S6-2b-2β",Regex("""fun\s+provideKrxContestSwitch\(\)\s*:\s*KrxContestSwitch\s*=\s*KrxContestSwitch\.ON\b""").containsMatchIn(code.getValue(base+"di/EntitlementsModule.kt")))
                 else -> {
                     for ((name,headParameters) in inventory.getValue("head_constructor_parameters").jsonObject) {
                         val text = code.getValue(base+"data/remote/$name")

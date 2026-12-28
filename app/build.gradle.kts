@@ -682,6 +682,8 @@ listOf("Original", "Final").forEach { side ->
         dependsOn(preflight, "compileDebugUnitTestKotlin", "compileDebugUnitTestJavaWithJavac", "processDebugUnitTestJavaRes")
         testClassesDirs = debugUnit.testClassesDirs
         classpath = debugUnit.classpath
+        // βb: only here do the measured rows run on the application's own KRX switch; testC02Measurement above keeps its OFF rig.
+        systemProperty("fxi.c02.switch", "provided")
         filter.includeTestsMatching("*.PremiumGraphCutoverAcceptanceTest")
         filter.isFailOnNoMatchingTests = true
         useJUnit {

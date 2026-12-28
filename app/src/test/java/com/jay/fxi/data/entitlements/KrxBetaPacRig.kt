@@ -29,10 +29,12 @@ internal fun krxBetaPac(
     beforeRecheckSettled: suspend (Long, Long) -> Unit = { _, _ -> },
     onLossReapprovalScheduled: (RefreshIntent, Long) -> Unit = { _, _ -> },
     beforeRejectionRecheckArmed: suspend () -> Unit = {},
-    restart: AccessRestartCoordinator? = null
+    restart: AccessRestartCoordinator? = null,
+    /** The switch the caller's other parts hold; without one, this PAC has its own. */
+    provided: KrxContestSwitch? = null
 ): KrxBetaPac {
     val check = KrxOnPublicationCheck()
-    val sharedSwitch = KrxContestSwitch(true)
+    val sharedSwitch = (provided ?: KrxContestSwitch(true)).also { require(it.enabled) }
     val coordinator = PremiumAccessCoordinator(
         source = source, store = store, userPurger = userPurger, capabilityPurger = capabilityPurger,
         scope = scope, clock = clock, liveFence = liveFence, orders = orders, jitter = jitter,
@@ -48,8 +50,8 @@ internal fun krxBetaPac(
 }
 
 /** D19 일반 rig가 PAC를 직접 조립할 때만 발급한다. 한 행에 한 번만 연결한다. */
-internal class S64cD19On {
-    val sharedSwitch = KrxContestSwitch(true)
+internal class S64cD19On(val sharedSwitch: KrxContestSwitch = KrxContestSwitch(true)) {
+    init { require(sharedSwitch.enabled) }
     val checker = KrxOnPublicationCheck()
     private var installed: PremiumAccessCoordinator? = null
 

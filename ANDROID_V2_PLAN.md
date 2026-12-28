@@ -565,7 +565,7 @@ protected/KRX 데이터를 쓰기 전에 해당 `mayContain*Data=true`가 먼저
 | `.forcePremium` fresh stable ACTIVE | 현재 `userAccessEpoch`로 `PremiumConfirmed`(fresh 승인 전 cache 봉인) | `PremiumConfirmed` 유지 | grant 자체는 epoch를 rotate하지 않음. fresh KRX true는 현재 `krxCapabilityEpoch`를 승인 뒤 개방하고 false만 KRX epoch rotate·purge; push admission 재평가 |
 | 일반/`.forceEntitlements` cached ACTIVE | grant 금지, `.forcePremium` single-flight 시작 | 상태 유지 | KRX true는 premium runtime이 열려 있을 때만 유효; **false는 edge-trigger로 즉시 capability hide/purge** |
 | stable `premium_active=false` | `FreeConfirmed` | `FreeConfirmed` | 기존 protected runtime 또는 `mayContainPremiumData` marker가 있으면 user/KRX epoch rotate→cancel/purge→push DELETE |
-| **200 + `premium_pending=true`** (typed 판정 보류 envelope) | `Pending(noGrant, continuityEligible)` | **`PremiumConfirmed` 유지** | provider unavailable/cache miss에서도 나올 수 있으므로 authoritative premium false가 아니다. 다만 envelope의 fail-closed **`krx_visible` 값은 iOS parity로 즉시 적용**한다 — `false`면 KRX capability를 edge-trigger로 hide/purge(`EntitlementsManager.swift:437`이 pending 분기 **앞**에서 적용). 이미 hidden이고 `mayContainKrxData=false`·pending purge 없음이면 false→false는 epoch rotate/purge 없이 재조회만 예약한다 |
+| **200 + `premium_pending=true`** (typed 판정 보류 envelope) | `Pending(noGrant, continuityEligible)` | **`PremiumConfirmed` 유지** | provider unavailable/cache miss에서도 발생할 수 있으므로 authoritative premium false로 판정하지 않는다. `krx_visible=false`는 즉시 KRX capability에 적용하여 edge-trigger로 hide/purge한다. 이미 hidden이고 `mayContainKrxData=false`이며 pending purge도 없으면 false→false에서 epoch rotate/purge 없이 재조회만 예약한다. `krx_visible=true`는 경합 대기가 없는 NONE에서 기존 규칙에 따라 적용한다. KRX 거절 뒤 AWAITING·HOLD에서는 Pending(true)를 재개방 근거로 사용하지 않으며 유효한 재확정과 허가 조건이 충족될 때까지 실제 KRX 노출·구독·bootstrap을 보류한다. |
 | 판정 불가(network·408/429/5xx·token replay 후 401·code 없는/미지 403·decode/protocol 오류) | `Pending(noGrant, continuityEligible)` | **`PremiumConfirmed` 유지, 시간 만료 없음** | affected operation은 중단. 401은 auth 복구, code 없는/미지 403은 `.forcePremium`, 그 밖은 typed backoff로 재확인한다. 확정 결과 전 epoch rotate·hide/purge·push DELETE·teardown 타이머는 0 |
 | typed `premium_required` | `Rejected` | `Rejected` | 즉시 user/KRX epoch rotate→전체 protected runtime cancel/purge→push DELETE |
 | typed `krx_entitlement_required` | premium 상태 유지 | premium 상태 유지 | KRX capability epoch만 rotate→즉시 hide/purge, `.forceEntitlements`; 전체 premium을 거부하지 않음 |
@@ -1717,7 +1717,7 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   FCM event/tap, accessibility/analytics/log text. S6은 공통 gate/purger를 만들고 S8/S9가 해당 알림 표면을 완결한다
 - Graph **tether 탭의 hana.usd↔krx.*** 쌍만 visible+initialized에서 제거 후 새 default를 영속(D17).
   다른 tab/series 선택은 건드리지 않고 source preference raw 원본은 보존
-- WS `krx_entitlement_required` → 즉시 숨김 + 강제 재조회, `true→true` 재확정 콜백으로 재구독
+- WS `krx_entitlement_required`를 유효한 현재 거절로 인계하면 즉시 KRX를 숨기고 강제 재조회를 요구한다. 신선한 stable true 재확정에 따라 허가를 발급하고 세션이 그 허가를 소비해 재구독한다. 같은 키의 600초 이내 반복 경합은 2회차부터 5·10·20·40·60초의 보류를 적용한다. 타이머는 이미 받은 재확정의 허가 시점을 늦추며 새 조회를 시작하지 않는다. 정상 철회 후 신선한 재부여에는 추가 보류가 없다. 반복 경합 해소 뒤의 추가 지연은 명시된 연결·응답 전제에서 최대 60초+T다. 전용 재승인 조회의 간격·후보 대기·소멸, 거절 뒤 Pending(true)의 숨김 및 NONE의 일시 재노출은 U12에서 수용한 조건을 따른다.
 - **DoD**: WS rejection과 REST `unknown_topic` 모두 revoke 즉시 unsubscribe + KRX 메모리·디스크·live-tail·pending tap purge + late response 폐기 /
   KRX 관측 인계 연결과 합성 입력 T01·T02·T03·T04~T16·T21·T22(KRX 부분)·T23(KRX 부분),
   저가 대칭 T03-L·T05-L·T06-L·T07-L·T08-L·T10-L·T16-L 통과. T12/T23은 KRX 취소를 포함한다(동결 후 7번) /
@@ -1855,7 +1855,7 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   fix와 함께 PR #3으로 같은 tree의 Android·cutover·OFF C02 13행 CI를 통과한 뒤 main에 반영했고(2026-11-01), post-land
   Android `41316463835`·C02 `41316463854`는 attempt 1에서 green이다. S6-4a는 2026-11-02 통합 완료로 판정했다(내부 이정표,
   기본 꺼짐 준비 슬라이스 한정 — S6-4b·S6-4c·β 최종 켬·S6 DoD는 미완료). 원 RT03b-Q05c 실패의 원인은 여전히 정하지 못했다.
-  · 보류: S6-4b(상한은 트리 밖 scope r24에서 14시간+CI 대기로 확정)·S6-4c, 스위치 켬(S6-2b-2β)이 남았다. 스위치 켬(최종 동일 후보 측정용 켬 포함) 전에는 S7의 ON custody 후속 의무(S7 절: is_repeat 운반·읽기·제거와 새 bank 단일 소비)도 완료·검증한다(2026-11-20 사용자 결정). KRX 축 반복 고리 상한 설계는 D4(`loop_bound.r4.md`)와 보충
+  · 보류: S6-4b(상한은 트리 밖 scope r24에서 14시간+CI 대기로 확정)·S6-4c, 스위치 켬(S6-2b-2β)이 남았다. S7 ON custody의 is_repeat 운반·읽기·제거와 새 bank 단일 소비는 B11에서 구현 및 debug 단위 시험 통과를 확인했다. S6-2b-2β 최종 동일 후보의 측정용 켬 전에는 U1 완료·검증 근거를 해당 후보에 결속한다(2026-11-20 사용자 결정). KRX 축 반복 고리 상한 설계는 D4(`loop_bound.r4.md`)와 보충
   A2 r8·A1 r9로 Codex와 합의했고, P1(a) 제안서 5절 D1에는 사용자가 '아니오'(기존 예외 확대 없이 상한 설계)로
   답했다(2026-10-21). P1(a) r2 r7은 AGREE_P1A_R2(조건부)다. 다음 D4 판 조건은 D4 r6(A2 r8·A1 r9 반영, 트리 밖
   manifest r7)으로 채웠고, 남은 조건은 2b-2 계약의 CAP-W09 확장, P1(b) 실측과 P1A C1~C4다. scope U10(CUT-C01
@@ -1886,7 +1886,7 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   (현 `AlertViewModel.hadLoadedState:204,212-215,233-236` 승계).
   임시-오류 판정에 서버 문구 문자열을 쓰지 않는다(typed `AlertLoadFailure`).
   ⚠️ 현 Android `AlertState`(`AlertViewModel.kt:42-50`)에는 `Retrying`이 없고 최초 load 실패는 `AlertViewModel.kt:265-269`에서 즉시 `Error`로 확정된다.
-  N1 완료 뒤 화면 연결 단위에서는 BankAlertSettingsOwner를 유일한 은행 설정 snapshot·GET owner로 유지하고, 후속 E5a2/E5b의 CRUD action도 그 owner가 조정한다. 새 은행 section holder는 state 투영과 action 요청 위임만 하며 독립 목록·CRUD·rollback을 소유하지 않는다. AlertViewModel은 변경·생성하지 않는다. typed phase 렌더와 빈 목록 오류 가드를 적용한다. push/tap의 단일 소비·권한/현재 신원 경계는 별도 확정 범위에서 닫고, 그 완료 전 사용자에게 노출하지 않는다. 첫 화면 단위(E5a1)는 읽기 전용 섹션이며 mutation이 없다. E5c는 foreground push 수신 및 OFF tap의 once 즉시 반영과 registry 단일 GET 요청 경로만 닫는다. ON custody 경로의 is_repeat 운반·읽기·제거와 새 bank 단일 소비는 미완료 후속 의무다. production 공유 KrxContestSwitch.OFF 및 ON custody 비도달 배선·검증을 유지하는 D24 ON 공개 후보는 이 ON 후속 의무만으로 차단하지 않는다(2026-11-20 사용자 결정, 관문 재배치). 그 의무의 완료·검증 전에는 S6-2b-2β 최종 동일 후보 측정용 켬을 포함해 KrxContestSwitch를 ON으로 전환하지 않는다. foreground/OFF 소비·권한/현재 신원 경계의 공개 전 조건, custody 보호, 기존 S6 의무, 나머지 출시 관문과 별도 공개 GO는 유지한다. N1 및 E5a/b/c 완료는 S7 전체 완료가 아니다.
+  N1 완료 뒤 화면 연결 단위에서는 BankAlertSettingsOwner를 유일한 은행 설정 snapshot·GET owner로 유지하고, 후속 E5a2/E5b의 CRUD action도 그 owner가 조정한다. 새 은행 section holder는 state 투영과 action 요청 위임만 하며 독립 목록·CRUD·rollback을 소유하지 않는다. AlertViewModel은 변경·생성하지 않는다. typed phase 렌더와 빈 목록 오류 가드를 적용한다. push/tap의 단일 소비·권한/현재 신원 경계는 별도 확정 범위에서 닫고, 그 완료 전 사용자에게 노출하지 않는다. 첫 화면 단위(E5a1)는 읽기 전용 섹션이며 mutation이 없다. E5c는 foreground push 수신 및 OFF tap의 once 즉시 반영과 registry 단일 GET 요청 경로만 닫는다. ON custody 경로의 is_repeat 운반·읽기·제거와 새 bank 단일 소비는 B11에서 구현 및 debug 단위 시험 통과를 확인했다. D24 ON 공개 후보마다 production 공유 KrxContestSwitch.OFF, ON custody 경로 비도달과 우회 배선 부재를 검증하고 기존 잠금의 통과를 해당 후보에 결속한다(2026-11-20 사용자 결정). S6-2b-2β 최종 동일 후보의 측정용 켬을 포함한 KrxContestSwitch ON 전환은 U1 완료·검증 근거를 해당 후보에 결속한 뒤 진행한다. foreground/OFF 소비·권한/현재 신원 경계의 공개 전 조건, custody 보호, 기존 S6 의무, 나머지 출시 관문과 별도 공개 GO는 유지한다. N1 및 E5a/b/c 완료는 S7 전체 완료가 아니다.
 - **lifecycle(iOS 실재 계약, family별 분리)**:
   - bank/source는 background에서 in-flight 응답을 generation guard로 폐기하고 대기 demand를 취소하되
     Retry-After hard floor·수동 쿨다운을 보존한다. 성공 snapshot은 유지하고 없으면 idle로 돌린다

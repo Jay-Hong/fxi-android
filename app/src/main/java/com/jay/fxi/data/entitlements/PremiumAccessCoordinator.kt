@@ -43,7 +43,12 @@ private const val DEFAULT_PERSISTENCE_RETRY_DELAY_MILLIS = 2_000L
 private const val LOSS_RECOVERY_MAX_DELAY_MILLIS = 300_000L
 
 data class KrxContestSwitch(val enabled: Boolean) {
-    companion object { val OFF = KrxContestSwitch(false) }
+    companion object {
+        val OFF = KrxContestSwitch(false)
+
+        /** The one switch the application runs on. Only `EntitlementsModule` provides it, and every KRX part receives that object. */
+        val ON = KrxContestSwitch(true)
+    }
 }
 
 internal data class KrxContestKey(

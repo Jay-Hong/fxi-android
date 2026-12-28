@@ -916,7 +916,7 @@ class PremiumGraphCutoverAcceptanceTest {
             coordinator = coordinator,
             tokens = provider,
             clock = com.jay.fxi.time.SystemAppClock,
-            krxSwitch = com.jay.fxi.data.entitlements.KrxContestSwitch.OFF
+            krxSwitch = s64cHooks.graphSwitch(s64cHooks.contest)
         )
         val builder = com.jay.fxi.data.graph.ProcessGraphBuilder { permit, seed, timeEvent, parent ->
             permitSlot = permit
@@ -1055,6 +1055,7 @@ class PremiumGraphCutoverAcceptanceTest {
             withContext(main) {
                 S64cAssembly.requireNoGate()
                 owner.start()
+                assertTopicsProvided(s64cHooks, factory, owner)
             }
         }
 
@@ -1130,7 +1131,7 @@ class PremiumGraphCutoverAcceptanceTest {
          * assembly closed on Main from a live caller (not by cancelling its parent), then the runtime, the issuer and the
          * stores, and last every REST body.
          */
-        suspend fun finish() {
+        suspend fun finish() = s64cHooks.finishing {
             // S64C-I1 BEGIN
             if (s64cI1Fixture != null) s64cI1D19Barrier()
             s64cI1Fixture?.let { if (it.firstClose.compareAndSet(false, true)) it.trace.observation.event("FIRST_CLOSE_BEGIN", it) }
@@ -1147,6 +1148,31 @@ class PremiumGraphCutoverAcceptanceTest {
                 sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null }
             }
         }
+    }
+
+    /**
+     * βb: the β measurement tasks ask for the application's own switch (`fxi.c02.switch`, app/build.gradle.kts): there the PAC, the
+     * subscriptions and the graph hold that one object. testC02Measurement asks for nothing and keeps the explicit OFF rig of B11.
+     */
+    private fun measuredRig(): Rig = when (val asked = System.getProperty("fxi.c02.switch")) {
+        null -> Rig()
+        "provided" -> Rig(s64cHooks = S64cRigHooks.provided()).also { assertProvided(it.coordinator, it.production) }
+        else -> throw AssertionError("precondition(C02M):unknown-switch/$asked")
+    }
+
+    private fun assertProvided(pac: PremiumAccessCoordinator, graph: AppProcessGraphBuilder) {
+        val provided = com.jay.fxi.di.EntitlementsModule.provideKrxContestSwitch()
+        assertSame("contract(C02M):PAC-holds-the-provided-switch", provided, S64cAssembly.field(pac, "krxContest"))
+        assertSame("contract(C02M):graph-holds-the-provided-switch", provided, S64cAssembly.field(graph, "krxSwitch"))
+    }
+
+    /** βb: a rig on the application's switch starts its subscriptions on that object too. A rig with a switch of its own is not read. */
+    private fun assertTopicsProvided(hooks: S64cRigHooks, factory: TopicRuntimeFactory, owner: TopicRuntimeOwner) {
+        val provided = com.jay.fxi.di.EntitlementsModule.provideKrxContestSwitch()
+        if (hooks.contest !== provided) return
+        assertSame("contract(C02M):factory-holds-the-provided-switch", provided, S64cAssembly.field(factory, "krxDesiredSwitch"))
+        assertSame("contract(C02M):session-holds-the-provided-switch", provided,
+            S64cAssembly.field(S64cAssembly.ownerSession(owner), "krxDesiredSwitch"))
     }
 
     private fun budgetCoordinator(
@@ -2307,7 +2333,7 @@ class PremiumGraphCutoverAcceptanceTest {
             if (request.requestUrl!!.queryParameter("period") == "3m") ok(fixture("usd-3m-krx-hidden.json")).setBodyDelay(8, java.util.concurrent.TimeUnit.SECONDS)
             else ok(fixture("usd-1d-krx-hidden.json"))
         }
-        val rig = Rig()
+        val rig = if (label.startsWith("C02M-")) measuredRig() else Rig()
         rig.row {
             val holder = checkNotNull(rig.coldStart(deadline))
             rig.awaitTopics(deadline)
@@ -10150,7 +10176,7 @@ class PremiumGraphCutoverAcceptanceTest {
         val start = nowMillis()
         val deadline = start + 40_000
         entitlements += unauthorized()
-        val rig = Rig()
+        val rig = measuredRig()
         val lanes = (1..6).map { Lane("c02m-l1a-$it") }
         try {
             rig.row {
@@ -10213,7 +10239,7 @@ class PremiumGraphCutoverAcceptanceTest {
         val start = nowMillis()
         val deadline = start + 40_000
         entitlements += unauthorized()
-        val rig = Rig()
+        val rig = measuredRig()
         val first = Lane("c02m-l1b-first")
         val occupier = Lane("c02m-l1b-occupier")
         val second = Lane("c02m-l1b-second")
@@ -10300,7 +10326,7 @@ class PremiumGraphCutoverAcceptanceTest {
         val start = nowMillis()
         val deadline = start + 30_000
         entitlements += unauthorized()
-        val rig = Rig()
+        val rig = measuredRig()
         rig.row {
             rig.coldStart(deadline)
             awaitTrue("$label: the tab applied", deadline) { rig.usdApplied() }
@@ -10350,7 +10376,7 @@ class PremiumGraphCutoverAcceptanceTest {
         onCatalog = { ok(fixture("catalog-krx-visible.json")) }
         onTab = { ok(fixture("usd-1d-krx-visible.json")) }
         refuseKrx = true
-        val rig = Rig()
+        val rig = measuredRig()
         try {
             rig.row {
                 rig.coldStart(deadline)
@@ -10411,7 +10437,7 @@ class PremiumGraphCutoverAcceptanceTest {
         val label = "C02M-P1"
         val start = nowMillis()
         val deadline = start + 90_000
-        val rig = Rig()
+        val rig = measuredRig()
         rig.row {
             entitlements += ok(STABLE_INACTIVE)
             rig.coordinator.onIdentityChanged(checkNotNull(rig.provider.currentIdentityFence()))
@@ -10473,7 +10499,7 @@ class PremiumGraphCutoverAcceptanceTest {
         val label = "C02M-B1"
         val start = nowMillis()
         val deadline = start + 40_000
-        val rig = Rig()
+        val rig = measuredRig()
         val binderJob = SupervisorJob()
         try {
             rig.row {
@@ -10612,7 +10638,7 @@ class PremiumGraphCutoverAcceptanceTest {
         val label = "C02M-M1a"
         val start = nowMillis()
         val deadline = start + 100_000
-        val rig = Rig()
+        val rig = measuredRig()
         val binderJob = SupervisorJob()
         val holds = ArrivalHolds()
         val states: MutableList<Pair<Long, com.jay.fxi.data.entitlements.OwnedPremiumAccess>> = Collections.synchronizedList(mutableListOf())
@@ -10705,7 +10731,7 @@ class PremiumGraphCutoverAcceptanceTest {
         val label = "C02M-M1b"
         val start = nowMillis()
         val deadline = start + 110_000
-        val rig = Rig()
+        val rig = measuredRig()
         val binderJob = SupervisorJob()
         val holds = ArrivalHolds()
         val states: MutableList<Pair<Long, com.jay.fxi.data.entitlements.OwnedPremiumAccess>> = Collections.synchronizedList(mutableListOf())
@@ -10789,7 +10815,7 @@ class PremiumGraphCutoverAcceptanceTest {
         val label = "C02M-G1"
         val start = nowMillis()
         val deadline = start + 60_000
-        val rig = Rig()
+        val rig = measuredRig()
         val binderJob = SupervisorJob()
         val holds = ArrivalHolds()
         rig.row {
@@ -11146,6 +11172,7 @@ class PremiumGraphCutoverAcceptanceTest {
             withContext(main) {
                 S64cAssembly.requireNoGate()
                 owner.start()
+                assertTopicsProvided(s64cHooks, factory, owner)
             }
         }
 
@@ -11290,7 +11317,8 @@ class PremiumGraphCutoverAcceptanceTest {
             clock = s64cHooks.recheckClock(com.jay.fxi.data.entitlements.RecheckClock { nowMillis() }),
             jitter = s64cHooks.jitter(ProbeJitter.None),
             liveFence = provider::currentIdentityFence,
-            orders = accessOrders
+            orders = accessOrders,
+            provided = s64cHooks.contest.takeIf { it.enabled }
         ).also { s64cHooks.pacReady(it.coordinator) }
     }
 
@@ -13421,7 +13449,7 @@ class PremiumGraphCutoverAcceptanceTest {
             validateAck = ::s64cM1kValidateAck) else S64cI2Wire(::nowMillis, restateRemaining = label in W09_LONG_ROWS)
         private val mi: MainI? = if (route == "MI") MainI() else null
         private val w09: W09Normal? = if (route == "N") w09Row(W09Rig(), label) else null
-        private val betaRig = lazy { S6BetaOnRig(observationRow = if (w09?.active == true) ObservationRow.W09 else null, s64cHooks = m.hooks().let { w09?.hooks(it) ?: it }, s64cI2Encoded = ::observeSubscription).also { it.mainI = mi } }
+        private val betaRig = lazy { S6BetaOnRig(observationRow = if (w09?.active == true) ObservationRow.W09 else null, s64cHooks = m.hooks().let { w09?.hooks(it) ?: it }, s64cI2Encoded = ::observeSubscription).also { it.mainI = mi; assertProvided(it.coordinator, it.production) } }
         val rig: S6BetaOnRig by betaRig
         val k = TopicCatalogue.KRX_FUTURES
         val general = DESIRED - k
@@ -15185,6 +15213,7 @@ class PremiumGraphCutoverAcceptanceTest {
         var failure: Throwable? = null
         try {
             val activeRig = S6BetaOnRig(s64cHooks = kit.hooks(sends)).also { rig = it }
+            assertProvided(activeRig.coordinator, activeRig.production)
             kit.session = { activeRig.s6Session() }
             if (kind == "R9") {
                 activeRig.coordinator.onIdentityChanged(checkNotNull(activeRig.provider.currentIdentityFence()))
