@@ -11,6 +11,11 @@ import com.jay.fxi.data.entitlements.TopicGrantIssuer
 import com.jay.fxi.data.remote.AuthenticatedApiService
 import com.jay.fxi.data.remote.TopicCommandClock
 import com.jay.fxi.data.remote.TopicSnapshotOutcome
+import com.jay.fxi.data.remote.TopicUseAuthority
+import com.jay.fxi.domain.model.FreeTab
+import com.jay.fxi.time.AppClock
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import retrofit2.Retrofit
 
@@ -33,11 +38,18 @@ internal class S64cRigHooks(
     val topicClock: (TopicCommandClock) -> TopicCommandClock = { it },
     val recheckClock: (RecheckClock) -> RecheckClock = { it },
     val jitter: (ProbeJitter) -> ProbeJitter = { it },
-    val pacReady: (PremiumAccessCoordinator) -> Unit = {}
+    val pacReady: (PremiumAccessCoordinator) -> Unit = {},
+    /** B12 βa ①a: 그래프 builder가 받을 스위치를 rig의 공유 스위치에서 고른다. 기본은 지금처럼 OFF다. */
+    val graphSwitch: (KrxContestSwitch) -> KrxContestSwitch = { KrxContestSwitch.OFF },
+    val graphClock: (AppClock) -> AppClock = { it },
+    val graphAuthority: (TopicUseAuthority) -> TopicUseAuthority = { it },
+    val initialTab: FreeTab = FreeTab.USD,
+    /** B12 βa ②: 두 scope에 더할 요소. Job·dispatcher는 넣지 않는다. */
+    val context: CoroutineContext = EmptyCoroutineContext
 ) {
     private val observer = S64cCurrentCoroutine()
     fun scope(original: CoroutineScope): CoroutineScope =
-        if (observeJobs) CoroutineScope(original.coroutineContext + observer) else original
+        if (observeJobs) CoroutineScope(original.coroutineContext + observer + context) else original
     @Volatile internal var miClockFailure: Throwable? = null
         private set
 

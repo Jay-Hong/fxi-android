@@ -1,0 +1,176 @@
+name: C02 Beta Measurement
+
+# KRX beta (b12_ba_s5_confirm_r1, slice5_detail.r4): the isolated measurement of one candidate, on a CI-only branch's pull request.
+# Adding the label is what runs a side, so the label is added only after that side's exact-state approval: the original first,
+# and the final only after the original's evidence was kept and K1x was reviewed. This workflow cannot see that approval, and it
+# must not be made a check a merge requires. A side is judged on its table and evidence, never on the workflow result.
+on:
+  pull_request:
+    types: [labeled]
+
+# One group per candidate and not per side, so that the two sides never overlap. A run that has started is never cancelled.
+concurrency:
+  group: c02-beta-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+# The runner writes no bytecode: a cache under tools/contracts would change the source manifest between its steps.
+env:
+  S64C_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+  S64C_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  beta-original:
+    if: >-
+      github.event.label.name == 'krx-beta-original' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # The candidate itself, not the pull request's merge commit.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Set CI Kotlin daemon heap
+        run: |
+          mkdir -p "$HOME/.gradle"
+          printf '%s\n' 'kotlin.daemon.jvmargs=-Xmx6g -Xss4m -Dfile.encoding=UTF-8' >> "$HOME/.gradle/gradle.properties"
+
+      - name: Supply non-production google-services.json
+        run: |
+          mkdir -p app/src/debug app/src/ciMinified app/src/benchmark app/src/s5Benchmark
+          cp ci/google-services.ci-fixture.json app/src/debug/google-services.json
+          cp ci/google-services.ci-fixture.json app/src/ciMinified/google-services.json
+          cp ci/google-services.ci-fixture.json app/src/benchmark/google-services.json
+          cp ci/google-services.ci-fixture.json app/src/s5Benchmark/google-services.json
+
+      - name: The branch, the event and the checkout name one candidate
+        env:
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -eu
+          printf '%s\n' "$S64C_CANDIDATE_SHA" | grep -Eqx '[0-9a-f]{40}'
+          test "$HEAD_BRANCH" = "ci/krx-beta-$S64C_CANDIDATE_SHA"
+          test "$(git rev-parse HEAD)" = "$S64C_CANDIDATE_SHA"
+
+      - name: Prepare
+        id: prepare
+        run: python3 tools/contracts/s64c_beta_run.py prepare
+
+      - name: Measure
+        id: measure
+        run: python3 tools/contracts/s64c_beta_run.py measure original
+
+      - name: Verify the case list
+        if: always() && steps.prepare.outcome == 'success'
+        run: python3 tools/contracts/s64c_beta_run.py verify original
+
+      - name: Measurement table
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          S64C_MEASURE_OUTCOME: ${{ steps.measure.outcome }}
+          S64C_MEASURE_CONCLUSION: ${{ steps.measure.conclusion }}
+        run: python3 tools/contracts/s64c_beta_run.py table original
+
+      - name: Collect
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          S64C_MEASURE_OUTCOME: ${{ steps.measure.outcome }}
+          S64C_MEASURE_CONCLUSION: ${{ steps.measure.conclusion }}
+        run: python3 tools/contracts/s64c_beta_run.py collect original
+
+      - name: Upload the evidence of this attempt
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: c02-beta-original-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/c02-beta/
+          retention-days: 90
+
+  beta-final:
+    if: >-
+      github.event.label.name == 'krx-beta-final' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      # The candidate itself, not the pull request's merge commit.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Set CI Kotlin daemon heap
+        run: |
+          mkdir -p "$HOME/.gradle"
+          printf '%s\n' 'kotlin.daemon.jvmargs=-Xmx6g -Xss4m -Dfile.encoding=UTF-8' >> "$HOME/.gradle/gradle.properties"
+
+      - name: Supply non-production google-services.json
+        run: |
+          mkdir -p app/src/debug app/src/ciMinified app/src/benchmark app/src/s5Benchmark
+          cp ci/google-services.ci-fixture.json app/src/debug/google-services.json
+          cp ci/google-services.ci-fixture.json app/src/ciMinified/google-services.json
+          cp ci/google-services.ci-fixture.json app/src/benchmark/google-services.json
+          cp ci/google-services.ci-fixture.json app/src/s5Benchmark/google-services.json
+
+      - name: The branch, the event and the checkout name one candidate
+        env:
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -eu
+          printf '%s\n' "$S64C_CANDIDATE_SHA" | grep -Eqx '[0-9a-f]{40}'
+          test "$HEAD_BRANCH" = "ci/krx-beta-$S64C_CANDIDATE_SHA"
+          test "$(git rev-parse HEAD)" = "$S64C_CANDIDATE_SHA"
+
+      - name: Prepare
+        id: prepare
+        run: python3 tools/contracts/s64c_beta_run.py prepare
+
+      - name: Measure
+        id: measure
+        run: python3 tools/contracts/s64c_beta_run.py measure final
+
+      - name: Verify the case list
+        if: always() && steps.prepare.outcome == 'success'
+        run: python3 tools/contracts/s64c_beta_run.py verify final
+
+      - name: Measurement table
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          S64C_MEASURE_OUTCOME: ${{ steps.measure.outcome }}
+          S64C_MEASURE_CONCLUSION: ${{ steps.measure.conclusion }}
+        run: python3 tools/contracts/s64c_beta_run.py table final
+
+      - name: Collect
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          S64C_MEASURE_OUTCOME: ${{ steps.measure.outcome }}
+          S64C_MEASURE_CONCLUSION: ${{ steps.measure.conclusion }}
+        run: python3 tools/contracts/s64c_beta_run.py collect final
+
+      - name: Upload the evidence of this attempt
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: c02-beta-final-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/c02-beta/
+          retention-days: 90

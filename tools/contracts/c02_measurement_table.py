@@ -30,6 +30,8 @@ ORDER_LINE = "C02M-ORDER"
 TIMING_PREFIX = "C02M-A05t"
 # A05t misses its target; A05tpre misses the window right after its preconditions.
 TIMING_FAILURES = ("of its target", "of its preconditions")
+# KRX beta rows carry their own evidence record, read by c02_w09_evidence.py.
+W09_PREFIX = "C02M-W09-"
 
 
 def label_of(name):
@@ -47,6 +49,28 @@ def parse_verdict(fields):
         "inFlight": number("apiInFlight"),
         "refused": None if refused is None else ([] if not refused.group(1).strip() else refused.group(1).split(", ")),
         "429": number("answered429"),
+    }
+
+
+W09_VERDICT_FIELDS = re.compile(
+    r"apiExcessMilli=([0-9]{1,19}), wsExcessMilli=([0-9]{1,19}), "
+    r"apiInFlight=([0-9]{1,10}), refused=\[([0-9]{1,10}(?:, [0-9]{1,10})*)?\], "
+    r"answered429=([0-9]{1,10}), apiInFlightHeaders=[0-9]{1,10}, "
+    r"apiInFlightBodies=(?:[0-9]{1,10}|null)"
+)
+
+
+def parse_w09_verdict(fields):
+    match = W09_VERDICT_FIELDS.fullmatch(fields)
+    if match is None:
+        raise ValueError("verdict 숫자 또는 refused 항목 형식이 다름")
+    api, ws, in_flight, refused, answered = match.groups()
+    return {
+        "api": int(api),
+        "ws": int(ws),
+        "inFlight": int(in_flight),
+        "refused": [int(n) for n in refused.split(", ")] if refused else [],
+        "429": int(answered),
     }
 
 
@@ -88,7 +112,13 @@ def row(name, runs):
     out = (case.findtext("system-out") or "")
     verdicts = [m for m in VERDICT.finditer(out) if m.group(1) == label]
     if verdicts:
-        v = parse_verdict(verdicts[-1].group(2))
+        if label.startswith(W09_PREFIX):
+            try:
+                v = parse_w09_verdict(verdicts[-1].group(2))
+            except ValueError:
+                v = dict.fromkeys(("api", "ws", "inFlight", "refused", "429"))
+        else:
+            v = parse_verdict(verdicts[-1].group(2))
         complete = all(v[key] is not None for key in ("api", "ws", "inFlight", "refused", "429"))
         budget = ("통과" if within(v) else "초과") if complete else "미계량"
         shown = {key: "미계량" if value is None else value for key, value in v.items()}
@@ -119,7 +149,11 @@ def table(cases_path, results_dir, sha="", run="", status=""):
     rows = [row(name, runs.get(name, [])) for name in spec["cases"]]
     unreadable = [p for p in problems if p.startswith("unreadable XML") or p.startswith("no JUnit XML")]
     run_ok = not status or status == "success"
-    passed = not problems and all(r["ok"] for r in rows) and run_ok
+    w09_bad, w09_lines = 0, []
+    if any(label_of(name).startswith(W09_PREFIX) for name in spec["cases"]):
+        import c02_w09_evidence  # here because it imports this module, and only the beta's list needs it
+        w09_bad, w09_lines = c02_w09_evidence.evaluate(spec["cases"], runs, sha, run)
+    passed = not problems and all(r["ok"] for r in rows) and run_ok and not w09_bad
     counts = {
         "failure/error/skip": sum(r["junit"] in ("failure", "error", "skipped") for r in rows),
         "missing": sum(r["junit"] == "missing" for r in rows),
@@ -130,6 +164,7 @@ def table(cases_path, results_dir, sha="", run="", status=""):
         "순서·시점 미확보": sum(r["evidence"] in ("순서 미확보", "시점 미확보", "미확보") for r in rows),
         "timeline 미확보": sum(r["junit"] != "missing" and r["timeline"] == "누락" for r in rows),
         "XML 없음/파싱 실패": len(unreadable),
+        "W09 증거 미완": w09_bad,
         f"실행 상태 {status}": 0 if run_ok else 1,
     }
     head = "C02 계량 묶음: 통과" if passed else "C02 계량 묶음: 미통과 (" + ", ".join(f"{k} {v}" for k, v in counts.items() if v) + ")"
@@ -150,6 +185,8 @@ def table(cases_path, results_dir, sha="", run="", status=""):
         "- 기존 비교 증거(S4 증거 묶음): cut_c0102_observations/RT01-A05_merged_identity_change_1600ms_after_cold_start.xml — api excess 10.206.",
         "- 위 비교 증거는 과거 별도 실행이며, 이번 실행의 미계량·시점 미확보를 대체하지 않는다.",
     ]
+    if w09_lines:
+        lines += [""] + w09_lines
     return passed, "\n".join(lines)
 
 

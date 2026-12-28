@@ -13,7 +13,7 @@ import time
 
 TASKS = {
     "original": ("testC02MeasurementBetaOriginal", "c02_measurement_cases.json", 900),
-    "final": ("testC02MeasurementBetaFinal", "c02_measurement_cases.beta_final.json", 3000),
+    "final": ("testC02MeasurementBetaFinal", "c02_measurement_cases.beta_final.json", 9000),
 }
 SOURCE_ROOTS = ("app/src/main", "app/src/test", "app/build.gradle.kts", "build.gradle.kts",
                 "settings.gradle.kts", "gradle", "gradle.properties", "gradlew",
@@ -132,6 +132,12 @@ def prepare(root):
         Path("app/src/test/java/com/jay/fxi/data/remote/S6KrxK1xFollowupHostContractTest.kt"),
         Path("app/src/test/java/com/jay/fxi/budget/S64cAssembly.kt"),
         Path("app/src/test/java/com/jay/fxi/budget/S64cRigHooks.kt"),
+        Path("app/src/test/java/com/jay/fxi/budget/S64cW09.kt"),
+        Path("app/src/test/java/com/jay/fxi/budget/S64cW09Faults.kt"),
+        Path("app/src/test/java/com/jay/fxi/budget/S64cW09Long.kt"),
+        Path("app/src/test/java/com/jay/fxi/budget/W09Evidence.kt"),
+        Path("app/src/test/java/com/jay/fxi/budget/NginxLimitModel.kt"),
+        Path("tools/contracts/c02_w09_evidence.py"),
         Path("app/src/test/resources/krx/s64c/contract_rows.b04.r1.json"),
     ]
     for path in files:

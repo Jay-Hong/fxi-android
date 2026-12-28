@@ -64,14 +64,16 @@ internal class KrxSessionIntegrationRig(
     val frozenHead: Boolean = false,
     val desired: Set<String> = TopicCatalogue.DESIRED + KRX,
     val gap: Duration = 500.milliseconds,
-    val withRestore: Boolean = false
+    val withRestore: Boolean = false,
+    /** Runs where the PAC arms the re-check of a refusal it could not decide; the default is the PAC's own. */
+    beforeRejectionRecheckArmed: suspend () -> Unit = {}
 ) {
     private val job = SupervisorJob()
     var beta: KrxBetaPac? = null
         private set
     val h = test.krxHarness(job, if (on) KrxHarnessFactory { p ->
         krxBetaPac(p.source, p.store, p.purger, p.purger, p.scope, p.clock,
-            { p.source.liveFence }, p.orders).also { beta = it }.coordinator
+            { p.source.liveFence }, p.orders, beforeRejectionRecheckArmed = beforeRejectionRecheckArmed).also { beta = it }.coordinator
     } else HEAD_FACTORY)
     val pac get() = h.coordinator
     val snapshot get() = pac.accessSnapshot
@@ -112,6 +114,8 @@ internal class KrxSessionIntegrationRig(
     data class WireSend(val request: TopicSubscribeRequest, val accepted: Boolean, val at: Long)
     val sends = mutableListOf<WireSend>()
     val wires = mutableListOf<KrxWire>()
+    /** A connection as soon as its socket is there to open, with the generation the session gave it. */
+    var onWireCreated: ((Long, KrxWire) -> Unit)? = null
     val wire get() = wires.last()
     var failNextWire = 0
     var beforeEncode: ((TopicSubscribeRequest) -> Unit)? = null
@@ -140,6 +144,8 @@ internal class KrxSessionIntegrationRig(
     var onChecked: ((CommandRecord, KrxCommandAttempt, KrxAttemptCheck) -> Unit)? = null
     var onDiscarded: ((CommandRecord, KrxCommandAttempt) -> Unit)? = null
     var onStarted: ((CommandRecord) -> Unit)? = null
+    /** Right behind the session's own booking of a send the socket took. */
+    var onSent: ((KrxCommandAttempt) -> Unit)? = null
     val readyInWire: Boolean get() = commands.any { record ->
         record.checks.any { (attempt, verdict) -> verdict == KrxAttemptCheck.READY && attempt !in record.sent && attempt !in record.discarded }
     }
@@ -203,10 +209,11 @@ internal class KrxSessionIntegrationRig(
         val exchanges = mutableListOf<Boolean>()
     }
     val calls = mutableListOf<Call>()
+    var onCall: ((Call) -> Unit)? = null
     private suspend fun bootstrap(owner: AuthIdentityFence, topic: String, admitted: () -> Boolean): TopicSnapshotOutcome {
         bootstrapOverride?.let { return it(owner, topic, admitted) }
         val issueRead = if (topic == KRX) readLog.lastOrNull { it.method == "acquireWithKrx" }?.snapshot ?: snapshot else snapshot
-        val call = Call(topic, clock.nowMillis(), admitted, issueRead).also { calls += it }
+        val call = Call(topic, clock.nowMillis(), admitted, issueRead).also { calls += it; onCall?.invoke(it) }
         events += "http:$topic:${clock.nowMillis()}"
         try {
             call.token.await()
@@ -222,6 +229,8 @@ internal class KrxSessionIntegrationRig(
             throw cancelled
         }
     }
+    /** Each wire the session had made: the generation it was for, and when, whether or not it then opens. */
+    val wireCreations = mutableListOf<Pair<Long, Long>>()
     private val connect: (Long) -> TopicTransport = { generation ->
         events += "connect:$generation"
         val wire = KrxWire { text, accepted ->
@@ -231,8 +240,8 @@ internal class KrxSessionIntegrationRig(
                 wireWindow?.invoke(sends.last())
             }
             afterWireSend?.also { afterWireSend = null }?.invoke()
-        }.also { it.failSends = failNextWire; failNextWire = 0; wires += it }
-        TopicTransport(wire, decoder).also { it.open(Request.Builder().url(TopicSessionKrxHarness.URL).build()) }
+        }.also { it.failSends = failNextWire; failNextWire = 0; wires += it; wireCreations += generation to clock.nowMillis() }
+        TopicTransport(wire, decoder).also { it.open(Request.Builder().url(TopicSessionKrxHarness.URL).build()); onWireCreated?.invoke(generation, wire) }
     }
     private val encode: (TopicSubscribeRequest) -> String = { request ->
         beforeEncode?.invoke(request)
@@ -331,6 +340,7 @@ internal class KrxSessionIntegrationRig(
                 override fun sent(attempt: KrxCommandAttempt) {
                     record.events += BoundaryEvent("sent", attempt.requestId, attempt)
                     delegate.sent(attempt); record.sent += attempt
+                    onSent?.invoke(attempt)
                 }
                 override fun discard(attempt: KrxCommandAttempt) {
                     record.events += BoundaryEvent("discard", attempt.requestId, attempt)
@@ -541,9 +551,18 @@ internal class KrxSessionIntegrationRig(
 internal fun a1aTest(row: String, desired: Set<String> = TopicCatalogue.DESIRED + KrxSessionIntegrationRig.KRX, body: suspend TestScope.(KrxSessionIntegrationRig) -> Unit) = runTest {
     val rig = KrxSessionIntegrationRig(this, row, desired = desired)
     var failure: Throwable? = null
-    try { body(rig) } catch (t: Throwable) { failure = t; throw t } finally {
-        try { rig.beta!!.check.assertHeld() } catch (t: Throwable) {
-            if (failure != null) failure.addSuppressed(t) else throw t
-        } finally { rig.close() }
+    try { body(rig) } catch (t: Throwable) { failure = t } finally {
+        krxTakeDown(failure, { rig.beta!!.check.assertHeld() }, { rig.close() })
     }
+}
+
+/** Runs every one of [steps] whatever became of the others. The first failure, [failure] before any of theirs, carries the rest. */
+internal fun krxTakeDown(failure: Throwable?, vararg steps: () -> Unit) {
+    var first = failure
+    for (step in steps) {
+        val error = runCatching(step).exceptionOrNull() ?: continue
+        val held = first
+        if (held == null) first = error else if (held !== error) held.addSuppressed(error)
+    }
+    first?.let { throw it }
 }

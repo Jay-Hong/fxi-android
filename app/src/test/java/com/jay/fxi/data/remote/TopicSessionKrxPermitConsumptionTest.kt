@@ -12,9 +12,11 @@ import com.jay.fxi.data.entitlements.KrxContestPolicy
 import com.jay.fxi.data.entitlements.KrxContestState
 import com.jay.fxi.data.entitlements.KrxContestStep
 import com.jay.fxi.data.entitlements.KrxSendMarker
+import com.jay.fxi.data.entitlements.QueryOrigin
 import com.jay.fxi.data.entitlements.RefreshIntent
 import com.jay.fxi.data.entitlements.TopicAccessBlock
 import com.jay.fxi.data.entitlements.TopicAccessSnapshot
+import com.jay.fxi.data.entitlements.acquireUse
 import com.jay.fxi.data.entitlements.applied
 import com.jay.fxi.data.entitlements.issueGrant
 import com.jay.fxi.data.entitlements.rejectKrx
@@ -865,6 +867,149 @@ class TopicSessionKrxPermitConsumptionTest {
             assertTrue(c(r, "GENERAL replacement ACK and data are adopted"), 1337.0 in r.rates.quotes.values.map { it.rate })
             assertEquals(c(r, "no failed send or retry budget was used for REPREPARE"), 1, r.sends.size)
         }
+    }
+
+    /** What a refused permit led to: the contest's barrier behind that very refusal, and one query of its own, started by it and by no other. */
+    private fun assertHandovers(r: KrxSessionIntegrationRig, s: KrxTimedSession) {
+        assertEquals(c(r, "each refusal is of its own permit"), s.refusals.size, s.refusals.map { it.marker?.permitSeq }.toSet().size)
+        for (refusal in s.refusals) {
+            val send = s.sends.single { it.request.requestId == refusal.request }
+            assertEquals(c(r, "the refusal carries the marker its request left with"), send.attempt.marker, refusal.marker)
+            assertEquals(c(r, "and the contest stands behind that refusal"), refusal.order to refusal.marker?.permitSeq, refusal.barrier to refusal.rejectedPermit)
+            assertEquals(c(r, "one handover query for the refusal at ${s.since(refusal.at)}"), 1,
+                s.handovers().count { it.at == refusal.at && it.order > refusal.order })
+        }
+        assertEquals(c(r, "no query beside the handovers"), s.refusals.size, s.handovers().size)
+    }
+
+    /** Only the row's own events came, and no KRX read goes on whose permit was taken back. */
+    private fun assertUndisturbed(r: KrxSessionIntegrationRig, s: KrxTimedSession) {
+        assertEquals(c(r, "one grant throughout"), 1, r.deliveries.filter { it.startsWith("access:") }.toSet().size)
+        assertTrue("premise: ${r.row} a KRX read was with the server when it lost its permit", s.withdrawals.isNotEmpty())
+        assertEquals(c(r, "each such read was cancelled right then"), s.withdrawals.map { it.reads }, s.withdrawals.map { it.cancelled })
+        assertEquals(c(r, "KRX reads that outlive their permit"), emptyList<Long>(), s.strays.map { s.since(it.at) })
+    }
+
+    /** CAP-W11: three refusals and then a yes. The last wait ends on time, and the subscribe behind it is the one that is accepted. */
+    @Test fun w11_threeRefusals_thenAcceptance_arrivesByLastHoldPlusRoundTrip() = a1aTest("CAP-W11") { r ->
+        val s = KrxTimedSession(r) { if (it < 3) KrxTimedSession.Reply.REFUSE else KrxTimedSession.Reply.ACCEPT }
+        s.start()
+        s.hear(10_000)
+        s.runUntil(35_700)
+
+        val timeline = "contract(CAP-W11):timeline"
+        assertEquals("$timeline sent", listOf(0L, 200, 5_400, 15_600), s.sends.map { s.since(it.at) })
+        assertEquals("$timeline refused", listOf(100L, 300, 5_500), s.refusals.map { s.since(it.at) })
+        assertEquals("$timeline permitted", listOf(200L, 5_400, 15_600), s.permits.values.map(s::since))
+        assertEquals("$timeline accepted", listOf(15_700L), s.accepted.map(s::since))
+
+        assertTrue(c(r, "kept its first connection"), s.keptFirstConnection())
+        assertHandovers(r, s)
+        assertEquals(c(r, "the two waits"), listOf(400L to 5_400L, 5_600L to 15_600L), s.holds.map { s.since(it.from) to s.since(it.until) })
+        for (hold in s.holds) assertEquals(c(r, "nothing about KRX is asked for in a wait"), emptyList<Long>(),
+            (s.sends.map { it.at } + r.krxCalls.map { it.at }).filter { it >= hold.from && it < hold.until }.map(s::since))
+        assertTrue(c(r, "accepted within a round trip of the last wait"), s.accepted.single() <= s.holds.last().until + KrxTimedSession.TRIP)
+        val confirmed = s.states.map { (at, state) -> s.since(at) to state.stateFor(KRX) }.dropWhile { !it.second.confirmed }
+        assertEquals(c(r, "KRX is confirmed as it is accepted"), 15_700L, confirmed.firstOrNull()?.first)
+        assertEquals(c(r, "and stays so for the 20 s after"), emptyList<Any>(), confirmed.filterNot { it.second.confirmed && it.second.rejection == null })
+        val open = s.shots.dropWhile { (_, shot) -> shot.krxPermitSeq != s.permits.lastKey() || !shot.facts.capabilityAllowed }
+        assertEquals(c(r, "and so does its permit, from the moment it is given"), 15_600L, open.firstOrNull()?.let { s.since(it.first) })
+        assertEquals(c(r, "with nothing against KRX in between"), emptyList<Any>(), open.filterNot { it.second.facts.capabilityAllowed && it.second.facts.capabilityBlocks.isEmpty() })
+        assertUndisturbed(r, s)
+    }
+
+    /**
+     * CAP-W12: the connection goes with the third permit's subscribe, and again with every later one that may not stand. What the
+     * permits spend and what the reconnects ask for again stay within their bounds, because each reconnect waits longer than the last.
+     */
+    @Test fun w12_fixedDisconnectSchedule_boundsPermitAndReconnectSubscriptions() = a1aTest("CAP-W12") { r ->
+        val refused = setOf(0, 1, 4, 5)
+        val s = KrxTimedSession(r) { if (it in refused) KrxTimedSession.Reply.REFUSE else KrxTimedSession.Reply.DROP }
+        val attempts = mutableListOf<Any?>()
+        s.start()
+        s.hear(10_350)
+        listOf(40_199L, 40_200L, 40_500L).forEach { at -> s.at(at) { attempts += KrxSessionIntegrationRig.privateValue(checkNotNull(r.session), "reconnectAttempt") to r.wires.size } }
+        s.runUntil(59_999)
+
+        assertEquals("contract(CAP-W12):reconnect-times", listOf(7_000L, 10_200, 42_200, 45_400, 50_200, 56_600), r.wireCreations.drop(1).map { s.since(it.second) })
+        assertEquals(c(r, "every connection made opens"), r.wireCreations, s.opens)
+        val (first, spent) = s.sends.partition { !it.spends }
+        assertEquals(c(r, "subscribes that spend a permit"), listOf(0L, 200, 5_400, 20_400, 40_600), spent.map { s.since(it.at) })
+        assertEquals(c(r, "subscribes that a reconnect makes with a spent one"), listOf(7_000L, 10_200, 42_200, 45_400, 50_200, 56_600), first.map { s.since(it.at) })
+        assertTrue(c(r, "permits spent at most 5, repeated at most 7, 12 in all"), spent.size <= 5 && first.size <= 7 && s.sends.size <= 12)
+        assertTrue(c(r, "reconnect FIRST reuses the same spent permit"), first.all {
+            val expected = KrxTimedSession.Permits(it.attempt.stamp.permitSeq, null)
+            it.before == expected && it.after == expected
+        })
+        assertEquals(c(r, "each repeat is the first of a connection of its own"), s.opens.drop(1), first.map { it.attempt.connectionGeneration to it.at })
+        assertTrue(c(r, "and is sent as one"), first.all { it.attempt.source == KrxAttemptSource.FIRST } && s.opens.map { it.first }.toSet().size == s.opens.size)
+        assertEquals(c(r, "and brings no permit subscribe with it"), spent.drop(1), s.sends.filter { it.attempt.source == KrxAttemptSource.PERMIT })
+        assertEquals(c(r, "thirty seconds up give the reconnects back"), listOf(2 to 3, 0 to 3, 0 to 3), attempts)
+        assertEquals(c(r, "on the connection that has been up since"), s.opens.single { s.since(it.second) == 10_200L }.first,
+            s.sends.single { s.since(it.at) == 40_600L }.attempt.connectionGeneration)
+
+        assertEquals(c(r, "refused"), listOf(100L, 300, 10_300, 20_500), s.refusals.map { s.since(it.at) })
+        assertHandovers(r, s)
+        assertUndisturbed(r, s)
+    }
+
+    /** CAP-W10: a renewal is refused and the answer says no. KRX given back later by a caller's own query is asked for at once. */
+    @Test fun w10_renewalRefusal_thenFalseAndExternalPremiumTrue_resubscribesImmediately() = a1aTest("CAP-W10") { r ->
+        val s = KrxTimedSession(r) { if (it == 1) KrxTimedSession.Reply.REFUSE else KrxTimedSession.Reply.ACCEPT }
+        s.lease = { if (it == 0) 211 else 600 }
+        s.answer = { EntitlementsOutcome.StableActive(it.origin == QueryOrigin.CALLER) }
+        val seen = linkedMapOf<String, Any?>()
+        s.start()
+        s.hear(1_000) { it < 31_100 }
+        fun held(name: String) = checkNotNull(KrxSessionIntegrationRig.privateValue(checkNotNull(r.session), name))
+        val fence = held("fence") as TopicSessionFence
+        val live = held("connection")
+        val lifetime = checkNotNull(r.snapshot.acquireUse(fence))
+        // The last KRX frame ended the reads there were: one more is asked for, to be out when the refusal comes.
+        s.at(31_050) { r.request(KRX) }
+        s.at(36_200) {
+            // The session may have none left: that is for the row to say, not for this reading.
+            fun now(name: String) = KrxSessionIntegrationRig.privateValue(checkNotNull(r.session), name)
+            seen["phase and streak"] = r.pac.krxContestView?.state?.run { phase to streak }
+            seen["KRX allowed"] = r.snapshot.facts.capabilityAllowed
+            seen["the session's own fence"] = now("fence") == fence
+            seen["its first connection"] = now("connection") === live
+            seen["the USER lifetime"] = r.snapshot.acquireUse(fence) == lifetime
+            seen["request lane"] = now("connection")?.let { KrxSessionIntegrationRig.privateValue(it, "controlOwner") }
+            seen["re-check floor"] = r.h.recheckSchedule().readPrivate("earliestAllowedAtMillis")
+            seen["queries out and owed"] = r.pac.recheckDiagnostics().let { it.registeredQueryCount to it.owedIntent }
+            s.ask(RefreshIntent.FORCE_PREMIUM)
+        }
+        s.runUntil(41_400)
+
+        val external = s.queries.singleOrNull { it.origin == QueryOrigin.CALLER }
+        val applied = external?.appliedAt
+        val next = s.sends.firstOrNull { external != null && it.at >= external.at }
+        assertEquals("contract(CAP-W10):resubscribe-delay", listOf(0L), if (applied == null || next == null) emptyList<Long>() else listOf(next.at - applied))
+
+        assertEquals("premise: CAP-W10 when the caller asks", linkedMapOf("phase and streak" to (KrxContestPhase.NONE to 0), "KRX allowed" to false,
+            "the session's own fence" to true, "its first connection" to true, "the USER lifetime" to true, "request lane" to null,
+            "re-check floor" to null, "queries out and owed" to (0 to null)), seen)
+        assertEquals("premise: CAP-W10 what was heard before the renewal", listOf(1_000L, 11_000, 21_000, 31_000).map { KrxTimedSession.Heard(it, 1, 1) },
+            s.heard.map { it.copy(at = s.since(it.at)) }.filter { it.at < 31_100 })
+        val denial = s.handovers().single()
+        assertEquals(c(r, "false applied at 31.3 s"), 31_300L, denial.appliedAt?.let(s::since))
+        assertEquals(c(r, "false withdrew KRX"), Triple(KrxContestPhase.NONE, 0, false), denial.appliedState)
+        assertEquals("premise: CAP-W10 the caller's query", listOf(36_200L, 36_300L, RefreshIntent.FORCE_PREMIUM),
+            listOf(s.since(checkNotNull(external).at), s.since(checkNotNull(applied)), external.intent))
+        assertEquals(c(r, "subscribes with KRX"), listOf(0L, 31_100, 36_300), s.sends.map { s.since(it.at) })
+        assertEquals(c(r, "accepted"), listOf(100L, 36_400), s.accepted.map(s::since))
+        assertEquals(c(r, "refused"), listOf(31_200L), s.refusals.map { s.since(it.at) })
+        assertHandovers(r, s)
+        val renewal = s.sends[1]
+        assertEquals("premise: CAP-W10 the lease's own renewal", KrxAttemptSource.RENEWAL, renewal.attempt.source)
+        assertTrue("premise: CAP-W10 the renewal asks for the other topics too", renewal.request.topics.containsAll(TopicCatalogue.DESIRED))
+        assertEquals(c(r, "renewal leaves permit accounting unchanged"), renewal.before, renewal.after)
+        assertEquals(c(r, "the other topics are not asked for again"), listOf(KRX), checkNotNull(next).request.topics)
+        assertEquals(c(r, "no other subscribe left"), s.sends.size, r.sends.size)
+        assertTrue(c(r, "kept its first connection"), s.keptFirstConnection())
+        assertEquals(c(r, "the refusal took its permit from the one KRX read that was out"), listOf(KrxTimedSession.Withdrawal(s.refusals.single().at, 1, 1)), s.withdrawals)
+        assertUndisturbed(r, s)
     }
 
     private fun variants(row: String, vararg labels: String, body: suspend TestScope.(KrxSessionIntegrationRig, String) -> Unit) = runTest {

@@ -1,6 +1,6 @@
 {
   "class": "com.jay.fxi.budget.PremiumGraphCutoverAcceptanceTest",
-  "note": "S6-4c beta final only: selection_outputs.l1.r2.md and rows_lists.r4.md; exact original twelve plus fifteen C02K1Followup rows; PENDING_EVIDENCE.",
+  "note": "S6-4c beta final only: selection_outputs.l1.r2.md and rows_lists.r4.md; exact original twelve plus fifteen C02K1Followup rows plus eleven W09 rows; PENDING_EVIDENCE.",
   "cases": [
     "C02M-A05tpre a same-user change merged right after the cold start's preconditions is measured",
     "C02M-A05t2000 a same-user change merged 2_0 s after the cold start's first send is measured",
@@ -28,6 +28,17 @@
     "C02M-R2b an accepted WS during a KRX retry wait ends the ladder early within the budget",
     "C02M-R3 a prior grant's KRX unknown_topic keeps the new grant and GENERAL within the budget",
     "C02M-R4 a KRX REST topic_unavailable degrades without entitlements sends within the budget",
-    "C02M-R9 the same grant's KRX false to true reopens KRX only within the budget"
+    "C02M-R9 the same grant's KRX false to true reopens KRX only within the budget",
+    "C02M-W09-N1 WS refusal and unknown_topic with graph inactive",
+    "C02M-W09-N2 WS refusal and unknown_topic with fresh catalog",
+    "C02M-W09-N3 WS refusal and unknown_topic with failing catalog",
+    "C02M-W09-N4 WS refusal and REST 503 with graph inactive",
+    "C02M-W09-N5 WS refusal and REST 503 with fresh catalog",
+    "C02M-W09-N6 WS refusal and REST 503 with failing catalog",
+    "C02M-W09-F rotation failures and dedicated reapproval retries stay within budget",
+    "C02M-W09-L1 a 610 second seal preserves the prior permit and resets quiet",
+    "C02M-W09-L2 a 1200 second seal preserves held permit obligations",
+    "C02M-W09-B2 a prewindow release carries the same demand and graph requests",
+    "C02M-W09-BASE the same recorded timelines without dedicated requests are compared"
   ]
 }

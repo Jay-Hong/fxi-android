@@ -20,8 +20,15 @@ internal object NginxLimitModel {
     /** `/api/` concurrent connections per address. */
     const val API_CONNECTIONS = 20
 
-    /** Sends in non-decreasing start order, in milliseconds; sends at the same instant are taken in list order. */
-    fun limitReq(zone: LimitReqZone, sendStartsMillis: List<Long>): LimitReqVerdict {
+    /**
+     * Sends in non-decreasing start order, in milliseconds; sends at the same instant are taken in list order. [onEach] reports
+     * each send's own computed excess, the refused ones' too; it changes neither the arithmetic nor the verdict.
+     */
+    fun limitReq(
+        zone: LimitReqZone,
+        sendStartsMillis: List<Long>,
+        onEach: ((index: Int, candidateMilli: Long, rejected: Boolean) -> Unit)? = null
+    ): LimitReqVerdict {
         var excess = 0L
         var maxExcess = 0L
         var lastAccepted: Long? = null
@@ -44,6 +51,7 @@ internal object NginxLimitModel {
                 maxExcess = maxOf(maxExcess, candidate)
                 lastAccepted = start
             }
+            onEach?.invoke(index, candidate, candidate > burstMilli)
         }
 
         return LimitReqVerdict(maxExcess, rejected)

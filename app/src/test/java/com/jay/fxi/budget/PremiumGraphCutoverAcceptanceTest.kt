@@ -307,7 +307,7 @@ class PremiumGraphCutoverAcceptanceTest {
     /** S6-4a-obs (scope r27): the six rows whose permit filter reads the send's receipt. A rig built without one is not observed. */
     private enum class ObservationRow(val label: String) {
         Q04("RT03b-Q04"), Q04U("RT03b-Q04u"), Q05A("RT03b-Q05a"), Q05C("RT03b-Q05c"), Q05D("RT03b-Q05d"), C08("S6B C08"),
-        B03B("RT01-B03b")
+        B03B("RT01-B03b"), W09("C02M-W09")
     }
     private val tetherCalls = AtomicInteger()
     private val wire = Json { ignoreUnknownKeys = true }
@@ -1244,7 +1244,10 @@ class PremiumGraphCutoverAcceptanceTest {
         }
     }
 
-    private fun judgeRow(label: String, all: List<SendRecorder.Exchange> = sends.all()): ColdStartBudget.Verdict {
+    /** [reading] is a W09 row's own last one, taken while nothing changed; the row is judged on that and nothing later. */
+    private fun judgeRow(
+        label: String, all: List<SendRecorder.Exchange> = sends.all(), reading: W09Normal.FinalRead? = null
+    ): ColdStartBudget.Verdict {
         if (label == "C02M-M1k-K") {
             assertTrue("contract(M1k-K):budget-includes-preparation",
                 s64cM1kSameExchangeMultiset(sends.all(), all))
@@ -1252,10 +1255,10 @@ class PremiumGraphCutoverAcceptanceTest {
         }
         if (label == "C02M-M1k-I") assertTrue("contract(M1k-I):budget-includes-preparation",
             s64cM1kSameExchangeMultiset(sends.all(), all))
-        assertEquals("$label: the recorder and the server disagree", synchronized(received) { received.toList() }.sorted(),
+        assertEquals("$label: the recorder and the server disagree", (reading?.received ?: synchronized(received) { received.toList() }).sorted(),
             all.map { it.key }.sorted())
         val verdict = ColdStartBudget.judge(all, bodyInFlight = true)
-        println("CUT-C02 $label timeline: ${sends.timeline()}")
+        println("CUT-C02 $label timeline: ${reading?.timeline ?: sends.timeline()}")
         println("CUT-C02 $label verdict: $verdict")
         println("CUT-C02 $label: $NOTICE")
         println("CUT-C02 $label differences from production: client D24 lambda, transport D24 lambda, the recorder (last network interceptor)")
@@ -10964,7 +10967,7 @@ class PremiumGraphCutoverAcceptanceTest {
             { fetchReturns += Thread.currentThread().name.substringBefore(" @") to nowMillis() }, s64cHooks = s64cHooks)
         val coordinator = pac.coordinator
         val uses = SnapshotTopicUseAuthority { coordinator.accessSnapshot }
-        val tabs = Tabs(FreeTab.USD)
+        val tabs = Tabs(s64cHooks.initialTab)
         val reports: MutableList<Throwable> = Collections.synchronizedList(mutableListOf())
         val migrationReports: MutableList<Throwable> = Collections.synchronizedList(mutableListOf())
         val foreground = MutableStateFlow(true)
@@ -11022,12 +11025,12 @@ class PremiumGraphCutoverAcceptanceTest {
             deletions = Provider { deletions },
             seeds = Provider { InstallSeedSource({ readSeed() }, Dispatchers.IO) },
             api = Provider { api },
-            uses = Provider { uses },
+            uses = Provider { s64cHooks.graphAuthority(uses) },
             selections = Provider { selections },
             coordinator = coordinator,
             tokens = provider,
-            clock = com.jay.fxi.time.SystemAppClock,
-            krxSwitch = com.jay.fxi.data.entitlements.KrxContestSwitch.OFF
+            clock = s64cHooks.graphClock(com.jay.fxi.time.SystemAppClock),
+            krxSwitch = s64cHooks.graphSwitch(pac.sharedSwitch)
         )
         val builder = com.jay.fxi.data.graph.ProcessGraphBuilder { permit, seed, timeEvent, parent ->
             permitSlot = permit
@@ -13340,6 +13343,70 @@ class PremiumGraphCutoverAcceptanceTest {
         S64cAssembly.isolated { S64cI2Run("C02M-M1k-I", "MI").execute() }
     }
 
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-W09-N1 WS refusal and unknown_topic with graph inactive`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-W09-N1", "N").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-W09-N2 WS refusal and unknown_topic with fresh catalog`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-W09-N2", "N").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-W09-N3 WS refusal and unknown_topic with failing catalog`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-W09-N3", "N").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-W09-N4 WS refusal and REST 503 with graph inactive`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-W09-N4", "N").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-W09-N5 WS refusal and REST 503 with fresh catalog`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-W09-N5", "N").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-W09-N6 WS refusal and REST 503 with failing catalog`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-W09-N6", "N").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-W09-F rotation failures and dedicated reapproval retries stay within budget`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-W09-F", "N").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-W09-B2 a prewindow release carries the same demand and graph requests`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-W09-B2", "N").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-W09-L1 a 610 second seal preserves the prior permit and resets quiet`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-W09-L1", "N").execute() }
+    }
+
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-W09-L2 a 1200 second seal preserves held permit obligations`() = runBlocking(S64cCurrentCoroutine()) {
+        S64cAssembly.isolated { S64cI2Run("C02M-W09-L2", "N").execute() }
+    }
+
+    /** Reads what the four rows above left behind in this JVM; it assembles no app and sends nothing. */
+    @Test
+    @Category(C02K1Followup::class)
+    fun `C02M-W09-BASE the same recorded timelines without dedicated requests are compared`() = w09Compare()
 
     private inner class S64cI2Run(val label: String, val route: String,
         private val fetchTerminalPredicate: ((S64cObservation, S64cI2Measures.BodyGate) -> Boolean)? = null
@@ -13351,9 +13418,10 @@ class PremiumGraphCutoverAcceptanceTest {
             } else real
         })
         val peer = if (route == "MK") S64cI2Wire(::nowMillis, leaseSeconds = 660L,
-            validateAck = ::s64cM1kValidateAck) else S64cI2Wire(::nowMillis)
+            validateAck = ::s64cM1kValidateAck) else S64cI2Wire(::nowMillis, restateRemaining = label in W09_LONG_ROWS)
         private val mi: MainI? = if (route == "MI") MainI() else null
-        private val betaRig = lazy { S6BetaOnRig(s64cHooks = m.hooks(), s64cI2Encoded = ::observeSubscription).also { it.mainI = mi } }
+        private val w09: W09Normal? = if (route == "N") w09Row(W09Rig(), label) else null
+        private val betaRig = lazy { S6BetaOnRig(observationRow = if (w09?.active == true) ObservationRow.W09 else null, s64cHooks = m.hooks().let { w09?.hooks(it) ?: it }, s64cI2Encoded = ::observeSubscription).also { it.mainI = mi } }
         val rig: S6BetaOnRig by betaRig
         val k = TopicCatalogue.KRX_FUTURES
         val general = DESIRED - k
@@ -13501,6 +13569,7 @@ class PremiumGraphCutoverAcceptanceTest {
                 if (p === mi?.target || mi?.released(p) == true) continue
                 if (p.request.type == "subscribe" && k in p.request.topics &&
                     ks().none { it.requestId == p.request.requestId }) continue
+                if (p.request.type == "subscribe" && k in p.request.topics && w09?.subscribeChecked(p.request.requestId) == false) continue
                 val refuse = if (stopPressure) false else socketPolicy(p)
                 if (refuse != null) peer.answer(p, refuse)
             }
@@ -13556,6 +13625,7 @@ class PremiumGraphCutoverAcceptanceTest {
                             received += SendRecorder.describe(url.encodedPath,
                                 url.queryParameterNames.associateWith { url.queryParameter(it) })
                             val topic = checkNotNull(url.queryParameter("topic"))
+                            if (topic == k) w09?.let { row -> return row.rest(request) { ok(peer.frame(topic)) } }
                             if (topic == k && holdKRest) {
                                 if (!restRelease.await(9, java.util.concurrent.TimeUnit.SECONDS)) {
                                     serverWatchdog = true
@@ -13581,8 +13651,13 @@ class PremiumGraphCutoverAcceptanceTest {
                 onCatalog = { ok(fixture("catalog-krx-visible.json")) }
                 val firstUsd = java.util.concurrent.atomic.AtomicBoolean(true); onTab = { request -> if ((route == "MK" || route == "MI") && request.requestUrl?.queryParameter("tab") == "usd" && request.requestUrl?.queryParameter("period") == "1d" && firstUsd.compareAndSet(true, false)) { val startNs = System.nanoTime(); while (rig.parts?.assembly?.coordinator?.state?.value?.catalog == null) { if (System.nanoTime() - startNs >= 10_000_000_000L) { serverWatchdog = true; break }; Thread.sleep(10) } }; ok(fixture("usd-1d-krx-visible.json")) }
             }
+            if (w09?.active == true) {
+                onCatalog = { w09.catalog { ok(fixture("catalog-krx-visible.json")) } }
+                onTab = { request -> ok(w09Tether(request.requestUrl?.queryParameter("period"), ::fixture)) }
+            }
             m.beforeBootstrap = { topic ->
-                if (topic != k) null else {
+                if (w09 != null) w09.observer.originalIssue(topic) { read -> rig.s6OnRuntime(read) }
+                else if (topic != k) null else {
                     val job = m.trace.requireSuspendJob("precondition(D19):original-issue-exchange-direct-join")
                     val result = rig.s6OnRuntime {
                         val out = privateField(session, "bootstrapsOut") as Map<*, *>
@@ -13677,9 +13752,11 @@ class PremiumGraphCutoverAcceptanceTest {
                         }
                     }
                 }
+                w09?.observer?.attach(session)
             }
             rig.online.value = true
             rig.foreground.value = true
+            if (w09 != null) return
             val holder = rig.openScreen(prepareDeadline)
             rig.showSurface(holder, prepareDeadline)
         }
@@ -13728,25 +13805,35 @@ class PremiumGraphCutoverAcceptanceTest {
                 privateField(session, "stagedKrxBootstrapRead") == null &&
                 (privateField(session, "krxLadderJob") as Job?)?.isCompleted != false
 
-        suspend fun endNormally() {
+        /** Whether every original job, body, demand and query the run began is over, as it stands now. */
+        private suspend fun jobsEnded(): Boolean =
+            rest().all { m.trace.retain(it.job).done } &&
+                q().all { m.trace.retain(it.job).done } &&
+                sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null } &&
+                rig.coordinator.recheckDiagnostics().let {
+                    it.owedIntent == null && it.registeredQueryCount == 0
+                }
+
+        /** False only once [current], asked on the runtime's own dispatcher, no longer holds: what was to end is then another candidate's. */
+        suspend fun endNormally(deadline: Long = nowMillis() + 30_000, current: () -> Boolean = { true }): Boolean {
             stopPressure = true
             holdKRest = false
             restRelease.countDown()
             m.releaseAll(false)
             // Job 완료와 actor의 receipt/settlement 처리는 별개다. 같은 기존 기한 안에 둘 다 기다린다.
-            waitAt("normal-original-jobs-and-bodies", nowMillis() + 30_000) {
+            waitAt("normal-original-jobs-and-bodies", deadline) {
                 pump()
-                rest().all { m.trace.retain(it.job).done } &&
-                    q().all { m.trace.retain(it.job).done } &&
-                    sends.all().filter { it.zone == "api" }.all { it.bodyEnd != null } &&
-                    rig.coordinator.recheckDiagnostics().let { it.owedIntent == null && it.registeredQueryCount == 0 } &&
-                    rig.s6OnRuntime { currentReceiptReady() && originalKrxEnded() }
+                (w09 != null && !rig.s6OnRuntime(current)) || jobsEnded() &&
+                    rig.s6OnRuntime { !current() || currentReceiptReady() && originalKrxEnded() }
             }
             // D19의 원 receipt 동일성 및 pending=0 단언은 정상 대기 후에도 그대로 판독한다.
-            rig.s6OnRuntime {
+            val stillCurrent = rig.s6OnRuntime {
+                if (!current()) return@s6OnRuntime false
                 pre("current-nonnull-receipt-identity", currentReceiptReady())
                 pre("original-issues-ended", originalKrxEnded())
+                true
             }
+            if (!stillCurrent) return false
             val physicalTopics = sends.all().filter { it.path == "/api/v2/topics/snapshot" }
             val physicalNames = physicalTopics.mapNotNull { it.param("topic") }.toSet()
             pre("exact-physical-topic-set", physicalNames == if (route == "E") general else general + k)
@@ -13755,6 +13842,7 @@ class PremiumGraphCutoverAcceptanceTest {
                 joinedK.all { it.callLink.issue != null })
             m.audit()
             mi?.settled()
+            return true
         }
 
         suspend fun execute() {
@@ -13766,16 +13854,19 @@ class PremiumGraphCutoverAcceptanceTest {
                     "E" -> hidden()
                     "JW", "JR" -> joinedCancellation()
                     "MK", "MI" -> mixedGeneration()
+                    "N" -> checkNotNull(w09).run()
                     else -> throw AssertionError("precondition($label):unknown-route")
                 }
-                endNormally()
+                // A W09 row ends its jobs inside its own settlement.
+                if (w09 == null) endNormally()
                 assertEquals("contract($label):graph-reports", emptyList<Throwable>(), rig.reports)
                 val fullPhysical = sends.all()
                 if (route == "MK" || route == "MI") checkDuty("contract(M1k-" + route.last() + "):budget-includes-preparation",
                     fullPhysical.any { it.path == "/api/entitlements" && it.start == q().first().startedAt ||
                         it.path == "/api/entitlements" && it.start >= q().first().startedAt } &&
                         fullPhysical.size == sends.all().size && fullPhysical.first().start < checkNotNull(firstInput ?: fullPhysical.last().start))
-                try { ColdStartBudget.assertWithin(if (route == "MK") judgeRow(label, fullPhysical) else judgeRow(label)) }
+                val own = w09?.finish { judgeRow(label, it.all, it) }
+                try { ColdStartBudget.assertWithin(own ?: if (route == "MK") judgeRow(label, fullPhysical) else judgeRow(label)) }
                 catch (budget: AssertionError) {
                     // Preserve the input-completeness responsibility before the budget verdict.
                     if (mi != null && budget.message == "contract(M1k-I):budget-includes-preparation") throw budget
@@ -13796,6 +13887,7 @@ class PremiumGraphCutoverAcceptanceTest {
                     }
                 }
                 if (mi != null) secondary { m.queryObserver = null; mi.report() }
+                secondary { w09?.letGo() }
                 secondary { m.releaseAll(true); restRelease.countDown(); kRestBarrier?.countDown() }
                 try { binderJob.cancelAndJoin() } catch (caught: Throwable) {
                     val primary = failure; if (primary == null) failure = AssertionError("infra(I2):cleanup-or-collection", caught)
@@ -13809,6 +13901,8 @@ class PremiumGraphCutoverAcceptanceTest {
                 secondary { m.audit() }
                 secondary { println("S64C-I2 $label observations=" + m.trace.snapshot()) }
                 secondary { println("S64C-I2 $label physical=" + sends.timeline()) }
+                secondary { if (betaRig.isInitialized()) rig.observation?.let(observationPort::release) }
+                secondary { w09?.observer?.restore() }
                 secondary { m.restore() }
             }
             failure?.let {
@@ -13825,6 +13919,72 @@ class PremiumGraphCutoverAcceptanceTest {
                 throw it
             }
             println("S64C-I2 $label result=SUCCESS")
+            w09?.publish()
+        }
+
+        /** What the W09 rows use of this run; the rows themselves are in S64cW09.kt. */
+        private inner class W09Rig : W09Host {
+            override val label get() = this@S64cI2Run.label
+            override val measures get() = m
+            override val wire get() = peer
+            override val recorder get() = sends
+            override val coordinator get() = rig.coordinator
+            override fun now() = nowMillis()
+            override fun received() = synchronized(received) { received.toList() }
+            override val general get() = this@S64cI2Run.general
+            override fun attempts() = ks()
+            override fun returned(issue: Long, job: Job) =
+                rest().singleOrNull { it.job === job && it.issue?.let { own -> privateField(own, "requestId") } == issue }?.outcome
+            override fun post(block: () -> Unit) { checkNotNull(rig.runtimeScope).launch { block() } }
+            override suspend fun <T> onRuntime(block: () -> T): T = rig.s6OnRuntime(block)
+            override suspend fun start() {
+                socketPolicy = { p -> if (k in p.request.topics) null else false }
+                this@S64cI2Run.start()
+                rig.s64cAssertAssembly()
+                assertSame("contract($label):one-krx-switch", rig.pac.sharedSwitch, S64cAssembly.field(rig.production, "krxSwitch"))
+                if (w09?.active != true) return
+                val route = rig.openRoute(prepareDeadline)
+                awaitTrue("the route targets the tether holder", prepareDeadline) {
+                    rig.onMain { route.target?.first?.let { it === rig.mount?.holders?.value?.get("tether") } == true }
+                }
+                val holder = rig.onMain { checkNotNull(route.target).first }
+                assertEquals("contract($label):the-tether-graph-follows-krx", true, S64cAssembly.field(holder, "d17"))
+                rig.showSurface(holder, prepareDeadline)
+                rig.onMain { holder.selectPeriod(checkNotNull(holder.currentState().inlineToken), GraphPeriod.ONE_WEEK) }
+            }
+            override fun graph() = rig.parts?.assembly?.coordinator
+            override suspend fun <T> onMain(block: () -> T): T = rig.onMain(block)
+            // The row makes no recovery round, so that one completeness rule of the observed rows does not hold here.
+            override fun graphProblems() = rig.observation?.problems().orEmpty() - "no round send joined"
+            override suspend fun first() = this@S64cI2Run.first()
+            override suspend fun pump() = this@S64cI2Run.pump()
+            override suspend fun waitAt(first: String, deadline: Long, predicate: suspend () -> Boolean) =
+                this@S64cI2Run.waitAt(first, deadline, predicate = predicate)
+            override fun generalDelivered() = general.all { t ->
+                rest().any { it.topic == t && it.outcome is com.jay.fxi.data.remote.TopicSnapshotOutcome.Delivered }
+            }
+            override fun pre(suffix: String, yes: Boolean) = this@S64cI2Run.pre(suffix, yes)
+            override fun duty(block: suspend () -> Unit) { pumpDuty = block }
+            override fun stopPressure() { this@S64cI2Run.stopPressure = true }
+            override suspend fun finishJobs(deadline: Long, current: () -> Boolean) = endNormally(deadline, current)
+            override suspend fun jobsOver(current: () -> Boolean): List<Any>? {
+                // Counted first: whatever begins after this is not in it.
+                val begun = listOf(rest().size, q().size)
+                if (!jobsEnded()) return null
+                return rig.s6OnRuntime {
+                    // A subscribe is a command of its connection's until its answer was taken in, whatever topics it is for.
+                    if (current() && currentReceiptReady() && originalKrxEnded() &&
+                        (privateField(checkNotNull(privateField(session, "connection")), "commands") as Map<*, *>).isEmpty())
+                        begun + listOf("commandSerial", "nextBootstrapRequestId").map { privateField(session, it) as Long }
+                    else null
+                }
+            }
+            override fun watchdog() { serverWatchdog = true }
+            override fun failRotations(failure: Exception) = rig.storeRotationFault.armPersistent(failure) {
+                it.methodName == "beginRotation" || it.className.contains("\$beginRotation\$")
+            }
+            override fun letRotations() { if (betaRig.isInitialized()) rig.storeRotationFault.disarm() }
+            override fun failedRotations() = synchronized(rig.storeRotationFault.thrown) { rig.storeRotationFault.thrown.toList() }
         }
 
         suspend fun hidden() {

@@ -688,9 +688,14 @@ listOf("Original", "Final").forEach { side ->
             if (side == "Original") includeCategories("com.jay.fxi.budget.C02Measurement")
             else includeCategories("com.jay.fxi.budget.C02Measurement", "com.jay.fxi.budget.C02K1Followup")
         }
-        if (side == "Final") filter.excludeTestsMatching(
-            "com.jay.fxi.budget.PremiumGraphCutoverAcceptanceTest.C02M-K1x the production build subscribes no KRX topic and draws no KRX refusal"
-        )
+        if (side == "Final") {
+            filter.excludeTestsMatching(
+                "com.jay.fxi.budget.PremiumGraphCutoverAcceptanceTest.C02M-K1x the production build subscribes no KRX topic and draws no KRX refusal"
+            )
+            // C02M-W09-BASE reads what its four source rows left in this one JVM.
+            maxParallelForks = 1
+            setForkEvery(0L)
+        }
         reports.junitXml.outputLocation.set(xml)
         reports.junitXml.isOutputPerTestCase = true
         reports.html.outputLocation.set(html)

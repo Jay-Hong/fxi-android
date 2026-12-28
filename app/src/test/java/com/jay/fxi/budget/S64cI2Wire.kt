@@ -14,7 +14,9 @@ import okhttp3.WebSocketListener
 internal class S64cI2Wire(
     private val now: () -> Long,
     private val leaseSeconds: Long = 660L,
-    private val validateAck: (SubscriptionAck) -> Unit = {}
+    private val validateAck: (SubscriptionAck) -> Unit = {},
+    /** Reports a lease it already gave with what is left of it, as the real server does; without this it reports the first length again. */
+    private val restateRemaining: Boolean = false
 ) : WebSocketListener() {
     class Pending(val socket: WebSocket, val request: TopicSubscribeRequest, val at: Long) {
         @Volatile var answered: Long? = null
@@ -24,7 +26,11 @@ internal class S64cI2Wire(
     val requests = Collections.synchronizedList(mutableListOf<Pending>())
     val sockets = Collections.synchronizedList(mutableListOf<WebSocket>())
     private val actives = java.util.IdentityHashMap<WebSocket, LinkedHashMap<String, SubscriptionAckTopic>>()
+    /** When each lease given runs out on this server's own clock; kept only to restate what is left. */
+    private val ends = java.util.IdentityHashMap<WebSocket, HashMap<String, Long>>()
     @Volatile var failure: Throwable? = null
+    /** Called right in front of the send of an answer that refuses. */
+    @Volatile var refusing: () -> Unit = {}
     private val json = Json { ignoreUnknownKeys = true }
     // MI: 응답 소유권과 실제 active 장부는 같은 잠금이다. 어느 잠금 안에서도 send·검증기를 부르지 않는다.
     private val miLock = Any()
@@ -56,19 +62,25 @@ internal class S64cI2Wire(
         val accepted = if (subscribe) p.request.topics.filter { t -> rejected.none { it.topic == t } }
             .map { SubscriptionAckTopic(it, p.request.requestId + "-" + it, leaseSeconds) } else emptyList()
         val removed = if (subscribe) emptyList() else p.request.topics
+        val stamp = if (restateRemaining) now() else null
         // Restatements preserve the installed lease object for unrelated active topics.
         val snapshot = synchronized(ledgerLock) {
             val active = actives.getOrPut(p.socket) { linkedMapOf() }
             accepted.forEach { active[it.topic] = it }
             removed.forEach { active.remove(it) }
             versions[p.socket] = (versions[p.socket] ?: 0L) + 1
-            active.values.toList()
+            if (stamp == null) active.values.toList() else {
+                val ends = ends.getOrPut(p.socket) { hashMapOf() }
+                accepted.forEach { ends[checkNotNull(it.leaseId)] = stamp + leaseSeconds * 1_000 }
+                active.values.map { it.copy(leaseDurationSeconds = ((ends.getValue(checkNotNull(it.leaseId)) - stamp) / 1_000).coerceAtLeast(0)) }
+            }
         }
         val ack = SubscriptionAck(p.request.requestId, p.request.type, accepted, rejected, removed, snapshot)
         validateAck(ack)
-        val at = now()
+        val at = stamp ?: now()
         val payload = Json.encodeToString(SubscriptionAck.serializer(), ack).replaceFirst("{", """{"type":"subscription_ack",""")
         p.payload = payload
+        if (rejected.isNotEmpty()) refusing()
         check(p.socket.send(payload)) { "precondition(I2):server-send-false" }
         p.refused = rejected.isNotEmpty()
         p.answered = at

@@ -1,4 +1,5 @@
 """Pure-stdlib tests of c02_measurement_table: 통과 only for a complete run in budget with its evidence."""
+import hashlib
 import json
 import os
 import tempfile
@@ -6,6 +7,7 @@ import unittest
 from xml.sax.saxutils import escape
 
 import c02_measurement_table as t
+import test_c02_w09_evidence as w09
 
 CLS = "com.jay.fxi.budget.PremiumGraphCutoverAcceptanceTest"
 IN = "Verdict(apiExcessMilli=9000, wsExcessMilli=0, apiInFlight=3, refused=[], answered429=0, apiInFlightHeaders=3, apiInFlightBodies=3)"
@@ -256,6 +258,89 @@ class C02MeasurementTableTest(unittest.TestCase):
         self.write(self.good()[:1])
         self.assertEqual(1, t.main(["x", self.cases, self.results]))
         self.assertEqual(2, t.main(["x", self.cases]))
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+class BetaListTest(unittest.TestCase):
+    """The lists as they are in this repository: 13 rows without KRX, and the beta's 27 rows with W09's eleven after them."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        with open(os.path.join(HERE, "c02_measurement_cases.beta_final.json"), encoding="utf-8") as f:
+            self.beta = json.load(f)["cases"]
+
+    def judge(self, cases, broken=(), changed=None, run="1-1-final", sha="a" * 40, named=None):
+        """The table for [cases]: every row good, but for [broken] ones (over the budget, then missing), [changed] W09 lines
+        and the W09 rows that carry a candidate of their own in [named]."""
+        made = {}
+        for name in cases:
+            label = t.label_of(name)
+            extra = f"C02M-ORDER {label}: x" if label in t.ORDER_ROWS else f"C02M-TIMING {label}: x" if label.startswith(t.TIMING_PREFIX) else ""
+            made[name] = out(label, extra=extra), ""
+        records, rest = w09.sample()
+        for name in cases:
+            label = t.label_of(name)
+            if label.startswith(t.W09_PREFIX):
+                # The sample keeps two of the six N rows. N4 is N1's shape, the three with a graph are N6's.
+                source = label if label in records else t.W09_PREFIX + ("N1" if label.endswith("N4") else "N6")
+                own = {"input": label[len(t.W09_PREFIX):], **({"candidate": named[label]} if label in (named or {}) else {})}
+                record = [[kind, {**body, **own} if kind == "ID" else body] for kind, body in records[source]]
+                lines = (changed or {}).get(label, lambda whole: whole)(w09.lines_of(label, record))
+                timeline = [] if label.endswith("BASE") else [f"CUT-C02 {label} timeline: x"]
+                made[name] = "\n".join(lines + timeline + [line.replace(source, label) for line in rest[source]]), ""
+        if broken:
+            made[broken[0]] = out(t.label_of(broken[0]), verdict=OVER), '<failure message="api excess 10023 &gt; 10000"/>'
+            del made[broken[1]]
+        body = "".join(f'<testcase name="{escape(n)}" classname="{CLS}" time="1">{extra}<system-out>{escape(o)}</system-out></testcase>'
+                       for n, (o, extra) in made.items())
+        with open(os.path.join(self.dir.name, "TEST-run.xml"), "w", encoding="utf-8") as f:
+            f.write(f'<?xml version="1.0"?><testsuite name="{CLS}">{body}</testsuite>')
+        listed = os.path.join(self.dir.name, "cases.json")
+        with open(listed, "w", encoding="utf-8") as f:
+            json.dump({"class": CLS, "cases": cases}, f)
+        return t.table(listed, self.dir.name, sha=sha, run=run, status="success")
+
+    def test_the_beta_list_is_the_old_27_and_then_the_eleven(self):
+        self.assertEqual((38, 38), (len(self.beta), len(set(self.beta))))
+        self.assertEqual("284aec7567a92e86b0a9f5b964b4723401bd7cbf17d6ac09e4dcee4e0f31bdb8", hashlib.sha256("\n".join(self.beta[:27]).encode()).hexdigest())
+        self.assertEqual("0f2578da96ee016bd801a652c7f3ffe6f1a8c51dfac5f8e169566803f3e21501", hashlib.sha256("\n".join(self.beta[27:]).encode()).hexdigest())
+
+    def test_the_lists_without_w09_print_what_they_printed_before_it(self):
+        """The hashes are of the tool's own output at 47935baf, before it knew W09."""
+        with open(os.path.join(HERE, "c02_measurement_cases.json"), encoding="utf-8") as f:
+            off = json.load(f)["cases"]
+        self.assertEqual(13, len(off))
+        for cases, broken, before in ((off, (), "7f39e77989499e6bc503c24ebd0460de772d45b7c94bdd81f22321787861becd"), (off, (off[0], off[-1]), "a53e92985f38a9854a3b0d2658c85c3b8a479089ef257578fb614171ad1323e3"),
+                                      (self.beta[:27], (), "47863abe4a34a574d436efe6ce8875d57e3e1423b6dffd9da4df9a614466ad27"), (self.beta[:27], (self.beta[0], self.beta[26]), "d3094f4cee937d6fa61bd2e24cbb0d2f2520c94f71917e7cab26ba89a97d46bf")):
+            passed, text = self.judge(cases, broken)
+            self.assertEqual((not broken, before), (passed, hashlib.sha256(text.encode()).hexdigest()), text)
+
+    def test_all_38_rows_pass_together(self):
+        passed, text = self.judge(self.beta)
+        self.assertTrue(passed, text)
+        self.assertEqual("C02 계량 묶음: 통과", text.splitlines()[0])
+        self.assertEqual(11, sum(line.endswith("| 완전 |") for line in text.splitlines()))
+
+    def test_one_truncated_row_or_an_unnamed_run_stops_the_38(self):
+        for name in self.beta[27:]:
+            label = t.label_of(name)
+            passed, text = self.judge(self.beta, changed={label: lambda whole: whole[:-1]})
+            # A source row that is not whole takes BASE down with it.
+            lost = 2 if label[len(t.W09_PREFIX):] in ("F", "L1", "L2", "B2") else 1
+            self.assertEqual((False, f"C02 계량 묶음: 미통과 (W09 증거 미완 {lost})"), (passed, text.splitlines()[0]))
+            self.assertEqual(lost, 11 - sum(line.endswith("| 완전 |") for line in text.splitlines()), text)
+        self.assertEqual("C02 계량 묶음: 미통과 (W09 증거 미완 11)", self.judge(self.beta, run="1-2-final")[1].splitlines()[0])
+
+    def test_no_sha_and_a_short_sha_the_row_agrees_with_both_stop_the_38(self):
+        n1, short = t.W09_PREFIX + "N1", "a" * 12
+        for sha, named in (("", None), (short, {n1: short})):
+            passed, text = self.judge(self.beta, sha=sha, named=named)
+            self.assertFalse(passed, sha)
+            self.assertTrue(text.startswith("C02 계량 묶음: 미통과"), text.splitlines()[0])
+            self.assertTrue(any(n1 in line and "--sha는 40자리 소문자 SHA" in line for line in text.splitlines()), text)
 
 
 if __name__ == "__main__":

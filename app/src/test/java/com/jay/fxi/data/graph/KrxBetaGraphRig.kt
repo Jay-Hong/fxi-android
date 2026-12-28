@@ -13,6 +13,7 @@ import com.jay.fxi.data.entitlements.TopicGrantContext
 import com.jay.fxi.data.remote.AuthenticatedFailureKind
 import com.jay.fxi.data.remote.AuthenticatedHttpFailure
 import com.jay.fxi.data.remote.AuthenticatedHttpResponse
+import com.jay.fxi.data.remote.KrxSessionIntegrationRig
 import com.jay.fxi.data.remote.TopicGrantToken
 import com.jay.fxi.data.remote.TopicSessionFence
 import com.jay.fxi.data.remote.TopicUseAuthority
@@ -46,6 +47,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ChannelIterator
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestResult
@@ -304,6 +307,11 @@ internal class KrxBetaGraphRig(
         val diagnostics = mutableListOf<GraphV2SeedDiagnostic>()
         val failures = mutableListOf<Throwable>()
         val sent = mutableListOf<Sent>()
+        /** When each catalog was asked for, like [Sent.atMs], and what the server says to it; a 200 with [tabs] unless a row says otherwise. */
+        val catalogAt = mutableListOf<Long>()
+        var catalogAnswer: () -> AuthenticatedHttpResponse<GraphV2CatalogResponse> = { ok(catalog(tabs)) }
+        /** A tab as it is asked for; a row may answer it there. */
+        var onTabSent: ((Sent) -> Unit)? = null
 
         val uses = object : TopicUseAuthority {
             private val inner = SnapshotTopicUseAuthority { snapshot }
@@ -337,7 +345,10 @@ internal class KrxBetaGraphRig(
             override suspend fun catalog(
                 owner: AuthSnapshot,
                 useAdmitted: () -> Boolean
-            ): AuthenticatedHttpResponse<GraphV2CatalogResponse> = ok(catalog(tabs))
+            ): AuthenticatedHttpResponse<GraphV2CatalogResponse> {
+                catalogAt += test.testScheduler.currentTime - base
+                return catalogAnswer()
+            }
 
             override suspend fun tab(
                 owner: AuthSnapshot,
@@ -346,6 +357,7 @@ internal class KrxBetaGraphRig(
             ): AuthenticatedHttpResponse<GraphV2TabResponse> {
                 val s = Sent(key, useAdmitted(), test.testScheduler.currentTime - base)
                 sent += s
+                onTabSent?.invoke(s)
                 return s.tab.await()
             }
         }
@@ -380,6 +392,26 @@ internal class KrxBetaGraphRig(
         fun tabTimes() = sent.filter { it.admittedAtSend }.map { it.atMs }
         fun tabTimes(key: GraphKey) = sent.filter { it.admittedAtSend && it.key == key }.map { it.atMs }
         fun at(ms: Long): Instant = start + ms.milliseconds
+
+        /** Calls [handled] with the number of each input right after the coordinator is through with it, ahead of anything that led to. Before [start]. */
+        fun watchInputs(handled: (Long) -> Unit) {
+            @Suppress("UNCHECKED_CAST")
+            val inbox = KrxSessionIntegrationRig.privateValue(coordinator, "inbox") as Channel<Any>
+            KrxSessionIntegrationRig.setPrivate(coordinator, "inbox", object : Channel<Any> by inbox {
+                override fun iterator(): ChannelIterator<Any> {
+                    val inputs = inbox.iterator()
+                    var turn = 0L
+                    return object : ChannelIterator<Any> {
+                        override suspend fun hasNext(): Boolean {
+                            if (turn > 0) handled(turn)
+                            turn++
+                            return inputs.hasNext()
+                        }
+                        override fun next(): Any = inputs.next()
+                    }
+                }
+            })
+        }
 
         fun start() = coordinator.start()
         fun close() = scope.cancel()

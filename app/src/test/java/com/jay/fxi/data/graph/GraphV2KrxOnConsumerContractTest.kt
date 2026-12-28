@@ -14,6 +14,8 @@ import com.jay.fxi.ui.premium.graph.KrxBetaConsumerHolder
 import com.jay.fxi.ui.premium.graph.GraphV2Content
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
 import org.junit.Rule
@@ -224,5 +226,178 @@ class GraphV2KrxOnConsumerContractTest {
     @Test fun G12_sameLifetimeWithDifferentAuthFenceReadsCatalogOnlyAfterSync() = x.trial("G12") {
         val h = KrxBetaConsumerHolder(this, folder, null)
         try { h.changedFence() } finally { h.close() }
+    }
+
+    /**
+     * One graph beside one session (CAP-G02), both on the test's clock and on one real PAC: every publication wakes the graph once, as
+     * the product's own bridge does, and the server refuses KRX as often as it is asked for. Times are from the first refusal.
+     */
+    private inner class Handoff(private val test: TestScope, val label: String, private val tab: String, private val catalogs: Boolean, private val blind: Boolean) {
+        val key = GraphKey(tab, GraphPeriod.ONE_WEEK)
+        var undecided = 0
+        val r = KrxSessionIntegrationRig(test, label, beforeRejectionRecheckArmed = { undecided++ })
+        val s = KrxTimedSession(r) { KrxTimedSession.Reply.REFUSE }
+        lateinit var g: KrxBetaGraphRig
+        private var base = 0L
+        private var prepared = 0
+        private var preparedCatalogs = 0
+        /** The graph's own requests as it registered them, tab and catalog. */
+        private val tabsAsked = mutableListOf<Asked>()
+        private val catalogsAsked = mutableListOf<Asked>()
+        /** Publications as the graph was told of them: revision, when published, when told. */
+        val told = mutableListOf<Triple<Long, Long, Long>>()
+        /** When the graph took up another KRX configuration. */
+        private val turned = mutableListOf<Long>()
+        private var generation = 0L
+        private lateinit var fence: TopicSessionFence
+        private lateinit var lifetime: TopicUseLifetime
+        private val lifetimes = mutableListOf<TopicUseLifetime?>()
+        private var epoch: String? = null
+        private val branches = mutableListOf<Branch>()
+
+        private fun graph(name: String) = KrxSessionIntegrationRig.privateValue(g.coordinator, name)
+        fun rel(at: Long) = s.since(at) - KrxTimedSession.TRIP
+        fun tabs() = g.sent.drop(prepared).map { rel(base + it.atMs) }
+        fun catalogTimes() = g.catalogAt.drop(preparedCatalogs).map { rel(base + it) }
+        fun queries() = s.handovers().map { rel(it.at) }
+        fun permits() = s.permits.values.map(::rel)
+
+        /** Behind each input the graph took in: how far its KRX has turned, and what it now has asked for. */
+        private fun took(turn: Long) {
+            val next = graph("capabilityGeneration") as Long
+            repeat((next - generation).toInt()) { turned += rel(s.now) }
+            generation = next
+            fun id(owner: Any?) = owner?.let { KrxSessionIntegrationRig.privateValue(it, "requestId") as Long? }
+            fun note(asked: MutableList<Asked>, owner: Any?) {
+                val request = id(owner) ?: return
+                if (asked.none { it.requestId == request }) asked += Asked(turn, rel(s.now), request, id(graph("flipOwner")))
+            }
+            note(catalogsAsked, graph("catalogRequest"))
+            note(tabsAsked, (graph("tabRequests") as Map<*, *>)[key])
+        }
+
+        suspend fun prepare() {
+            s.start()
+            fence = KrxSessionIntegrationRig.privateValue(checkNotNull(r.session), "fence") as TopicSessionFence
+            base = test.testScheduler.currentTime
+            g = KrxBetaGraphRig(test, folder.newFolder(), r.snapshot, fence, label, realSnapshot = { r.snapshot })
+            g.tabs = listOf("usd", tab)
+            if (!catalogs) g.catalogAnswer = { KrxBetaGraphData.status(503) }
+            g.onTabSent = { sent -> if (sent.key == key) sent.tab.complete(ok(onlineDto(1500.0 + g.sent.size, GraphPeriod.ONE_WEEK, tab = tab))) }
+            g.watchInputs(::took)
+            g.start(); g.coordinator.onActivated(key); test.runCurrent()
+            assertNotNull("premise: $label the graph holds a fresh tab", g.entry(key).online200At)
+            assertTrue("premise: $label with KRX in it", KRX_SERIES in g.exposedIds(key))
+            assertEquals("premise: $label its catalog", catalogs, g.state.catalog != null)
+            calm()
+            lifetime = checkNotNull(g.uses.acquire(fence))
+            epoch = r.h.store.record.krxCapabilityEpoch
+            prepared = g.sent.size
+            preparedCatalogs = g.catalogAt.size
+            listOf(tabsAsked, catalogsAsked, turned).forEach { it.clear() }
+            r.beta!!.check.observe { shot ->
+                val at = s.now
+                lifetimes += shot.acquireUse(fence)
+                g.scope.launch { told += Triple(shot.revision, at, s.now); g.coordinator.onContextChanged() }
+            }
+            if (blind) {
+                r.processRefusals = false
+                s.refuse = { request ->
+                    r.ack(request, reject = true)
+                    r.h.source.identityNulls = 1
+                    val before = undecided
+                    r.flushRefusals()
+                    branches += Branch(undecided - before, r.h.source.identityNulls, r.pac.krxContestView?.state?.phase, r.h.store.record.krxCapabilityEpoch)
+                }
+            }
+        }
+
+        private fun calm() {
+            assertEquals("premise: $label no recovery", 0, (graph("recoveryBudgets") as Map<*, *>).size)
+            assertNull("premise: $label no cold start", graph("coldOwner"))
+            assertNull("premise: $label no retry floor", graph("sharedRetryFloor"))
+        }
+
+        /** What holds however the refusals are taken: the same grant, each publication told at once, each flip's requests its own. */
+        fun verify() {
+            assertEquals(c("[$label] every publication reached the graph at once"), emptyList<Any>(), told.filter { it.second != it.third })
+            assertEquals(c("[$label] the graph's KRX turned with every refusal and permit"), (s.refusals.map { rel(it.at) } + permits()).sorted(), turned)
+            assertEquals(c("[$label] a catalog goes with a tab only when none is held"), if (catalogs) emptyList() else tabs(), catalogTimes())
+            assertEquals(c("[$label] each tab is asked for by the flip itself"), tabs() to tabsAsked.map { it.requestId }, tabsAsked.map { it.at } to tabsAsked.map { it.flipRequestId })
+            assertEquals(c("[$label] and the catalog by the very same turn, just ahead of it"),
+                if (catalogs) emptyList() else tabsAsked.map { it.turn to it.requestId - 1 }, catalogsAsked.map { it.turn to it.requestId })
+            assertEquals(c("[$label] each handover answer applied"), queries().map { it + KrxTimedSession.TRIP }, s.handovers().map { it.appliedAt?.let(::rel) })
+            assertEquals(c("[$label] one refusal a permit"), s.sends.map { it.attempt.marker }, s.refusals.map { it.marker })
+            for (refusal in s.refusals)
+                assertEquals(c("[$label] the contest stands behind each refusal"), refusal.order to refusal.marker?.permitSeq, refusal.barrier to refusal.rejectedPermit)
+            assertEquals(c("[$label] one grant"), listOf(g.fence?.grant), r.issuer.reserved.map { it.grant }.distinct())
+            assertEquals(c("[$label] one USER lifetime in every publication"), setOf<TopicUseLifetime?>(lifetime), lifetimes.toSet())
+            assertTrue(c("[$label] the session kept its first connection"), s.keptFirstConnection())
+            assertTrue("premise: $label a KRX read was with the server when it lost its permit", s.withdrawals.isNotEmpty())
+            assertEquals(c("[$label] each such read was cancelled right then"), s.withdrawals.map { it.reads }, s.withdrawals.map { it.cancelled })
+            assertEquals(c("[$label] KRX reads that outlive their permit"), emptyList<Long>(), s.strays.map { rel(it.at) })
+            assertEquals(c("[$label] no graph event failures"), emptyList<Throwable>(), g.failures)
+            calm()
+        }
+
+        /** Each refusal by itself: it goes once through the branch that cannot tell whose session it is, and leaves the contest waiting. */
+        fun assertUndecided() =
+            assertEquals(c("[$label] what each refusal went through"), s.refusals.map { Branch(1, 0, KrxContestPhase.AWAITING, epoch) }, branches)
+
+        /** The graph's own closing, asked for by name: cancelling its scope brings it on only later, where nobody would see it fail. */
+        fun closeCoordinator() { if (::g.isInitialized) g.coordinator.close() }
+        fun closeGraph() { if (::g.isInitialized) g.close() }
+    }
+
+    /** One request of the graph's: the input that brought it, when, and the request its flip owner then waited for. */
+    private data class Asked(val turn: Long, val at: Long, val requestId: Long, val flipRequestId: Long?)
+    /** One refusal the app could not place: how often it took that branch, unreadable sessions left, the contest's phase and KRX's epoch. */
+    private data class Branch(val undecided: Int, val nullsLeft: Int, val phase: KrxContestPhase?, val epoch: String?)
+
+    /** Runs [body] on its own pair of rigs and takes both down, whatever it found; what fails only then is added to that. */
+    private suspend fun TestScope.handoff(label: String, tab: String, catalogs: Boolean = true, blind: Boolean = false, body: suspend Handoff.() -> Unit) {
+        val h = Handoff(this, label, tab, catalogs, blind)
+        var failure: Throwable? = null
+        try { h.prepare(); h.body() } catch (t: Throwable) { failure = t } finally {
+            krxTakeDown(failure, { h.closeCoordinator() }, { h.closeGraph() }, { h.r.beta!!.check.assertHeld() }, { h.r.close() })
+        }
+    }
+
+    /**
+     * CAP-G02, the ordinary handover: refusal, query and permit come so fast that several changes fall into one flip, and its tab goes
+     * out three seconds after the first of them. A yes that comes again while the contest waits brings no request and no permit.
+     */
+    @Test fun capG02_normalHandoff_reusesFlipDeadlineAcrossTabsAndCatalogFailures() = x.trial("CAP-G02") {
+        for ((tab, catalogs) in listOf("tether" to true, "jpy" to true, "tether" to false)) {
+            handoff("$tab, catalog ${if (catalogs) "held" else "503"}", tab, catalogs) {
+                s.hear(5_050)
+                s.at(10_100) { s.ask(RefreshIntent.FORCE_PREMIUM) }
+                s.runUntil(60_099)
+                assertEquals(c("[$label] flip tabs"), listOf(3_000L, 8_300, 18_500, 38_700), tabs())
+                assertEquals(c("[$label] handover queries"), listOf(0L, 200, 5_400, 15_600, 35_800), queries())
+                assertEquals(c("[$label] new permits"), listOf(100L, 5_300, 15_500, 35_700), permits())
+                val asked = s.queries.single { it.origin == QueryOrigin.CALLER }
+                assertEquals(c("[$label] a yes in the middle of a wait is taken in"), listOf(10_000L, 10_100), listOf(rel(asked.at), asked.appliedAt?.let(::rel)))
+                assertEquals(c("[$label] repeated true uses FORCE_PREMIUM"), RefreshIntent.FORCE_PREMIUM, asked.intent)
+                assertTrue("premise: $label it came in a wait", s.holds.any { asked.at >= it.from && checkNotNull(asked.appliedAt) < it.until })
+                verify()
+            }
+        }
+    }
+
+    /**
+     * CAP-G02 H1′: the app cannot read whose session a refusal was for, five times over. Nothing is decided then, the re-check waits
+     * its five seconds, and what the contest hides and shows is five flips apart, each with its own deadline.
+     */
+    @Test fun capG02_liveReadFailure_hasFiveDistinctFlipDeadlines() = x.trial("CAP-G02H1P") {
+        handoff("tether, session unreadable", "tether", blind = true) {
+            s.hear(7_050)
+            s.runUntil(61_000)
+            assertEquals(c("[$label] handover queries"), listOf(5_000L, 10_200, 20_400, 35_600, 60_800), queries())
+            assertEquals(c("[$label] flip tabs in the first minute"), listOf(3_000L, 8_100, 18_300, 33_500, 58_700), tabs().filter { it < 60_000 })
+            assertEquals(c("[$label] new permits in the first minute"), listOf(5_100L, 15_300, 30_500, 55_700), permits().filter { it < 60_000 })
+            assertUndecided()
+            verify()
+        }
     }
 }
