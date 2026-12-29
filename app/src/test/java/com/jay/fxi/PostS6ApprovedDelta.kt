@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "01191645c79bfb2fe138a7f4ada86fb372a2023198674ee59fb36672dd7cc52e"
+    const val APPROVED_SHA256 = "852ec35f497dfbbd0d3b554804a6b1f948026d9f30f6f579716fb9affbbbf6fe"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -677,6 +677,9 @@ internal object PostS6ApprovedDelta {
      *   S10-28 link from KRX-free bytes. The exception pins the comment-free KRX lines of its exact changed link.
      * - B05-P1 (R4c/release_h/krx_on/b11_binding_r1/binding.md) continues S10-42 for the coordinator
      *   and first changes the schedule. Both forbidden paths retain their KRX lines (none for the schedule).
+     * - B12-ON (R4c/release_h/krx_on/b12_binding_r1/binding.md): the application's own KRX switch is ON, a return to the foreground may ask for the entitlements once,
+     *   and the graph's and the rate row's 달러선물 take iOS's colour (S10-46). Eight cores in all; each exception pins the comment-free KRX
+     *   lines of its exact final link, and the signal's new file is an exact KRX-free addition.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -879,6 +882,10 @@ internal object PostS6ApprovedDelta {
 
     internal const val B05P1_PARENT = "b99cbfdf1f40a3a7a97424e1f32952a2cef0067a"
     internal const val B05P1_DECISION = "4ff0d19d6815581b7dc19fd145ee75b91e4602e7fcda04835c4399c2d332cd03"
+    // B12-ON the KRX switch, the foreground return and the KRX series' colour (R4c/release_h/krx_on/b12_binding_r1/binding.md).
+    // Eight cores and one KRX-free addition; no ordinary change.
+    internal const val B12ON_PARENT = "3fd6c4fb20cd6143a1b07a481ee6c562eb734bb5"
+    internal const val B12ON_DECISION = "98a0e58f33b6edecd82f3a1d36fc136afa077ed46a3b7e293e526af3bcfb43b8"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -910,6 +917,8 @@ internal object PostS6ApprovedDelta {
     }
 
     val ADDED_EXCEPTIONS = setOf(
+        AddedException("B12-ON", B12ON_PARENT, B12ON_DECISION, BASE + "data/entitlements/ForegroundReturnStream.kt",
+            "a99ffd0a65bfefb3ced0408fb90f05c7b31a36a1b0b40b9b398660641806fd11"),
         AddedException(unitId = "S10-39", sourceParent = S1039_PARENT, approvalRecordSha256 = S1039_DECISION,
             path = BASE + "data/alerts/ComparisonAlertKrxPolicy.kt", to = "f640e17cc88d2b991b9044c1731855fd070cc64a401af5208e5aed30d9fdfe20", krxLinesSha256 = "59e9578ae79cb8960b0f413501cdd54e83fb27ca9aba5df557fa04c434653b58"),
         AddedException(unitId = "S10-39", sourceParent = S1039_PARENT, approvalRecordSha256 = S1039_DECISION,
@@ -970,6 +979,38 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("B12-ON", B12ON_PARENT, B12ON_DECISION, BASE + "data/entitlements/AuthAccessBinder.kt",
+            "e4366c4ddc512defe89fe38de2433acf55792e7c1114101ba3ce2c784e230a9b",
+            "bedc7073827a064936fba84547d14e09c0d66cefca6e9ecd91bc37de64ba3974",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("B12-ON", B12ON_PARENT, B12ON_DECISION, BASE + "data/entitlements/EntitlementsSource.kt",
+            "57c10294a2a17f023e4fb98a3eff29b3989fab4595f42310aee937b4d87dbfb7",
+            "9566742e1d327669ecee54a5ee4077b39db673053c8c40b3e27dfd9222eeb64c",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("B12-ON", B12ON_PARENT, B12ON_DECISION, BASE + "data/entitlements/PremiumAccessCoordinator.kt",
+            "a19beb217301b2f5490f6ce17f08becabe46bc3b2a508b3bda1eb598162452ac",
+            "4c237eb8b1fd289a3618ddfd6da619b09e929dab05838edfd620f455d7b30a9a",
+            "eea0e37bf371f8d811d4cd1c0480bd87cc358182f63ad2f77ebd7989abcc09d5"),
+        CoreException("B12-ON", B12ON_PARENT, B12ON_DECISION, BASE + "data/entitlements/RecheckSchedule.kt",
+            "4a38a1967886194c2d38c6ae2d02b0e6ae6759d6d6fff6cf282d9bc01ea8ecf1",
+            "8e66aff42e972c48b16436df63413659458c7edd8792d47d4c8a0c5acf66b8a0",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("B12-ON", B12ON_PARENT, B12ON_DECISION, BASE + "di/EntitlementsModule.kt",
+            "bef9b1b6773fb4d02849268906c417bd86c12d0140ce097f1254c115bc7709be",
+            "cb0fb558ce8907d63a845543ac4cfd3c4d239ac1d996cbe6518e21983eacd718",
+            "7c1e6eca9ea82fe6d049379ccc9e4e62188b94c2d0ceb9f5719c09b1d7383d41"),
+        CoreException("B12-ON", B12ON_PARENT, B12ON_DECISION, BASE + "ui/graph/GraphSeriesStyle.kt",
+            "161b5fe3c114e3936f8c078685d1684eebc7e9a7e58bd33c1624497e5823b9bd",
+            "57a77b69907a312e0d6bcac2ba88d85adf660f48ade70f01f06b1668e553ce6c",
+            "0871dfd563ad8fc737fc00fbbd87df6e89196f5707678aa76ce68c5fb571793c"),
+        CoreException("B12-ON", B12ON_PARENT, B12ON_DECISION, BASE + "ui/rates/KrxRateRowProjection.kt",
+            "9704adc4857d7e75422eba7726a99892f365c3ec7e5da2692eb70aff4f6f5e26",
+            "6f5f0ecdf4baf79f54057ae0af922ab606c66b40507f61ed8146957aced5725e",
+            "a4c6188187dc6b5a82ac2857d5dfb3466c9289dc6fd307acac2f3e47d9f2bf69"),
+        CoreException("B12-ON", B12ON_PARENT, B12ON_DECISION, BASE + "ui/rates/view/RateBarRow.kt",
+            "6c74a4954978c3e36cb352770c3038c54a29e3ffc6209fb049e98211d3c320f0",
+            "1da0286821b0c121041006b65badf8d89e7217bc3c9a8abf2afd816859a4dad4",
+            "2b3aa144336a851254d3664e8d6cd99be535bd3395c13f404e894b1ed42291a4"),
         CoreException("B05-P1", B05P1_PARENT, B05P1_DECISION, BASE + "data/entitlements/PremiumAccessCoordinator.kt",
             "1e5d6afc0004197e9cdc92eb8fe1cd0302cda2c6a3b95e19ebd23dc252d1e7ce",
             "a19beb217301b2f5490f6ce17f08becabe46bc3b2a508b3bda1eb598162452ac",

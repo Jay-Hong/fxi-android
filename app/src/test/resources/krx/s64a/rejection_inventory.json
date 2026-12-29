@@ -62,19 +62,19 @@
     },
     {
       "file": "KrxSessionWiringContractTest.kt",
-      "line": 133,
+      "line": 138,
       "method": "z03_rejectionInventory_isCompleteAndMapped",
       "token": "KrxEntitlementRequired",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "8470bcd78e993a2116a430d9a5b0322211d00dc06cbb11a4ceef52f9be784646"
+      "source_sha256": "d1120c142e726ab6fdc56a6e6c95f11e169de4afeb20331c2bd87cdd921c7f58"
     },
     {
       "file": "KrxSessionWiringContractTest.kt",
-      "line": 133,
+      "line": 138,
       "method": "z03_rejectionInventory_isCompleteAndMapped",
       "token": "KRX_ENTITLEMENT_REQUIRED",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "8470bcd78e993a2116a430d9a5b0322211d00dc06cbb11a4ceef52f9be784646"
+      "source_sha256": "d1120c142e726ab6fdc56a6e6c95f11e169de4afeb20331c2bd87cdd921c7f58"
     },
     {
       "file": "S6Krx4HeadProbe.kt",
@@ -86,27 +86,27 @@
     },
     {
       "file": "budget/PremiumGraphCutoverAcceptanceTest.kt",
-      "line": 14001,
+      "line": 14381,
       "method": "repeatRefusals",
       "token": "KrxEntitlementRequired",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "23ca108e88f8629b27c0fe546858a980a394d3e40e678d37c8ea88f326a0df8a"
+      "source_sha256": "1b4ab9b4aeafe8a82a396539e37736c71853bbf2bd8bae29de1d8a3439c7d545"
     },
     {
       "file": "budget/PremiumGraphCutoverAcceptanceTest.kt",
-      "line": 14003,
+      "line": 14383,
       "method": "repeatRefusals",
       "token": "KrxEntitlementRequired",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "23ca108e88f8629b27c0fe546858a980a394d3e40e678d37c8ea88f326a0df8a"
+      "source_sha256": "1b4ab9b4aeafe8a82a396539e37736c71853bbf2bd8bae29de1d8a3439c7d545"
     },
     {
       "file": "budget/PremiumGraphCutoverAcceptanceTest.kt",
-      "line": 15466,
+      "line": 15847,
       "method": "fetch",
       "token": "KrxEntitlementRequired",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "23ca108e88f8629b27c0fe546858a980a394d3e40e678d37c8ea88f326a0df8a"
+      "source_sha256": "1b4ab9b4aeafe8a82a396539e37736c71853bbf2bd8bae29de1d8a3439c7d545"
     },
     {
       "file": "data/entitlements/KrxContestHarness.kt",
@@ -446,11 +446,11 @@
     },
     {
       "file": "data/remote/TopicSessionKrxPermitConsumptionTest.kt",
-      "line": 767,
+      "line": 769,
       "method": "authRecoveryPermit",
       "token": "KRX_ENTITLEMENT_REQUIRED",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "403c6b7114ec1a1c9650fb36312348c4d74ea91ca72880f6817caaf0402696e3"
+      "source_sha256": "6392a35348baffbf33f674541cac48b79fa62c93bd2567b2b1dcefa7fb0155d3"
     },
     {
       "file": "data/remote/TopicSessionKrxRestMarkerTest.kt",
