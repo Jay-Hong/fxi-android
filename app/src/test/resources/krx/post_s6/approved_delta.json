@@ -2498,6 +2498,22 @@
       "added": {
         "src/main/java/com/jay/fxi/data/entitlements/ForegroundReturnStream.kt": "a99ffd0a65bfefb3ced0408fb90f05c7b31a36a1b0b40b9b398660641806fd11"
       }
+    },
+    {
+      "id": "S10-47",
+      "source_parent": "f531b281fa85e864f93b41d4017ba80b6bfb1ac5",
+      "approval_record_sha256": "eeebde1d5877d481ca326aec514901b3c4c1f44ad78910f07b88ee6e7bebdc99",
+      "changed": {
+        "src/main/java/com/jay/fxi/data/alerts/AlertFamilyRefresherRegistry.kt": {
+          "from": "310e047908e2ce05a455c7b536d886d11ceecb4eaeec1b241a7df6690a552641",
+          "to": "e1a5866a1390f1b65151124a4992d55de488779ff078f7415153bda3bd514674"
+        },
+        "src/main/java/com/jay/fxi/data/alerts/ComparisonAlertSettingsOwner.kt": {
+          "from": "15ae7e6a8a4d048fdf9a4513eee6061b06a9bd14ba0e60265ad2e2fcd909aa68",
+          "to": "7bde14e41658904864f43cd3f6e9b56f47c698c4beb4ad36b96704a1c61852f7"
+        }
+      },
+      "added": {}
     }
   ]
 }

@@ -2006,9 +2006,9 @@ class AlertN1StructureTest {
         val K3_KRX_LINES: Map<String, String> by lazy {
             mapOf(
                 ACCESS to "c3dd417be23697dce834ac32957ee43edbb62def0455592d7356e363f13ec543",
-                REGISTRY to "2407a376decb0c730d291de1f75f671ac95d90f6bb9285c1d4a2807757c916e6",
+                REGISTRY to "e5615d68c8be15438707e4d2fc5a3f9b9748e289b416c52573c48b679d56bac7",
                 SOURCE_OWNER to "39d26155ee8e5a484816a9945a52f6e4b50fc846f4feab82c2bb1c74dccef693",
-                COMPARISON_OWNER to "a3e317dd5cd87a6a5ee5073d8440fcc4b0297b4cbaf214a72aeb5d9a1003beab")
+                COMPARISON_OWNER to "b03226bd58af9f8989f90e86debc2b75d3c7f1843f2311c4198c5ba1326efe6f")
         }
 
         /** S5: no KRX in the code and strings of the new files, except K3's pinned lines. */

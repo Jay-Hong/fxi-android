@@ -18,7 +18,7 @@ TASKS = {
 SOURCE_ROOTS = ("app/src/main", "app/src/test", "app/build.gradle.kts", "build.gradle.kts",
                 "settings.gradle.kts", "gradle", "gradle.properties", "gradlew",
                 "tools/contracts", ".github/workflows/c02-beta-measurement.yml")
-L1_COPY = Path("tools/contracts/s64c_beta_l1_manifest.h_b12.r1.txt")
+L1_COPY = Path("tools/contracts/s64c_beta_l1_manifest.h_s1047.r1.txt")
 
 
 def now():
@@ -138,7 +138,7 @@ def prepare(root):
         Path("app/src/test/java/com/jay/fxi/budget/W09Evidence.kt"),
         Path("app/src/test/java/com/jay/fxi/budget/NginxLimitModel.kt"),
         Path("tools/contracts/c02_w09_evidence.py"),
-        Path("app/src/test/resources/krx/s64c/contract_rows.b12.r1.json"),
+        Path("app/src/test/resources/krx/s64c/contract_rows.s1047.r1.json"),
     ]
     for path in files:
         target = root / "inputs/source" / path

@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "852ec35f497dfbbd0d3b554804a6b1f948026d9f30f6f579716fb9affbbbf6fe"
+    const val APPROVED_SHA256 = "b01eb6eadc74ea3a147f65377326f4b1d3987d1914de65ffd3aea15d7b976c4e"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -677,9 +677,11 @@ internal object PostS6ApprovedDelta {
      *   S10-28 link from KRX-free bytes. The exception pins the comment-free KRX lines of its exact changed link.
      * - B05-P1 (R4c/release_h/krx_on/b11_binding_r1/binding.md) continues S10-42 for the coordinator
      *   and first changes the schedule. Both forbidden paths retain their KRX lines (none for the schedule).
-     * - B12-ON (R4c/release_h/krx_on/b12_binding_r1/binding.md): the application's own KRX switch is ON, a return to the foreground may ask for the entitlements once,
+     * - B12-ON (R4c/release_h/krx_on/b12_bb_binding_r1/binding.md): the application's own KRX switch is ON, a return to the foreground may ask for the entitlements once,
      *   and the graph's and the rate row's 달러선물 take iOS's colour (S10-46). Eight cores in all; each exception pins the comment-free KRX
      *   lines of its exact final link, and the signal's new file is an exact KRX-free addition.
+     * - S10-47 (R4c/release_h/krx_on/b14_s1047_binding_r1/binding.md): a tapped comparison notification with a 달러선물 leg re-reads its list under the KRX use captured
+     *   with the tap. Two paths outside the forbidden scope, each continuing its S10-39 link; each exception pins the comment-free KRX lines.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -882,10 +884,14 @@ internal object PostS6ApprovedDelta {
 
     internal const val B05P1_PARENT = "b99cbfdf1f40a3a7a97424e1f32952a2cef0067a"
     internal const val B05P1_DECISION = "4ff0d19d6815581b7dc19fd145ee75b91e4602e7fcda04835c4399c2d332cd03"
-    // B12-ON the KRX switch, the foreground return and the KRX series' colour (R4c/release_h/krx_on/b12_binding_r1/binding.md).
+    // B12-ON the KRX switch, the foreground return and the KRX series' colour (R4c/release_h/krx_on/b12_bb_binding_r1/binding.md).
     // Eight cores and one KRX-free addition; no ordinary change.
     internal const val B12ON_PARENT = "3fd6c4fb20cd6143a1b07a481ee6c562eb734bb5"
     internal const val B12ON_DECISION = "98a0e58f33b6edecd82f3a1d36fc136afa077ed46a3b7e293e526af3bcfb43b8"
+    // S10-47 the tap on a comparison notification with a 달러선물 leg (R4c/release_h/krx_on/b14_s1047_binding_r1/binding.md).
+    // Two cores outside the forbidden scope; no ordinary change and no addition.
+    internal const val S1047_PARENT = "f531b281fa85e864f93b41d4017ba80b6bfb1ac5"
+    internal const val S1047_DECISION = "eeebde1d5877d481ca326aec514901b3c4c1f44ad78910f07b88ee6e7bebdc99"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -979,6 +985,14 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-47", S1047_PARENT, S1047_DECISION, BASE + "data/alerts/AlertFamilyRefresherRegistry.kt",
+            "310e047908e2ce05a455c7b536d886d11ceecb4eaeec1b241a7df6690a552641",
+            "e1a5866a1390f1b65151124a4992d55de488779ff078f7415153bda3bd514674",
+            "e5615d68c8be15438707e4d2fc5a3f9b9748e289b416c52573c48b679d56bac7"),
+        CoreException("S10-47", S1047_PARENT, S1047_DECISION, BASE + "data/alerts/ComparisonAlertSettingsOwner.kt",
+            "15ae7e6a8a4d048fdf9a4513eee6061b06a9bd14ba0e60265ad2e2fcd909aa68",
+            "7bde14e41658904864f43cd3f6e9b56f47c698c4beb4ad36b96704a1c61852f7",
+            "b03226bd58af9f8989f90e86debc2b75d3c7f1843f2311c4198c5ba1326efe6f"),
         CoreException("B12-ON", B12ON_PARENT, B12ON_DECISION, BASE + "data/entitlements/AuthAccessBinder.kt",
             "e4366c4ddc512defe89fe38de2433acf55792e7c1114101ba3ce2c784e230a9b",
             "bedc7073827a064936fba84547d14e09c0d66cefca6e9ecd91bc37de64ba3974",
