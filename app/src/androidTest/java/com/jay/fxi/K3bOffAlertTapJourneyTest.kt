@@ -318,7 +318,9 @@ internal class JourneyOwners(
             "gte", 1.0, true, false, null, null, stamp, stamp),
         ComparisonAlertSetting(8, identity.uid, "tether", "upbit", "usdt-krw", "kb", "usd-krw", "signed",
             "gte", 1.0, true, false, null, null, stamp, stamp)
-    )
+    ).let { rows -> if (!enabled) rows else rows + listOf(   // S10-47: the 달러선물 rows, 하나↔달러선물 and 업비트−달러선물
+        rows[0].copy(id = 12, leftSource = "krx", leftAsset = "usd-krw-futures"),
+        rows[1].copy(id = 13, rightSource = "krx", rightAsset = "usd-krw-futures")) }
     private val json = NetworkModule.provideWireJson()
     private val http = okhttp3.OkHttpClient.Builder().addInterceptor(AuthSnapshotInterceptor(tokens)).addInterceptor { chain ->
         val request = chain.request()
@@ -370,6 +372,11 @@ internal class JourneyOwners(
         "source" -> source.state.value.settings.orEmpty().any { it.id == id && it.triggered && !it.isEnabled }
         else -> comparison.state.value.adopted?.rows.orEmpty().any { it.id == id && it.triggered && !it.isEnabled }
     }
+
+    fun futuresComparison(kimchi: Boolean): Map<String, String> = fields("comparison_alert", if (kimchi) "13" else "12") + if (kimchi)
+        mapOf("tab" to "tether", "diff_type" to "signed", "left_source" to "upbit", "left_asset" to "usdt-krw",
+            "right_source" to "krx", "right_asset" to "usd-krw-futures")
+        else mapOf("right_source" to "krx", "right_asset" to "usd-krw-futures")
 
     fun fields(type: String, id: String = "7") = mutableMapOf("type" to type, "setting_id" to id, "is_repeat" to "false").apply {
         when (type) {

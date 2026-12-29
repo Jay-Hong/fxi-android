@@ -21,14 +21,19 @@ class K3bAlertTapJourneyTest : K3bTapActivityFixture() {
         { error("posted tap handoff") }, r.premium, { r.identity }, r.scope, reportFailure = { r.failures++ },
         tapBus = Provider { r.resolves++; r.bus }, tapEnabled = true)
 
-    private fun expectedTapReads(endpoint: String?): List<String> =
-        if (endpoint == "comparison") listOf("comparison", "comparison") else listOfNotNull(endpoint)
+    // S10-47: a 달러선물 comparison tap reads the whole list at once under the captured KRX use; a general one is owed that list after.
+    private fun expectedTapReads(endpoint: String?): List<String> = when (endpoint) {
+        "comparison" -> listOf("comparison", "comparison")
+        "comparison[krx]" -> listOf("comparison")
+        else -> listOfNotNull(endpoint)
+    }
 
     @Test fun coldAndWarmServerAndPostedNotificationKeepTabAndDeliverOneRead() {
         val cases = listOf(
             owners.fields("rate_alert") to "bank", owners.fields("source_rate_alert") to "source",
             (owners.fields("source_rate_alert", "12") + mapOf("source" to "krx", "asset" to "usd-krw-futures")) to "source",
-            owners.fields("comparison_alert") to "comparison")
+            owners.fields("comparison_alert") to "comparison",
+            owners.futuresComparison(kimchi = false) to "comparison[krx]", owners.futuresComparison(kimchi = true) to "comparison[krx]")
         for (cold in listOf(false, true)) for (appNotification in listOf(false, true)) for ((fields, endpoint) in cases) {
             if (main { current == null }) start()
             until("fixture on screen") { main { current != null && consumer.currentState().ui.owner != null } }
@@ -82,12 +87,12 @@ class K3bAlertTapJourneyTest : K3bTapActivityFixture() {
         for (cold in listOf(true, false)) {
             val tab = if (cold) FreeTab.EUR else FreeTab.JPY
             choose(tab)
-            fun send(input: Map<String, String>?, endpoint: String?) {
+            fun send(input: Map<String, String>?, endpoint: String?, row: Int = 7) {
                 if (cold) closeActivity()
                 val marks = mutableListOf<Boolean>()
                 val (oldRoots, oldWarm, oldIntakes) = main {
                     owners.reads.clear()
-                    owners.beforeRead = { marks += owners.marked(it, 7) }
+                    owners.beforeRead = { marks += owners.marked(it, row) }
                     Triple(rootSelections, newIntents, intakes)
                 }
                 val before = bannerIds()
@@ -117,6 +122,11 @@ class K3bAlertTapJourneyTest : K3bTapActivityFixture() {
                 val fields = owners.fields(type)
                 for (input in listOf(fields + ("is_repeat" to "true"), fields - "is_repeat",
                         fields + ("setting_id" to "99"), fields - "setting_id")) send(input, family)
+            }
+            for ((row, kimchi) in listOf(12 to false, 13 to true)) {
+                val fields = owners.futuresComparison(kimchi)
+                for (input in listOf(fields + ("is_repeat" to "true"), fields - "is_repeat",
+                        fields + ("setting_id" to "99"), fields - "setting_id")) send(input, "comparison[krx]", row)
             }
         }
     }

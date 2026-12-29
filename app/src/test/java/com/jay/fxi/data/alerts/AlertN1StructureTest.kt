@@ -674,6 +674,14 @@ class AlertN1StructureTest {
             "comparisonPair(data::get, ComparisonAlertKrxPolicy.forKrx(krxDelivery))", "comparisonPair(data::get, ComparisonAlertKrxPolicy.forKrx(true))")))
         assertCaught("a tap parsed with the KRX pairs (K4)", "A-comparison-krx", aReach(editedLiteral(REGISTRY,
             "comparisonPair(::string)", "comparisonPair(::string, ComparisonAlertKrxPolicy.forKrx(krxDelivery))")))
+        assertCaught("a claimed 달러선물 comparison tap under the general use (S10-47)", "A-comparison-tap-krx", aReach(editedLiteral(REGISTRY,
+            "if (!ComparisonAlertKrxPolicy.involves(pair)) use", "if (true) use")))
+        assertCaught("a claimed tap with the KRX pairs always admitted (S10-47)", "A-comparison-tap-krx", aReach(editedLiteral(REGISTRY,
+            "ComparisonAlertKrxPolicy.forKrx(tapUse.krx != null)", "ComparisonAlertKrxPolicy.forKrx(true)")))
+        assertCaught("a claimed tap taking a KRX use of its own (S10-47)", "A-comparison-tap-krx", aReach(editedLiteral(REGISTRY,
+            "context.scope?.use ?: return AlertTapReceipt.UNHANDLED)", "attachSourceKrx(use).krx ?: return AlertTapReceipt.UNHANDLED)")))
+        assertCaught("a claimed tap handed on under the general use (S10-47)", "A-comparison-tap-krx", aReach(editedLiteral(REGISTRY,
+            "onComparisonTap(pair, id, raw.isRepeat, tapUse, tap.permit)", "onComparisonTap(pair, id, raw.isRepeat, use, tap.permit)")))
         assertCaught("the KRX policy named elsewhere in the registry (K3)", "A-source-policy",
             aReach(appended(REGISTRY, "private val bypass = SourceAlertKrxPolicy.EXCHANGES_AND_KRX")))
         assertCaught("access named elsewhere in the registry", "A-source-access",
@@ -1884,9 +1892,10 @@ class AlertN1StructureTest {
             """)
             if (deliver == null || !squash(registry.substring(deliver)).startsWith(krxUse) ||
                 count(registry, """\battachSourceKrx\b""") != 4 || count(registry, """\bkrxDelivery\b""") != 5) v += "A-source-krx"
-            // K4 (S10-39): a push parses the 달러선물 comparison pairs only when the injected switch is on and a tap never does (counted
-            // above: one more KRX use attachment, two more switch reads); a delivery of such a pair runs only under the KRX use
-            // attached to the captured use, or not at all.
+            // K4 (S10-39): a push parses the 달러선물 comparison pairs only when the injected switch is on and the OFF tap parser never
+            // does (counted above: one more KRX use attachment, two more switch reads); a delivery of such a pair runs only under the
+            // KRX use attached to the captured use, or not at all.
+            // S10-47: a claimed tap of such a pair runs only under the KRX use captured with that tap, or not at all; nothing is taken there.
             val comparisonDeliver = bodyRange(registry, "deliverComparison")
             val comparisonKrxUse = squash("""
                 if (!pair.supported(ComparisonAlertKrxPolicy.forKrx(krxDelivery))) return
@@ -1894,12 +1903,20 @@ class AlertN1StructureTest {
                 val use = if (!ComparisonAlertKrxPolicy.involves(pair)) general
                     else attachSourceKrx(general).takeIf { it.krx != null } ?: return
             """)
+            val tapKrxUse = squash("""
+                val tapUse = if (!ComparisonAlertKrxPolicy.involves(pair)) use
+                    else AlertSettingsUse(identity, use.fence, use.lifetime, context.scope?.use ?: return AlertTapReceipt.UNHANDLED)
+                if (!pair.supported(ComparisonAlertKrxPolicy.forKrx(tapUse.krx != null))) return AlertTapReceipt.UNHANDLED
+            """)
+            if (count(squash(handoff), Regex.escape(tapKrxUse)) != 1 || count(handoff, """\btapUse\b""") != 3 ||
+                count(squash(handoff), Regex.escape(".onComparisonTap(pair, id, raw.isRepeat, tapUse, tap.permit)")) != 1 ||
+                count(handoff, """\b(captureSourceUse|attachSourceKrx|krxDelivery)\b""") != 0) v += "A-comparison-tap-krx"
             val push = bodyRange(registry, "deliverComparisonPush")
             val tap = bodyRange(registry, "consumeComparisonTap")
             if (comparisonDeliver == null || !squash(registry.substring(comparisonDeliver)).startsWith(comparisonKrxUse) || push == null ||
                 count(registry.substring(push), Regex.escape("comparisonPair(data::get, ComparisonAlertKrxPolicy.forKrx(krxDelivery))")) != 1 ||
                 tap == null || count(registry.substring(tap), Regex.escape("comparisonPair(::string)")) != 1 ||
-                count(registry, """\bComparisonAlertKrxPolicy\b""") != 3 || count(registry, """\bcomparisonPair\s*\(""") != 3) v += "A-comparison-krx"
+                count(registry, """\bComparisonAlertKrxPolicy\b""") != 5 || count(registry, """\bcomparisonPair\s*\(""") != 3) v += "A-comparison-krx"
             if (count(registry, """\bstart\s*\(\s*\)""") != 1) v += "A-self-start"
             val provider = Regex("""\b(\w+)\s*:\s*Provider\s*<\s*BankAlertSettingsOwner\s*>""").findAll(registry).toList()
             val name = provider.singleOrNull()?.groupValues?.get(1)

@@ -755,4 +755,148 @@ class ComparisonAlertKrxK4OwnerTest {
             assertEquals(2, gets.size)
         }
     }
+
+    /** S10-47: a 달러선물 tap on the dollar tab, under the KRX use a tap would capture now. */
+    private fun Rig.tapFutures(permit: com.jay.fxi.admission.DeletionGate.Permit? = null): AlertSettingsUse {
+        val use = checkNotNull(access.acquire()?.let(access::withAvailableKrx))
+        checkNotNull(use.krx)
+        assertTrue(owner.onComparisonTap(ComparisonAlertPair("usd", "absolute", krx, kbUsd), null, null, use, permit))
+        settle()
+        return use
+    }
+
+    /** The repository's answer: it checks the use it was sent under again as it is applied, after [first]. */
+    private fun Rig.answerApplying(index: Int, vararg list: ComparisonAlertSetting, first: () -> Unit) {
+        val use = gets[index].use
+        check(gets[index].answer.complete(AuthBoundResult({
+            first()
+            if (!access.admits(use)) throw com.jay.fxi.data.remote.TopicUseWithheldException(emptyList())
+        }, Result.success(list.toList()), null))) { "GET $index was already answered" }
+        settle()
+    }
+
+    @Test fun `K4_O20 a 달러선물 read that began with no list still ends with one after its KRX use ends`() = runTest {
+        for (entry in listOf("tap", "push")) for (step in listOf("response", "retry", "applying"))
+            for (granted in listOf(false, true)) for (collectorFirst in listOf(true, false)) rig(this) {
+                val label = "$entry/$step granted=$granted collectorFirst=$collectorFirst"
+                foreground()
+                fail(0, 403)
+                assertEquals("premise: no list", AlertLoadPhase.TerminalError(AlertLoadFailure.Forbidden), owner.state.value.phase)
+                assertNull(rows)
+                val use = if (entry == "tap") tapFutures() else pushFutures()
+                assertEquals(2, gets.size)
+                assertTrue("under the delivery's use", gets[1].use === use)
+                if (step == "retry") fail(1, 503)
+                val next = snapshotOf(krx = granted, epoch = "K2")
+                fun end() = if (collectorFirst) publish(next) else snapshot = next
+                when (step) {
+                    "response" -> { end(); answer(1, usdGeneral(90), usdKrx(91)) }
+                    "retry" -> { end(); test.testScheduler.advanceUntilIdle() }
+                    else -> answerApplying(1, usdGeneral(90), usdKrx(91)) { snapshot = next }
+                }
+                if (step == "applying" || !collectorFirst) {
+                    revisions.value++
+                    settle()
+                }
+                assertEquals("one GET for the list still missing: $label", 3, gets.size)
+                assertEquals(label, if (granted) "K2" else null, gets[2].use.krx?.krxCapabilityEpoch)
+                assertNull("nothing of the ended use: $label", rows)
+                answer(2, usdGeneral(3), usdKrx(4))
+                assertEquals(label, if (granted) listOf(usdGeneral(3), usdKrx(4)) else listOf(usdGeneral(3)), rows)
+                test.testScheduler.advanceUntilIdle()
+                assertEquals("and no GET follows: $label", 3, gets.size)
+            }
+    }
+
+    @Test fun `K4_O21 a KRX use ending as its answer is applied keeps what was asked meanwhile, and only that`() = runTest {
+        for (entry in listOf("tap", "push")) for (asked in listOf("nothing", "sync", "general-tap")) rig(this) {
+            val label = "$entry/$asked"
+            foreground()
+            answer(0, usdGeneral(1), usdKrx(2))
+            val gate = com.jay.fxi.admission.DeletionGate()
+            gate.restored(com.jay.fxi.data.entitlements.DeletionSnapshot.Empty)
+            val general = checkNotNull(access.acquire())
+            if (asked == "general-tap") {
+                assertTrue(owner.onComparisonTap(ComparisonAlertPair("usd", "absolute", kbUsd, hanaUsd), null, null, general,
+                    checkNotNull(gate.capture())))
+                settle()
+            }
+            val use = if (entry == "tap") tapFutures() else pushFutures()
+            if (asked == "general-tap") answer(1, usdGeneral(80))   // superseded: the 달러선물 GET follows
+            val i = gets.lastIndex
+            assertTrue("premise: $label", gets[i].use === use)
+            if (asked == "sync") owner.onSync()
+            answerApplying(i, usdGeneral(90), usdKrx(91)) { snapshot = snapshotOf(krx = false) }
+            revisions.value++
+            settle()
+            assertEquals("nothing of the ended use: $label", listOf(usdGeneral(1)), rows)
+            if (asked == "nothing") {
+                assertEquals("a withdrawal alone owes no GET: $label", i + 1, gets.size)
+            } else {
+                assertEquals("one GET for what was asked: $label", i + 2, gets.size)
+                assertNull(gets[i + 1].use.krx)
+                if (asked == "general-tap") assertTrue("the general tap's own use", gets[i + 1].use === general)
+                answer(i + 1, usdGeneral(3), usdKrx(4))
+                assertEquals(label, listOf(usdGeneral(3)), rows)
+            }
+            test.testScheduler.advanceUntilIdle()
+            assertEquals("and no GET follows: $label", if (asked == "nothing") i + 1 else i + 2, gets.size)
+        }
+    }
+
+    @Test fun `K4_O22 a general use ending as the answer is applied ends the read as before`() = runTest {
+        for (entry in listOf("tap", "push")) rig(this) {
+            foreground()
+            fail(0, 403)
+            if (entry == "tap") tapFutures() else pushFutures()
+            answerApplying(1, usdGeneral(90), usdKrx(91)) {
+                snapshot = snapshot.copy(facts = snapshot.facts.copy(tokenStanding = false), krxPermitSeq = 0L)
+            }
+            assertNull(rows)
+            assertEquals("no GET without a general use: $entry", 2, gets.size)
+            assertEquals(AlertLoadPhase.Idle, owner.state.value.phase)
+        }
+    }
+
+    @Test fun `K4_O23 a 달러선물 tap whose own GET fails for good asks no second one under the same use`() = runTest {
+        for (listed in listOf(false, true)) for (ending in listOf("forbidden", "exhausted", "forbidden-sync")) rig(this, krx = !listed) {
+            val label = "listed=$listed $ending"
+            foreground()
+            if (listed) {
+                answer(0, usdGeneral(1))
+                // Granted, and the tap comes before the owner collects the publication: the list was read without KRX.
+                snapshot = snapshotOf(krx = true)
+            } else fail(0, 403)
+            val use = tapFutures()
+            assertEquals(2, gets.size)
+            assertTrue("premise: $label", gets[1].use === use)
+            if (ending == "exhausted") {
+                while (gets.last().answer.isActive) {
+                    check(gets.size < 10) { "the tap's retries never end: $label" }
+                    fail(gets.lastIndex, 503)
+                    test.testScheduler.advanceUntilIdle()
+                }
+                assertTrue("premise: retried under the tap's use", gets.size > 2 && gets.drop(1).all { it.use === use })
+                assertEquals("the same failure under one use: $label", 1 + 1 + AlertRetryPolicy().maxRetries, gets.size)
+            } else {
+                if (ending == "forbidden-sync") owner.onSync()
+                fail(1, 403)
+                test.testScheduler.advanceUntilIdle()
+                assertEquals("a GET only for what was asked meanwhile: $label", if (ending == "forbidden") 2 else 3, gets.size)
+            }
+            val asked = gets.size   // before the sync's answer, so a GET started by that answer counts too
+            if (ending == "forbidden-sync") {
+                assertEquals("in the scope that stands: $label", use.krx, gets[2].use.krx)
+                answer(2, usdGeneral(5), usdKrx(6))
+                assertEquals(label, listOf(usdGeneral(5), usdKrx(6)), rows)
+                assertEquals(label, AlertLoadPhase.Ready, owner.state.value.phase)
+            } else {
+                assertEquals(label, if (listed) listOf(usdGeneral(1)) else null, rows)
+                if (!listed) assertTrue("the failure is shown: $label", owner.state.value.phase is AlertLoadPhase.TerminalError)
+            }
+            publish(snapshot)   // the grant's own publication, collected late
+            test.testScheduler.advanceUntilIdle()
+            assertEquals("no other GET under the same use: $label", asked, gets.size)
+        }
+    }
 }

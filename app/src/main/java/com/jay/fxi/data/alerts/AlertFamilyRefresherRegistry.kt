@@ -204,14 +204,17 @@ internal class AlertFamilyRefresherRegistry internal constructor(
                     raw.diffType ?: return AlertTapReceipt.UNHANDLED,
                     (raw.leftSource ?: return AlertTapReceipt.UNHANDLED) to (raw.leftAsset ?: return AlertTapReceipt.UNHANDLED),
                     (raw.rightSource ?: return AlertTapReceipt.UNHANDLED) to (raw.rightAsset ?: return AlertTapReceipt.UNHANDLED))
-                if (!pair.supported()) return AlertTapReceipt.UNHANDLED
+                // S10-47: a pair with a 달러선물 leg is handled only under the KRX use captured with the tap, never one taken here.
+                val tapUse = if (!ComparisonAlertKrxPolicy.involves(pair)) use
+                    else AlertSettingsUse(identity, use.fence, use.lifetime, context.scope?.use ?: return AlertTapReceipt.UNHANDLED)
+                if (!pair.supported(ComparisonAlertKrxPolicy.forKrx(tapUse.krx != null))) return AlertTapReceipt.UNHANDLED
                 val id = when (raw.idKind) {
                     AlertTapExtraKind.MISSING -> null
                     AlertTapExtraKind.INT -> if (raw.rawCustomType == COMPARISON_ALERT) raw.intSettingId else return AlertTapReceipt.UNHANDLED
                     AlertTapExtraKind.STRING -> if (raw.rawType == COMPARISON_ALERT) raw.rawSettingId?.toIntOrNull() else return AlertTapReceipt.UNHANDLED
                     else -> return AlertTapReceipt.UNHANDLED
                 }
-                adapters.filterIsInstance<ComparisonAlertSettingsOwner>().single().onComparisonTap(pair, id, raw.isRepeat, use, tap.permit)
+                adapters.filterIsInstance<ComparisonAlertSettingsOwner>().single().onComparisonTap(pair, id, raw.isRepeat, tapUse, tap.permit)
             }
             null -> return AlertTapReceipt.UNHANDLED
         }

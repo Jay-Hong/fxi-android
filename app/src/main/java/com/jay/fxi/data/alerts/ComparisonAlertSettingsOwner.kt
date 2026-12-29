@@ -541,7 +541,8 @@ internal class ComparisonAlertSettingsOwner internal constructor(
         val chain = active
         if (chain == null || chain.use?.let { !access.admits(it) } == true) {
             if (chain != null) retireChain()
-            startChain(ticket.use.identity, ticket.chainUse, ordinary = false)
+            // With no list on screen the delivery's chain owes one, as in [demand]: its KRX use may end with nothing read.
+            startChain(ticket.use.identity, ticket.chainUse, ordinary = !hasSnapshot(ticket.use.identity))
         } else if (chain.use == null) {
             chain.use = ticket.chainUse
             chain.hints.trySend(Unit)
@@ -678,15 +679,24 @@ internal class ComparisonAlertSettingsOwner internal constructor(
                 val bound = fetch(requestUse, send)
                 chain.fetching = false
                 if (revision != writeRevision || !current(chain)) return
-                if (!send()) {
-                    // KRX withdrawn while the full GET ran: its whole answer is dropped, and the list goes on without KRX.
-                    if (requestUse.krx != null && guard() && ticket?.current() != false && access.admitsGeneral(requestUse)) {
-                        attempt = 0
-                        continue
-                    }
-                    return
+                // KRX withdrawn while the full GET ran: its whole answer is dropped, and the list goes on without KRX.
+                val krxEnded = {
+                    requestUse.krx != null && !access.admits(requestUse) && guard() && ticket?.current() != false &&
+                        access.admitsGeneral(requestUse)
                 }
-                val result = bound.fold({ Result.success(it) }, { Result.failure(it) })
+                if (!send()) {
+                    if (!krxEnded()) return
+                    attempt = 0
+                    continue
+                }
+                val result = try {
+                    bound.fold({ Result.success(it) }, { Result.failure(it) })
+                } catch (withheld: TopicUseWithheldException) {
+                    // S10-47: the answer checks its use again as it is applied, so the same withdrawal can first show here.
+                    if (!krxEnded()) throw withheld
+                    attempt = 0
+                    continue
+                }
                 val failure = result.exceptionOrNull()
                 if (failure == null) {
                     if (pendingDelivery !== ticket) {
@@ -716,7 +726,8 @@ internal class ComparisonAlertSettingsOwner internal constructor(
                             // K4: a KRX use granted while this GET without it ran is owed the full GET in its scope, once: the
                             // next one carries it, and what that GET ends with is what the list shows.
                             if (ticket?.tap != null) {
-                                val wanted = krxNow(requestUse)
+                                // S10-47: a tap that already read under its KRX use is owed no other GET for that use.
+                                val wanted = if (requestUse.krx == null) krxNow(requestUse) else null
                                 ordinaryAfterTap = chain.dirty || (wanted != null && wanted != confirmedKrx)
                             } else if (requestUse.krx == null && krxNow(ticket?.use ?: use) != null) { attempt = 0; continue }
                             pendingDelivery = null

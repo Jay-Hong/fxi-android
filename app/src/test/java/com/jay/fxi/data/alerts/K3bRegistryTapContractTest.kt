@@ -8,6 +8,7 @@ import com.jay.fxi.data.entitlements.*
 import com.jay.fxi.data.remote.AuthenticatedEndpoint
 import com.jay.fxi.data.remote.TopicGrantToken
 import com.jay.fxi.data.remote.TopicSessionFence
+import com.jay.fxi.data.remote.TopicUseWithheldException
 import com.jay.fxi.data.repository.AuthBoundResult
 import com.jay.fxi.domain.model.*
 import com.jay.fxi.service.*
@@ -490,16 +491,29 @@ class K3bRegistryTapContractTest {
         val custom = server - "type" + ("notification_type" to "comparison_alert")
         val signed = server + mapOf("tab" to "tether", "diff_type" to "signed", "left_source" to "upbit",
             "left_asset" to "usdt-krw", "right_source" to "kb", "right_asset" to "usd-krw", "setting_id" to "8")
-        for ((data, expected) in listOf(
-            server to 1, (custom + ("setting_id" to -1)) to 1, custom to 0, (server + ("setting_id" to 7)) to 0,
-            (server + ("setting_id" to null)) to 0, (server + ("setting_id" to "?")) to 1,
-            (server + ("notification_type" to "rate_alert")) to 0, (server - "setting_id") to 1,
-            signed to 1, (signed + mapOf("left_source" to "kb", "left_asset" to "usd-krw",
-                "right_source" to "upbit", "right_asset" to "usdt-krw")) to 0,
-            (server + mapOf("left_source" to "krx", "left_asset" to "usd-krw-futures")) to 0)) {
+        val none = emptyList<String>()
+        val general = listOf("comparison", "comparison[krx]")
+        val futures = listOf("comparison[krx]")   // S10-47: the captured KRX use reads the whole list, so nothing is owed after it
+        val krxLeft = mapOf("left_source" to "krx", "left_asset" to "usd-krw-futures")
+        val krxRight = mapOf("right_source" to "krx", "right_asset" to "usd-krw-futures")
+        for ((data, expectedReads) in listOf(
+            server to general, (custom + ("setting_id" to -1)) to general, custom to none, (server + ("setting_id" to 7)) to none,
+            (server + ("setting_id" to null)) to none, (server + ("setting_id" to "?")) to general,
+            (server + ("notification_type" to "rate_alert")) to none, (server - "setting_id") to general,
+            signed to general, (signed + mapOf("left_source" to "kb", "left_asset" to "usd-krw",
+                "right_source" to "upbit", "right_asset" to "usdt-krw")) to none,
+            (server + krxLeft) to futures, (server + krxRight) to futures, (signed + krxRight) to futures,
+            (custom + krxLeft + ("setting_id" to -1)) to futures, (custom + krxLeft) to none,
+            (server + krxLeft + ("setting_id" to 7)) to none, (server + krxLeft + ("setting_id" to "?")) to futures,
+            (server + krxLeft + ("notification_type" to "rate_alert")) to none,
+            (signed + krxLeft + mapOf("right_source" to "upbit", "right_asset" to "usdt-krw")) to none,
+            (signed + krxLeft) to none, (server + krxLeft + krxRight) to none,
+            (server + krxLeft + ("diff_type" to "signed")) to none, (signed + krxRight + ("diff_type" to "absolute")) to none,
+            (server + krxLeft + ("tab" to "jpy")) to none, (server + krxLeft + ("tab" to "tether")) to none,
+            (server + krxLeft + ("left_asset" to "usd-krw")) to none, (server + krxLeft + ("right_asset" to "jpy-krw")) to none,
+            (server + krxLeft + ("right_source" to "citi")) to none, (server + krxLeft - "right_source") to none)) {
             r.reads.clear()
             r.tap(data + mapOf("title" to "krx", "body" to "quoted", "threshold" to "123")); runCurrent()
-            val expectedReads = if (expected == 1) listOf("comparison", "comparison[krx]") else emptyList()
             assertEquals(data.toString(), expectedReads, r.reads)
         }
         val marksMinusOne = mutableListOf<Boolean>()
@@ -514,6 +528,168 @@ class K3bRegistryTapContractTest {
         assertEquals(mapOf("other" to true), extras.values)
         val capture = AlertTapEntry.intakeWarm(extras, r.bus.pendingTapIntake(), r.bus.pendingTapIntake().context())
         assertEquals(AlertTapCaptureResult.NOT_ALERT, capture)
+    }
+
+    @Test fun futuresComparisonTapMarksOnlyItsRowAndReadsOnce() = runTest {
+        for (kimchi in listOf(false, true)) for (cold in listOf(true, false)) {
+            val r = owners()
+            r.registry.start(); runCurrent()
+            val fields = r.futures(kimchi)
+            val id = fields.getValue("setting_id").toInt()
+            val other = if (kimchi) "12" else "13"
+            val listed = r.comparisonFlags()
+            assertEquals("premise: every row is on", setOf(7, 8, -1, 12, 13).associateWith { false to true }, listed)
+            for ((change, marked) in listOf(fields to setOf(id), (fields + ("is_repeat" to "true")) to emptySet(),
+                    (fields - "is_repeat") to emptySet(), (fields + ("setting_id" to other)) to emptySet(),
+                    (fields + ("setting_id" to "99")) to emptySet(), (fields - "setting_id") to emptySet())) {
+                val marks = mutableListOf<Map<Int, Pair<Boolean, Boolean>>>()
+                r.beforeRead = { marks += r.comparisonFlags() }
+                r.reads.clear()
+                val ticket = r.tap(change, cold); runCurrent()
+                val label = "$change cold=$cold"
+                assertEquals(label, listOf("comparison[krx]"), r.reads)
+                assertEquals("only its own row, before the GET: $label", listOf(listed + marked.associateWith { true to false }), marks)
+                assertEquals("the server's answer replaces the mark", listed, r.comparisonFlags())
+                assertEquals(0, r.bus.pendingTapReport().let { it.retainedKrx + it.retainedNonKrx + it.unhandled })
+                r.bus.forwardPendingTap(ticket)
+                r.bus.emit(AlertEvent.RefreshNeeded)
+                runCurrent()
+                assertEquals("the same ticket again: $label", listOf("comparison[krx]"), r.reads)
+            }
+        }
+    }
+
+    @Test fun futuresComparisonTapUsesOnlyTheUseCapturedWithIt() = runTest {
+        for (kimchi in listOf(false, true)) {
+            val r = owners()
+            r.registry.start(); runCurrent()
+            val fields = r.futures(kimchi)
+            val listed = r.comparisonFlags()
+            val full = r.bus.pendingTapIntake().context()
+            assertNotNull(full.scope)
+            r.snapshot = r.granted.copy(revision = 2L, krxPermitSeq = 0L)
+            val general = r.bus.pendingTapIntake().context()
+            assertNull(general.scope)
+            assertNotNull(general.generalLifetime)
+            r.snapshot = r.granted.copy(revision = 3L)
+            assertNotNull("premise: a 달러선물 use can be taken now", r.bus.pendingTapIntake().context().scope)
+            r.reads.clear()
+            val decoded = AlertTapCodec.read(S6TypedTapExtras(fields))
+            fun claim(context: AlertTapContext, permit: com.jay.fxi.admission.DeletionGate.Permit? = null) =
+                r.registry.deliverClaimedTap(ClaimedAlertTap(checkNotNull(decoded.event), decoded.metadata, context, permit))
+            fun nothing(label: String) {
+                assertEquals(label, listed, r.comparisonFlags())
+                runCurrent()
+                assertEquals(label, emptyList<String>(), r.reads)
+            }
+            assertEquals("captured without a 달러선물 use", AlertTapReceipt.UNHANDLED, claim(general))
+            nothing("captured without a 달러선물 use")
+            r.tap(fields, context = general); runCurrent()
+            nothing("the same through the bus")
+            assertEquals(AlertTapReceipt.REJECTED, claim(full.copy(identity = AuthIdentityFence("B", 1))))
+            nothing("another account")
+            val gate = com.jay.fxi.admission.DeletionGate()
+            gate.restored(DeletionSnapshot.Empty)
+            val permit = checkNotNull(gate.capture())
+            gate.restored(DeletionSnapshot.Closed)
+            assertEquals(AlertTapReceipt.REJECTED, claim(full, permit))
+            nothing("an ended permit")
+            r.snapshot = r.regranted(4L)
+            assertNotNull("premise: granted again", r.bus.pendingTapIntake().context().scope)
+            assertEquals(AlertTapReceipt.REJECTED, claim(full))
+            nothing("withdrawn and granted again")
+            r.tap(fields, context = full); runCurrent()
+            nothing("the same through the bus after the regrant")
+            assertEquals("a tap captured under the new grant", AlertTapReceipt.HANDLED, claim(r.bus.pendingTapIntake().context()))
+            runCurrent()
+            assertEquals(listOf("comparison[krx]"), r.reads)
+        }
+    }
+
+    @Test fun futuresComparisonTapStopsWhereItsUseEnds() = runTest {
+        for (step in listOf("waiting", "response", "applying", "retry")) for (granted in listOf(false, true))
+            for (published in listOf(true, false)) {
+                val r = owners()
+                r.registry.start(); runCurrent()
+                val label = "$step granted=$granted published first=$published"
+                val listed = r.comparisonFlags()
+                assertTrue("premise: the 달러선물 rows are listed", listed.keys.containsAll(setOf(12, 13)))
+                val own = r.comparisons
+                val answer = CompletableDeferred<Unit>()
+                val later = CompletableDeferred<Unit>()
+                r.awaitResponse = { if (r.comparisonScopes.last() == "capability-epoch") answer.await() else later.await() }
+                // 97 is a general row, so ending the 달러선물 rows could not hide that the ended use's answer was adopted.
+                fun unadopted(point: String) = assertEquals("the ended use's answer is not adopted, $point: $label",
+                    emptySet<Int>(), r.comparisonFlags().keys intersect setOf(97, 99))
+                if (step == "waiting") r.comparison.onBackground()
+                r.reads.clear(); r.comparisonScopes.clear()
+                r.comparisons = own + own.first { it.id == 7 }.copy(id = 97) + own.first { it.id == 12 }.copy(id = 99)
+                r.tap(r.futures(kimchi = false) + ("is_repeat" to "true")); runCurrent()
+                r.comparisons = own + own.first { it.id == 12 }.copy(id = 98)   // what any later GET is answered with
+                if (step == "retry") { answer.completeExceptionally(java.io.IOException("tap GET failed")); runCurrent() }
+                val sent = if (step == "waiting") emptyList() else listOf("capability-epoch")
+                assertEquals("premise: $label", sent, r.comparisonScopes)
+                val next = if (granted) r.regranted(2L) else r.withdrawn(2L)
+                fun publish() { r.revisions.value++; runCurrent() }
+                if (step == "applying") {
+                    r.beforeApply = { r.beforeApply = {}; r.snapshot = next }
+                } else {
+                    r.snapshot = next
+                    if (published) publish()
+                }
+                if (step != "retry") answer.complete(Unit)
+                if (step == "waiting") r.comparison.onForeground(false)
+                runCurrent()
+                unadopted("as it arrives")
+                advanceTimeBy(60_000); runCurrent()
+                assertTrue("premise: the use ended: $label", r.snapshot === next)
+                unadopted("before the publication")
+                if (step == "applying" || !published) publish()
+                unadopted("after the publication")
+                advanceTimeBy(60_000); runCurrent()
+                assertEquals("only the general rows until a new grant's answer: $label", listed - setOf(12, 13), r.comparisonFlags())
+                later.complete(Unit); runCurrent(); advanceTimeBy(60_000); runCurrent()
+                // The new grant's own list GET (K4_O09, K4_O11), never the tap's; a withdrawal alone reads nothing.
+                assertEquals("no GET under the ended use: $label",
+                    sent + if (granted) listOf("capability-epoch-2") else emptyList(), r.comparisonScopes)
+                assertEquals("the new grant's answer is adopted: $label",
+                    if (granted) listed + (98 to (false to true)) else listed - setOf(12, 13), r.comparisonFlags())
+            }
+    }
+
+    @Test fun futuresComparisonTapKeepsTheOtherTapsInOrder() = runTest {
+        val r = owners()
+        r.registry.start(); runCurrent()
+        r.reads.clear()
+        val general = r.fields("comparison_alert")
+        val futures = r.futures(kimchi = true)
+        r.tap(futures); runCurrent()
+        r.tap(general); runCurrent()
+        assertEquals("a general tap still reads as before", listOf("comparison[krx]", "comparison", "comparison[krx]"), r.reads)
+        r.reads.clear()
+        for (fields in listOf(r.fields("rate_alert"), futures, r.fields("source_rate_alert"))) r.tap(fields)
+        runCurrent()
+        assertEquals(listOf("bank", "comparison[krx]", "source"), r.reads.sorted())
+        // A 달러선물 tap during a general tap's GET: that answer is not adopted, and one full GET serves both.
+        r.reads.clear()
+        val listed = r.comparisonFlags()
+        val own = r.comparisons
+        val answers = mapOf("comparison" to CompletableDeferred<Unit>(), "comparison[krx]" to CompletableDeferred())
+        r.awaitResponse = { answers.getValue(it).await() }
+        r.comparisons = own + own.first { it.id == 7 }.copy(id = 99)   // the general GET's answer only
+        r.tap(general); runCurrent()
+        r.comparisons = own
+        r.tap(futures); runCurrent()
+        assertEquals(listOf("comparison"), r.reads)
+        val marked = listed + setOf(7, 13).associateWith { true to false }
+        assertEquals("each tap marks its own row", marked, r.comparisonFlags())
+        answers.getValue("comparison").complete(Unit); runCurrent()
+        assertEquals(listOf("comparison", "comparison[krx]"), r.reads)
+        assertEquals("the first answer is not adopted", marked, r.comparisonFlags())
+        answers.getValue("comparison[krx]").complete(Unit); runCurrent()
+        assertEquals(listOf("comparison", "comparison[krx]"), r.reads)
+        assertEquals(listed, r.comparisonFlags())
+        assertEquals(0, r.bus.pendingTapReport().let { it.retainedKrx + it.retainedNonKrx + it.unhandled })
     }
 }
 
@@ -566,6 +742,10 @@ private class JourneyOwners(
     val reads = mutableListOf<String>()
     var beforeRead: (String) -> Unit = {}
     var awaitResponse: suspend (String) -> Unit = {}
+    /** Runs as an answer is applied, before the repository checks its use again. */
+    var beforeApply: () -> Unit = {}
+    /** The 달러선물 capability epoch each comparison GET was sent under; null without one. */
+    val comparisonScopes = mutableListOf<String?>()
     private val stamp = Instant.fromEpochMilliseconds(1L)
     private val bankRows = listOf(AlertSetting(7, identity.uid, "kb", "usd-krw", AlertCondition.ABOVE,
         1400.0, true, false, stamp, stamp, null, null))
@@ -573,18 +753,24 @@ private class JourneyOwners(
         SourceAlertSetting(7 + index, identity.uid, source, if (source == "krx") "usd-krw-futures" else "usdt-krw",
             AlertCondition.ABOVE, 1400.0, true, false, null, stamp, stamp, null)
     }
-    private val comparisons = listOf(
+    /** 12: 달러선물↔하나 on the dollar tab, 13: 업비트−달러선물 kimchi. Read at each request. */
+    var comparisons = listOf(
         ComparisonAlertSetting(7, identity.uid, "usd", "kb", "usd-krw", "hana", "usd-krw", "absolute",
             "gte", 1.0, true, false, null, null, stamp, stamp),
         ComparisonAlertSetting(8, identity.uid, "tether", "upbit", "usdt-krw", "kb", "usd-krw", "signed",
             "gte", 1.0, true, false, null, null, stamp, stamp)
-    ).let { it + it.first().copy(id = -1) }
+    ).let { (absolute, signed) -> listOf(absolute, signed, absolute.copy(id = -1),
+        absolute.copy(id = 12, leftSource = "krx", leftAsset = "usd-krw-futures"),
+        signed.copy(id = 13, rightSource = "krx", rightAsset = "usd-krw-futures")) }
     private suspend fun <T> read(endpoint: String, guard: () -> Boolean, rows: List<T>): AuthBoundResult<List<T>> {
         beforeRead(endpoint)
         check(guard())
         reads += endpoint
         awaitResponse(endpoint)
-        return AuthBoundResult({}, Result.success(rows))
+        return AuthBoundResult({
+            beforeApply()
+            if (!guard()) throw TopicUseWithheldException(emptyList())
+        }, Result.success(rows))
     }
     val bank = BankAlertSettingsOwner({ _, guard -> read("bank", guard, bankRows) }, access, floor, AlertRetryPolicy(),
         now, { 0.0 }, scope, { delay(it) }, premium, revisions, MutableStateFlow(false),
@@ -595,6 +781,7 @@ private class JourneyOwners(
         { _, _, _ -> error("create") }, { _, _, _, _ -> error("edit") }, { _, _, _ -> error("delete") },
         getAllSettings = { _, guard -> read("source", guard, sourceRows) })
     val comparison = ComparisonAlertSettingsOwner({ use, guard ->
+        comparisonScopes += use.krx?.krxCapabilityEpoch
         read(if (use.krx == null) "comparison" else "comparison[krx]", guard, comparisons)
     },
         access, { identity }, premium, revisions, scope, { delay(it) }, { 0.0 }, post = { _, _, _ -> error("create") },
@@ -610,6 +797,26 @@ private class JourneyOwners(
         "source" -> source.state.value.settings.orEmpty().any { it.id == id && it.triggered && !it.isEnabled }
         else -> comparison.state.value.adopted?.rows.orEmpty().any { it.id == id && it.triggered && !it.isEnabled }
     }
+
+    /** Every listed comparison row by id: triggered, then on. */
+    fun comparisonFlags(): Map<Int, Pair<Boolean, Boolean>> =
+        comparison.state.value.adopted?.rows.orEmpty().associate { it.id to (it.triggered to it.isEnabled) }
+
+    /** [granted] with the 달러선물 capability ended; [regranted] with a new one granted after it. */
+    fun withdrawn(revision: Long) =
+        granted.copy(revision = revision, krxPermitSeq = 0L, capabilityInvalidations = revision)
+
+    fun regranted(revision: Long): TopicAccessSnapshot {
+        val next = record.copy(krxCapabilityEpoch = "capability-epoch-$revision")
+        return granted.copy(revision = revision, krxPermitSeq = revision, capabilityInvalidations = revision,
+            facts = granted.facts.copy(recordFence = next, issuedFor = TopicGrantContext(binding, next, 1L)))
+    }
+
+    /** A 달러선물 comparison payload: [kimchi] row 13, otherwise row 12 with its legs in the other order. */
+    fun futures(kimchi: Boolean): Map<String, String> = fields("comparison_alert", if (kimchi) "13" else "12") + if (kimchi)
+        mapOf("tab" to "tether", "diff_type" to "signed", "left_source" to "upbit", "left_asset" to "usdt-krw",
+            "right_source" to "krx", "right_asset" to "usd-krw-futures")
+        else mapOf("right_source" to "krx", "right_asset" to "usd-krw-futures", "left_source" to "hana", "left_asset" to "usd-krw")
 
     fun fields(type: String, id: String = "7") = mutableMapOf("type" to type, "setting_id" to id, "is_repeat" to "false").apply {
         when (type) {
