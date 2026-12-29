@@ -13262,7 +13262,7 @@ class PremiumGraphCutoverAcceptanceTest {
                     case.target == "F02" -> { rig.s6Finish(); finished = true }
                     else -> throw AssertionError("precondition(D19):unbound-target:${case.target}")
                 } }, { if (!finished) rig.s6Finish(); kit.tokenJob.cancelAndJoin() },
-                captureMark = { mark = rig.s6SessionMark() }, isClosed = { finished })
+                captureMark = { awaitTrue("precondition(D19):original-G-applied", minOf(kit.rowDeadline, nowMillis() + 10_000L)) { rig.s6OnRuntime { (privateField(rig.s6Session(), "bootstrapsOut") as Map<*, *>).values.none { privateField(checkNotNull(it), "topic") in DESIRED } } }; mark = rig.s6SessionMark() }, isClosed = { finished })
         }
         val driver = S64cI1D19Driver(kit, host, { sends.all() }, { synchronized(received) { received.toList() } }, negative)
         s64cI1D19Check = { driver.predicate() }
