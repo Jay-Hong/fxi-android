@@ -17,7 +17,7 @@ cc0458f62a39f8506432d939dec50fa98c51a743547fbdece32fd4d732ea271e  com/jay/fxi/do
 8cab884b8628e1774b24a9c8fb062f391b5d06b71d0f9f158f2fe093160fe410  com/jay/fxi/ui/alert/SourceAlertFields.kt
 fe78a520f6d1336f3fd42018418300ad1c98fa1a8d885e3a259d43df119e5436  com/jay/fxi/ui/alert/ThresholdStep.kt
 88e5d8453d35ea9ae12459f3fe69338c4dc3e204682df53f9d4f23fa5b527c08  com/jay/fxi/ui/components/OneLineHeight.kt
-31ab20a88244cb389fdf4282ac2167ab18ac10621e0abe6ac8919f514e7d60b8  com/jay/fxi/ui/components/SourceIcon.kt
+022127496a046d0a3273e46a5245442d653828f1212f5a7f839d27efe4fd83cf  com/jay/fxi/ui/components/SourceIcon.kt
 a8486bb254c76b7d952e817e2a82f087107850f7ed50c83afb63055a3da455b4  com/jay/fxi/ui/components/SubscribeCTA.kt
 dd53db2426b72b7a5affa37d5e0301eb883157e7b552c28e87daa0478f55f3af  com/jay/fxi/ui/free/FreeAlertPreviewSession.kt
 53a6d5052ed74d144c48ecea871fdae460f99383d199483bef0ed46936065d1a  com/jay/fxi/ui/free/FreePreviewText.kt

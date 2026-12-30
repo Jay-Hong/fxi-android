@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "b01eb6eadc74ea3a147f65377326f4b1d3987d1914de65ffd3aea15d7b976c4e"
+    const val APPROVED_SHA256 = "9ad214c7b48742cbd1156ad654eeed704004647ecbece31ec68fd6b3e274fa95"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -682,6 +682,8 @@ internal object PostS6ApprovedDelta {
      *   lines of its exact final link, and the signal's new file is an exact KRX-free addition.
      * - S10-47 (R4c/release_h/krx_on/b14_s1047_binding_r1/binding.md): a tapped comparison notification with a 달러선물 leg re-reads its list under the KRX use captured
      *   with the tap. Two paths outside the forbidden scope, each continuing its S10-39 link; each exception pins the comment-free KRX lines.
+     * - S10-48 (R4c/release_h/krx_on/b14_s1048_binding_r1/binding.md): the 달러선물 wears iOS's mark, a white gift box on its own violet, and its chosen picker cell is
+     *   ringed in that violet. Two paths outside the forbidden scope name KRX for the first time; each exception pins those lines.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -892,6 +894,10 @@ internal object PostS6ApprovedDelta {
     // Two cores outside the forbidden scope; no ordinary change and no addition.
     internal const val S1047_PARENT = "f531b281fa85e864f93b41d4017ba80b6bfb1ac5"
     internal const val S1047_DECISION = "eeebde1d5877d481ca326aec514901b3c4c1f44ad78910f07b88ee6e7bebdc99"
+    // S10-48 the 달러선물 mark and the colour of its chosen cell (R4c/release_h/krx_on/b14_s1048_binding_r1/binding.md).
+    // Two cores outside the forbidden scope; no ordinary change and no addition.
+    internal const val S1048_PARENT = "79e578a897c52b1fef22668a8897aafc40bc91ad"
+    internal const val S1048_DECISION = "9216f0646a2e2e9b6382f9682459232d8e463c59f2a340c858959198e905f2a0"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -985,6 +991,14 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-48", S1048_PARENT, S1048_DECISION, BASE + "ui/alert/ComparisonSourceGrid.kt",
+            "31506c33b647f0ab3470aa0a82b5610f7da0d406172dd1cf63ce66816d10c54b",
+            "880507f4b0d6062fe06a315516f68e5f6a7653d3abbd2572e91ad9020a80da80",
+            "a76b1518efd74551b58e5601996823c2efeb28479871883f7115a2c2885b174d"),
+        CoreException("S10-48", S1048_PARENT, S1048_DECISION, BASE + "ui/components/SourceIcon.kt",
+            "31ab20a88244cb389fdf4282ac2167ab18ac10621e0abe6ac8919f514e7d60b8",
+            "022127496a046d0a3273e46a5245442d653828f1212f5a7f839d27efe4fd83cf",
+            "174d4f74f85cbc353b9cacfc6623bdc81515c2f1a477ba99df170eab874a10c0"),
         CoreException("S10-47", S1047_PARENT, S1047_DECISION, BASE + "data/alerts/AlertFamilyRefresherRegistry.kt",
             "310e047908e2ce05a455c7b536d886d11ceecb4eaeec1b241a7df6690a552641",
             "e1a5866a1390f1b65151124a4992d55de488779ff078f7415153bda3bd514674",

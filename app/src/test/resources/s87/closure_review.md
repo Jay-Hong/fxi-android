@@ -19,10 +19,10 @@ The roots are the classes of these sources:
 |---|---|---|
 | closure_app_classes.txt | debug, ciMinified, benchmark, s5Benchmark (identical) | 43eb6fb1c761427bfb2f5e4484b6dcdac2caa93894d7da4f385efe94510079b5 |
 | closure_callbacks.txt | all four (identical) | 349001cfcea3f1e43ead1b5447ad761c072fbef41cb845e7860d5c262f09c4a7 |
-| closure_sources.txt | all four (identical) | 931c95b81ab22b12ec7c24008c5ce6a67a908ca97a45513472c5ff8aeb5e9f39 |
+| closure_sources.txt | all four (identical) | b044673887fb29851a6652fab9b982d99715fcc4bc79b8d5190b1b2059a9ed7d |
 | closure_versions.txt | all four (identical) | 7491fa63d0dab9261842f9b8f7d51e95f5191e381f25a717707614134a3a4faa |
-| closure_uses.txt | debug | b099ef25e50a569dbd3423ffc80309bf4984f149a03d9cd2130018dab338f472 |
-| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | 5c9607278f9453bc9bb5a039c3601bc846c98340eac2e0de055872db5c18506f |
+| closure_uses.txt | debug | 94408677d6917f3ea28f2ecdac06083c9ca7d9c01db10733a97a587e7454d269 |
+| closure_uses.release.txt | ciMinified, benchmark, s5Benchmark (identical) | d0cb76b973f5c82c7efc81848fa2850bdc304b796697b40adc24db8f71e5659c |
 
 The two uses lists differ in three members only. All three differences are library versions, not new capabilities:
 
@@ -101,6 +101,8 @@ The reason is the one recorded for the bank preview closure (`s7e5d/closure_revi
   `createMeasurePolicy`, `combineAsVirtualLayouts`, `hasBoundedWidth`, `Alignment.Vertical.align`,
   `MeasureScope.roundToPx`), the sample width's `rememberTextMeasurer`, `TextMeasurer.measure`,
   `TextLayoutResult.getSize` and `TextStyle.copy`, and `listOf` and `single`.
+  From Revision 12 they also include the 달러선물 mark of the shared logo source, which the preview does not draw:
+  `matchParentSize`, `Modifier.then`, `ColorPainter`, `defaultMinSize`, `alpha`, `Role.Image` and the drawable `ic_source_krx`.
   There is no saving, notification manager, system service,
   `Context`, SharedPreferences, reflection, Firebase or Hilt member. `C02` checks this with `FORBIDDEN_USE`.
 - **Callbacks (24).** Rows 1–8 of `closure_callbacks.txt` belong to the threshold stepper's SourceFile (`ThresholdStep.kt`),
@@ -378,3 +380,20 @@ copying it automatically.
   report is byte-identical to the seal. The archived ciMinified run (`R4c/polish_r7/k3/seal_r1/closure_ciMinified.log`)
   is from before the seal, when its two `C03` checks failed. Benchmark and s5Benchmark are checked in the full JVM run
   of the four variants and in CI.
+
+## Revision 12 (2026-12-30 KST)
+
+- Reason: S10-48, the user's report of 2026-12-30 that the 달러선물 wore the letters "달러" where iOS draws a gift box. The logo
+  source `ui/components/SourceIcon.kt`, which the tether preview's exchange picker shares, gains the private `KrxMark`: a white
+  gift box on the futures' violet. The free preview offers the five exchanges only and never names the 달러선물, so it does not draw
+  it; the analyzer reaches it because it follows the whole class. Final source SHA-256: logo
+  022127496a046d0a3273e46a5245442d653828f1212f5a7f839d27efe4fd83cf.
+- The reports of the four variants (`R4c/release_h/krx_on/b14_s1048_closure_r1/`, before and after) were reviewed before sealing.
+  There are no unresolved references or static writes outside a class's own initialiser, and `C01` and `C02` pass in all four
+  variants.
+  - Uses 450→457 debug and 451→458 release (+7 each, the same members, none left): `BoxScope.matchParentSize`, `Modifier.then`,
+    the `ColorPainter` constructor, `defaultMinSize`, `Modifier.alpha`, `Role.Image` and the drawable `ic_source_krx`. None matches
+    `FORBIDDEN_USE`.
+  - Sources 30→30 (−1 +1): the logo line changed. App classes (93), callbacks (24), versions and the 34 roots are byte-identical.
+- The table above names the new hashes of the three lists that changed. The after reports of benchmark and s5Benchmark are
+  byte-identical to ciMinified's.
