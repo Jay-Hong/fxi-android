@@ -4,6 +4,14 @@
 and S11 regression gates. It is deliberately separate from the Android target and from
 the server repository.
 
+Release use (plan revision 21, 2026-12-30): v2.0.0 is not gated on the absolute verdict. A `complete`
+run whose manifest validates with `"verdict": "fail"` (exit 1) is a valid measurement that missed the
+target; its numbers are reported and the user decides whether to release that exact candidate. A
+behavior failure, exhausted attempts or an abort also exits 1 and is not a valid measurement; exit 2
+is defective evidence. The S11 regression gate does not apply to v2.0.0. The unchanged judge
+rejects a golden whose verdict is not `pass`. Regardless of the legacy judge's result, later releases
+are blocked until the new regression rule is approved and implemented.
+
 ## CI self-test
 
 ```bash

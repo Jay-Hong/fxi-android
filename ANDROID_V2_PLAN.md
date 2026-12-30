@@ -46,8 +46,8 @@ Android implementation        : **S0 COMPLETE · S1·S2 부분구현 · S1.5 주
                                 `7a05035`~`225d1b0`)와 cutover acceptance 하네스 대기 조건(`8b7de72`)이 이어
                                 land했다(2026-10-14). 새 펌웨어 S0-f는 `launcher-smoke-a074f3c-r1`(source `a074f3c`)로
                                 다시 봉인했다(2026-10-15, slice 7). slice 8 정식 측정 `s5-23bbe3f-r1`은 세 여정 모두
-                                합격선 미달(verdict fail)로 끝나 S5는 미완료다. 성능 개선 범위와 측정 계약은
-                                사용자 결정 대기다(S5 '진행' 항목).
+                                합격선 미달(verdict fail)로 끝나 S5는 미완료다. 2026-12-30 사용자 결정으로 v2.0.0의
+                                성능 조건을 바꿨고(동결 후 21번) 새 정식 측정은 아직 하지 않았다.
                                 S6은 S6-1(`f7232fc`: KRX 관측 어댑터·프리미엄 KRX 행 projection)과 S6-2a(`5a7a0f1`: topic
                                 bootstrap 재시도·분류 순수 정책)를 land했다(JVM 계약, 운영 호출자 0). 이어 S6-2b0a(`e0eef8e`: KRX
                                 경합 상한 순수 정책, 운영 호출자 0, 2026-10-22)와 S6-2b0b(`f102623`: 그 상한의 PAC 배선, 스위치 기본
@@ -373,12 +373,20 @@ Non-blocking architecture     : SV-0 중앙 evaluator 전환(O1) · SV-3 알림 
 >
 > **후속 기동.** confirmed `Empty` 뒤의 정상 기동은 남아 있는 stage에서 기존 검출·소비자 전환·삭제 절차를 수행한다. 선행 sweep 결과로 소비자 전환이나 다른 target의 완료를 기록하지 않는다. UID 원본 선호의 삭제 허가, 17번의 실제 정산·fresh 승인·최종 DoD와 공개 gate는 유지한다.
 >
-> **유형 판정.** 2형 명시적 개정이다. 계획 2137–2140, 2149–2150행(§9.1 legacy 삭제 표의 네 행과 그 아래 migration journal 규칙)의 물리 삭제 선행조건을 바꾼다. 계획 1462행(S4의 `clearAllCache()` 문장)은 v1 graph 파일에 대한 기존 동작을 뒷받침하며 나머지 세 target의 권한 근거는 이 개정이다. 이 기록만으로 구현·arming·rollout을 열지 않는다.
+> **유형 판정.** 2형 명시적 개정이다. 계획 2168–2171, 2180–2181행(§9.1 legacy 삭제 표의 네 행과 그 아래 migration journal 규칙)의 물리 삭제 선행조건을 바꾼다. 계획 1470행(S4의 `clearAllCache()` 문장)은 v1 graph 파일에 대한 기존 동작을 뒷받침하며 나머지 세 target의 권한 근거는 이 개정이다. 이 기록만으로 구현·arming·rollout을 열지 않는다.
 >
 > **동결 후 20번 명시적 개정 기록(2026-12-05, 사용자 결정 위임에 따른 Claude·Codex 설계 합의).** R4 최종 DoD와 S10-9 L2의 same-UID clean cold start seed 복원 장면을 14번과 맞춘다. 14번은 protected 사용을 대상 축의 선행 복구 의도 아래서만 열고, 관련 in-flight 종료·접근 닫힘·제어 의무 정산의 저장을 확인한 뒤에만 선행 의도를 해제한다. 운영 중 RECOVERY_INTENT 행을 정산해 제거하는 경로는 `RecoverIntentPlan`이다. 이전 PID가 남긴 행과 같은 PID에서 더 이상 활성 대상이 아닌 로컬 행 모두 복구할 수 있다. 출처 owner가 현재 owner와 같고 대상 epoch가 null이거나 현재 epoch와 같으면 그 축을 회전시킨다. 현재 seed의 epoch를 보존한 채 의도만 정산하고 끝나는 운영 경로는 찾지 못했다(2026-12-05 Claude·Codex 판독). 현재 epoch를 가리키는 두 intent를 남긴 채 같은 UID로 재시작하면 두 축을 은퇴시키고 옛 topic last-known·GENERAL graph seed를 purge한다. R4 최종 DoD의 "same-UID clean cold start … 승인 뒤 정화된 last-known을 복원해 `refreshingCached`로 표시"는 현재 writer가 쓴 seed로 도달할 수 없다. r8은 원인 관측, r9는 재범위 여정의 통과 기록이다(`R4c/S10/s10_9/l2_device_r8_session`, `R4c/S10/s10_9/l2_device_r9_session`). r9는 정산 완료 기록과 fresh 승인의 순서를 관측했고, 옛 seed·intent의 부재와 빈 journal은 live 해제 뒤 확인했다.
 > **개정.** protected 사용 뒤 재시작의 seed 연속성(재시작 뒤 seed 복원과 `refreshingCached` 표시)을 v2.0 출시 DoD에서 이연한다. S10-9 L2는 기기에서 (1) 미정산 재시작의 같은 owner 두 축 회전, 옛 namespace의 topic seed·GENERAL graph 파일 purge, 옛 의도 정산, 빈 journal과 fresh 승인 전 표시용 read·render 0, (2) 승인 뒤 새 USER epoch 아래의 read만 있고 live를 보류한 동안 seed 가격·차트·저장값 배너 0, live 해제 뒤 가격·차트 채택, (3) 승인된 같은 PID의 오프라인 가격 유지와 오프라인 새 PID의 fresh 전 표시 0·연결 복귀 뒤 자동 진입을 검증한다. seed 표시의 의미(fresh 승인 뒤에만 복원, seed 표식, delivery·freshness 증거 아님, 저장값 배너, 빈 graph slot의 미확인 seed)는 기존 JVM 계약 시험이 맡는다 — `TopicLastKnownRestoreGateContractTest` A1~A3, `TopicSessionCoordinatorTest` R4-B1~B10·C2-01·C2-03·F2-01, `PremiumTopicPresenterTest` C3b-06, `GraphV2RequestCoordinatorCacheTest` C01·C13·C16·E08, 같은 범위 거부 뒤 재승인은 `PremiumGraphCutoverAcceptanceTest` S6B C02. 이 기록은 그 시험들의 기기 재현을 요구하지 않는다.
 > **유지와 영향.** 14번의 은퇴 보장, I4의 fresh 승인 전 protected read/render 0, S4 DoD의 "same-UID fresh ACTIVE 뒤에만 seed 개방·fresh로 오인하지 않음", 같은 프로세스 재승인의 seed 복원 경로는 바뀌지 않는다. iOS v2.0.3은 초기화 때 topic last-known을 읽고 `start()`에서 `hasTopicLastKnown`이면 `.refreshingCached`, 아니면 `.loading`을 선택한다(`FXi/ViewModels/ExchangeRateViewModel.swift` 491–513행). Android의 미정산 재시작에서는 fresh 승인 뒤에도 첫 live 가격과 차트가 각각 도착할 때까지 해당 값이 비어 있다. 느린 망에서는 눈에 띌 수 있으며 정상 망의 공백 길이는 측정하지 않았다. 출시 뒤 개선 후보는 접근 닫힘과 제어 의무 정산을 증명한 상태에서 seed의 epoch를 보존하며 의도를 해제하는 지점이다. 14번의 안전성 논거를 다시 세워야 하며 이 기록은 그 설계를 정하지 않는다. 같은 변경에서 19번의 줄 인용을 이 기록이 더한 다섯 줄만큼 옮긴다(1형 좌표 정정).
 > **유형 판정.** 2형 명시적 개정이다. R4 최종 DoD의 한 조항과 S10-9 L2의 장면을 바꾸기 때문이다. 근거는 2026-12-02 사용자 상시 위임(결정할 일은 Codex와 끝장 토론으로 정하고 계속 진행)과 2026-12-05 Claude·Codex 합의(`R4c/S10/s10_9/l2_restart_retirement.astra.r1.from_log.md` `DECIDED_A_RESCOPE`와 `R4c/S10/s10_9/l2_retirement_followup.astra.r2.from_log.md`)다. 이연한 R4 조항 외의 출시 조건과 기존 D-결정은 유지한다. 이 기록 자체는 구현·배선·arming·rollout·deploy를 열지 않는다.
+
+> **동결 후 21번 명시적 개정 기록(2026-12-30, 사용자 결정).** S5·S11의 그래프 성능 기준을 v2.0.0 첫 출시에 맞춰 바꾼다. 측정 결과를 본 뒤의 완화다 — 2026-10-15 정식 측정(source `23bbe3f`)은 세 여정 모두 절대 목표에 못 미쳤고 늦은 프레임이 95~100%였다. 새 후보의 값은 아직 모른다.
+>
+> **개정.** (1) v2.0.0은 절대 목표의 통과 대신, 출시 후보의 첫 유효 정식 측정과 그 수치에 대한 사용자의 수용을 공개 조건으로 삼는다. (2) v2.0.0에는 S11의 별도 재측정과 회귀 비교를 적용하지 않는다. (3) 다음 업데이트부터 느려지면 출시를 막는다. 그 여유값과 판정 규칙은 그 업데이트의 정식 측정 전에 승인하며, 승인된 규칙이 없으면 출시를 막는다. 바꾼 자리는 D31, S5의 DoD와 '진행', S11의 Graph 성능 항목과 DoD다.
+>
+> **유지.** 측정 계약(고정 실기기, 120Hz, 세 여정, 5회 반복, 유효 run 3개, thermal, 선택자·행동 기록, 최대 5회 시도)과 절대 목표의 수치, S11의 public AAB 검증 전부를 그대로 둔다. 목표에 못 미친 결과를 "성능 통과"라고 쓰지 않는다. checked-in 판정기도 지금은 바꾸지 않는다. 현행 판정기는 verdict가 pass가 아닌 manifest를 회귀 기준으로 받지 않는다. 다음 업데이트의 회귀 규칙이 승인되어 판정기에 반영되기 전에는 현행 판정 결과와 관계없이 그 업데이트의 출시를 막는다.
+>
+> **유형 판정.** 2형 명시적 개정이다. release gate와 S5·S11 DoD를 바꾸기 때문이다. 근거는 비교안과 공동 권고(`R4c/S5/s5_4e/s10_next/C/B_proposal/b_proposal.r4.md`, `…/C/B_final_r1/joint.r1.md`), 그리고 2026-12-30 사용자 승인이다. 같은 변경에서 19번의 줄 인용을 이 개정이 더한 줄만큼 옮기고, D31과 S5 DoD가 가리키는 기기 계약의 줄 번호를 바로잡는다(1형 좌표 정정). 이 기록은 새 측정 결과의 수용, S0-f 재봉인·정식 측정의 실행, 구현·arming·업로드·rollout의 승인이 아니다.
 
 ---
 
@@ -521,7 +529,7 @@ I1의 legacy rates=S3·legacy graph=S4, I8=S7~S9, I6=S11부터 회귀 금지다.
 | D28 | foreground app-owned 처리와 tap callback은 현재 authenticated premium/KRX 상태를 재확인하고 실패하면 local state update/refetch를 하지 않는다. tap은 앱을 여는 현재 동작과 family state 동기화까지만 하며 section deep-link/focus는 iOS TODO와 맞춰 v2.0에 추가하지 않는다. background OS-rendered visible push는 client가 선필터할 수 없으므로 **SV-1의 send-time 권한 gate가 정본 방어선**이다. payload binding·암호화 quarantine은 v2.0에 추가하지 않는다 | Android notification message의 background 표시 특성; iOS `PushNotificationService.swift:669-769` |
 | D29 | legacy queue 28일 drain·강제 data-only cutover는 **v2.0 release gate에서 제외**한다. 이미 broker에 수락된 메시지를 client가 완전히 회수하지 못하는 한계는 iOS와 동일한 known risk로 기록하고, 실제 stale-delivery/계정교차 사건이 확인될 때 후속 설계를 연다 | `ANDROID_NOTIFICATION_RELIABILITY_FOLLOWUP.md` |
 | D30 | SV-1의 subprocess premium 판정은 **single-owner loopback IPC(B-IPC)**로 통일한다. FastAPI main의 `AlertPremiumCoordinator`가 기존 5분 fresh/총 age 1시간 availability cache·UID single-flight·webhook generation을 소유하고, async sender는 direct await, main sync worker는 bounded main-loop bridge, crawler child만 인증된 localhost batch endpoint를 사용한다. Redis/DB 공유 observation은 도입하지 않는다. 이 결정은 **FastAPI worker=1 · app replica=1**인 현재 production topology에서만 유효하다. v2.0은 이를 Dockerfile·Compose 구조 테스트와 배포 inventory로 증명하며, 자동 분산-owner 검출을 새로 만들지 않는다. topology를 증명하지 못하거나 scale-out/canary budget 위반이 생기면 rollout을 막고 Redis shared-store ADR 또는 SV-0을 다시 연다 | `Dockerfile:131`, `docker-compose.yml:103-124`; subprocess process-local cache 공백을 migration 없이 닫는 최소안 |
-| D31 | S5/S11 Graph 성능 gate는 **Macrobenchmark로 확정**한다. S0에서 같은 AGP의 `com.android.test` 기반 `:macrobenchmark` 모듈, release 유사 `benchmark` variant, 결과 JSON 판정기를 만들고 S5에서 실제 `MainActivity → Tether` 사용자 여정을 고정 fixture·stable semantics tag로 완성한다. `androidx.benchmark:benchmark-macro-junit4:1.4.1`, `androidx.profileinstaller:profileinstaller:1.4.1`을 version catalog에 pin한다. 기준 장비는 **Samsung SM-F711N / Android 15(API 35) / 펼친 main display / 120Hz 고정**이며 2026-10-13 관측으로 개정한 단일 fingerprint 계약(:983-984)을 새 펌웨어 S0-f 봉인과 S5/S11에 적용한다. S5 절대 gate는 각 여정의 3개 유효 run 중앙값이 **`frameOverrunMs P95 ≤ 0ms ∧ P99 ≤ 8.33ms`**인 것이고, 이를 통과한 artifact만 S11 회귀 golden을 만든다. `dumpsys gfxinfo framestats`는 triage 보조일 뿐 release pass/fail 대체물이 아니다 | Android 공식 Macrobenchmark setup·`FrameTimingMetric`·physical-device 권고; 2026-08-30 ADB 실측으로 API 35·1080×2640·120/96/60/48Hz 지원 확인 |
+| D31 | S5/S11 Graph 성능 gate는 **Macrobenchmark로 확정**한다. S0에서 같은 AGP의 `com.android.test` 기반 `:macrobenchmark` 모듈, release 유사 `benchmark` variant, 결과 JSON 판정기를 만들고 S5에서 실제 `MainActivity → Tether` 사용자 여정을 고정 fixture·stable semantics tag로 완성한다. `androidx.benchmark:benchmark-macro-junit4:1.4.1`, `androidx.profileinstaller:profileinstaller:1.4.1`을 version catalog에 pin한다. 기준 장비는 **Samsung SM-F711N / Android 15(API 35) / 펼친 main display / 120Hz 고정**이며 2026-10-13 관측으로 개정한 단일 fingerprint 계약(:1025-1026)을 새 펌웨어 S0-f 봉인과 S5/S11에 적용한다. S5 절대 목표는 각 여정의 3개 유효 run 중앙값이 **`frameOverrunMs P95 ≤ 0ms ∧ P99 ≤ 8.33ms`**인 것이다. v2.0.0 공개는 이 목표의 통과 대신 출시 후보의 첫 유효 정식 측정과 사용자의 수용을 요구하고, 수용된 값이 다음 업데이트의 회귀 기준값이 된다(동결 후 21번, §7 S5·S11). `dumpsys gfxinfo framestats`는 triage 보조일 뿐 release pass/fail 대체물이 아니다 | Android 공식 Macrobenchmark setup·`FrameTimingMetric`·physical-device 권고; 2026-08-30 ADB 실측으로 API 35·1080×2640·120/96/60/48Hz 지원 확인 |
 
 #### D23 상태 전이 (S1 소유, S2 Root가 소비)
 
@@ -1567,25 +1575,39 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   각 여정은 `CompilationMode.Partial(BaselineProfileMode.Disable, warmupIterations=3)` + `StartupMode.WARM` +
   **측정 5 iterations**로 고정한다. 각 여정의 benchmark invocation을 thermal `NONE(0)`에서 **3회 독립 실행**하고,
   run별 Macrobenchmark `FrameTimingMetric.frameOverrunMs` P95/P99 중 각각의 중앙값을 판정값으로 쓴다.
-  절대 완료조건은 모든 여정이 **`median(P95) ≤ 0.0ms ∧ median(P99) ≤ 8.33ms`**인 것이다. `frameOverrunMs`는
+  절대 목표는 모든 여정이 **`median(P95) ≤ 0.0ms ∧ median(P99) ≤ 8.33ms`**인 것이다. v2.0.0의 완료조건은 이 목표의
+  통과가 아니라 아래 'v2.0.0 성능 조건'이다. `frameOverrunMs`는
   실제 display deadline을 이미 반영하므로 120Hz의 8.33ms를 다시 빼거나 60Hz로 낮춰 기준을 완화하지 않는다.
   각 run의 P95는 그 run frame 95%의 on-time 여부를 나타내며, 세 run 중앙값은 run 간 noise를 제어한다.
   P99 중앙값은 대표 tail 99%가 deadline 뒤 한 120Hz interval을 넘지 않게 한다.
   각 tag의 UIAutomator lookup 정확히 1건, 기대 화면 상태와 action 완료·`frameCount>0`을 함께 assert해
   bridge/tag 누락·selector miss·무프레임 false-green을 막는다.
   이를 “dropped frame 0”으로 바꿔 쓰지 않는다.
-  고정 SM-F711N 실기기의 model/build fingerprint/OPENED posture/120Hz가 개정된 현재 기기 계약(:983-987) 및 그 계약으로 새로 봉인한 S0-f evidence와 다르거나
+  고정 SM-F711N 실기기의 model/build fingerprint/OPENED posture/120Hz가 개정된 현재 기기 계약(:1025-1029) 및 그 계약으로 새로 봉인한 S0-f evidence와 다르거나
   thermal throttling·metric 누락이 있으면
   해당 run을 무효화한다. 여정별 최대 5회 시도 안에 3개 유효 run을 얻지 못하면 환경 gate 실패이며 무한 재실행하지 않는다.
   각 유효 run 사이에는 thermal `NONE(0)` 복귀를 기다리고 세 여정을 한 invocation으로 묶지 않는다.
   JSON과 Perfetto trace를 보존하고 checked-in parser가 threshold를 실제 process exit 실패로 연결한다.
-  `dumpsys gfxinfo framestats`는 실패 triage에만 쓴다. S5 절대 gate 미달은 S11로 이월하지 않고 S5 미완료로 남긴다.
-  세 여정이 통과하면 golden evidence manifest에 **source commit SHA, target benchmark APK SHA,
+  `dumpsys gfxinfo framestats`는 실패 triage에만 쓴다.
+  **v2.0.0 성능 조건(동결 후 21번)**:
+  · 출시 후보의 source를 측정 전에 고정하고 S0-f 재봉인 1회와 정식 측정 1회를 한다. 위의 유효성 조건은 하나도 줄이지
+  않는다. 유효한 정식 측정은 장부가 `complete`로 끝나고 세 여정의 유효 run 3개씩을 담은 manifest가 판정기 검증을
+  통과한 것이다. 이때 verdict fail(종료 코드 1)은 목표 미달의 보고이며 그것만으로 공개를 막지 않는다. 행동 실패·시도
+  소진·중단도 종료 코드는 1이지만 유효한 측정이 아니고, 종료 코드 2는 증거 결함이다.
+  · 첫 유효 정식 측정의 값만 쓴다. 유리한 수치를 얻으려고 다시 재지 않는다. 유효한 측정을 얻지 못하면 원인과 기록을
+  남기고 사용자에게 별도 승인을 받은 뒤 다시 잰다.
+  · 여정별 `median(P95/P99)`와 절대 목표까지의 거리를 보고한다. 기간 전환의 마지막 프레임 누락 등 집계의 한계도 함께
+  적는다. 사용자가 이 결과를 보고 받아들일 때만 S5의 성능 항목을 닫는다. 수용 기록에는 후보 source commit, manifest
+  SHA-256, 사용자가 본 보고서와 사용자 답변 원문을 함께 봉인한다. 받아들이지 않으면 공개를 보류하고 개선이나 계획
+  개정을 다시 정한다.
+  · 수용은 측정한 후보에만 유효하다. 공개 후보의 source나 성능 관련 빌드 입력(version catalog/lock, production
+  dependency graph, R8 rules)이 달라지면 수용은 무효이고, 새 후보를 재서 다시 묻는다.
+  측정한 후보의 evidence manifest에 **source commit SHA, target benchmark APK SHA,
   macrobenchmark test APK SHA(선택자·action 포함), fixture payload SHA, checked-in parser SHA,
   macrobenchmark harness dependency lock/resolved graph SHA, Benchmark/UIAutomator/ProfileInstaller version,
   target production dependency graph·R8 rules SHA, device fingerprint·preflight, 결과 JSON·Perfetto trace**와
-  여정별 `median(P95/P99)`를 이름이 구분된 필드로 봉인한다. 이 승인된 manifest의 여정별 `median(P99)`만
-  S11 비교용 **`B99` golden**이며 S5 합격선을 만드는 데 사용하지 않는다.
+  여정별 `median(P95/P99)`를 이름이 구분된 필드로 봉인한다. 사용자가 수용한 manifest의 여정별 `median(P95)`·
+  `median(P99)`가 다음 업데이트의 회귀 기준값 **`B95`·`B99`**이며, S5의 절대 목표를 바꾸는 데 사용하지 않는다.
   최종 Graph→시세→거래소 가격알림→김프→비교 순서는 S9에서 검증
 - **진행(2026-10-13, 근거 `R4c/S5/`)**
   · S5-1 `1096d68` 테더 topic 관측을 그래프 기록기에 연결. 거래소5는 재관측 timestamp와 rate_changed_at을 각각 관측
@@ -1699,13 +1721,14 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   중앙값은 8.18→5.80 ms였다(세션 2 C1d는 확인된 반복 1개). 그러나 기간 전환 정식 지표 P95 중앙값의 차이는 세션 1 +1.94 ms,
   세션 2 −0.91 ms로 방향이 반대였고, 탭 진입은 두 세션 모두 차이가 작고 run 범위가 겹쳤다(참고값·판정 아님). 클릭 처리
   단축이 정식 프레임 지표로 이어진다는 근거는 이 비교에 없다. 1d 전환 직후 전체화면 열기·이탈 경로의 비용은 미검증이다.
-  · 남은 것: 합격선까지의 거리를 근거로 추가 개선과 합격선 재검토 중 무엇을 할지(세션 2 B1d 스크롤 공백을 채울지 포함)
-  사용자가 정한 뒤 S0-f 재봉인과 새 정식 측정을 각각 따로 승인받아 진행한다. 사용자 결정 — 측정 계약(합격선·첫 프레임 처리·기기/주사율/클럭·지표), 여정 내 polling·되돌리기 동작,
-  누락 프레임의 판정기 처리 유지 또는 변경. 마지막 전환 프레임의 계수 유효성을 확보·검증하는 방식도 정해야 하며, 여정에
-  후속 합성 유도 단계를 추가한다면 측정 계약 변경으로 다룬다. F3는 그 결정과, 같은 context 안의 재키를 정의하는 계약 정리
-  뒤에만 재검토한다. 제품/UX 절충(비활성 탭·holder 활성화, ripple·overscroll·zoom 의미),
-  개선 투자·trace 계측 범위, 개선/재측정과 계약 재검토의 순서도 결정해야 한다. 결정한 범위의 개선 구현과 새 정식
-  측정(현재 기기 계약을 유지하면 고정 SM-F711N, 사용자 손: USB 분리·잠금 해제) 뒤, 이 절의 DoD에 대조해 S5를 마감 판정한다.
+  · 2026-12-30 사용자 결정(동결 후 21번): 합격선 재검토를 택해 위 'v2.0.0 성능 조건'으로 개정했다. 측정 계약(첫 프레임
+  포함, 기기/주사율/클럭, 지표, 여정 내 polling·되돌리기 동작)과 누락 프레임의 판정기 처리는 유지한다. 출시 뒤로 미룬
+  것은 추가 성능 개선, 세션 2 B1d 스크롤 공백, 마지막 전환 프레임의 계수 유효성을 확보·검증하는 방식(여정에 후속 합성
+  유도 단계를 추가한다면 측정 계약 변경으로 다룬다), F3(같은 context 안의 재키를 정의하는 계약 정리 뒤에만), 제품/UX
+  절충(비활성 탭·holder 활성화, ripple·overscroll·zoom 의미), trace 계측 범위다.
+  · 남은 것: 출시 후보의 source 고정 → S0-f 재봉인 → 새 정식 측정 → 사용자의 수용. 재봉인과 정식 측정은 각각 따로
+  승인받아 고정 SM-F711N에서 사용자 손(USB 분리·잠금 해제)으로 진행한다. Play Internal에서 고칠 것이 정리된 뒤에 재는
+  편이 수용이 무효가 될 위험이 작다. 그 뒤 이 절의 DoD에 대조해 S5를 마감 판정한다.
 
 ### S6 — KRX positive lifecycle
 - `krx_visible` flip → `krx:usd-krw-futures` desired/REST bootstrap 시작·중단, 표시 표면 노출. KRX bootstrap만
@@ -2032,16 +2055,22 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
 - 4상태(로그아웃/free/premium/premium+KRX) × v1 upgrade/backup restore/process death ×
   FCM foreground/background/process-killed 수신·표시·tap/refetch matrix를 통과한다.
   Android v1.2.2의 bank `rate_alert` 회귀와 새 source/comparison family의 구버전 제한도 별도 smoke/known risk로 기록한다.
-- Graph 성능은 S5와 같은 고정 실기기·fixture·세 독립 여정·3개 유효 run 중앙값으로 다시 측정한다.
-  각 여정은 절대 gate **`median(P95) ≤ 0.0ms`**를 다시 만족하고, candidate `median(P99)`는
-  **`≤ min(8.33ms, max(0.0ms, B99 + 2.0ms))`**를 만족해야 한다. `B99`는 S5를 통과해 봉인된 같은 여정의
-  golden 값이다. candidate도 source commit SHA, target benchmark APK SHA, macrobenchmark test APK SHA,
+- Graph 성능(v2.0.0): S5의 'v2.0.0 성능 조건'으로 얻은 측정과 사용자의 수용을 S11의 candidate 증거로 함께 쓴다. 같은
+  source를 두 번 재는 비교가 되므로 별도의 재측정과 회귀 비교는 적용하지 않는다. 이 측정은 SV-1 관찰 및 Play
+  Internal·Closed 단계와 병행할 수 있다. 공개 1% 진입 전까지 공개 후보와 일치하는 유효한 정식 측정, 사용자의 수용,
+  기준값 봉인을 완료해야 하며, 하나라도 충족하지 못하면 공개를 보류한다. 그 밖의 단계별 진입 조건과 별도 승인은 유지한다.
+- Graph 성능(다음 업데이트부터): S5와 같은 고정 실기기·fixture·세 독립 여정·3개 유효 run 중앙값으로 candidate를 재고,
+  봉인된 기준값 `B95`·`B99`보다 승인된 여유값을 넘게 느려진 여정이 하나라도 있으면 출시를 막는다. 여유값과 판정 규칙은
+  그 정식 측정 전에 사용자 승인으로 정해 판정기에 반영한다. 승인된 규칙이 없으면 출시를 막는다.
+  candidate도 source commit SHA, target benchmark APK SHA, macrobenchmark test APK SHA,
   fixture payload SHA, parser SHA, harness dependency lock/resolved graph와 library version, target production
   dependency graph·R8 rules SHA, device/preflight, 결과 JSON·Perfetto trace를 같은 schema로 봉인한다.
   **macrobenchmark test APK·fixture payload·parser·harness dependency lock/resolved graph·library version과
-  device/preflight 측정 계약은 golden과 byte-identical**해야 한다. 하나라도 바뀌면 기존 `B99`를 비교에 쓰거나
-  단순 재시도하지 않고, S5 절대 gate로 새 golden을 만든 뒤 별도 승인하여 교체한다. candidate의 source commit과
-  target benchmark APK SHA가 golden과 다른 것은 정상이며 그 차이를 기록한다.
+  device/preflight 측정 계약은 기준값과 byte-identical**해야 한다. 하나라도 바뀌면 기존 기준값을 비교에 쓰거나
+  단순 재시도하지 않고, 새 기준값을 만든 뒤 별도 승인하여 교체한다. 승인된 회귀 규칙을 넣느라 parser만 바뀐 때에는
+  보존한 원시 결과를 새 parser로 다시 계산해 같은 `B95`·`B99`가 나오는지 확인하고 교체를 승인받는다. candidate의
+  source commit과 target benchmark APK SHA가 기준값과 다른 것은 정상이며 그 차이를 기록한다.
+- public AAB의 검증(candidate는 위에서 측정한 출시 후보다):
   public AAB는 candidate와 **같은 source commit·version catalog/lock·production dependency graph·R8 rules 입력**에서
   산출하고 AAB SHA를 기록한다. 차이는 승인된 signing/variant 설정과 benchmark-only fixture overlay뿐임을
   build provenance와 public artifact source scan으로 증명하며, public AAB에 fixture action·payload·우회 branch가 있으면 fail한다.
@@ -2052,8 +2081,9 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   않는다. AAB를 읽는 검사 경로를 S11에서 만들고, 그 검사 자체의 양성(정상 AAB 통과)·음성(유출 주입 AAB fail) 검증도 S11 책임이다.
   이 검사가 미실행이거나 실패하면 public 배포 관문을 통과하지 않는다. S6-4b-2의 `ciMinified` 결과는 OFF 준비 단계의 완료
   근거일 뿐 release와의 동등성 증명이 아니며 이 검사를 대신하지 않는다.
-  `+2.0ms` 마진은 결과 관측 전 고정값으로, 수치·원인 기록만으로 통과를 대체하지 않는다. 기준 완화가 필요하면
-  릴리스 현장에서 묵시적으로 처리하지 않고 이 계획의 명시적 개정으로 되돌린다.
+- 종전의 `B99 + 2.0ms` 상한은 적용하지 않는다. 다음 업데이트의 여유값도 결과 관측 전에 고정하며, 수치·원인 기록만으로
+  통과를 대체하지 않는다. v2.0.0의 사용자 수용 말고 다른 기준 완화가 필요하면 릴리스 현장에서 묵시적으로
+  처리하지 않고 이 계획의 명시적 개정으로 되돌린다.
 - legacy REST 호출·WS `rates` 소비 0을 proxy/network assertion과 source scan으로 증명한다.
 - USDT source evaluator owner는 source별 단일이어야 한다. 정상 v2는
   `USDT_LEGACY_REST_POLLING_ENABLED=false`이고 enabled WS/fallback owner만 발화한다.
@@ -2068,8 +2098,9 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   revoke 전에 이미 broker가 수락한 stale tray는 v2 hard-zero gate가 아니라 incident로 기록하고 후속 문서의 재검토 trigger로 삼는다.
 - 품질 중단: Play bad-behavior threshold 초과, v1 baseline 대비 crash-free users 0.2%p 이상 하락,
   ANR 0.2%p 이상 상승, server-confirmed premium의 잘못된 `premium_required` 1건.
-- **DoD**: 위 evidence + SV-1/SV-2 production 검증 + arming GO + Play upload GO.
-  미기입 SHA/config/threshold가 있으면 release blocked다.
+- **DoD**: 위 evidence(v2.0.0은 유효한 Graph 성능 측정과 사용자의 수용 포함) + SV-1/SV-2 production 검증 +
+  arming GO + Play upload GO. 미기입 SHA/config/threshold가 있으면 release blocked다. v2.0.0의 회귀 한도는 미기입이
+  아니라 '적용 제외'로 적는다.
 
 ---
 
