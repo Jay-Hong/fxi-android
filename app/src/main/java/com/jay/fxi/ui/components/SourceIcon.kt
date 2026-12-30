@@ -4,25 +4,34 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jay.fxi.R
 import com.jay.fxi.domain.model.Bank
 import com.jay.fxi.domain.model.Exchange
+import com.jay.fxi.ui.rates.KRX_COLOR_HEX
+import com.jay.fxi.ui.rates.KRX_SOURCE
 
 /**
  * The logo a source code draws, or null when the app ships none for it.
@@ -54,7 +63,7 @@ internal fun sourceMonogram(label: String): String = label.take(2)
  * **The mark carries the name.** [label] is read in place of the picture, or in place of the
  * monogram's two letters while leaving the monogram on screen.
  *
- * Order: a bank's or an exchange's logo, then the monogram of anything else.
+ * Order: a bank's or an exchange's logo, the futures' gift box, then the monogram of anything else.
  *
  * [decorative] is for a mark printed beside its own name (a picker card, a history row): the name
  * is already read, so the mark stays silent rather than saying it twice.
@@ -83,6 +92,10 @@ fun SourceIcon(
         )
         return
     }
+    if (code == KRX_SOURCE) {
+        KrxMark(label, modifier, selected, decorative)
+        return
+    }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
@@ -96,6 +109,35 @@ fun SourceIcon(
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             modifier = if (decorative) Modifier.clearAndSetSemantics {} else Modifier.semantics { contentDescription = label }
+        )
+    }
+}
+
+/**
+ * The futures' mark: a white gift box on their own colour, the colour of their bar (iOS `SourceIconView.symbolIcon`). The box
+ * stands 5dp in from every side at any size, as iOS pads it, so it grows with the mark; a caller that names no size gets a bar's
+ * 28dp. Unselected, the whole mark greys and halves as a logo does.
+ */
+@Composable
+private fun KrxMark(label: String, modifier: Modifier, selected: Boolean, decorative: Boolean) {
+    Box(
+        modifier
+            .defaultMinSize(28.dp, 28.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .alpha(if (selected) 1f else 0.5f)
+            .then(if (decorative) Modifier else Modifier.semantics { contentDescription = label; role = Role.Image })
+    ) {
+        Image(
+            painter = ColorPainter(Color(KRX_COLOR_HEX)),
+            contentDescription = null,
+            modifier = Modifier.matchParentSize(),
+            colorFilter = if (selected) null else UNSELECTED_GREY
+        )
+        Image(
+            painter = painterResource(R.drawable.ic_source_krx),
+            contentDescription = null,
+            modifier = Modifier.matchParentSize().padding(5.dp),
+            contentScale = ContentScale.Fit
         )
     }
 }

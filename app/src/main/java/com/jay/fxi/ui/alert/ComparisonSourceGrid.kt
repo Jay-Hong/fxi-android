@@ -45,6 +45,8 @@ import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.ui.components.OneLineFitText
 import com.jay.fxi.ui.components.SourceIcon
 import com.jay.fxi.ui.components.oneLineHeight
+import com.jay.fxi.ui.rates.KRX_COLOR_HEX
+import com.jay.fxi.ui.rates.KRX_SOURCE
 import com.jay.fxi.ui.theme.CardBackground
 import com.jay.fxi.ui.theme.PrimaryText
 import com.jay.fxi.ui.theme.SecondaryText
@@ -188,9 +190,10 @@ private val CAPTION_BASELINE = 12.sp
 
 /**
  * The chosen cell's tint (iOS `RateSourceDefinition.selectionColor`): an exchange's own, Investing's light blue (its navy
- * bar colour disappears on the dark sheet), a bank's brand colour.
+ * bar colour disappears on the dark sheet), a bank's brand colour, the futures' own violet.
  */
 internal fun comparisonSelectionTint(code: String): Color = when (code) {
     "investing" -> Color(0xFF5DADE2)
+    KRX_SOURCE -> Color(KRX_COLOR_HEX)
     else -> Color(Exchange.fromCode(code)?.selectionColorHex ?: Bank.fromCode(code)?.colorHex ?: 0xFF8E8E93)
 }

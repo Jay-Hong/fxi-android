@@ -1,7 +1,10 @@
 package com.jay.fxi.ui.alert
 
+import androidx.compose.ui.graphics.Color
 import com.jay.fxi.data.alerts.ComparisonAlertKrxPolicy
 import com.jay.fxi.data.alerts.ComparisonAlertPair
+import com.jay.fxi.domain.model.Bank
+import com.jay.fxi.domain.model.Exchange
 import com.jay.fxi.domain.model.FreeTab
 import com.jay.fxi.domain.model.TopicQuoteKey
 import com.jay.fxi.ui.free.FreeComparisonAlertPreviewSession
@@ -137,5 +140,14 @@ class ComparisonFieldsKrxK4Test {
         assertFalse("the leg against itself", ComparisonAlertPair("usd", "absolute", krx, krx).supported(pairs))
         assertTrue(ComparisonAlertPair("usd", "absolute", "hana" to "usd-krw", krx).supported(pairs))
         assertTrue(ComparisonAlertPair("tether", "signed", "gopax" to "usdt-krw", krx).supported(pairs))
+    }
+
+    /** S10-48: the chosen cell's tint, as iOS `RateSourceDefinition.selectionColor` names it. */
+    @Test fun K4_F07_theChosenFuturesCellWearsItsOwnVioletAndTheRestKeepTheirs() {
+        assertEquals(Color(0xFF7C3AED), comparisonSelectionTint(krx.first))
+        assertEquals(Color(0xFF5DADE2), comparisonSelectionTint("investing"))
+        Exchange.entries.forEach { assertEquals(it.code, Color(it.selectionColorHex), comparisonSelectionTint(it.code)) }
+        Bank.entries.filter { it.code != "investing" }.forEach { assertEquals(it.code, Color(it.colorHex), comparisonSelectionTint(it.code)) }
+        assertEquals("an unknown source stays grey", Color(0xFF8E8E93), comparisonSelectionTint("nobody"))
     }
 }

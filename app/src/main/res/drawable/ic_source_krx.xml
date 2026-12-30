@@ -1,0 +1,32 @@
+<!-- 달러선물의 선물 상자. iOS가 쓰는 심볼은 Apple 기기 전용이라 원과 사각형으로 직접 그렸다. 바탕색은 SourceIcon이 칠한다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 뚜껑 -->
+    <path
+        android:pathData="M4.5,7.8h15a1.2,1.2 0 0 1 1.2,1.2v2.4a1.2,1.2 0 0 1 -1.2,1.2h-15a1.2,1.2 0 0 1 -1.2,-1.2v-2.4a1.2,1.2 0 0 1 1.2,-1.2z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round" />
+    <!-- 상자 -->
+    <path
+        android:pathData="M4.7,12.6v7a1.9,1.9 0 0 0 1.9,1.9h10.8a1.9,1.9 0 0 0 1.9,-1.9v-7"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- 세로 리본 -->
+    <path
+        android:pathData="M12,7.8v13.7"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6" />
+    <!-- 리본 매듭 -->
+    <path
+        android:pathData="M12,7.8v-2.6a2.75,2.75 0 1 0 -2.75,2.6M12,7.8v-2.6a2.75,2.75 0 1 1 2.75,2.6"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
