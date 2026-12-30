@@ -219,8 +219,11 @@ jobs:
       # R8 lane 을 S11 로 미루지 않는 이유: kotlinx-serialization + R8 은
       # keep 규칙 누락으로 실제로 깨지는 조합이다(계획 §7 S0 각주).
       # ciMinified 는 release 를 상속해 동일 minify 규칙을 태우되 debug 서명을 쓴다.
+      # PR #34 의 run 52655555042 attempt 1 에서 R8 이 Java 힙 부족으로 실패했다. PR head 가 같은 이전 run 52470099832 에서는
+      # 이 단계가 통과했다. 실패 로그에는 lintVital 분석이 R8 실패 약 5초 뒤 기록됐다. 같은 Gradle 호출 내 작업 간 메모리 경합
+      # 가능성을 줄이기 위해 이 단계의 worker 를 하나로 제한한다. 다시 나면 CI 힙 상향을 검토한다.
       - name: R8 minified lane
-        run: ./gradlew assembleCiMinified
+        run: ./gradlew assembleCiMinified --max-workers=1
 
       - name: Verify Macrobenchmark artifact wiring
         run: |
