@@ -71,22 +71,24 @@ class SourceIconKrxDeviceTest {
         return listOf(white.minOf { it.first }, white.maxOf { it.first }, white.minOf { it.second }, white.maxOf { it.second })
     }
 
+    /** Where a coordinate of the drawing, 21 wide and 21 high, lands in a mark of [sideDp]. */
+    private fun place(at: Float, sideDp: Int): Float = 5 * px + at / 21 * (sideDp - 10) * px
+
     private fun assertGiftBox(map: PixelMap, sideDp: Int) {
-        val inner = (sideDp - 10) * px
-        fun at(x: Float, y: Float) = map[(5 * px + x / 24 * inner).toInt(), (5 * px + y / 24 * inner).toInt()]
+        fun at(x: Float, y: Float) = map[place(x, sideDp).toInt(), place(y, sideDp).toInt()]
         val ground = Color(KRX_COLOR_HEX)
         near("$sideDp left edge", ground, map[px, map.height / 2])
         near("$sideDp above the box", ground, map[map.width / 2, 3 * px])
         near("$sideDp the corner is cut off", Color.Black, map[0, 0])
-        near("$sideDp the ribbon", Color.White, at(12f, 17f))
-        near("$sideDp the lid's top edge", Color.White, at(7f, 7.8f))
-        near("$sideDp the box's floor", Color.White, at(8f, 21.5f))
-        near("$sideDp inside the box, left", ground, at(8.3f, 17f))
-        near("$sideDp inside the box, right", ground, at(15.7f, 17f))
-        near("$sideDp inside the left bow", ground, at(9.25f, 5.2f))
-        near("$sideDp inside the right bow", ground, at(14.75f, 5.2f))
-        // 5dp in from every side whatever the size, so the drawing takes the rest: 2.5 to 21.5 of 24 across, 1.65 to 22.3 down.
-        val want = listOf(2.5f, 21.5f, 1.65f, 22.3f).map { 5 * px + it / 24 * inner }
+        near("$sideDp the ribbon", Color.White, at(10.5f, 15.5f))
+        near("$sideDp the lid's top edge", Color.White, at(5.5f, 6.3f))
+        near("$sideDp the box's floor", Color.White, at(6.5f, 20f))
+        near("$sideDp inside the box, left", ground, at(6.8f, 15.5f))
+        near("$sideDp inside the box, right", ground, at(14.2f, 15.5f))
+        near("$sideDp inside the left bow", ground, at(7.75f, 3.7f))
+        near("$sideDp inside the right bow", ground, at(13.25f, 3.7f))
+        // 5dp in from every side whatever the size, and the box all but fills the rest: on a bar 16.3 by 17.8 of 18dp (iOS 16.2 by 17.7).
+        val want = listOf(1f, 20f, 0f, 20.8f).map { place(it, sideDp) }
         map.whiteEdges().zip(want).forEachIndexed { i, (got, w) -> assertTrue("$sideDp white edge $i: want $w, got $got", abs(got - w) <= 2f) }
     }
 
@@ -115,7 +117,7 @@ class SourceIconKrxDeviceTest {
         val light = 0.213f * c.red + 0.715f * c.green + 0.072f * c.blue
         fun grey(v: Float) = (0.1f * v + 0.9f * light) / 2
         near("ground", Color(grey(c.red), grey(c.green), grey(c.blue)), map[px, map.height / 2])
-        near("ribbon", Color(0.5f, 0.5f, 0.5f), map[map.width / 2, 5 * px + 38 * px * 17 / 24])
+        near("ribbon", Color(0.5f, 0.5f, 0.5f), map[map.width / 2, place(15.5f, 48).toInt()])
     }
 
     /** The difference and kimchi pickers: the chosen cell is ringed and tinted in the futures' own colour, as iOS does. */
