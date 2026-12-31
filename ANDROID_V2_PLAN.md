@@ -68,11 +68,11 @@ Android implementation        : **S0 COMPLETE · S1·S2 부분구현 · S1.5 주
                                 S0 근거: 구현·hosted CI `b477c22` / run `33496421777` green, current-runner S0-f·S0-g
                                 실기기 evidence도 `b477c22`에서 validator green
 S1 미충족                     : `UnimplementedScopePurger`가 `Deferred` 반환(실제 purge 없음) · 접근 판정의
-                                `AccessEffect.PushDelete`는 `lastEffects` 기록만 · backup XML은 exclude 둘뿐이고
-                                D27의 파일 단위 allowlist(+`domain="sharedpref"`)는 미구현.
-                                **유예 사유는 셋이 서로 다르다** — purge는 대상이 아직 legacy rate/graph store,
-                                PushDelete는 **서버 D21 순서 계약 미결**, backup은 기존 사용자 설정의 restore 동작
-                                변경을 분리한 것. 이 기록은 완료 선언도, 후속 슬라이스로의 이관 승인도 아니다.
+                                `AccessEffect.PushDelete`는 `lastEffects` 기록만.
+                                **유예 사유는 둘이 서로 다르다** — purge는 대상이 아직 legacy rate/graph store,
+                                PushDelete는 **서버 D21 순서 계약 미결**. 이 기록은 완료 선언도, 후속 슬라이스로의
+                                이관 승인도 아니다. 이와 별도로 D27의 파일 단위 allowlist는 2026-12-31에
+                                세 백업 경로 모두에 구현했다(동결 후 22번).
                                 명시적 거부 저장 실패의 S1 잔여 S1r-1·S1r-2b·S1r-2a·S1r-2c는 모두 land했다.
                                 봉인·재확인 요구·손실 후보 보류의 process death 지속과 14번이 더한 선행 복구 의도
                                 저장·미정산 namespace 은퇴는 미충족이다 — P2·P3의 저장·복구 모델은 미배선으로 land했고
@@ -373,7 +373,7 @@ Non-blocking architecture     : SV-0 중앙 evaluator 전환(O1) · SV-3 알림 
 >
 > **후속 기동.** confirmed `Empty` 뒤의 정상 기동은 남아 있는 stage에서 기존 검출·소비자 전환·삭제 절차를 수행한다. 선행 sweep 결과로 소비자 전환이나 다른 target의 완료를 기록하지 않는다. UID 원본 선호의 삭제 허가, 17번의 실제 정산·fresh 승인·최종 DoD와 공개 gate는 유지한다.
 >
-> **유형 판정.** 2형 명시적 개정이다. 계획 2168–2171, 2180–2181행(§9.1 legacy 삭제 표의 네 행과 그 아래 migration journal 규칙)의 물리 삭제 선행조건을 바꾼다. 계획 1470행(S4의 `clearAllCache()` 문장)은 v1 graph 파일에 대한 기존 동작을 뒷받침하며 나머지 세 target의 권한 근거는 이 개정이다. 이 기록만으로 구현·arming·rollout을 열지 않는다.
+> **유형 판정.** 2형 명시적 개정이다. 계획 2176–2179, 2188–2189행(§9.1 legacy 삭제 표의 네 행과 그 아래 migration journal 규칙)의 물리 삭제 선행조건을 바꾼다. 계획 1478행(S4의 `clearAllCache()` 문장)은 v1 graph 파일에 대한 기존 동작을 뒷받침하며 나머지 세 target의 권한 근거는 이 개정이다. 이 기록만으로 구현·arming·rollout을 열지 않는다.
 >
 > **동결 후 20번 명시적 개정 기록(2026-12-05, 사용자 결정 위임에 따른 Claude·Codex 설계 합의).** R4 최종 DoD와 S10-9 L2의 same-UID clean cold start seed 복원 장면을 14번과 맞춘다. 14번은 protected 사용을 대상 축의 선행 복구 의도 아래서만 열고, 관련 in-flight 종료·접근 닫힘·제어 의무 정산의 저장을 확인한 뒤에만 선행 의도를 해제한다. 운영 중 RECOVERY_INTENT 행을 정산해 제거하는 경로는 `RecoverIntentPlan`이다. 이전 PID가 남긴 행과 같은 PID에서 더 이상 활성 대상이 아닌 로컬 행 모두 복구할 수 있다. 출처 owner가 현재 owner와 같고 대상 epoch가 null이거나 현재 epoch와 같으면 그 축을 회전시킨다. 현재 seed의 epoch를 보존한 채 의도만 정산하고 끝나는 운영 경로는 찾지 못했다(2026-12-05 Claude·Codex 판독). 현재 epoch를 가리키는 두 intent를 남긴 채 같은 UID로 재시작하면 두 축을 은퇴시키고 옛 topic last-known·GENERAL graph seed를 purge한다. R4 최종 DoD의 "same-UID clean cold start … 승인 뒤 정화된 last-known을 복원해 `refreshingCached`로 표시"는 현재 writer가 쓴 seed로 도달할 수 없다. r8은 원인 관측, r9는 재범위 여정의 통과 기록이다(`R4c/S10/s10_9/l2_device_r8_session`, `R4c/S10/s10_9/l2_device_r9_session`). r9는 정산 완료 기록과 fresh 승인의 순서를 관측했고, 옛 seed·intent의 부재와 빈 journal은 live 해제 뒤 확인했다.
 > **개정.** protected 사용 뒤 재시작의 seed 연속성(재시작 뒤 seed 복원과 `refreshingCached` 표시)을 v2.0 출시 DoD에서 이연한다. S10-9 L2는 기기에서 (1) 미정산 재시작의 같은 owner 두 축 회전, 옛 namespace의 topic seed·GENERAL graph 파일 purge, 옛 의도 정산, 빈 journal과 fresh 승인 전 표시용 read·render 0, (2) 승인 뒤 새 USER epoch 아래의 read만 있고 live를 보류한 동안 seed 가격·차트·저장값 배너 0, live 해제 뒤 가격·차트 채택, (3) 승인된 같은 PID의 오프라인 가격 유지와 오프라인 새 PID의 fresh 전 표시 0·연결 복귀 뒤 자동 진입을 검증한다. seed 표시의 의미(fresh 승인 뒤에만 복원, seed 표식, delivery·freshness 증거 아님, 저장값 배너, 빈 graph slot의 미확인 seed)는 기존 JVM 계약 시험이 맡는다 — `TopicLastKnownRestoreGateContractTest` A1~A3, `TopicSessionCoordinatorTest` R4-B1~B10·C2-01·C2-03·F2-01, `PremiumTopicPresenterTest` C3b-06, `GraphV2RequestCoordinatorCacheTest` C01·C13·C16·E08, 같은 범위 거부 뒤 재승인은 `PremiumGraphCutoverAcceptanceTest` S6B C02. 이 기록은 그 시험들의 기기 재현을 요구하지 않는다.
@@ -387,6 +387,14 @@ Non-blocking architecture     : SV-0 중앙 evaluator 전환(O1) · SV-3 알림 
 > **유지.** 측정 계약(고정 실기기, 120Hz, 세 여정, 5회 반복, 유효 run 3개, thermal, 선택자·행동 기록, 최대 5회 시도)과 절대 목표의 수치, S11의 public AAB 검증 전부를 그대로 둔다. 목표에 못 미친 결과를 "성능 통과"라고 쓰지 않는다. checked-in 판정기도 지금은 바꾸지 않는다. 현행 판정기는 verdict가 pass가 아닌 manifest를 회귀 기준으로 받지 않는다. 다음 업데이트의 회귀 규칙이 승인되어 판정기에 반영되기 전에는 현행 판정 결과와 관계없이 그 업데이트의 출시를 막는다.
 >
 > **유형 판정.** 2형 명시적 개정이다. release gate와 S5·S11 DoD를 바꾸기 때문이다. 근거는 비교안과 공동 권고(`R4c/S5/s5_4e/s10_next/C/B_proposal/b_proposal.r4.md`, `…/C/B_final_r1/joint.r1.md`), 그리고 2026-12-30 사용자 승인이다. 같은 변경에서 19번의 줄 인용을 이 개정이 더한 줄만큼 옮기고, D31과 S5 DoD가 가리키는 기기 계약의 줄 번호를 바로잡는다(1형 좌표 정정). 이 기록은 새 측정 결과의 수용, S0-f 재봉인·정식 측정의 실행, 구현·arming·업로드·rollout의 승인이 아니다.
+
+> **동결 후 22번 명시적 개정 기록(2026-12-31, 사용자 결정 위임에 따른 Claude·Codex 합의).** D27이 요구한 파일 단위 허용 목록을 세 백업 경로에 구현하고, §9.1의 단일 전용 DataStore 계약을 UID 소유 표시가 있는 복수의 순수 설정 DataStore 계약으로 개정한다. 그 전 구현은 일부 DataStore만 빼는 제외 목록이었다. 계기는 백업·복원 시험이다 — 제외 목록 방식에서는 Firebase 설치 번호 파일(`PersistedInstallation*.json`)이 클라우드와 기기 간 이전 모두에서 새 설치로 옮겨 갔다(API 35 가상 폰). Firebase는 두 설치가 같은 번호를 쓰면 한쪽의 FCM 등록이 다른 쪽 토큰을 지울 수 있다며 이 파일을 백업에서 빼라고 권고한다(https://firebase.google.com/docs/cloud-messaging/troubleshooting). 옛 기기의 알림이 끊길 수 있는 결함이며, 실제 토큰 소멸을 재현한 것은 아니다.
+>
+> **개정.** (1) `full-backup-content`·`cloud-backup`·`device-transfer` 세 경로에 같은 허용 목록을 적용한다. v2.0.0의 허용 파일은 `fxi_user_intent`·`fxi_free_graph`·`fxi_free_tab` 셋이다. (2) §9.1의 "단일 별도 DataStore 파일"을 "UID 소유 표시가 있는 순수 설정 DataStore 파일"로 바꾼다. 세 파일은 이미 token·capability·cache와 분리돼 있고 값마다 소유 UID를 확인하므로 한 파일로 합치지 않는다. (3) 구독자 그래프 선택을 담은 `fxi_backupable_user_intent`는 지금처럼 백업하지 않는다. (4) Firebase 로그인 정보를 담는 파일은 허용 목록에서 제외한다. 이 백업으로 로그인 세션을 이어받지 않는 것이 기대 동작이며, 복원 직후 신원이 없으면 D23의 SignedOut에서 시작한다.
+>
+> **유지.** 백업 제외 상태와 순수 설정의 물리적 분리, API 30 full backup과 API 36 cloud·D2D의 payload·복원 검증 의무, 복원 뒤의 권한·정산 계약과 S11의 4상태 검증 의무는 그대로다. `BackupRulesLedgerTest`가 세 경로의 허용 목록과 원장의 일치를 검사한다. 같은 날 로그아웃 상태의 가상 폰 API 30(full backup)·35·36(각각 cloud와 D2D)에서 LocalTransport로 새 앱과 S10-49 앱의 백업을 새 앱에 복원했다. 새 앱의 백업 묶음에는 허용한 앱 데이터 파일 셋만 들어 있었고, 두 앱의 백업 모두 복원 직후 허용 셋만 남았다. 첫 실행에서 로그인 화면이 나타났으며 심어 둔 설정값이 보존됐다. Firebase 설치 번호 파일은 복원 직후 없었고 첫 실행 뒤 원본과 해시가 다른 파일이 생성됐다. 실제 Google 서버를 거친 복원, 로그인된 원본의 세션 비승계와 복원 뒤 최초 로그인·권한·정산 검증은 S11에 남는다.
+>
+> **유형 판정.** 2형 명시적 개정이다. §9.1의 저장 파일 구성을 바꾸기 때문이다. 근거는 2026-12-29 사용자 상시 위임과 S10-50 최종 설계 합의 기록(`R4c/release_h/krx_on/b14_s1050_r1`)이다. 같은 변경에서 19번·D31·S5가 가리키는 줄 번호를 이 개정이 더한 줄만큼 옮긴다(1형 좌표 정정). 이 기록은 서명 빌드·업로드·rollout의 승인이 아니다.
 
 ---
 
@@ -525,11 +533,11 @@ I1의 legacy rates=S3·legacy graph=S4, I8=S7~S9, I6=S11부터 회귀 금지다.
 | D24 | **arming 계약**: `BuildConfig.TOPIC_V2_RELEASE_ON` default OFF. **S0이 Activity/Root와 FCM token/message callback·notification intent 등 background admission에 이 게이트를 실제 설치**한다. OFF는 app-owned unavailable 화면만 내고 legacy·v2 data network/로컬 push 처리를 열지 않는 **출시 불가 artifact**다. 단 이미 서버에 등록된 token으로 OS가 background notification을 직접 그리는 것은 OFF 앱이 가로챌 수 없으므로, public OFF 배포 금지와 SV-1 sender gate가 방어선이다. CI minified/internal/public 후보는 ON으로 별도 생성한다. public release task는 OFF면 실패하고, 업로드 전 AAB에서 실제 값·SHA·versionCode·applicationId·서명 인증서를 검증한다. arming/build/upload/rollout 확대는 각각 별도 GO다 | iOS 런북 + Android compile-time gate 제약 |
 | D25 | v2.0은 새 `alert_event_id`·`delivery_id`·client delivery ACK를 도입하지 않는다. 서버의 FCM 성공 결과를 발송 성공으로 쓰고 현 비원자적 setting/history 전이 순서를 유지한다. 전달 여부를 조건 소진과 분리하는 설계는 후속 문서로 이관한다 | iOS push handler와 현 history 모델에 delivery receipt가 없음 |
 | D26 | 무료 알림은 실제 free snapshot을 고정한 **in-memory 체험**이다. Save toolbar 자체를 제거하고 별도 하단 `SubscribeCTA`만 표시한다. CTA는 preview를 먼저 닫고 paywall을 열며 draft는 폐기한다(구매 후 자동 저장·이관 없음). dismiss/process death에도 폐기하고 history 예시·가짜 발화·KRX를 두지 않는다 | iOS `AlertAddSheet.swift:191-238`, `SubscribeCTA.swift:3-35`, `FreeAlertPreviewSection.swift:40-54` |
-| D27 | Android backup은 key 단위가 아니라 **파일 단위 allowlist**다. allowlist는 `domain="file"`(DataStore)뿐 아니라 **`domain="sharedpref"`** 도 명시적으로 다룬다 — 현재 `push_prefs`(FCM token·shouldRegister, `PushNotificationManager.kt:28-36`)와 `alert_prefs`(hasRequestedPermission, `AlertViewModel.kt:103-137`)가 그 도메인에 있고 규칙이 0개라 **오늘 백업·D2D 대상**이다(의도적 제외임을 기록해 후속 리뷰의 회귀 복원을 막는다). backup 가능한 순수 사용자 의도 DataStore를 token/capability/cache/journal과 물리적으로 분리하고, 같은 allowlist를 API 31+ `cloud-backup`·`device-transfer`와 API ≤30 `full-backup-content` 세 경로에 적용한다 | 현재 두 XML은 실질적으로 비어 있고 `device-transfer`는 주석 상태; DataStore는 `files/datastore/*.preferences_pb` 파일 단위 |
+| D27 | Android backup은 key 단위가 아니라 **파일 단위 allowlist**다. 순수 사용자 설정 DataStore를 token·capability·epoch·cache·journal과 물리적으로 분리하고, 같은 allowlist를 API 31+ `cloud-backup`·`device-transfer`와 API ≤30 `full-backup-content` 세 경로에 적용한다. `domain="sharedpref"`는 `push_prefs`(FCM token·shouldRegister)·`alert_prefs`(권한 요청 여부)와 Firebase 로그인 정보를 포함해 전부 **의도적으로 제외**한다(후속 리뷰의 회귀 복원을 막으려고 적는다) | **2026-12-31 구현(동결 후 22번)**: `domain="file"`의 `datastore/fxi_user_intent.preferences_pb`·`datastore/fxi_free_graph.preferences_pb`·`datastore/fxi_free_tab.preferences_pb`만 허용한다. 그 밖의 파일은 목록에 없어 옮겨 가지 않는다 |
 | D28 | foreground app-owned 처리와 tap callback은 현재 authenticated premium/KRX 상태를 재확인하고 실패하면 local state update/refetch를 하지 않는다. tap은 앱을 여는 현재 동작과 family state 동기화까지만 하며 section deep-link/focus는 iOS TODO와 맞춰 v2.0에 추가하지 않는다. background OS-rendered visible push는 client가 선필터할 수 없으므로 **SV-1의 send-time 권한 gate가 정본 방어선**이다. payload binding·암호화 quarantine은 v2.0에 추가하지 않는다 | Android notification message의 background 표시 특성; iOS `PushNotificationService.swift:669-769` |
 | D29 | legacy queue 28일 drain·강제 data-only cutover는 **v2.0 release gate에서 제외**한다. 이미 broker에 수락된 메시지를 client가 완전히 회수하지 못하는 한계는 iOS와 동일한 known risk로 기록하고, 실제 stale-delivery/계정교차 사건이 확인될 때 후속 설계를 연다 | `ANDROID_NOTIFICATION_RELIABILITY_FOLLOWUP.md` |
 | D30 | SV-1의 subprocess premium 판정은 **single-owner loopback IPC(B-IPC)**로 통일한다. FastAPI main의 `AlertPremiumCoordinator`가 기존 5분 fresh/총 age 1시간 availability cache·UID single-flight·webhook generation을 소유하고, async sender는 direct await, main sync worker는 bounded main-loop bridge, crawler child만 인증된 localhost batch endpoint를 사용한다. Redis/DB 공유 observation은 도입하지 않는다. 이 결정은 **FastAPI worker=1 · app replica=1**인 현재 production topology에서만 유효하다. v2.0은 이를 Dockerfile·Compose 구조 테스트와 배포 inventory로 증명하며, 자동 분산-owner 검출을 새로 만들지 않는다. topology를 증명하지 못하거나 scale-out/canary budget 위반이 생기면 rollout을 막고 Redis shared-store ADR 또는 SV-0을 다시 연다 | `Dockerfile:131`, `docker-compose.yml:103-124`; subprocess process-local cache 공백을 migration 없이 닫는 최소안 |
-| D31 | S5/S11 Graph 성능 gate는 **Macrobenchmark로 확정**한다. S0에서 같은 AGP의 `com.android.test` 기반 `:macrobenchmark` 모듈, release 유사 `benchmark` variant, 결과 JSON 판정기를 만들고 S5에서 실제 `MainActivity → Tether` 사용자 여정을 고정 fixture·stable semantics tag로 완성한다. `androidx.benchmark:benchmark-macro-junit4:1.4.1`, `androidx.profileinstaller:profileinstaller:1.4.1`을 version catalog에 pin한다. 기준 장비는 **Samsung SM-F711N / Android 15(API 35) / 펼친 main display / 120Hz 고정**이며 2026-10-13 관측으로 개정한 단일 fingerprint 계약(:1025-1026)을 새 펌웨어 S0-f 봉인과 S5/S11에 적용한다. S5 절대 목표는 각 여정의 3개 유효 run 중앙값이 **`frameOverrunMs P95 ≤ 0ms ∧ P99 ≤ 8.33ms`**인 것이다. v2.0.0 공개는 이 목표의 통과 대신 출시 후보의 첫 유효 정식 측정과 사용자의 수용을 요구하고, 수용된 값이 다음 업데이트의 회귀 기준값이 된다(동결 후 21번, §7 S5·S11). `dumpsys gfxinfo framestats`는 triage 보조일 뿐 release pass/fail 대체물이 아니다 | Android 공식 Macrobenchmark setup·`FrameTimingMetric`·physical-device 권고; 2026-08-30 ADB 실측으로 API 35·1080×2640·120/96/60/48Hz 지원 확인 |
+| D31 | S5/S11 Graph 성능 gate는 **Macrobenchmark로 확정**한다. S0에서 같은 AGP의 `com.android.test` 기반 `:macrobenchmark` 모듈, release 유사 `benchmark` variant, 결과 JSON 판정기를 만들고 S5에서 실제 `MainActivity → Tether` 사용자 여정을 고정 fixture·stable semantics tag로 완성한다. `androidx.benchmark:benchmark-macro-junit4:1.4.1`, `androidx.profileinstaller:profileinstaller:1.4.1`을 version catalog에 pin한다. 기준 장비는 **Samsung SM-F711N / Android 15(API 35) / 펼친 main display / 120Hz 고정**이며 2026-10-13 관측으로 개정한 단일 fingerprint 계약(:1033-1034)을 새 펌웨어 S0-f 봉인과 S5/S11에 적용한다. S5 절대 목표는 각 여정의 3개 유효 run 중앙값이 **`frameOverrunMs P95 ≤ 0ms ∧ P99 ≤ 8.33ms`**인 것이다. v2.0.0 공개는 이 목표의 통과 대신 출시 후보의 첫 유효 정식 측정과 사용자의 수용을 요구하고, 수용된 값이 다음 업데이트의 회귀 기준값이 된다(동결 후 21번, §7 S5·S11). `dumpsys gfxinfo framestats`는 triage 보조일 뿐 release pass/fail 대체물이 아니다 | Android 공식 Macrobenchmark setup·`FrameTimingMetric`·physical-device 권고; 2026-08-30 ADB 실측으로 API 35·1080×2640·120/96/60/48Hz 지원 확인 |
 
 #### D23 상태 전이 (S1 소유, S2 Root가 소비)
 
@@ -1583,7 +1591,7 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   각 tag의 UIAutomator lookup 정확히 1건, 기대 화면 상태와 action 완료·`frameCount>0`을 함께 assert해
   bridge/tag 누락·selector miss·무프레임 false-green을 막는다.
   이를 “dropped frame 0”으로 바꿔 쓰지 않는다.
-  고정 SM-F711N 실기기의 model/build fingerprint/OPENED posture/120Hz가 개정된 현재 기기 계약(:1025-1029) 및 그 계약으로 새로 봉인한 S0-f evidence와 다르거나
+  고정 SM-F711N 실기기의 model/build fingerprint/OPENED posture/120Hz가 개정된 현재 기기 계약(:1033-1037) 및 그 계약으로 새로 봉인한 S0-f evidence와 다르거나
   thermal throttling·metric 누락이 있으면
   해당 run을 무효화한다. 여정별 최대 5회 시도 안에 3개 유효 run을 얻지 못하면 환경 gate 실패이며 무한 재실행하지 않는다.
   각 유효 run 사이에는 thermal `NONE(0)` 복귀를 기다리고 세 여정을 한 invocation으로 묶지 않는다.
@@ -2187,10 +2195,13 @@ v1 store는 소유권 또는 shape가 v2 계약과 맞지 않으므로 **이관�
     이 경로를 맡는다. **이 예외는 여기서 끝난다** — "변환 없이 삭제"라는 성질만으로는 예외가 되지 않는다.
     S3의 `rates`·`rates_timestamp`(:1223)도 decode/이관 없이 지우지만 그쪽은 cutover가 아직이고 :886이 성공한
     cutover 뒤 journal 기록을 명시하므로, 그 target을 포함해 다른 모든 target의 journal·cutover 계약은 그대로다
-- backup **allowlist 파일**에는 UID-scoped last tab, bank/source order·visibility, free/premium graph visible+initialized,
-  premium alert last-selected bank/source, 순수 UI section expansion만 둔다. 이 값들은 전용
-  `BackupableUserIntentStore`(단일 별도 DataStore 파일)에 물리적으로 격리하며 UID key가 없으면 backup을 허용하지 않는다
-- **exclude 파일**: Firebase/FCM token, `PendingPushTeardown`/`pushTransitionEpoch`,
+- backup **allowlist 후보**는 UID-scoped last tab, bank/source order·visibility, free/premium graph visible+initialized,
+  premium alert last-selected bank/source, 순수 UI section expansion으로 한정한다. 각 설정은 UID별 key나 그 설정의 소유
+  UID를 갖고, 읽을 때 현재 UID와 같은지 확인해야 한다(XML은 파일 안의 UID를 검사하지 못한다). 이 조건과 아래 제외
+  상태와의 물리적 분리를 함께 충족하는 순수 설정 DataStore 파일만 허용 목록에 넣는다
+- v2.0.0에서 실제로 허용하는 파일은 `fxi_user_intent`·`fxi_free_graph`·`fxi_free_tab` 셋이다. 구독자 그래프 선택을 담는
+  `fxi_backupable_user_intent`는 UID별 입장 검증을 마치고 허용 목록을 따로 개정하기 전까지 제외한다(동결 후 22번)
+- **exclude 파일**(목록에 없으면 제외된다): Firebase/FCM token, Firebase 로그인 정보와 설치 번호 파일, `PendingPushTeardown`/`pushTransitionEpoch`,
   permission-prompt/push admission 상태, server premium/KRX capability, `userAccessEpoch`/`krxCapabilityEpoch`와
   `mayContain*Data`, topic/free/graph/news/settings/history cache, pending tap/sync, deletion tombstone, migration/purge journal.
   한 DataStore 안 key 선택 backup은 불가능하므로
