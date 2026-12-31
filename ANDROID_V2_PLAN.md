@@ -8,7 +8,9 @@ Status                        : **SCOPE-FROZEN (2026-08-31)** — 범위·D-결�
 Document authorization        : GO — 문서 작성·보정 승인 (2026-08-30)
 Plan approval                 : **APPROVED (2026-08-31)** — 이 계획을 작업의 기준으로 채택. 범위 재논의 종료,
                                 개정은 아래 개정 절차로만. **슬라이스 착수는 여전히 개별 GO**(§7 도입부 체인)
-Android implementation        : **S0 COMPLETE · S1·S2 부분구현 · S1.5 주요 구현 land · S3 진행 중 (2026-09-09)**.
+Android implementation        : **S0~S10의 구현 커밋이 main에 land했다(2026-12-31 정리).** 남은 출시 조건은 §7의 S5·S11과
+                                §10, 출시 원장이 소유한다. 아래는 2026-09-09~11-02의 진행 기록이며 "남은"·"다음"·"미수집"은
+                                그때의 상태다. 그 뒤의 land는 각 슬라이스 '진행' 항목에 있다.
                                 구현 커밋의 land는 슬라이스 완료가 아니다 — 아래 미충족 항목을 함께 읽을 것.
                                 S3는 a~k-1 land(`4f50b64`). 남은 S3 = k-2 lease · k-3 D14 침묵 ·
                                 REST bootstrap · topic last-known disk · FX cutover. C4는 구독자 목적지를
@@ -67,16 +69,14 @@ Android implementation        : **S0 COMPLETE · S1·S2 부분구현 · S1.5 주
                                 S6-2b-2β(최종 동일 후보의 측정용 켬·P1(b))다 (P1(a) 조건부 판정과 남은 조건은 S6 '진행' 항목).
                                 S0 근거: 구현·hosted CI `b477c22` / run `33496421777` green, current-runner S0-f·S0-g
                                 실기기 evidence도 `b477c22`에서 validator green
-S1 미충족                     : `UnimplementedScopePurger`가 `Deferred` 반환(실제 purge 없음) · 접근 판정의
-                                `AccessEffect.PushDelete`는 `lastEffects` 기록만.
-                                **유예 사유는 둘이 서로 다르다** — purge는 대상이 아직 legacy rate/graph store,
-                                PushDelete는 **서버 D21 순서 계약 미결**. 이 기록은 완료 선언도, 후속 슬라이스로의
-                                이관 승인도 아니다. 이와 별도로 D27의 파일 단위 allowlist는 2026-12-31에
-                                세 백업 경로 모두에 구현했다(동결 후 22번).
+S1 상태                       : 저장된 정리 의무는 재시작 조정자와 `DeletionSettlementOwner`가 정산한다(P3-i 연결).
+                                `UnimplementedScopePurger`는 조정자의 인자로만 남아 있고 호출되지 않는다. 접근 판정의
+                                `AccessEffect.PushDelete`는 기록만 하고 실행하지 않으며 그것이 계약이다(동결 후 23번).
+                                D27의 파일 단위 allowlist는 2026-12-31에 세 백업 경로 모두에 구현했다(동결 후 22번).
                                 명시적 거부 저장 실패의 S1 잔여 S1r-1·S1r-2b·S1r-2a·S1r-2c는 모두 land했다.
                                 봉인·재확인 요구·손실 후보 보류의 process death 지속과 14번이 더한 선행 복구 의도
-                                저장·미정산 namespace 은퇴는 미충족이다 — P2·P3의 저장·복구 모델은 미배선으로 land했고
-                                운영 활성화는 P3-i다(동결 후 8·9·10·13·14·15·17번 기록). P3-i 전 그래프 runtime의
+                                저장·미정산 namespace 은퇴는 P2·P3의 저장·복구 모델로 land했고 P3-i에서 운영에
+                                연결했다(동결 후 8·9·10·13·14·15·17번 기록). P3-i 전 그래프 runtime의
                                 S1 게이트 범위는 18번이 정한다.
                                 후속 확인(S4 CUT-C02 B1 관찰, 10-11): sign-out 복구 barrier가 해제됐는데도
                                 `recoverSignOut`이 `CLOSED`를 돌려줄 수 있다 — barrier 자신의 해제가 시도를 지운 신호가
@@ -84,19 +84,20 @@ S1 미충족                     : `UnimplementedScopePurger`가 `Deferred` 반�
                                 복구 상태의 outcome으로 공개한다. barrier 해제로 시도가 지워진 경로에서는 복구 상태도
                                 지워져 이 `CLOSED` 결과는 공개되지 않는다. 화면·후속 처리 전반은 확인하지 않았고,
                                 이 관측만으로 운영 결함을 확정하지 않는다
-S1.5 확인 필요                : presenter·순서/표시 설정·legacy bank store 삭제는 land. `RateSourceRegistry`와
-                                live/snapshot renderMode 등가까지 포함한 전체 DoD 충족은 미확인
-S2 미충족                     : D26 무료 알림 in-memory 미리보기는 은행 family만 land(S7 E5d `227329b`, 테더·비교는 S8·S9) · 마지막 탭은 `(owner_uid, last_tab)` 한 쌍이라
-                                계정 간 혼입은 막지만 **§7 S2 DoD의 "UID별 마지막 탭 복원"은 미충족**
-                                (`FreeTabStore` KDoc은 의도적 선택이라 적지만, 그것이 DoD를 완화하지는 않는다)
-Server implementation         : NOT STARTED — SV 슬라이스 착수 GO 대기. SV-1/SV-2는 공개 rollout 차단 조건
+S1.5 상태                     : presenter·순서/표시 설정·legacy bank store 삭제는 land. `RateSourceRegistry`는 한 타입이
+                                아니라 §7 S1.5의 속성별 대응표로 닫는다. live/snapshot renderMode 등가까지 포함한 전체 DoD
+                                충족은 출시 원장이 소유한다
+S2 상태                       : D26 무료 알림 in-memory 미리보기는 은행·테더 거래소·비교/김프가 모두 land했다. 마지막 탭은
+                                UID별 키로 저장·복원한다(`FreeTabStore`)
+Server implementation         : SV-1·SV-2 구현을 production에 배포했다. SV-1의 기본은 dormant이고 단계 전환은 개별 사용자
+                                GO다(2026-12-30~31 observe 관찰). enforce/all 전환과 §10 검증 전에는 공개 rollout을 막는다
 S0 source / evidence / deploy  : source `b477c22`는 `origin/main` 반영 · current-runner evidence subject `b477c22` · deploy 0
-Public release arming          : NOT APPROVED (계약은 D24)
-Android public rollout        : BLOCKED by SV-1 / SV-2 production 배포·검증
+Public release arming          : 정확한 출시 후보마다 사용자가 승인한다(계약은 D24, 기록은 출시 원장 9행)
+Android public rollout        : BLOCKED by SV-1 enforce/all·§10 검증
 iOS common server gate        : SV-1 / SV-2
 Non-blocking architecture     : SV-0 중앙 evaluator 전환(O1) · SV-3 알림 전달 신뢰성 hardening(DEFERRED) · SV-4 cross-device 계정삭제 hardening
 작성                          : 2026-08-29
-최종 보정                     : 2026-10-08
+최종 보정                     : 2026-12-31
 ```
 
 > **`Plan approval`은 구현 착수 승인이 아니다.** 계획을 기준으로 채택했을 뿐이고, 각 슬라이스 착수에는 별도 GO가 필요하다.
@@ -373,7 +374,7 @@ Non-blocking architecture     : SV-0 중앙 evaluator 전환(O1) · SV-3 알림 
 >
 > **후속 기동.** confirmed `Empty` 뒤의 정상 기동은 남아 있는 stage에서 기존 검출·소비자 전환·삭제 절차를 수행한다. 선행 sweep 결과로 소비자 전환이나 다른 target의 완료를 기록하지 않는다. UID 원본 선호의 삭제 허가, 17번의 실제 정산·fresh 승인·최종 DoD와 공개 gate는 유지한다.
 >
-> **유형 판정.** 2형 명시적 개정이다. 계획 2176–2179, 2188–2189행(§9.1 legacy 삭제 표의 네 행과 그 아래 migration journal 규칙)의 물리 삭제 선행조건을 바꾼다. 계획 1478행(S4의 `clearAllCache()` 문장)은 v1 graph 파일에 대한 기존 동작을 뒷받침하며 나머지 세 target의 권한 근거는 이 개정이다. 이 기록만으로 구현·arming·rollout을 열지 않는다.
+> **유형 판정.** 2형 명시적 개정이다. 계획 2201–2204, 2213–2214행(§9.1 legacy 삭제 표의 네 행과 그 아래 migration journal 규칙)의 물리 삭제 선행조건을 바꾼다. 계획 1503행(S4의 `clearAllCache()` 문장)은 v1 graph 파일에 대한 기존 동작을 뒷받침하며 나머지 세 target의 권한 근거는 이 개정이다. 이 기록만으로 구현·arming·rollout을 열지 않는다.
 >
 > **동결 후 20번 명시적 개정 기록(2026-12-05, 사용자 결정 위임에 따른 Claude·Codex 설계 합의).** R4 최종 DoD와 S10-9 L2의 same-UID clean cold start seed 복원 장면을 14번과 맞춘다. 14번은 protected 사용을 대상 축의 선행 복구 의도 아래서만 열고, 관련 in-flight 종료·접근 닫힘·제어 의무 정산의 저장을 확인한 뒤에만 선행 의도를 해제한다. 운영 중 RECOVERY_INTENT 행을 정산해 제거하는 경로는 `RecoverIntentPlan`이다. 이전 PID가 남긴 행과 같은 PID에서 더 이상 활성 대상이 아닌 로컬 행 모두 복구할 수 있다. 출처 owner가 현재 owner와 같고 대상 epoch가 null이거나 현재 epoch와 같으면 그 축을 회전시킨다. 현재 seed의 epoch를 보존한 채 의도만 정산하고 끝나는 운영 경로는 찾지 못했다(2026-12-05 Claude·Codex 판독). 현재 epoch를 가리키는 두 intent를 남긴 채 같은 UID로 재시작하면 두 축을 은퇴시키고 옛 topic last-known·GENERAL graph seed를 purge한다. R4 최종 DoD의 "same-UID clean cold start … 승인 뒤 정화된 last-known을 복원해 `refreshingCached`로 표시"는 현재 writer가 쓴 seed로 도달할 수 없다. r8은 원인 관측, r9는 재범위 여정의 통과 기록이다(`R4c/S10/s10_9/l2_device_r8_session`, `R4c/S10/s10_9/l2_device_r9_session`). r9는 정산 완료 기록과 fresh 승인의 순서를 관측했고, 옛 seed·intent의 부재와 빈 journal은 live 해제 뒤 확인했다.
 > **개정.** protected 사용 뒤 재시작의 seed 연속성(재시작 뒤 seed 복원과 `refreshingCached` 표시)을 v2.0 출시 DoD에서 이연한다. S10-9 L2는 기기에서 (1) 미정산 재시작의 같은 owner 두 축 회전, 옛 namespace의 topic seed·GENERAL graph 파일 purge, 옛 의도 정산, 빈 journal과 fresh 승인 전 표시용 read·render 0, (2) 승인 뒤 새 USER epoch 아래의 read만 있고 live를 보류한 동안 seed 가격·차트·저장값 배너 0, live 해제 뒤 가격·차트 채택, (3) 승인된 같은 PID의 오프라인 가격 유지와 오프라인 새 PID의 fresh 전 표시 0·연결 복귀 뒤 자동 진입을 검증한다. seed 표시의 의미(fresh 승인 뒤에만 복원, seed 표식, delivery·freshness 증거 아님, 저장값 배너, 빈 graph slot의 미확인 seed)는 기존 JVM 계약 시험이 맡는다 — `TopicLastKnownRestoreGateContractTest` A1~A3, `TopicSessionCoordinatorTest` R4-B1~B10·C2-01·C2-03·F2-01, `PremiumTopicPresenterTest` C3b-06, `GraphV2RequestCoordinatorCacheTest` C01·C13·C16·E08, 같은 범위 거부 뒤 재승인은 `PremiumGraphCutoverAcceptanceTest` S6B C02. 이 기록은 그 시험들의 기기 재현을 요구하지 않는다.
@@ -395,6 +396,16 @@ Non-blocking architecture     : SV-0 중앙 evaluator 전환(O1) · SV-3 알림 
 > **유지.** 백업 제외 상태와 순수 설정의 물리적 분리, API 30 full backup과 API 36 cloud·D2D의 payload·복원 검증 의무, 복원 뒤의 권한·정산 계약과 S11의 4상태 검증 의무는 그대로다. `BackupRulesLedgerTest`가 세 경로의 허용 목록과 원장의 일치를 검사한다. 같은 날 로그아웃 상태의 가상 폰 API 30(full backup)·35·36(각각 cloud와 D2D)에서 LocalTransport로 새 앱과 S10-49 앱의 백업을 새 앱에 복원했다. 새 앱의 백업 묶음에는 허용한 앱 데이터 파일 셋만 들어 있었고, 두 앱의 백업 모두 복원 직후 허용 셋만 남았다. 첫 실행에서 로그인 화면이 나타났으며 심어 둔 설정값이 보존됐다. Firebase 설치 번호 파일은 복원 직후 없었고 첫 실행 뒤 원본과 해시가 다른 파일이 생성됐다. 실제 Google 서버를 거친 복원, 로그인된 원본의 세션 비승계와 복원 뒤 최초 로그인·권한·정산 검증은 S11에 남는다.
 >
 > **유형 판정.** 2형 명시적 개정이다. §9.1의 저장 파일 구성을 바꾸기 때문이다. 근거는 2026-12-29 사용자 상시 위임과 S10-50 최종 설계 합의 기록(`R4c/release_h/krx_on/b14_s1050_r1`)이다. 같은 변경에서 19번·D31·S5가 가리키는 줄 번호를 이 개정이 더한 줄만큼 옮긴다(1형 좌표 정정). 이 기록은 서명 빌드·업로드·rollout의 승인이 아니다.
+
+> **동결 후 23번 명시적 개정 기록(2026-12-31, 사용자 승인).** 푸시에 관한 S1 계약 둘을 v2.0.0의 실제 동작에 맞춘다. 계기는 출시 전 S1 DoD 대조다.
+>
+> **개정.** (1) 같은 UID가 구독을 잃은 것(fresh stable `premium_active=false`, typed `premium_required`)만으로는 앱이 서버의 기기 등록을 지우지 않는다. 새 등록 POST는 지금처럼 서버가 확정한 premium에서만 하고, 무료 전환·서버 premium 거부에서는 로컬 등록 intent를 false로 다시 구성한다. logout·UID 변경·계정 삭제·token rotation의 DELETE와 미완료 정리의 재개는 그대로다. 무료 전환·서버 premium 거부에서 app-owned pending tap/event와 premium cache·topic·graph를 지우는 의무도 그대로다. 무료 상태에서 token이 바뀌면 옛 token의 행은 `MAY_EXIST`(서버에 남아 있을 수 있음)로 장부에 남고, 곧바로 `OWED`가 되지 않는다. 그 정리는 다음에 자격이 있는 등록이나 logout에서 한다. 바꾼 자리는 D23 상태 표의 `FreeConfirmed`·`Rejected`, reducer 표의 두 행, S1의 `PremiumAccessCoordinator`·push coordinator 항목이다. (2) v1→v2 update에서 남은 알림의 정리는 안드로이드의 패키지 교체 처리에 맡기고 앱이 `cancelAll()`을 부르지 않는다. 바꾼 자리는 S1 push coordinator 항목과 §9.1이다.
+>
+> **근거.** (1) 구독이 끝난 사람에게 알림을 보내지 않는 정본 방어선은 서버의 발송 직전 검사(SV-1)다. 앱의 DELETE는 앱이 실행 중일 때만 나가므로 그 방어를 대신하지 못했다. 반대로 등록을 지우면 구독을 되찾은 사람이 앱을 다시 열 때까지 알림이 오지 않는다. iOS v2.0.3도 등록 해제는 logout과 token 교체에서만 한다(`PushNotificationService.swift:271-290,613`, `AuthService.swift:366`). (2) AOSP 14·16의 `NotificationManagerService`는 패키지 교체에서 그 앱의 알림을 모두 취소한다(사유 `REASON_PACKAGE_CHANGED`). 앱이 부르던 정리도 best-effort였으므로 같은 수준의 위임이다. 이것은 AOSP 소스의 근거이고 제조사별 동작의 보증이 아니다. Samsung 실기기에서는 확인하지 않았다.
+>
+> **유지와 조건.** (1)은 SV-1의 enforce/all이 production에서 동작하는 것을 전제로 한다. observe는 이 조건을 채우지 않으며 공개 차단 조건은 그대로다(§10). logout·무료 전환·KRX 철회에서 앱이 부르는 `cancelAll()`, foreground 배너의 현재 신원·premium·KRX 확인, broker queue를 회수하지 않는다는 한정도 그대로다.
+>
+> **유형 판정.** 2형 명시적 개정이다. D23 reducer 계약과 S1의 완료 조건을 바꾸기 때문이다. 근거는 S10-51 분류 합의(`R4c/release_h/krx_on/b14_s1051_code_r1`)와 2026-12-31 사용자 승인이다. 같은 변경에서 19번·D31·S5가 가리키는 줄 번호를 옮기고, 머리말의 S1 미충족 항목과 §5의 process death 지속 문구를 현재 상태로 고친다(1형). 이 기록은 서명 빌드·업로드·rollout의 승인이 아니다.
 
 ---
 
@@ -537,7 +548,7 @@ I1의 legacy rates=S3·legacy graph=S4, I8=S7~S9, I6=S11부터 회귀 금지다.
 | D28 | foreground app-owned 처리와 tap callback은 현재 authenticated premium/KRX 상태를 재확인하고 실패하면 local state update/refetch를 하지 않는다. tap은 앱을 여는 현재 동작과 family state 동기화까지만 하며 section deep-link/focus는 iOS TODO와 맞춰 v2.0에 추가하지 않는다. background OS-rendered visible push는 client가 선필터할 수 없으므로 **SV-1의 send-time 권한 gate가 정본 방어선**이다. payload binding·암호화 quarantine은 v2.0에 추가하지 않는다 | Android notification message의 background 표시 특성; iOS `PushNotificationService.swift:669-769` |
 | D29 | legacy queue 28일 drain·강제 data-only cutover는 **v2.0 release gate에서 제외**한다. 이미 broker에 수락된 메시지를 client가 완전히 회수하지 못하는 한계는 iOS와 동일한 known risk로 기록하고, 실제 stale-delivery/계정교차 사건이 확인될 때 후속 설계를 연다 | `ANDROID_NOTIFICATION_RELIABILITY_FOLLOWUP.md` |
 | D30 | SV-1의 subprocess premium 판정은 **single-owner loopback IPC(B-IPC)**로 통일한다. FastAPI main의 `AlertPremiumCoordinator`가 기존 5분 fresh/총 age 1시간 availability cache·UID single-flight·webhook generation을 소유하고, async sender는 direct await, main sync worker는 bounded main-loop bridge, crawler child만 인증된 localhost batch endpoint를 사용한다. Redis/DB 공유 observation은 도입하지 않는다. 이 결정은 **FastAPI worker=1 · app replica=1**인 현재 production topology에서만 유효하다. v2.0은 이를 Dockerfile·Compose 구조 테스트와 배포 inventory로 증명하며, 자동 분산-owner 검출을 새로 만들지 않는다. topology를 증명하지 못하거나 scale-out/canary budget 위반이 생기면 rollout을 막고 Redis shared-store ADR 또는 SV-0을 다시 연다 | `Dockerfile:131`, `docker-compose.yml:103-124`; subprocess process-local cache 공백을 migration 없이 닫는 최소안 |
-| D31 | S5/S11 Graph 성능 gate는 **Macrobenchmark로 확정**한다. S0에서 같은 AGP의 `com.android.test` 기반 `:macrobenchmark` 모듈, release 유사 `benchmark` variant, 결과 JSON 판정기를 만들고 S5에서 실제 `MainActivity → Tether` 사용자 여정을 고정 fixture·stable semantics tag로 완성한다. `androidx.benchmark:benchmark-macro-junit4:1.4.1`, `androidx.profileinstaller:profileinstaller:1.4.1`을 version catalog에 pin한다. 기준 장비는 **Samsung SM-F711N / Android 15(API 35) / 펼친 main display / 120Hz 고정**이며 2026-10-13 관측으로 개정한 단일 fingerprint 계약(:1033-1034)을 새 펌웨어 S0-f 봉인과 S5/S11에 적용한다. S5 절대 목표는 각 여정의 3개 유효 run 중앙값이 **`frameOverrunMs P95 ≤ 0ms ∧ P99 ≤ 8.33ms`**인 것이다. v2.0.0 공개는 이 목표의 통과 대신 출시 후보의 첫 유효 정식 측정과 사용자의 수용을 요구하고, 수용된 값이 다음 업데이트의 회귀 기준값이 된다(동결 후 21번, §7 S5·S11). `dumpsys gfxinfo framestats`는 triage 보조일 뿐 release pass/fail 대체물이 아니다 | Android 공식 Macrobenchmark setup·`FrameTimingMetric`·physical-device 권고; 2026-08-30 ADB 실측으로 API 35·1080×2640·120/96/60/48Hz 지원 확인 |
+| D31 | S5/S11 Graph 성능 gate는 **Macrobenchmark로 확정**한다. S0에서 같은 AGP의 `com.android.test` 기반 `:macrobenchmark` 모듈, release 유사 `benchmark` variant, 결과 JSON 판정기를 만들고 S5에서 실제 `MainActivity → Tether` 사용자 여정을 고정 fixture·stable semantics tag로 완성한다. `androidx.benchmark:benchmark-macro-junit4:1.4.1`, `androidx.profileinstaller:profileinstaller:1.4.1`을 version catalog에 pin한다. 기준 장비는 **Samsung SM-F711N / Android 15(API 35) / 펼친 main display / 120Hz 고정**이며 2026-10-13 관측으로 개정한 단일 fingerprint 계약(:1044-1045)을 새 펌웨어 S0-f 봉인과 S5/S11에 적용한다. S5 절대 목표는 각 여정의 3개 유효 run 중앙값이 **`frameOverrunMs P95 ≤ 0ms ∧ P99 ≤ 8.33ms`**인 것이다. v2.0.0 공개는 이 목표의 통과 대신 출시 후보의 첫 유효 정식 측정과 사용자의 수용을 요구하고, 수용된 값이 다음 업데이트의 회귀 기준값이 된다(동결 후 21번, §7 S5·S11). `dumpsys gfxinfo framestats`는 triage 보조일 뿐 release pass/fail 대체물이 아니다 | Android 공식 Macrobenchmark setup·`FrameTimingMetric`·physical-device 권고; 2026-08-30 ADB 실측으로 API 35·1080×2640·120/96/60/48Hz 지원 확인 |
 
 #### D23 상태 전이 (S1 소유, S2 Root가 소비)
 
@@ -546,9 +557,9 @@ I1의 legacy rates=S3·legacy graph=S4, I8=S7~S9, I6=S11부터 회귀 금지다.
 | `SignedOut` | Login only | Firebase UID 없음. stable state를 purge하되 user/KRX epoch를 먼저 rotate·persist하고 값을 reset/재사용하지 않음. **cold start의 첫 신원 관측이 UID 없음이면, 디스크에 이전 owner가 남아 있어도 시작 신원과의 연속성이 확인되지 않은 것으로 보고 그 시작에서 이 행을 적용한다. owner가 없더라도 보호 자료 marker(`mayContain*Data`)가 서 있으면 owner 불명으로 같은 rotate를 한다. owner도 marker도 없으면 추가 rotate는 하지 않지만 이미 기록된 pendingPurge는 평소대로 재개한다. 사용자 원본 preference(I4 uid scope)는 보존한다. 일곱 제어 키 부재에 따른 동결 후 16번의 별도 복구 은퇴는 owner·marker가 없는 경우에도 적용하되 동일 옛 namespace를 중복 은퇴시키지 않는다**(동결 후 6·16번 개정) |
 | `Resolving(uid, userAccessEpoch, continuityEligible)` | 무료 snapshot | 새 UID 또는 same-UID cold start에서 서버 확정 전. continuity는 cache namespace 정리 provenance일 뿐 grant가 아니며 WS/bootstrap/Graph/알림 mutation/FCM 등록과 protected-cache read/render는 0 |
 | `Pending(noGrant, continuityEligible)` | 무료 snapshot + 조용한 재확인 | 유효한 last-good 없이 **200 + `premium_pending=true`** 또는 권한 판정 불가. 재조회 시각은 직교 `RecheckSchedule`만 소유하며 `retry_after_seconds`/typed backoff 이전 재조회 금지; continuity가 있어도 protected cache는 봉인 |
-| `FreeConfirmed` | 무료 snapshot | stable `premium_active=false`. 이전 premium runtime 또는 `mayContainPremiumData` marker가 있으면 user/KRX epoch rotate·cancel/purge·push DELETE. 로컬 구매·복원 성공은 fresh 조회와 bounded propagation probe(`[0,2,5,10,20]s`)만 시작 |
+| `FreeConfirmed` | 무료 snapshot | stable `premium_active=false`. 이전 premium runtime 또는 `mayContainPremiumData` marker가 있으면 user/KRX epoch rotate·cancel/purge. 서버 기기 등록은 남기고 새 등록만 멈춘다(동결 후 23번). 로컬 구매·복원 성공은 fresh 조회와 bounded propagation probe(`[0,2,5,10,20]s`)만 시작 |
 | `PremiumConfirmed(uid, userAccessEpoch)` | topic/bootstrap/Graph/알림 허용 | `.forcePremium`의 fresh stable ACTIVE만 진입시킨다. same-UID continuity epoch는 rotate하지 않고 이 승인 뒤에만 disk seed를 개방한다. **동일 UID·동일 프로세스에서 이후 조회가 판정 불가로 끝나도 이 상태를 유지하며 시간 만료가 없다**(iOS parity; 아래 reducer 계약). 로컬 false는 강제 재확인 신호이지 단독 veto가 아니다 |
-| `Rejected` | 즉시 무료 전환 | WS `premium_required`(fresh stable `premium_active=false`는 `FreeConfirmed` 행이 담당 — 아래 reducer가 정본). 일반 protected REST 403은 stable code가 없으므로 곧바로 이 상태를 만들지 않고 `.forcePremium`으로 재확인한다. user/KRX epoch rotate, premium cache/topic/graph 폐기, push 해제. fresh ACTIVE만 해제 |
+| `Rejected` | 즉시 무료 전환 | WS `premium_required`(fresh stable `premium_active=false`는 `FreeConfirmed` 행이 담당 — 아래 reducer가 정본). 일반 protected REST 403은 stable code가 없으므로 곧바로 이 상태를 만들지 않고 `.forcePremium`으로 재확인한다. user/KRX epoch rotate, premium cache/topic/graph 폐기. 서버 기기 등록은 남기고 새 등록만 멈춘다(동결 후 23번). fresh ACTIVE만 해제 |
 | `DeletionPending(uid, phase)` (S10 확장) | 삭제 재시도 UI only | backup 제외 tombstone이 Root보다 우선한다. `REQUESTING_SERVER`, `SERVER_DELETED`, `FIREBASE_DELETE_IN_FLIGHT`, `FIREBASE_DELETED` 어느 phase도 일반 API·WS·mutation·FCM/register-device를 열지 않고, 허용 동작은 재인증·idempotent server DELETE·SV-4 receipt 확인·Firebase Auth DELETE뿐 |
 
 재조회 예약은 접근 상태와 **직교**한다. `PremiumAccessCoordinator`가 process-local 단일
@@ -556,7 +567,7 @@ I1의 legacy rates=S3·legacy graph=S4, I8=S7~S9, I6=S11부터 회귀 금지다.
 `PremiumConfirmed`가 같은 owner를 공유한다. 예약은 현재 grant를 만들거나 연장·만료시키지 않는다. 중복 pending/실패는
 기존 `notBefore` hard floor를 앞당기지 않고 한 task로 합치며, stable non-pending 응답·reset/logout·UID 전환·typed reject에서
 cancel/invalidate한다. background에서 별도 wake를 보장하지 않고 foreground 복귀 시 due 여부를 먼저 평가한다. process death에는
-실행 중이던 예약 task·binding을 복원하지 않는다. cold start의 `Resolving`은 동결 후 14번의 목표 계약에 따라 저장된 재확인 의무·floor를 인계받아 새 조회를 시작하도록 한다. 구체 저장·복구 규칙은 14번이 근거로 든 purger 설계를 따르며, 현재 process death 지속은 미충족이다. 늦은 결과는 captured UID/`userAccessEpoch`/
+실행 중이던 예약 task·binding을 복원하지 않는다. cold start의 `Resolving`은 동결 후 14번의 목표 계약에 따라 저장된 재확인 의무·floor를 인계받아 새 조회를 시작하도록 한다. 구체 저장·복구 규칙은 14번이 근거로 든 purger 설계를 따르며, process death 지속은 P2·P3의 저장·복구 모델로 land했고 P3-i에서 운영에 연결했다(동결 후 17번). 늦은 결과는 captured UID/`userAccessEpoch`/
 `refreshGeneration` 중 하나라도 다르면 폐기한다.
 
 동일 UID에서 entitlements 조회가 transport/HTTP/decoding 판정 불가로 끝나면 **새 권한을 만들지 않되 기존 premium runtime `PremiumConfirmed`는 그대로 유지한다 — 클라이언트 시간 상한은 두지 않는다.**
@@ -580,10 +591,10 @@ protected/KRX 데이터를 쓰기 전에 해당 `mayContain*Data=true`가 먼저
 | --- | --- | --- | --- |
 | `.forcePremium` fresh stable ACTIVE | 현재 `userAccessEpoch`로 `PremiumConfirmed`(fresh 승인 전 cache 봉인) | `PremiumConfirmed` 유지 | grant 자체는 epoch를 rotate하지 않음. fresh KRX true는 현재 `krxCapabilityEpoch`를 승인 뒤 개방하고 false만 KRX epoch rotate·purge; push admission 재평가 |
 | 일반/`.forceEntitlements` cached ACTIVE | grant 금지, `.forcePremium` single-flight 시작 | 상태 유지 | KRX true는 premium runtime이 열려 있을 때만 유효; **false는 edge-trigger로 즉시 capability hide/purge** |
-| stable `premium_active=false` | `FreeConfirmed` | `FreeConfirmed` | 기존 protected runtime 또는 `mayContainPremiumData` marker가 있으면 user/KRX epoch rotate→cancel/purge→push DELETE |
+| stable `premium_active=false` | `FreeConfirmed` | `FreeConfirmed` | 기존 protected runtime 또는 `mayContainPremiumData` marker가 있으면 user/KRX epoch rotate→cancel/purge. push DELETE는 하지 않는다(동결 후 23번) |
 | **200 + `premium_pending=true`** (typed 판정 보류 envelope) | `Pending(noGrant, continuityEligible)` | **`PremiumConfirmed` 유지** | provider unavailable/cache miss에서도 발생할 수 있으므로 authoritative premium false로 판정하지 않는다. `krx_visible=false`는 즉시 KRX capability에 적용하여 edge-trigger로 hide/purge한다. 이미 hidden이고 `mayContainKrxData=false`이며 pending purge도 없으면 false→false에서 epoch rotate/purge 없이 재조회만 예약한다. `krx_visible=true`는 경합 대기가 없는 NONE에서 기존 규칙에 따라 적용한다. KRX 거절 뒤 AWAITING·HOLD에서는 Pending(true)를 재개방 근거로 사용하지 않으며 유효한 재확정과 허가 조건이 충족될 때까지 실제 KRX 노출·구독·bootstrap을 보류한다. |
 | 판정 불가(network·408/429/5xx·token replay 후 401·code 없는/미지 403·decode/protocol 오류) | `Pending(noGrant, continuityEligible)` | **`PremiumConfirmed` 유지, 시간 만료 없음** | affected operation은 중단. 401은 auth 복구, code 없는/미지 403은 `.forcePremium`, 그 밖은 typed backoff로 재확인한다. 확정 결과 전 epoch rotate·hide/purge·push DELETE·teardown 타이머는 0 |
-| typed `premium_required` | `Rejected` | `Rejected` | 즉시 user/KRX epoch rotate→전체 protected runtime cancel/purge→push DELETE |
+| typed `premium_required` | `Rejected` | `Rejected` | 즉시 user/KRX epoch rotate→전체 protected runtime cancel/purge. push DELETE는 하지 않는다(동결 후 23번) |
 | typed `krx_entitlement_required` | premium 상태 유지 | premium 상태 유지 | KRX capability epoch만 rotate→즉시 hide/purge, `.forceEntitlements`; 전체 premium을 거부하지 않음 |
 
 #### D24 variant 계약
@@ -1084,7 +1095,7 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   protected REST의 403/503 재확인 신호, WS `premium_required`, 로컬 purchase/restore 신호를 한 reducer로 직렬화한다.
   일반 REST 403은 `.forcePremium`을 촉발할 뿐 단독으로 free 전이를 확정하지 않는다. fresh stable false 또는
   WS `premium_required`의 확정 거부만 user/KRX epoch rotate·persist → topic/bootstrap/graph cancel·purge →
-  push DELETE → Root free로 전이시키며 로컬 `true`가 재개방하지 못한다
+  Root free로 전이시키며 로컬 `true`가 재개방하지 못한다
   - refresh intent를 분리한다: `.ifStale`(10초 client debounce), `.forceEntitlements`(debounce만 우회),
     `.forcePremium`(`fresh_premium=true`, 서버 premium cache도 우회). cold start 최초 grant,
     purchase/restore, protected REST 403, WS `premium_required`, premium push tap은 `.forcePremium`; 일반 foreground는 `.ifStale`,
@@ -1108,8 +1119,9 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
 - **push coordinator 실설치(D21)**: `release gate ON ∧ auth ∧ 서버 확정 premium runtime ∧ 현재 OS 알림 capability`를
   process/restore마다 재구성한다. 별도 persisted/backup `shouldRegister`를 권위로 쓰지 않는다.
   auth 복원·foreground·permission/channel·FCM token·premium 상태/`userAccessEpoch` 변화에 재평가하고,
-  logout·UID 변경·무료 전환·서버 premium 거부에서는 DELETE를 시도한 뒤 local token-registration 상태와 app-owned
-  pending tap/event를 지운다. DELETE는 premium과 무관하게 항상 허용한다.
+  logout·UID 변경에서는 DELETE를 시도한 뒤 local token-registration 상태와 app-owned
+  pending tap/event를 지운다. 무료 전환·서버 premium 거부에서는 DELETE 없이 로컬 등록
+  intent를 false로 다시 구성해 새 등록을 멈추고 app-owned pending tap/event를 지운다(동결 후 23번). DELETE는 premium과 무관하게 항상 허용한다.
   - token rotation과 unregister/register는 단일 mutex로 직렬화한다. old token DELETE를 best-effort로 완료한 뒤
     current UID만 latest token을 등록하며, late callback은 captured UID/generation이 다르면 폐기한다.
     process death 뒤에도 pending teardown을 새 POST보다 먼저 재개한다.
@@ -1119,7 +1131,8 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   - foreground `onMessageReceived`와 tap callback은 현재 auth/premium을 확인하고, KRX family면 현재
     `krx_visible`도 확인한 뒤 local state event/refetch만 수행한다. 실패하면 side effect 없이 폐기한다.
     background/killed visible push는 OS renderer가 먼저 표시하므로 이 검사는 사전 표시 보증이 아니며 SV-1이 정본 방어선이다.
-  - logout/free/KRX revoke와 v1→v2 update에서 `cancelAll()`은 이미 보이는 app tray를 정리하는 best-effort hygiene다.
+  - logout/free/KRX revoke에서 `cancelAll()`은 이미 보이는 app tray를 정리하는 best-effort hygiene다. v1→v2 update의
+    정리는 안드로이드의 패키지 교체 처리가 하고 앱은 부르지 않는다(동결 후 23번).
     broker queue 회수나 D29식 28일 보증으로 해석하지 않는다.
 
 - cold-start 요청 예산: nginx `3r/s burst=20` + `limit_conn 20` / `/ws 10r/s burst=20`(`nginx/conf.d/default.conf:19,25,88-90,116-119`) → 인증·entitlement → 현재 탭 → 나머지 탭 → 알림 → 히스토리 순 지연, single-flight, 비활성 탭 lazy
@@ -1144,6 +1157,18 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
 
 ### S1.5 — 공통 표시 기반
 - Graph DTO/domain, prepared builder, renderMode(live · snapshot), `RateSourceRegistry`(wire source/asset · 표시명 · icon/color/precision · 사용 가능 표면 · tab/alert family · KRX 필요 여부)
+  - **구현 대응(2026-12-31, 1형)**: 이름이 `RateSourceRegistry`인 한 타입을 두지 않고 속성마다 소유자를 하나씩 둔다.
+    사용자에게 보이는 차이를 만들지 않는 파일 배치이므로(개정 절차의 "구현 세부") 요구 자체는 바뀌지 않는다.
+
+    | 속성 | 소유자 |
+    | --- | --- |
+    | wire source/asset, 탭별 사용 가능 표면 | `domain/model/RateSourceSets.kt` |
+    | 은행의 표시명·아이콘·색 | `domain/model/Bank.kt` |
+    | 거래소의 표시명·아이콘·색 | `domain/model/Exchange.kt` |
+    | 달러선물 행의 표시명과 노출 조건 | `ui/rates/KrxRateRowProjection.kt` |
+    | 그래프 이름·선색 | `ui/graph/GraphSeriesStyle.kt` |
+    | 거래소·달러선물 알림의 탭·정밀도·KRX 필요 여부 | `ui/alert/SourceAlertTabScope.kt` |
+    | 비교·김프 알림의 조합과 KRX 조건 | `data/alerts/ComparisonAlertRowPolicy.kt`, `ComparisonAlertKrxPolicy.kt` |
 - **`SourcePreferenceManager` 등가**(순서·표시 영속, 원본 보존 + effective 투영 D17·D18) — **무료 테더 탭(S2)이 소스 순서를 필요로 하므로 S5가 아니라 여기**
 - `BankPreferenceManager` v2: known bank code만 dedup, 상대 순서·visibility 보존, Citi는 신규 표시 기본에서 제외.
   KRX는 raw bank preference에 섞지 않고 capability-aware effective row로 주입한다. v1 `fxi_bank_preferences`는 UID
@@ -1591,7 +1616,7 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   각 tag의 UIAutomator lookup 정확히 1건, 기대 화면 상태와 action 완료·`frameCount>0`을 함께 assert해
   bridge/tag 누락·selector miss·무프레임 false-green을 막는다.
   이를 “dropped frame 0”으로 바꿔 쓰지 않는다.
-  고정 SM-F711N 실기기의 model/build fingerprint/OPENED posture/120Hz가 개정된 현재 기기 계약(:1033-1037) 및 그 계약으로 새로 봉인한 S0-f evidence와 다르거나
+  고정 SM-F711N 실기기의 model/build fingerprint/OPENED posture/120Hz가 개정된 현재 기기 계약(:1044-1048) 및 그 계약으로 새로 봉인한 S0-f evidence와 다르거나
   thermal throttling·metric 누락이 있으면
   해당 run을 무효화한다. 여정별 최대 5회 시도 안에 3개 유효 run을 얻지 못하면 환경 gate 실패이며 무한 재실행하지 않는다.
   각 유효 run 사이에는 thermal `NONE(0)` 복귀를 기다리고 세 여정을 한 invocation으로 묶지 않는다.
@@ -2181,8 +2206,8 @@ v1 store는 소유권 또는 shape가 v2 계약과 맞지 않으므로 **이관�
 | `news_cache.json` | 모델 호환 fixture가 통과하면 유지; 실패/손상은 기존 decode-fail→refetch. 무조건 삭제하지 않음 | **S10** 확인 |
 | Android Auto Backup | 아래 명시 allowlist/exclude 계약 적용 | **S1** |
 
-- v1 OS tray와 FCM broker queue는 로컬 DataStore migration 대상이 아니다. update/logout 시 `cancelAll()`은
-  이미 보이는 tray를 best-effort로 정리하지만 아직 전달되지 않은 broker message의 회수는 보증하지 않는다
+- v1 OS tray와 FCM broker queue는 로컬 DataStore migration 대상이 아니다. 이미 보이는 tray는 update에서는 안드로이드가,
+  logout에서는 앱의 `cancelAll()`이 best-effort로 정리하지만(동결 후 23번) 아직 전달되지 않은 broker message의 회수는 보증하지 않는다
 - `PackageInfo.firstInstallTime < lastUpdateTime`은 v1 backup restore와 실제 in-place upgrade를 구분하지 못하므로 migration
   provenance로 사용하지 않는다. 소유권을 증명할 수 없는 v1 bank order/visibility와 `last_bank_*`를 현재 UID에 귀속하지 않는다
 - migration journal은 대상별 `detected → consumer_cutover → legacy_deleted`를 기록한다. 각 target의 새 저장소 commit과
@@ -2193,8 +2218,8 @@ v1 store는 소유권 또는 shape가 v2 계약과 맞지 않으므로 **이관�
     이라는 부재 자체가 v2 기본값이라 쓰기가 0), 삭제는 파일 제거라 재실행이 멱등하고 거부는 성공으로 보고되지
     않는다. `detected → consumer_cutover → legacy_deleted`가 순서 지을 것이 남아 있지 않다. `RetiredStores`가
     이 경로를 맡는다. **이 예외는 여기서 끝난다** — "변환 없이 삭제"라는 성질만으로는 예외가 되지 않는다.
-    S3의 `rates`·`rates_timestamp`(:1223)도 decode/이관 없이 지우지만 그쪽은 cutover가 아직이고 :886이 성공한
-    cutover 뒤 journal 기록을 명시하므로, 그 target을 포함해 다른 모든 target의 journal·cutover 계약은 그대로다
+    S3의 `rates`·`rates_timestamp`도 decode/이관 없이 지우지만 그쪽은 소비자 준비를 확인한 뒤 journal을 거쳐
+    지운다(`RatesCacheCutover`). 그 target을 포함해 다른 모든 target의 journal·cutover 계약은 그대로다
 - backup **allowlist 후보**는 UID-scoped last tab, bank/source order·visibility, free/premium graph visible+initialized,
   premium alert last-selected bank/source, 순수 UI section expansion으로 한정한다. 각 설정은 UID별 key나 그 설정의 소유
   UID를 갖고, 읽을 때 현재 UID와 같은지 확인해야 한다(XML은 파일 안의 UID를 검사하지 못한다). 이 조건과 아래 제외
