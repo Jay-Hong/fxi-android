@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "9ad214c7b48742cbd1156ad654eeed704004647ecbece31ec68fd6b3e274fa95"
+    const val APPROVED_SHA256 = "275ed19c81d54f4d250ce4a6cbd2d14fe81d5f705eda74f19b09df460c8841c7"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -684,6 +684,9 @@ internal object PostS6ApprovedDelta {
      *   with the tap. Two paths outside the forbidden scope, each continuing its S10-39 link; each exception pins the comment-free KRX lines.
      * - S10-48 (R4c/release_h/krx_on/b14_s1048_binding_r1/binding.md): the 달러선물 wears iOS's mark, a white gift box on its own violet, and its chosen picker cell is
      *   ringed in that violet. Two paths outside the forbidden scope name KRX for the first time; each exception pins those lines.
+     * - S10-51 (binding record): the rest of S1. 16 changed paths, 8 of them on forbidden surfaces; every changed path has one
+     *   exception that pins the comment-free KRX lines of its exact final link. Of the two new files, the one under a forbidden prefix
+     *   is an exact KRX-free addition.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -898,6 +901,9 @@ internal object PostS6ApprovedDelta {
     // Two cores outside the forbidden scope; no ordinary change and no addition.
     internal const val S1048_PARENT = "79e578a897c52b1fef22668a8897aafc40bc91ad"
     internal const val S1048_DECISION = "9216f0646a2e2e9b6382f9682459232d8e463c59f2a340c858959198e905f2a0"
+    // S10-51 the rest of S1 (binding record).
+    internal const val S1051_PARENT = "a7b41a5ce8a1166086aa64875d372f8d44f6ec36"
+    internal const val S1051_DECISION = "a2b5fdf2db9381fa7d35129f67e2d24a9542a5a3fd4faadf3e1eb552fed1a9d7"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -929,6 +935,8 @@ internal object PostS6ApprovedDelta {
     }
 
     val ADDED_EXCEPTIONS = setOf(
+        AddedException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "data/entitlements/FreshPremiumRequests.kt",
+            "c693bf4ea8c746ed2b6ff98138e682267637f380cbfe49c1c26ccc7a90fec20f"),
         AddedException("B12-ON", B12ON_PARENT, B12ON_DECISION, BASE + "data/entitlements/ForegroundReturnStream.kt",
             "a99ffd0a65bfefb3ced0408fb90f05c7b31a36a1b0b40b9b398660641806fd11"),
         AddedException(unitId = "S10-39", sourceParent = S1039_PARENT, approvalRecordSha256 = S1039_DECISION,
@@ -991,6 +999,70 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "data/alerts/AlertFamilyRefresherRegistry.kt",
+            "e1a5866a1390f1b65151124a4992d55de488779ff078f7415153bda3bd514674",
+            "c038a55140af8401d9745161643441cf55b73f4b91c0a5980242c1879e8adf2b",
+            "e5615d68c8be15438707e4d2fc5a3f9b9748e289b416c52573c48b679d56bac7"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "data/entitlements/PremiumAccess.kt",
+            "56f7b382495b0f2d4d385d5a513d21030d2fded093dc0a05641241b7ef7ae51c",
+            "c257e56f666a5d3ed30978ad0967d9ced4456fc907f11acf1a6d0d2730e64d9a",
+            "c8ee1e7f1b7c4a96b9bcb46586c125e2f5a76826e1cf3ca22c271babfd934f48"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "data/entitlements/PremiumAccessCoordinator.kt",
+            "4c237eb8b1fd289a3618ddfd6da619b09e929dab05838edfd620f455d7b30a9a",
+            "6ecbe5a934aa10de744e3cf0812dd7f2304db2c2c20b8ac88464435d80023d90",
+            "eea0e37bf371f8d811d4cd1c0480bd87cc358182f63ad2f77ebd7989abcc09d5"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "data/entitlements/PremiumAccessReducer.kt",
+            "9cb79eccc12a596c433f4f915f46a3bac425a8b6c6107ee3edd46f2a8bb7bea5",
+            "64f629bde7dbf9eed77e615c59b3e772265eb75c97b70118d2ce3e6c49d66bdc",
+            "3dd49951b83d1dd0de0b5b95e8d967d1e1ef162e2b7c212c3458f626b4e0402d"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "data/entitlements/RecheckSchedule.kt",
+            "8e66aff42e972c48b16436df63413659458c7edd8792d47d4c8a0c5acf66b8a0",
+            "31101964d80dd752ca7700b45d9bb1238db7317e13cbe1dcbc6cc06429733abe",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "data/entitlements/TopicAccessSnapshot.kt",
+            "c4755d13f38c47e16b442c60ec53f594b6bfe9c00c5cc052de1c8488509780dc",
+            "0eeb175ab98b54c83e5b43f87e8cae7979636bb3afc8b8e029a4d8e36eccdc1a",
+            "1d4ab7ff4b290c0ab1f6bc09597df337ef8320aaac0b45b33bc5c3764773fbda"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "data/remote/AuthenticatedApiService.kt",
+            "500e8d93f1163c301878df1f7db17b1ce03b1ccabde8e2f6a73edb3770a0133e",
+            "46bbc5897cc321dfce1095fac7b507a20424809536f32f3fd6fa79449c6dc2f8",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "data/remote/AuthenticatedTransport.kt",
+            "6447a42f2597287cb70f2c813c7fb0870ee819bf8e6f8342aa3e2b88c8e0ef1f",
+            "06ad681afb75c4f49c2ce07224cd22cc6025ef3559d92dc7290f56a360c05804",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "data/remote/dto/EntitlementsResponse.kt",
+            "92c2fa0a46ab0248a106db187be20eafd5f59c7e3ff34d32705be3f9a1e32b53",
+            "76e63b8dba258cc157f3dcc60be3091ecb808a5cf00997ffba6856fcf6262019",
+            "a93302b04cd32725f9f17b740d99feb41e4dd704702f373d186c45d7b41a4265"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "data/remote/dto/GraphV2Response.kt",
+            "ad7df34a23e9aceaa13d329ab196b6fb8eb2ba7d851f8aefa6d3fd4415f47e5d",
+            "6c4cd7397694083450cb51ac2dda5e980827bcb6a22ef9a6d56378cc07974d68",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "di/NetworkModule.kt",
+            "f334caaa8c667fc52bb86dbaa260d19425b7b7f5e7292c22a3e4b37cebd9c47c",
+            "54598c8e096c675002dc7df916157bb7e19a1321aae482245aac99ae384efd21",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "service/ApiPushDeviceServer.kt",
+            "be591d9af65c37ac1be9663354859a48db2fa04a76925b59e83859d9918706bc",
+            "22c4579c80bb1862820b596e614b2955a25742d6785cb90726fbb46266e71abd",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "service/FXiMessagingService.kt",
+            "d30377d73f23538bfd6bd59df3731fcd5aafd5f8e91955d7555c2179a0c27099",
+            "d5be8c417863da123d824be29aba14aa3ff18331000f37ad19c5db5d9d0b3407",
+            "08e142a551e0e47752a09853de243aa65b727b5863c75171d1cb7157ece13d02"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "service/NotificationCapabilityMonitor.kt",
+            "f45dcdcb6062680829c73462572794ba50519d3b56d5ec0bcf56b081b60eb97e",
+            "3ebaae3a359521046fb12de9e3e2a7326d0c5bf81b3d12155747ecfc854b108a",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "service/PushNotificationManager.kt",
+            "3c4f6a9c15f9bfa060ace7a0e571ad81f3c27694f86e53bf892c9407fd82bedb",
+            "2378ed3c2743fd9f8b9c9b886c94acbbd03b808d15645d4c181decf6f1a28e05",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-51", S1051_PARENT, S1051_DECISION, BASE + "service/PushRegistrationCoordinator.kt",
+            "77f896c2cb0a47681286ee05b66fa49f02077bb112df4f5d94b4c8c42c474f31",
+            "15b5462dc2f1130176299ccf11b2eb5a4d6575ecce3a43262eb4c1ccfa542013",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         CoreException("S10-48", S1048_PARENT, S1048_DECISION, BASE + "ui/alert/ComparisonSourceGrid.kt",
             "31506c33b647f0ab3470aa0a82b5610f7da0d406172dd1cf63ce66816d10c54b",
             "880507f4b0d6062fe06a315516f68e5f6a7653d3abbd2572e91ad9020a80da80",

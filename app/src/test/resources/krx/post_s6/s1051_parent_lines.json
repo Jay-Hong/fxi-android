@@ -1,0 +1,648 @@
+{
+ "schema": 1,
+ "parent": "a7b41a5ce8a1166086aa64875d372f8d44f6ec36",
+ "files": {
+  "src/main/java/com/jay/fxi/data/alerts/AlertFamilyRefresherRegistry.kt": [
+   [
+    232,
+    236,
+    []
+   ],
+   [
+    228,
+    231,
+    [
+     "        return if (accepted) AlertTapReceipt.HANDLED else AlertTapReceipt.REJECTED"
+    ]
+   ],
+   [
+    99,
+    101,
+    []
+   ],
+   [
+    88,
+    89,
+    []
+   ],
+   [
+    75,
+    79,
+    []
+   ],
+   [
+    12,
+    13,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/PremiumAccess.kt": [
+   [
+    248,
+    255,
+    []
+   ],
+   [
+    243,
+    246,
+    [
+     "    val minDelayMillis: Long"
+    ]
+   ],
+   [
+    225,
+    236,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/PremiumAccessCoordinator.kt": [
+   [
+    4027,
+    4035,
+    [
+     "        val Default = ProbeJitter { index, nominal ->",
+     "            if (index == 0) kotlin.random.Random.nextLong(0L, 1_001L)",
+     "            else (nominal * (0.8 + kotlin.random.Random.nextDouble() * 0.4)).toLong()"
+    ]
+   ],
+   [
+    4024,
+    4026,
+    [
+     "         * clients finishing a purchase together does not re-query in lockstep."
+    ]
+   ],
+   [
+    4018,
+    4021,
+    []
+   ],
+   [
+    3388,
+    3394,
+    []
+   ],
+   [
+    2454,
+    2456,
+    [
+     "                minDelayMillis = maxOf(recheck?.minDelayMillis ?: 0L, PremiumAccessReducer.DEFAULT_BACKOFF_FLOOR_MILLIS)"
+    ]
+   ],
+   [
+    2384,
+    2385,
+    [
+     "                val retry = RecheckRequest(",
+     "                    intent,",
+     "                    minDelayMillis = outcome.statedRetryFloorMillis()",
+     "                        ?: PremiumAccessReducer.DEFAULT_BACKOFF_FLOOR_MILLIS",
+     "                )"
+    ]
+   ],
+   [
+    2304,
+    2308,
+    []
+   ],
+   [
+    2222,
+    2224,
+    [
+     "        val probeCurrent: (() -> Boolean)?"
+    ]
+   ],
+   [
+    2141,
+    2142,
+    [
+     "                            armRecheckLocked(RecheckRequest(intent, minDelayMillis = PremiumAccessReducer.DEFAULT_BACKOFF_FLOOR_MILLIS))"
+    ]
+   ],
+   [
+    1805,
+    1809,
+    []
+   ],
+   [
+    1787,
+    1788,
+    [
+     "                userAccessInvalidations, requireProbeCurrent"
+    ]
+   ],
+   [
+    1753,
+    1757,
+    [
+     "            if (queryIntent == RefreshIntent.FORCE_PREMIUM && forcePremiumToken != null && forcePremiumOwner == record.ownerUid) return"
+    ]
+   ],
+   [
+    1700,
+    1702,
+    [
+     "        requireIdentity: AuthIdentityFence? = null"
+    ]
+   ],
+   [
+    516,
+    517,
+    []
+   ],
+   [
+    332,
+    336,
+    []
+   ],
+   [
+    82,
+    85,
+    [
+     " * [AccessEffect.PushDelete] is recorded in [lastEffects] and never executed here. A later slice",
+     " * consumes it once the server ordering contract exists; until then an executed teardown would be",
+     " * a client-side rule with no server guarantee behind it."
+    ]
+   ],
+   [
+    32,
+    33,
+    []
+   ],
+   [
+    26,
+    27,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/PremiumAccessReducer.kt": [
+   [
+    192,
+    194,
+    [
+     "                RecheckRequest(RefreshIntent.FORCE_PREMIUM, minDelayMillis = 0L)",
+     "            IndeterminateReason.TRANSIENT, IndeterminateReason.DECODE ->",
+     "                RecheckRequest(",
+     "                    intent,",
+     "                    minDelayMillis = outcome.statedRetryFloorMillis()",
+     "                        ?: DEFAULT_BACKOFF_FLOOR_MILLIS",
+     "                )"
+    ]
+   ],
+   [
+    186,
+    187,
+    [
+     "        is EntitlementsOutcome.Pending ->",
+     "            RecheckRequest(",
+     "                intent,",
+     "                minDelayMillis = outcome.statedRetryFloorMillis()",
+     "                    ?: DEFAULT_BACKOFF_FLOOR_MILLIS",
+     "            )"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/RecheckSchedule.kt": [
+   [
+    87,
+    90,
+    [
+     "        val proposed = now + maxOf(request.minDelayMillis, backoffMillis(consecutiveAttempts))"
+    ]
+   ],
+   [
+    54,
+    56,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/entitlements/TopicAccessSnapshot.kt": [
+   [
+    151,
+    154,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/AuthenticatedApiService.kt": [
+   [
+    495,
+    496,
+    [
+     "    ): AuthenticatedHttpResponse<EntitlementsResponse> = transport.executeRead(owner) {"
+    ]
+   ],
+   [
+    264,
+    265,
+    [
+     "        transport.executeMutation(owner) { service.unregisterDevice(it, deviceToken) }"
+    ]
+   ],
+   [
+    256,
+    257,
+    [
+     "        transport.executeMutation(owner) { service.registerDevice(it, request) }"
+    ]
+   ],
+   [
+    251,
+    252,
+    []
+   ],
+   [
+    217,
+    218,
+    [
+     "    ): AuthenticatedHttpResponse<FreeSnapshotResponse> = transport.executeRead(owner) {"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/AuthenticatedTransport.kt": [
+   [
+    495,
+    496,
+    []
+   ],
+   [
+    463,
+    465,
+    [
+     "        permit: DeletionGate.Permit?"
+    ]
+   ],
+   [
+    416,
+    417,
+    [
+     "        return executeBound(snapshot, use, call, permitFor(snapshot))"
+    ]
+   ],
+   [
+    411,
+    412,
+    []
+   ],
+   [
+    369,
+    370,
+    [
+     "        val replay = executeBound(replayable, context?.let { TopicUseTag(replayable, REPLAY_SEND, it) }, call, permit)"
+    ]
+   ],
+   [
+    352,
+    353,
+    [
+     "        val firstResponse = executeBound(firstSnapshot, context?.let { TopicUseTag(firstSnapshot, FIRST_SEND, it) }, call, permit)"
+    ]
+   ],
+   [
+    346,
+    347,
+    []
+   ],
+   [
+    340,
+    342,
+    []
+   ],
+   [
+    294,
+    296,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/dto/EntitlementsResponse.kt": [
+   [
+    22,
+    25,
+    [
+     "    @SerialName(\"premium_active\") val premiumActive: Boolean = false,",
+     "    @SerialName(\"premium_pending\") val premiumPending: Boolean = false,"
+    ]
+   ],
+   [
+    15,
+    18,
+    [
+     " * `krx_visible` deliberately has no Kotlin default: WireJson forbids defaults on required fields,",
+     " * so an envelope missing it is a decode error rather than a silent `false`."
+    ]
+   ],
+   [
+    4,
+    5,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/data/remote/dto/GraphV2Response.kt": [
+   [
+    25,
+    26,
+    [
+     "    @SerialName(\"cache_ttl_seconds\") val cacheTtlSeconds: Int"
+    ]
+   ],
+   [
+    16,
+    19,
+    [
+     "/** Static catalog: tabs, periods and series, valid for cache_ttl_seconds. */"
+    ]
+   ],
+   [
+    12,
+    14,
+    [
+     " * serve time today; absent from an older server's response). Every other field is always sent and has no default."
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/di/NetworkModule.kt": [
+   [
+    145,
+    146,
+    [
+     "        transport = AuthenticatedTransport(tokenProvider),"
+    ]
+   ],
+   [
+    141,
+    143,
+    [
+     "        @WireJson wireJson: Json"
+    ]
+   ],
+   [
+    6,
+    7,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/ApiPushDeviceServer.kt": [
+   [
+    70,
+    73,
+    []
+   ],
+   [
+    53,
+    54,
+    [
+     "            false"
+    ]
+   ],
+   [
+    38,
+    50,
+    [
+     "        override suspend fun register(token: String): Boolean = try {",
+     "            api.registerDevice(snapshot, DeviceRequest(deviceToken = token, platform = PLATFORM_ANDROID)).isSuccessful"
+    ]
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/FXiMessagingService.kt": [
+   [
+    166,
+    167,
+    [
+     "        if (route.showBanner) showAlertNotification(message, type)"
+    ]
+   ],
+   [
+    157,
+    161,
+    []
+   ],
+   [
+    117,
+    118,
+    [
+     "                pushNotificationManagerProvider.get().onNewToken(token)"
+    ]
+   ],
+   [
+    108,
+    110,
+    [
+     "        serviceScope.launch(permit.forOwner(owner)) {"
+    ]
+   ],
+   [
+    27,
+    28,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/NotificationCapabilityMonitor.kt": [
+   [
+    86,
+    98,
+    []
+   ],
+   [
+    63,
+    66,
+    [
+     "        { shouldStartAppOwnedServices(ReleaseAdmission.isOpen, BuildConfig.BENCHMARK_NO_DATA_MODE) }"
+    ]
+   ],
+   [
+    46,
+    51,
+    [
+     "    }"
+    ]
+   ],
+   [
+    29,
+    31,
+    []
+   ],
+   [
+    24,
+    25,
+    []
+   ],
+   [
+    2,
+    3,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/PushNotificationManager.kt": [
+   [
+    187,
+    189,
+    [
+     "        val writer = capturePushWriter()",
+     "        Log.d(TAG, \"Registration on reconcile: ${reconciler(writer, owner).reconcile(owner)}\")"
+    ]
+   ],
+   [
+    128,
+    130,
+    [
+     "        Log.d(TAG, \"Registration: ${coordinator.register(owner)}\")"
+    ]
+   ],
+   [
+    111,
+    115,
+    [
+     "        val writer = capturePushWriter()",
+     "        Log.d(TAG, \"Registration on token rotation: ${reconciler(writer, owner).reconcile(owner, knownToken = token)}\")"
+    ]
+   ],
+   [
+    109,
+    110,
+    []
+   ],
+   [
+    106,
+    108,
+    [
+     "    /**",
+     "     * FCM 토큰 갱신 시 호출 (FXiMessagingService.onNewToken)",
+     "     *",
+     "     * 새 토큰으로 등록을 평가한다. 장부가 아는 이전 토큰은 coordinator 의 회전 정리가 해제한다.",
+     "     * 캐시된 토큰을 이전 토큰으로 보고 지우지 않는다 — 백업으로 복원된 다른 기기의 토큰일 수 있다.",
+     "     */",
+     "    suspend fun onNewToken(token: String) {"
+    ]
+   ],
+   [
+    81,
+    95,
+    []
+   ],
+   [
+    78,
+    80,
+    [
+     "        clearLegacyLocalState = {}"
+    ]
+   ],
+   [
+    24,
+    25,
+    []
+   ],
+   [
+    21,
+    23,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/service/PushRegistrationCoordinator.kt": [
+   [
+    241,
+    287,
+    []
+   ],
+   [
+    234,
+    240,
+    [
+     "            currentCoroutineContext().ensureActive()",
+     "            if (call.register(token)) RegisterOutcome.REGISTERED else RegisterOutcome.POST_FAILED"
+    ]
+   ],
+   [
+    231,
+    233,
+    [
+     "        if (!eligible(owner)) return RegisterOutcome.NOT_ELIGIBLE",
+     "        val token = knownToken ?: deviceToken() ?: return RegisterOutcome.NO_TOKEN",
+     "        return withRegistrationLock(permit) {",
+     "            refusal(owner, admitted)?.let { return it }",
+     "            val entries = readOrNull() ?: return RegisterOutcome.LEDGER_UNAVAILABLE",
+     "            if (owesDelete(owner.uid, token, entries)) return RegisterOutcome.SAME_KEY_OWED",
+     "            entries.filter { it.uid == owner.uid && it.token != token && it.state == PushRegistrationState.MAY_EXIST }",
+     "                .forEach { retire(owner, it) }",
+     "            val recorded = try {",
+     "                ledger.recordMayExist(owner.uid, token)",
+     "            } catch (cancelled: CancellationException) {",
+     "                throw cancelled",
+     "            } catch (_: Exception) {",
+     "                return RegisterOutcome.LEDGER_UNAVAILABLE",
+     "            } ?: return RegisterOutcome.SAME_KEY_OWED",
+     "            synchronized(lock) { if (session == owner) sessionIds += recorded.id }",
+     "            val call = server.session(owner) ?: return RegisterOutcome.POST_FAILED",
+     "            // Admission: the last check before the POST, after the credential's wait too.",
+     "            refusal(owner, admitted)?.let { return it }",
+     "            if (!DeletionGate.admitted(permit)) return RegisterOutcome.HELD"
+    ]
+   ],
+   [
+    177,
+    179,
+    [
+     "     * [knownToken] skips fetching one; the owner and revision are captured before any fetch."
+    ]
+   ],
+   [
+    150,
+    172,
+    []
+   ],
+   [
+    119,
+    122,
+    []
+   ],
+   [
+    113,
+    117,
+    [
+     "    private val clearLegacyLocalState: () -> Unit"
+    ]
+   ],
+   [
+    77,
+    79,
+    []
+   ],
+   [
+    67,
+    70,
+    []
+   ],
+   [
+    60,
+    66,
+    []
+   ],
+   [
+    57,
+    59,
+    []
+   ],
+   [
+    52,
+    55,
+    []
+   ],
+   [
+    45,
+    47,
+    [
+     "    /** True when the server accepted the registration. Cancellation, identity changes included, propagates. */",
+     "    suspend fun register(token: String): Boolean"
+    ]
+   ],
+   [
+    11,
+    12,
+    []
+   ],
+   [
+    3,
+    4,
+    []
+   ]
+  ]
+ }
+}

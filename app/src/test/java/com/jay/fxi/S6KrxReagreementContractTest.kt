@@ -517,15 +517,15 @@ internal object S64cD18CallerOverlay {
     const val D18 = "app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt"
     const val PGCAT = "app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt"
     const val UNIT = "app/src/test/java/com/jay/fxi/budget/S64cI1D18EvidenceTest.kt"
-    const val RESOURCE = "krx/s64c/d18_evidence_callers.b12.r1.json"
+    const val RESOURCE = "krx/s64c/d18_evidence_callers.s1051.r1.json"
     private const val NEW = "app/src/test/java/com/jay/fxi/budget/UnapprovedD18.kt"
-    private const val approvedRawSha = "3aa459963fc1aa76996899f30f629e508f1b7b5203d822dddac97a8fe45dbb3b"
-    private const val approvedPathSha = "36e13b4933abfd71dce694d6d9835dc081ce6ccfed0bf8f74a55674e61045102"
+    private const val approvedRawSha = "b62cfef2b7cc7bb11a4fb0804b944461861c3e27d1ab1ede17a78e686fc4ec50"
+    private const val approvedPathSha = "8295dd6410d02d164298224b04f937422fd233ff0ae263355df69dc5bc892061"
     private val approvedFrom = mapOf(
         PGCAT to "407a31e0a5c68b49e32722b7e3c4c40984ecf9d20abb5c2eaa46fe4adfdd0576"
     )
     private val approvedTo = mapOf(
-        PGCAT to "1b4ab9b4aeafe8a82a396539e37736c71853bbf2bd8bae29de1d8a3439c7d545",
+        PGCAT to "a09a2339398551e9865365e1663233a0939ec9705bec8b0d22dbd8bc7bcc0773",
         D18 to "f32c0a1c2bbbd32bbcd6c8de472c6b412e1a4fa092133cae6341cdb75ce3e409",
         UNIT to "da9f81c264a305c4ecaae83ea0487f18a30615bddaee64d5ed3d40d14b4ea1b5",
         "app/src/test/java/com/jay/fxi/budget/S64cA2.kt" to "38fc2ecc26ec86c941a13801ea78779adc7de336d183850831fcb25b5db73a99",
@@ -808,9 +808,9 @@ internal object S64cD18CallerOverlay {
  * independently recorded domain expressions; this is deliberately not a general Kotlin resolver.
  */
 internal object S64cD20CallerOverlay {
-    private const val RESOURCE = "krx/s64c/d20_test_callers.s1050.r1.json"
-    private const val approvedRawSha = "9ae34d407ceceb3302d0ed737ca6a4745938c33aa8389289d419f6190ae72e3d"
-    private const val approvedPathSha = "36e13b4933abfd71dce694d6d9835dc081ce6ccfed0bf8f74a55674e61045102"
+    private const val RESOURCE = "krx/s64c/d20_test_callers.s1051.r1.json"
+    private const val approvedRawSha = "5056ae12fe728b385689ccf95d547d7a97d9be56d092bd7933444c573fc53186"
+    private const val approvedPathSha = "8295dd6410d02d164298224b04f937422fd233ff0ae263355df69dc5bc892061"
     private const val scannerPath = "app/src/test/java/com/jay/fxi/S6KrxReagreementContractTest.kt"
     private val approvedTo = mapOf(
         "app/src/test/java/com/jay/fxi/KrxContestWiringContractTest.kt" to "b59a03e2aaaaeffc5e9ad0f0e6f4df82866fbfeb12952795fad1977d8a5d26f6",
@@ -818,8 +818,8 @@ internal object S64cD20CallerOverlay {
         "app/src/test/java/com/jay/fxi/S6Krx4OffContractTest.kt" to "416687d01f4cb0dba4fe79f078c9b402ef158ba7020547de9934e52bd63320b7",
         "app/src/test/java/com/jay/fxi/S6SceneStoreStructureLockTest.kt" to "fe64c7ce5ffa5ad92248e58de9b3dc3f4891177fd94180edc48dbb8c38ec8b25",
         "app/src/test/java/com/jay/fxi/budget/ColdStartBudget.kt" to "724f11eba32304206f47c24c42b46c84864e1cf351fc6f478aa8a0710fc3506d",
-        "app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt" to "8826c92398ff798ebdd308f06b1851ba560b71ae310ec857e8aac932dc943ec1",
-        "app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt" to "1b4ab9b4aeafe8a82a396539e37736c71853bbf2bd8bae29de1d8a3439c7d545",
+        "app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt" to "ddfb1a47250b31da0eb8f16e258e5b31283ccd911b5a42baf63a0ed9a1c5641e",
+        "app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt" to "a09a2339398551e9865365e1663233a0939ec9705bec8b0d22dbd8bc7bcc0773",
         "app/src/test/java/com/jay/fxi/data/entitlements/KrxBetaPacRig.kt" to "009ea837da4fe760193aec327e5a99823eaed2c2eada26634e2cee220f5c6336",
         "app/src/test/java/com/jay/fxi/data/remote/KrxSessionIntegrationRig.kt" to "b9db265ff5ed33a92b5dfc35b1d9f912d97f5a5754c3395f0727d52283460052",
         "app/src/test/java/com/jay/fxi/data/remote/S6Krx4Rig.kt" to "49b5ec7f951210ce0a43f20591bb01059424becc7a46d1f9b7e1d413d373caf0",
@@ -860,7 +860,7 @@ internal object S64cD20CallerOverlay {
         "app/src/test/java/com/jay/fxi/budget/S64cMiSockets.kt" to "57b57e250900628675eea536fdf6aa88e5ebf408b8ac934fe509538fc7c8122f",
         "app/src/test/java/com/jay/fxi/budget/S64cMiWireTest.kt" to "cb801c9200680bc32bab3140359744976b1e9e5c3bd98e3a2c6edac127bd3074",
         "app/src/test/java/com/jay/fxi/budget/S64cMiWithdrawal.kt" to "d586b68acc06a2f6986549c315d859dc5c6968047380f945da8ade9093846c58",
-        "app/src/test/java/com/jay/fxi/data/entitlements/RecheckP1Test.kt" to "d8785d6e3ac5356ff4d2a362c90b5bbe7637ce51d20a9bea3fe0aebee998cafd",
+        "app/src/test/java/com/jay/fxi/data/entitlements/RecheckP1Test.kt" to "a808a9461b37ab37ed3502ed0a1e0b53a0e89e35175eced07a4cbcdd2a1916c7",
         "app/src/test/java/com/jay/fxi/budget/S64cForegroundReturns.kt" to "8d5bb4c7e163425a50e62904d29537de46ba0a850523580b5592324b20470fef",
         "app/src/test/java/com/jay/fxi/budget/S64cW09.kt" to "12c2b797829340817f1a4726faf147d69e4a6b7ecc856d78f1ffb4a0be014170",
         "app/src/test/java/com/jay/fxi/budget/S64cW09Faults.kt" to "d51eb9b6295c11df6531ef9d2790f57aba6c60949e700c78e28c5b5c27768390",
@@ -868,7 +868,7 @@ internal object S64cD20CallerOverlay {
         "app/src/test/java/com/jay/fxi/budget/S64cW09Long.kt" to "e4112d80c7ead486eed9e7be5e1e72601ce5bea1297ba0448c31b821986c2caf",
         "app/src/test/java/com/jay/fxi/budget/W09Evidence.kt" to "aa84c06e57640d0b944aa3b8d6daac8105aefd5cdd13af605477fa37a4111698",
         "app/src/test/java/com/jay/fxi/budget/W09EvidenceTest.kt" to "bb96227c1a514fa7cce6b2cc9da91fe1405beb47a65850a5456bcde0a0feeec2",
-        "app/src/test/java/com/jay/fxi/data/entitlements/ForegroundReturnTest.kt" to "7f0adc518aee4b6b8678a4a4d2f05e2f93199f096427ba43c5f0f32462892bc5",
+        "app/src/test/java/com/jay/fxi/data/entitlements/ForegroundReturnTest.kt" to "f24d69e435f5a2f2da9ee9352290b44d47884ad609a7bd31ae77929d8cd7c990",
         "app/src/test/java/com/jay/fxi/data/remote/ForegroundReturnKrxTest.kt" to "f56c89109a5ac845ac2fdef1f1625434e57a200a41317b987b72be6d38eaf57e",
         "app/src/test/java/com/jay/fxi/data/remote/KrxTimedSession.kt" to "97e04bd0870077dc11e67ab3dec6dd76a2a0f2f46fddb4ac6bd72925c8f81b2b"
     )
@@ -933,14 +933,14 @@ internal object S64cD20CallerOverlay {
         "app/src/test/java/com/jay/fxi/data/remote/KrxTimedSession.kt" to "ABSENT"
     )
     private val approvedSectionSha = mapOf(
-        "sites" to "95182a04e14ffbcf7207f15a8da5e5d7a1584ba30e7eb49c4f38846c7917c927",
+        "sites" to "b86e6ff20e5b56548a49a31f1c3d95e011f7896477216d5e4f8ff205279d81e3",
         "counts" to "af2df88eeebb0f6a197f6906b59627c8e03c03fff65ca8e65f15d45d87ea336e",
-        "stage_chain" to "12e24ba5c8bbcd4112ccf569e126afdd16876faf1952d526cc9cd7df78f9a4dc",
-        "head_overlay" to "7aed1158aa798a33fe0874a7f844e00d5368602157e3ca1b79c6ad9715e5d623",
-        "non_target_baseline" to "0c85e59d8e372298a83a4d314a9df67998c2bba45ff51de837ae1e4ea53e881e",
+        "stage_chain" to "4f05fe5e93ef6a09b7686ccd2e75b98523a13923ec9dc3f56ece1438ee36ec82",
+        "head_overlay" to "b2868e2851d56cc96037ad3674b4db35d76c6b5f6d17d9371858db4bbf263aaf",
+        "non_target_baseline" to "d2b06304c06e2e0be461e74edaf06934fb034a8cf7bc68855e524e0429705826",
         "target_paths" to "cc32e5946633d98f6af295f354c79554497e0fe910757fa131f14be7580d78c5",
-        "scanner" to "ea01601d98de8869d472f8475a2028bb5a0f4968d29a2245eae10c2e899972b3",
-        "final_delta" to "eacbda4df4559230cb8fa76d558c4828ae7dd3f84be209394aaaba59b027506e"
+        "scanner" to "5ee1cb79af113e2d478264c366ab4b2bca618a5d4192d8aaaf540dc99120a101",
+        "final_delta" to "30e98d2eae0bbdcf255679976ec25f2cef6ee5987c1fa3d38bc32cae6528ccf8"
     )
     private val approvedCounts = Json.parseToJsonElement("""[{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\binstallKrxDesiredProducer\\s*\\(","count":2,"diagnostic":"installer-count/PGCSB"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\binstallKrxDesiredProducer\\s*\\(","count":2,"diagnostic":"installer-count/PGCAT"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S6Krx4Rig.kt","pattern":"\\binstallKrxDesiredProducer\\s*\\(","count":1,"diagnostic":"installer-count/Rig"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt","pattern":"\\binstallKrxDesiredProducer\\s*\\(","count":1,"diagnostic":"installer-count/RealTrace"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\breal\\s*\\.\\s*load\\s*\\(","count":1,"diagnostic":"store-call-count"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\breal\\s*\\.\\s*fetch\\s*\\(","count":1,"diagnostic":"source-call-count/I2"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\breal\\s*\\.\\s*reserveRejection\\s*\\(","count":2,"diagnostic":"reserve-call-count/I2"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\breal\\s*\\.\\s*abandonRejection\\s*\\(","count":1,"diagnostic":"abandon-call-count/I2"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\breal\\s*\\.\\s*onTopicRejected\\s*\\(","count":1,"diagnostic":"rejection-call-count/I2"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cRRows.kt","pattern":"\\boriginal\\s*\\.\\s*topicGrantResult\\s*\\(","count":1,"diagnostic":"grant-pull-count/R"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cRRows.kt","pattern":"\\boriginal\\s*\\.\\s*reserveRejection\\s*\\(","count":2,"diagnostic":"reserve-call-count/R"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cRRows.kt","pattern":"\\boriginal\\s*\\.\\s*abandonRejection\\s*\\(","count":1,"diagnostic":"abandon-call-count/R"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cRRows.kt","pattern":"\\boriginal\\s*\\.\\s*onTopicRejected\\s*\\(","count":1,"diagnostic":"rejection-call-count/R"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cLinkedHttp.kt","pattern":"\\boriginal\\s*\\.\\s*newCall\\s*\\(","count":2,"diagnostic":"http-call-count"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cObservation.kt","pattern":"\\boriginal\\s*\\.\\s*fetch\\s*\\(","count":1,"diagnostic":"source-call-count/observation"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitInput.kt","pattern":"\\bchecker\\.observe\\s*\\{","count":1,"diagnostic":"H-boundary-00"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S6Krx4Rig.kt","pattern":"\\bit\\.check\\.assertHeld\\s*\\(","count":1,"diagnostic":"H-boundary-01"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bs64cI1D19Barrier\\(","count":4,"diagnostic":"H-boundary-02"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bDeletionGate\\.install\\s*\\(","count":1,"diagnostic":"H-boundary-03"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\.set\\(null, priorGate\\)","count":1,"diagnostic":"H-boundary-04"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bDeletionGate\\.process\\b","count":2,"diagnostic":"H-boundary-05"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bS64cAssembly\\.isolated\\s*\\{","count":22,"diagnostic":"H-boundary-06"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bS64cAssembly\\.isolated\\s*\\{","count":1,"diagnostic":"H-boundary-07"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S6KrxDesiredProducerContractTest.kt","pattern":"\\bS64cAssembly\\.isolated\\s*\\{","count":1,"diagnostic":"H-boundary-08"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt","pattern":"\\bS64cAssembly\\.isolated\\s*\\{","count":1,"diagnostic":"H-boundary-09"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cAssembly.kt","pattern":"\\brequireNoGate\\s*\\(","count":4,"diagnostic":"H-boundary-10"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bS64cAssembly\\.requireNoGate\\s*\\(","count":2,"diagnostic":"H-boundary-11"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bS64cAssembly\\.requireNoGate\\s*\\(","count":2,"diagnostic":"H-boundary-12"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S6KrxDesiredProducerContractTest.kt","pattern":"\\bS64cAssembly\\.requireNoGate\\s*\\(","count":1,"diagnostic":"H-boundary-13"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt","pattern":"\\bS64cAssembly\\.requireNoGate\\s*\\(","count":2,"diagnostic":"H-boundary-14"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bkit\\.checkedRow\\s*\\{","count":1,"diagnostic":"H-boundary-15"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bkit\\.checkedRow\\s*\\{","count":1,"diagnostic":"H-boundary-16"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bS64cAssembly\\.assertConnected\\s*\\(","count":2,"diagnostic":"H-boundary-17"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bS64cAssembly\\.assertConnected\\s*\\(","count":2,"diagnostic":"H-boundary-18"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bpac\\.check\\.assertHeld\\s*\\(","count":1,"diagnostic":"H-boundary-19"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphColdStartBudgetTest.kt","pattern":"\\bpac\\.check\\.assertHeld\\s*\\(","count":1,"diagnostic":"H-boundary-20"},{"path":"app/src/test/java/com/jay/fxi/data/entitlements/KrxBetaPacRig.kt","pattern":"\\bonAccessPublishedForTest\\s*=(?!=)","count":2,"diagnostic":"H-boundary-21"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Fixture.kt","pattern":"\\bissued\\.bind\\s*\\(","count":1,"diagnostic":"H-boundary-22"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Fixture.kt","pattern":"\\.assertHeld\\s*\\(","count":2,"diagnostic":"H-boundary-23"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt","pattern":"\\bit\\.check\\.assertHeld\\s*\\(","count":1,"diagnostic":"H-boundary-24"},{"path":"app/src/test/java/com/jay/fxi/data/remote/S64cSamePermitRealTrace.kt","pattern":"\\bb\\.check\\.observe\\s*\\{","count":1,"diagnostic":"H-boundary-25"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\bchecker\\.observe\\s*\\{","count":1,"diagnostic":"H-boundary-26"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI2Measures.kt","pattern":"\\bobserving = false","count":1,"diagnostic":"H-boundary-27"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bm\\.restorePublications\\s*\\(","count":1,"diagnostic":"H-boundary-28"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Driver.kt","pattern":"\\bkit\\.beginCleanup\\(","count":1,"diagnostic":"H-boundary-29"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Driver.kt","pattern":"\\bhost\\.finish\\(","count":1,"diagnostic":"H-boundary-30"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Driver.kt","pattern":"\\.closeAfterHttp\\(","count":1,"diagnostic":"H-boundary-31"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D19Driver.kt","pattern":"\\.physicalKBodyEnded\\(","count":1,"diagnostic":"H-boundary-32"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\bs64cI1D19Barrier\\(","count":6,"diagnostic":"H-boundary-33"},{"path":"app/src/test/java/com/jay/fxi/KrxContestWiringContractTest.kt","pattern":"\\bchecked4c\\(raw\\)","count":1,"diagnostic":"H-boundary-34"},{"path":"app/src/test/java/com/jay/fxi/S6Krx4OffContractTest.kt","pattern":"\\breverseFour\\(candidate\\)","count":1,"diagnostic":"H-boundary-35"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2.kt","pattern":"\\.topicUnavailable\\s*\\(","count":1,"diagnostic":"A2-51"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2.kt","pattern":"\\.onRefreshRequested\\s*\\(","count":1,"diagnostic":"A2-52"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2.kt","pattern":"\\.(captureKrxGraph|purgeKrxMemoryNow|openCycle)\\s*\\(","count":0,"diagnostic":"A2-53"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2.kt","pattern":"gates\\[1\\]\\.countDown\\(","count":1,"diagnostic":"A2-54"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cI1D18.kt","pattern":"onA2Cycle\\?\\.invoke\\(","count":1,"diagnostic":"A2-55"},{"path":"app/src/test/java/com/jay/fxi/budget/S64cA2MeasurementTest.kt","pattern":"\\.runA2\\(","count":1,"diagnostic":"A2-56"},{"path":"app/src/test/java/com/jay/fxi/budget/PremiumGraphCutoverAcceptanceTest.kt","pattern":"\\.armA2\\(it,","count":2,"diagnostic":"A2-57"}]""").jsonArray
     private val approvedChanged = approvedFrom.filterValues { it != "ABSENT" }.keys
@@ -1038,7 +1038,7 @@ internal object S64cD20CallerOverlay {
             val targets = json.getValue("target_paths").jsonArray.map { it.jsonPrimitive.content }.toSet()
             if (targets != approvedTo.keys + scannerPath) out += "target-keys"
             val baseline = json.getValue("non_target_baseline").jsonObject
-            if (baseline.size != 811 || (baseline.keys intersect targets).isNotEmpty() ||
+            if (baseline.size != 815 || (baseline.keys intersect targets).isNotEmpty() ||
                 input.baseline.keys != baseline.keys || baseline.any { (path, value) ->
                     value.jsonPrimitive.content != input.baseline[path]?.let { sha(it) }
                 }) out += "unchanged-baseline"
