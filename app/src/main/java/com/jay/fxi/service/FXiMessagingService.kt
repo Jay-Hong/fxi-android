@@ -25,6 +25,7 @@ import com.jay.fxi.data.entitlements.KrxContestSwitch
 import com.jay.fxi.subscription.SubscriptionManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -105,7 +106,8 @@ class FXiMessagingService : FirebaseMessagingService() {
             return
         }
         val permit = delivery.permit
-        serviceScope.launch(permit.forOwner(owner)) {
+        // Undispatched: the change is announced before this callback returns, not when a worker gets to it.
+        serviceScope.launch(permit.forOwner(owner), CoroutineStart.UNDISPATCHED) {
             // A token rotation reaches this service whether or not any screen exists, so gating
             // Root was never enough. No flag is passed at all now: the push manager decides against
             // the identity it captures, which is the only one the registration can actually be sent
@@ -113,7 +115,7 @@ class FXiMessagingService : FirebaseMessagingService() {
             try {
                 if (!permit.current() || tokens.get().currentIdentityFence() != owner) return@launch
                 gate.observe?.invoke("token-admitted")
-                pushNotificationManagerProvider.get().onNewToken(token)
+                pushNotificationManagerProvider.get().onNewToken()
             } finally {
                 completed()
             }
@@ -153,12 +155,16 @@ class FXiMessagingService : FirebaseMessagingService() {
             }
             return
         }
+        // S1 (D21): a bank alert acts only for the session it came to, while its premium stands, up to the banner. The silent
+        // sync shows nothing and the registry checks it.
+        val admitted = { alertFamiliesProvider.get().confirms(message.owner) }
+        if (route.showBanner && !admitted()) return
         alertEventBusProvider.get().emit(route.event)
         AlertFamilyRefresherRegistry.deliverPush(
             type, message.data["setting_id"], message.data["is_repeat"],
             shouldStartAppOwnedServices(ReleaseAdmission.isOpen, BuildConfig.BENCHMARK_NO_DATA_MODE)
         ) { alertFamiliesProvider.get() }
-        if (route.showBanner) showAlertNotification(message, type)
+        if (route.showBanner) showAlertNotification(message, type, admitted)
     }
 
     /**

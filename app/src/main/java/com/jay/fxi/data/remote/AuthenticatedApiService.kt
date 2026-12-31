@@ -215,7 +215,7 @@ class AuthenticatedApiClient internal constructor(
         owner: AuthSnapshot,
         tab: String,
         period: String
-    ): AuthenticatedHttpResponse<FreeSnapshotResponse> = transport.executeRead(owner) {
+    ): AuthenticatedHttpResponse<FreeSnapshotResponse> = transport.executeRead(owner, premium = false) {
         service.getFreeSnapshot(it, tab, period)
     }.preserve(AuthenticatedEndpoint.FREE_SNAPSHOT).decodeSuccess(wireJson)
 
@@ -249,11 +249,12 @@ class AuthenticatedApiClient internal constructor(
 
     fun requireCurrent(owner: AuthIdentityFence) = transport.requireCurrent(owner)
 
+    /** A 403 here is asked about by the registration's own retry, which waits for the answer (S1, D21). */
     suspend fun registerDevice(
         owner: AuthSnapshot,
         request: DeviceRequest
     ): AuthenticatedHttpResponse<Unit> =
-        transport.executeMutation(owner) { service.registerDevice(it, request) }
+        transport.executeMutation(owner, premium = false) { service.registerDevice(it, request) }
             .preserve(AuthenticatedEndpoint.REGISTER_DEVICE)
             .asUnit()
 
@@ -261,7 +262,7 @@ class AuthenticatedApiClient internal constructor(
         owner: AuthSnapshot,
         deviceToken: String
     ): AuthenticatedHttpResponse<Unit> =
-        transport.executeMutation(owner) { service.unregisterDevice(it, deviceToken) }
+        transport.executeMutation(owner, premium = false) { service.unregisterDevice(it, deviceToken) }
             .preserve(AuthenticatedEndpoint.UNREGISTER_DEVICE)
             .asUnit()
 
@@ -492,7 +493,7 @@ class AuthenticatedApiClient internal constructor(
     suspend fun getEntitlements(
         owner: AuthSnapshot,
         freshPremium: Boolean
-    ): AuthenticatedHttpResponse<EntitlementsResponse> = transport.executeRead(owner) {
+    ): AuthenticatedHttpResponse<EntitlementsResponse> = transport.executeRead(owner, premium = false) {
         service.getEntitlements(it, freshPremium.takeIf { requested -> requested })
     }
         .preserve(AuthenticatedEndpoint.ENTITLEMENTS)

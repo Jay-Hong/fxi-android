@@ -91,7 +91,7 @@ internal class E5dJourneyServer(
     private val cutEntitlements: () -> Boolean = { false }
 ) : AutoCloseable {
     private val server = MockWebServer()
-    private val json = Json { encodeDefaults = false }
+    private val json = Json { encodeDefaults = true; explicitNulls = false }
 
     /** The entitlements answer in force: its kind and revision together, replaced whole (`s7e5dj_j2a.codex.r1.md` Q4-B). */
     private class AnswerState(val premium: Boolean, val revision: Int) {
@@ -700,7 +700,7 @@ internal class E5dJourneyServer(
     private fun entitlements(query: Map<String, List<String?>>): Pair<String, MockResponse> {
         if (query.isNotEmpty() && query != mapOf("fresh_premium" to listOf("true"))) return unexpected()
         val served = answer
-        val body = json.encodeToString(EntitlementsResponse.serializer(), EntitlementsResponse(false, served.premium))
+        val body = json.encodeToString(EntitlementsResponse.serializer(), EntitlementsResponse(false, served.premium, premiumPending = false))
         return "entitlements $served" to ok(body.encodeToByteArray())
     }
 

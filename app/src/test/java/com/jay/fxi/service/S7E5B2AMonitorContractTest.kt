@@ -57,6 +57,9 @@ class S7E5B2AMonitorContractTest {
         var identityScript: ((Int) -> AuthIdentityFence?)? = null
         var gate: CompletableDeferred<Unit>? = null
         var failures = 0
+        val ends = MutableStateFlow(0L)
+        var cleared = 0
+        var trayFails = false
         val monitor = NotificationCapabilityMonitor(
             read = {
                 reads++
@@ -84,7 +87,12 @@ class S7E5B2AMonitorContractTest {
             liveIdentity = { identityScript?.invoke(identityReads++) ?: live },
             scope = scope,
             admitted = { admitted },
-            reportFailure = { failures++ }
+            reportFailure = { failures++ },
+            accessEnds = ends,
+            clearTray = {
+                cleared++
+                if (trayFails) throw IllegalStateException("tray")
+            }
         )
 
         fun settle() = scope.runCurrent()
@@ -327,6 +335,45 @@ class S7E5B2AMonitorContractTest {
         assertEquals(NotificationCapability.APP_DISABLED, monitor.state.value)
         assertEquals(List(3) { A1 }, runs)
         assertEquals(1, failures)
+    }
+
+    // ---- S1 (D21): what the tray holds belongs to the access that ended ----
+
+    @Test fun `S1051_T01 each end of access clears the tray once and a start without one clears nothing`() = withRig(Rig()) {
+        monitor.onForeground(); settle()
+        assertEquals("a start with nothing ended", 0, cleared)
+        ends.value = 1L; settle()
+        assertEquals(1, cleared)
+        monitor.onForeground(); settle()
+        assertEquals("a return is not an end", 1, cleared)
+        ends.value = 3L; settle()
+        assertEquals("both axes ending together clear once", 2, cleared)
+        assertEquals(0, failures)
+    }
+
+    @Test fun `S1051_T02 an end before the first look is not missed`() = withRig(Rig()) {
+        ends.value = 1L; settle()
+        assertEquals("before the process is looked at nothing is observed", 0, cleared)
+        monitor.onForeground(); settle()
+        assertEquals(1, cleared)
+    }
+
+    @Test fun `S1051_T03 a failing clear is reported and the next end still clears`() = withRig(Rig()) {
+        trayFails = true
+        monitor.onForeground()
+        ends.value = 1L; settle()
+        assertEquals(1, failures)
+        trayFails = false
+        ends.value = 2L; settle()
+        assertEquals(2, cleared)
+        assertEquals(1, failures)
+    }
+
+    @Test fun `S1051_T04 a closed admission clears nothing`() = withRig(Rig()) {
+        monitor.onForeground(); settle()
+        admitted = false
+        ends.value = 1L; settle()
+        assertEquals(0, cleared)
     }
 
     @Test fun `S7E5B2A_GAP14 a completed user action re-evaluates again on the next one`() {

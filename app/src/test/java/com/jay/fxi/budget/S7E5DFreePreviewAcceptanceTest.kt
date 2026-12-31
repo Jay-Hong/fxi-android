@@ -120,7 +120,7 @@ class S7E5DFreePreviewAcceptanceTest {
                 received += SendRecorder.describe(url.encodedPath, url.queryParameterNames.associateWith { url.queryParameter(it) })
                 return when (url.encodedPath) {
                     "/api/entitlements" ->
-                        MockResponse().setResponseCode(200).setBody("""{"krx_visible":false,"premium_active":${premium.get()}}""")
+                        MockResponse().setResponseCode(200).setBody("""{"krx_visible":false,"premium_active":${premium.get()},"premium_pending":false}""")
                     "/api/v2/free/snapshot" ->
                         MockResponse().setResponseCode(200).setBody(usdSnapshot(url.queryParameter("period")!!).toString())
                     else -> MockResponse().setResponseCode(404)

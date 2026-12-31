@@ -30,7 +30,8 @@ import org.junit.Test
  *   the eight NEW_FILES reach no ViewModel, reflection, class loader or screen entry API.
  * - S2: ProcessLifecycleOwner is named by the topic owner and the registry only; the registry adds one observer, in start,
  *   on a lifecycle it reads lazily; no other new file observes a lifecycle.
- * - S3 / N1-P: S8-6 returns from the source branch before the bank path's one emit. The bank path calls `deliverPush`
+ * - S3 / N1-P: S8-6 returns from the source branch before the bank path's one emit. S1 (D21): the bank path first checks a
+ *   bannered alert's session and premium, and its banner checks them again. It calls `deliverPush`
  *   immediately after that emit, with the app-owned gate and raw type, setting_id and is_repeat (S7 E5c). It resolves the
  *   registry only with the gate open, for an exact `sync_alerts` (onSyncAlerts) or `rate_alert` (onBankPush), inside
  *   an Exception boundary that only reports. After the S8-6 source check, MainActivity's OFF parser calls `deliverTap` once, gated and lazy,
@@ -417,7 +418,9 @@ class AlertN1StructureTest {
         val beforeEmit = fcm.removeRange(range).let { it.substring(0, emitLine) + statement + "\n" + it.substring(emitLine) }
         val gate = "shouldStartAppOwnedServices(ReleaseAdmission.isOpen, BuildConfig.BENCHMARK_NO_DATA_MODE)"
         val raw = "message.data[\"setting_id\"], message.data[\"is_repeat\"]"
-        val sourceExit = "            return\n        }\n        alertEventBusProvider.get().emit(route.event)"
+        // The source branch's own return, up to where the bank path starts.
+        val bankStart = fcm.indexOf("val admitted = ")
+        val sourceExit = fcm.substring(fcm.lastIndexOf("            return\n        }", bankStart), bankStart)
         val post = "showAlertNotification(message, type, admitted)"
         val withoutPost = editedLiteral(FCM, post, "Unit")
         val sourceAt = fcm.indexOf("if (type == AlertFamilyRefresherRegistry.SOURCE_RATE_ALERT)")
@@ -436,6 +439,11 @@ class AlertN1StructureTest {
                 "P-source-branch"),
             Triple("source provider resolved before the gate",
                 code + (FCM to fcm.replaceRange(sourceAt, end + 1, eager)), "P-source-branch"),
+            Triple("a bank alert emitted before its session is checked (S1)",
+                editedLiteral(FCM, "if (route.showBanner && !admitted()) return", ""), "P-order"),
+            Triple("a bank alert checked for another session (S1)",
+                editedLiteral(FCM, "confirms(message.owner)", "confirms(tokens.get().currentIdentityFence())"), "P-order"),
+            Triple("a bank banner that never looks again (S1)", editedLiteral(FCM, BANK_BANNER, "if (route.showBanner) showAlertNotification(message, type)"), "P-order"),
             Triple("bank banner before the delivery",
                 editedLiteral(FCM, "$statement\n        $BANK_BANNER", "$BANK_BANNER\n        $statement"), "P-order"),
             Triple("the hook before the emit", code + (FCM to beforeEmit), "P-after-emit"),
@@ -954,8 +962,7 @@ class AlertN1StructureTest {
                 }, "S11-banner"),
             Triple("duplicate banner extension import", editedLiteral(FCM, "import com.jay.fxi.showAlertNotification",
                 "import com.jay.fxi.showAlertNotification\nimport com.jay.fxi.showAlertNotification"), "S11-banner"),
-            Triple("a second banner call", editedLiteral(FCM, "if (route.showBanner) showAlertNotification(message, type)",
-                "if (route.showBanner) showAlertNotification(message, type)\n        showAlertNotification(message, type)"), "S11-banner")
+            Triple("a second banner call", editedLiteral(FCM, BANK_BANNER, "$BANK_BANNER\n        showAlertNotification(message, type, admitted)"), "S11-banner")
         )) {
             assertCaught("S11 $label", tag, s11Wiring(tree))
         }
@@ -1106,7 +1113,9 @@ class AlertN1StructureTest {
         // S8-6 approved service and OFF parser boundaries (scope r2, existing structure tests).
         const val APP_GATE = "shouldStartAppOwnedServices(ReleaseAdmission.isOpen, BuildConfig.BENCHMARK_NO_DATA_MODE)"
         const val BANK_EMIT = "alertEventBusProvider.get().emit(route.event)"
-        const val BANK_BANNER = "if (route.showBanner) showAlertNotification(message, type)"
+        const val BANK_BANNER = "if (route.showBanner) showAlertNotification(message, type, admitted)"
+        /** S1 (D21): a bank alert's session and premium, checked before anything it does; the banner checks them again. */
+        const val BANK_ADMISSION = "val admitted = { alertFamiliesProvider.get().confirms(message.owner) } if (route.showBanner && !admitted()) return"
         val COMPARISON_PUSH = squash("""
         if (message.data["type"] == AlertFamilyRefresherRegistry.COMPARISON_ALERT ||
             message.data["notification_type"] == AlertFamilyRefresherRegistry.COMPARISON_ALERT) {
@@ -1576,7 +1585,7 @@ class AlertN1StructureTest {
             if (!Regex("""\bval type = message\.data\["type"] \?: return\b""").containsMatchIn(flat)) v += "P-raw-type"
             if (HOOK.findAll(flat).count() != 1) v += "P-gate-expression"
             if (!Regex("""\.emit\([^()]*\) AlertFamilyRefresherRegistry\.deliverPush\(""").containsMatchIn(flat)) v += "P-after-emit"
-            if (count(fcm, """\balertFamiliesProvider\b""") != 4 ||
+            if (count(fcm, """\balertFamiliesProvider\b""") != 5 ||
                 count(fcm, """@Inject\s+internal\s+lateinit\s+var\s+alertFamiliesProvider\s*:\s*Provider\s*<\s*AlertFamilyRefresherRegistry\s*>""") != 1) {
                 v += "P-provider"
             }
@@ -1587,9 +1596,9 @@ class AlertN1StructureTest {
             val typeRoute = """val type = message.data["type"] ?: return val route = AlertPushRouting.route(type, message.data["setting_id"]) ?: return"""
             if (!flat.contains("$COMPARISON_PUSH $typeRoute") ||
                 occurrences(code, """\bdeliverComparisonPush\b""") != mapOf(FCM to 1, REGISTRY to 1)) v += "P-comparison-branch"
-            if (!flat.contains("$typeRoute $SOURCE_PUSH $BANK_EMIT") ||
+            if (!flat.contains("$typeRoute $SOURCE_PUSH $BANK_ADMISSION $BANK_EMIT") ||
                 occurrences(code, """\bdeliverSourcePush\b""") != mapOf(FCM to 1, REGISTRY to 1)) v += "P-source-branch"
-            if (!HOOK.replace(flat, "<bank-push>").endsWith("$BANK_EMIT <bank-push> $BANK_BANNER")) v += "P-order"
+            if (!HOOK.replace(flat, "<bank-push>").endsWith("$BANK_ADMISSION $BANK_EMIT <bank-push> $BANK_BANNER")) v += "P-order"
             return v
         }
 
@@ -1632,12 +1641,12 @@ class AlertN1StructureTest {
                 FLOOR to """@Inject constructor() : this(SystemClock::elapsedRealtime)""",
                 REGISTRY to """@Inject constructor(bank: Provider<BankAlertSettingsOwner>, source: Provider<SourceAlertSettingsOwner>,
                     comparison: Provider<ComparisonAlertSettingsOwner>,
-                    coordinator: PremiumAccessCoordinator, tokens: AuthTokenProvider, capability: Provider<NotificationCapabilityMonitor>,
-                    bus: Provider<AlertEventBus>) : this(listOf({ bank.get() }, { source.get() }, { comparison.get() }),
+                    coordinator: PremiumAccessCoordinator, tokens: AuthTokenProvider, freshPremium: FreshPremiumRequests,
+                    capability: Provider<NotificationCapabilityMonitor>, bus: Provider<AlertEventBus>) : this(listOf({ bank.get() }, { source.get() }, { comparison.get() }),
                     { ProcessLifecycleOwner.get().lifecycle },
                     { action -> Handler(Looper.getMainLooper()).post { action() }; Unit }, coordinator.state, tokens::currentIdentityFence,
                     CoroutineScope(SupervisorJob() + Dispatchers.Main), foregroundHooks = listOf({ capability.get().onForeground() }),
-                    tapBus = bus)"""
+                    askPremium = freshPremium::request, accessStands = coordinator::userAccessStands, tapBus = bus)"""
             ).mapValues { squash(it.value) }
         }
 

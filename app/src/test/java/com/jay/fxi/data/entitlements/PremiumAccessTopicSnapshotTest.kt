@@ -886,6 +886,26 @@ class PremiumAccessTopicSnapshotTest {
         h.assertCurrent("sealed")
     }
 
+    /** S1 (D21): a registration or a banner that looks while the loss is still being written must not go by the decided state. */
+    @Test
+    fun whileALossIsBeingWritten_accessNoLongerStandsThoughTheStateStillGrants() = snapshotTest {
+        val h = granted()
+        assertTrue(h.coordinator.userAccessStands())
+        val gate = gate()
+        h.store.rotationGate = gate
+        h.source.next = { EntitlementsOutcome.StableInactive(krxVisible = false) }
+        val refreshing = launch { h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM) }
+        runCurrent()
+        assertTrue(h.store.rotationParked.isCompleted)
+        assertEquals("the premise: the decided state has not moved", PremiumAccessState.PremiumConfirmed, h.coordinator.state.value.state)
+        assertFalse(h.coordinator.userAccessStands())
+
+        gate.complete(Unit)
+        settle()
+        refreshing.join()
+        assertFalse(h.coordinator.userAccessStands())
+    }
+
     @Test
     fun aCallerCancelledWhileItsRotationIsParked_leavesTheSnapshotSettled() = snapshotTest {
         val h = granted()
@@ -1021,6 +1041,38 @@ class PremiumAccessTopicSnapshotTest {
         assertTrue("the seal was not recorded after the loss", ends.last().sequence > ends[ends.size - 2].sequence)
         assertEquals(TopicAccessEndReason.SEALED, h.snapshot.lastUserEnd?.reason)
         h.assertCurrent("sealed")
+    }
+
+    /** S1 (D21): [TopicAccessSnapshot.endCount] is what clears the notification tray: every end moves it, no start does. */
+    @Test
+    fun theEndCount_movesWithEveryEndAndWithNothingElse() = snapshotTest {
+        val h = granted()
+        assertEquals("a start that ended nothing", 0L, h.snapshot.endCount)
+        h.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+        settle()
+        assertEquals("an unchanged answer", 0L, h.snapshot.endCount)
+
+        fun moved(what: String, before: Long): Long = h.snapshot.endCount.also { assertTrue("$what: $before -> $it", it > before) }
+        h.source.next = { active(krx = false) }
+        h.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS)
+        settle()
+        val revoked = moved("the KRX grant taken away", 0L)
+        h.source.next = { EntitlementsOutcome.StableInactive(krxVisible = false) }
+        h.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+        settle()
+        val lost = moved("premium taken away", revoked)
+        h.coordinator.onSignedOut(AuthIdentityFence(OWNER, 1L))
+        settle()
+        moved("a sign-out", lost)
+    }
+
+    /** S1 (D21): as a sign-out, another account's session ends the one before it. */
+    @Test
+    fun theEndCount_movesWhenAnotherAccountTakesOver() = snapshotTest {
+        val h = granted()
+        h.coordinator.onIdentityChanged(AuthIdentityFence("another", 2L))
+        settle()
+        assertTrue("${h.snapshot.endCount}", h.snapshot.endCount > 0L)
     }
 
     @Test

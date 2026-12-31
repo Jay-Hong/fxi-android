@@ -97,6 +97,24 @@ class K3bRegistryTapContractTest {
         }
     }
 
+    /** S1 (D23): each opened premium push has its session's premium asked afresh; one that is not acted on does not. */
+    @Test fun eachOpenedPush_hasPremiumAskedAfreshForItsSession() = runTest {
+        val r = owners()
+        r.registry.start(); runCurrent()
+        assertEquals("nothing was opened", emptyList<AuthIdentityFence>(), r.premiumAsks)
+        for (type in listOf("rate_alert", "source_rate_alert", "comparison_alert")) for (cold in listOf(true, false)) {
+            r.premiumAsks.clear()
+            r.tap(r.fields(type), cold); runCurrent()
+            assertEquals("$type cold=$cold", listOf(r.identity), r.premiumAsks)
+        }
+        r.premiumAsks.clear()
+        r.tap(r.fields("source_rate_alert") - "source"); runCurrent()
+        assertEquals("an unusable tap asked", emptyList<AuthIdentityFence>(), r.premiumAsks)
+        r.premium.value = OwnedPremiumAccess(r.identity.uid, r.identity.authGeneration, PremiumAccessState.FreeConfirmed)
+        r.tap(r.fields("source_rate_alert")); runCurrent()
+        assertEquals("a refused tap asked", emptyList<AuthIdentityFence>(), r.premiumAsks)
+    }
+
     @Test fun vmOnlyRegistrationNeverPumpsPendingEvents() = runTest {
         val r = owners()
         var carriers = 0
@@ -788,9 +806,11 @@ private class JourneyOwners(
         put = { _, _, _, _ -> error("edit") }, remove = { _, _, _ -> error("delete") })
     var resolves = 0
     var failures = 0
+    val premiumAsks = mutableListOf<AuthIdentityFence>()
     val registry = AlertFamilyRefresherRegistry(
         listOf({ check(bankInstalled); bank }, { source }, { comparison }), { lifecycle }, { error("posted tap handoff") },
-        premium, { identity }, scope, reportFailure = { failures++ }, tapBus = Provider { resolves++; bus }, tapEnabled = true)
+        premium, { identity }, scope, reportFailure = { failures++ }, tapBus = Provider { resolves++; bus }, tapEnabled = true,
+        askPremium = { premiumAsks += it })
 
     fun marked(endpoint: String, id: Int): Boolean = when (endpoint.substringBefore('?')) {
         "bank" -> bank.state.value.settings.orEmpty().any { it.id == id && it.triggered && !it.isEnabled }

@@ -19,7 +19,10 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -73,8 +76,23 @@ class PushNotificationManager @Inject constructor(
         currentFence = ::captureOwnerOrNull,
         eligible = { mayRegister(it) },
         deviceToken = ::currentDeviceToken,
-        clearLegacyLocalState = {}
+        clearLegacyLocalState = {},
+        accessStands = premiumAccessCoordinator::userAccessStands
     )
+
+    private val retry = PushRegistrationRetry(
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        floorMillis = coordinator::floorMillis,
+        confirmPremium = { owner ->
+            premiumAccessCoordinator.askPremiumAfresh(owner).confirmed.also { if (it) coordinator.premiumConfirmed(owner) }
+        },
+        confirmations = premiumAccessCoordinator.premiumConfirmations,
+        reportFailure = { Log.w(TAG, "registration retry failed") }
+    )
+
+    /** What an evaluation is about: the same again leaves the tries already pending to go on. */
+    private fun observed(owner: AuthIdentityFence?): Any =
+        listOf(owner, readNotificationCapability(context), premiumAccessCoordinator.state.value)
 
     private fun reconciler(writer: Long?, capturedOwner: AuthIdentityFence?) = PushIntentReconciler(
         capability = { readNotificationCapability(context) },
@@ -86,17 +104,15 @@ class PushNotificationManager @Inject constructor(
         register = { owner, token -> coordinator.register(owner, knownToken = token) }
     )
 
-    /**
-     * FCM 토큰 갱신 시 호출 (FXiMessagingService.onNewToken)
-     *
-     * 새 토큰으로 등록을 평가한다. 장부가 아는 이전 토큰은 coordinator 의 회전 정리가 해제한다.
-     * 캐시된 토큰을 이전 토큰으로 보고 지우지 않는다 — 백업으로 복원된 다른 기기의 토큰일 수 있다.
-     */
-    suspend fun onNewToken(token: String) {
+    /** FCM callbacks can be handled out of order. Even the first try asks for the current token. */
+    suspend fun onNewToken() {
         if (!ReleaseAdmission.isOpen) return
+        coordinator.tokenAnnounced()
         val owner = captureOwnerOrNull() ?: return
-        val writer = capturePushWriter()
-        Log.d(TAG, "Registration on token rotation: ${reconciler(writer, owner).reconcile(owner, knownToken = token)}")
+        val outcome = retry.evaluate(owner, observed(owner), renewed = true) {
+            reconciler(capturePushWriter(), owner).reconcile(owner)
+        }
+        Log.d(TAG, "Registration on token rotation: $outcome")
     }
 
     /**
@@ -110,7 +126,8 @@ class PushNotificationManager @Inject constructor(
 
     suspend fun registerIfNeeded(owner: AuthIdentityFence) {
         if (!ReleaseAdmission.isOpen) return
-        Log.d(TAG, "Registration: ${coordinator.register(owner)}")
+        val outcome = retry.evaluate(owner, observed(owner)) { coordinator.register(owner) }
+        Log.d(TAG, "Registration: $outcome")
     }
 
     /**
@@ -168,8 +185,8 @@ class PushNotificationManager @Inject constructor(
 
     suspend fun reconcileRegistration(owner: AuthIdentityFence?) {
         if (!ReleaseAdmission.isOpen) return
-        val writer = capturePushWriter()
-        Log.d(TAG, "Registration on reconcile: ${reconciler(writer, owner).reconcile(owner)}")
+        val outcome = retry.evaluate(owner, observed(owner)) { reconciler(capturePushWriter(), owner).reconcile(owner) }
+        Log.d(TAG, "Registration on reconcile: $outcome")
     }
 
     companion object {

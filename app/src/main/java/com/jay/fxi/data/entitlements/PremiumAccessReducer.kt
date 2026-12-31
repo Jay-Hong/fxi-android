@@ -184,24 +184,14 @@ object PremiumAccessReducer {
             RecheckRequest(RefreshIntent.FORCE_ENTITLEMENTS, minDelayMillis = 0L)
 
         // Preserve the originating mode: a premium decision pending must not weaken to ordinary.
-        is EntitlementsOutcome.Pending ->
-            RecheckRequest(
-                intent,
-                minDelayMillis = outcome.statedRetryFloorMillis()
-                    ?: DEFAULT_BACKOFF_FLOOR_MILLIS
-            )
+        is EntitlementsOutcome.Pending -> outcome.unsettledRecheck(intent)
 
         is EntitlementsOutcome.Indeterminate -> when (outcome.reason) {
             // Auth recovery owns this; re-asking entitlements would just fail again.
             IndeterminateReason.AUTHENTICATION -> null
             IndeterminateReason.UNTYPED_FORBIDDEN ->
-                RecheckRequest(RefreshIntent.FORCE_PREMIUM, minDelayMillis = 0L)
-            IndeterminateReason.TRANSIENT, IndeterminateReason.DECODE ->
-                RecheckRequest(
-                    intent,
-                    minDelayMillis = outcome.statedRetryFloorMillis()
-                        ?: DEFAULT_BACKOFF_FLOOR_MILLIS
-                )
+                RecheckRequest(RefreshIntent.FORCE_PREMIUM, minDelayMillis = outcome.statedRetryFloorMillis() ?: 0L)
+            IndeterminateReason.TRANSIENT, IndeterminateReason.DECODE -> outcome.unsettledRecheck(intent)
         }
     }
 

@@ -286,6 +286,19 @@ class PremiumAccessReducerTest {
         )
 
         assertEquals(RefreshIntent.FORCE_PREMIUM, decision.recheck?.intent)
+        assertEquals("it stated no wait", 0L, decision.recheck?.minDelayMillis)
+    }
+
+    /** D12: a wait the server states holds whatever the status it came with. */
+    @Test
+    fun untypedForbidden_carriesRetryAfterAsFloor() {
+        val decision = PremiumAccessReducer.reduce(
+            confirmed,
+            RefreshIntent.IF_STALE,
+            EntitlementsOutcome.Indeterminate(IndeterminateReason.UNTYPED_FORBIDDEN, retryAfterSeconds = 42)
+        )
+
+        assertEquals(RecheckRequest(RefreshIntent.FORCE_PREMIUM, 42_000L), decision.recheck)
     }
 
     @Test

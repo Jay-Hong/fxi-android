@@ -36,12 +36,22 @@ internal class ApiPushDeviceServer(private val api: AuthenticatedApiClient) : Pu
     }
 
     private inner class Session(private val snapshot: AuthSnapshot) : PushServerSession {
-        override suspend fun register(token: String): Boolean = try {
-            api.registerDevice(snapshot, DeviceRequest(deviceToken = token, platform = PLATFORM_ANDROID)).isSuccessful
+        override suspend fun register(token: String): RegisterReply = try {
+            val response = api.registerDevice(snapshot, DeviceRequest(deviceToken = token, platform = PLATFORM_ANDROID))
+            val status = response.statusCode
+            RegisterReply(
+                when {
+                    response.isSuccessful -> RegisterOutcome.REGISTERED
+                    status == 403 -> RegisterOutcome.POST_REFUSED
+                    status == 408 || status == 429 || status in 500..599 -> RegisterOutcome.POST_FAILED
+                    else -> RegisterOutcome.POST_REJECTED
+                },
+                statedWaitSeconds(response.retryAfter)
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            false
+            RegisterReply(RegisterOutcome.POST_FAILED)
         }
 
         override suspend fun unregister(token: String): DeleteResult = try {
@@ -57,6 +67,9 @@ internal class ApiPushDeviceServer(private val api: AuthenticatedApiClient) : Pu
         const val PLATFORM_ANDROID = "android"
     }
 }
+
+/** The whole seconds a `Retry-After` states; zero when it states none. */
+internal fun statedWaitSeconds(retryAfter: String?): Long = retryAfter?.trim()?.toLongOrNull()?.takeIf { it > 0L } ?: 0L
 
 /**
  * A DELETE's answer. Only the endpoint's own "Device not found" says the row is absent for that

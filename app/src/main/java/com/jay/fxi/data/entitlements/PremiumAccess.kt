@@ -223,6 +223,17 @@ fun EntitlementsOutcome.statedRetryFloorMillis(): Long? = when (this) {
     else -> null
 }?.times(1_000L)
 
+/** What became of one fresh premium question, for a caller whose next step depends on it. Neither holds when it was put off or not decided. */
+class PremiumQuestion {
+    /** An earlier fresh question for the same account was still out, so this one was not asked. */
+    @Volatile
+    var earlierStillOut = false
+
+    /** The server answered this question and premium stands. */
+    @Volatile
+    var confirmed = false
+}
+
 /** A follow-up query request owned by a single [RecheckSchedule]. */
 data class RecheckRequest(
     val intent: RefreshIntent,
@@ -230,5 +241,14 @@ data class RecheckRequest(
      * Earliest permitted delay. A server `Retry-After` is a hard floor: the schedule may wait
      * longer, never less.
      */
-    val minDelayMillis: Long
+    val minDelayMillis: Long,
+    /** [minDelayMillis] is this client's own default, not a delay the server stated: the schedule spreads it (D12). */
+    val isDefaultDelay: Boolean = false
 )
+
+/** The re-query an answer that settled nothing asks for: after the floor it stated, or after this client's default. */
+fun EntitlementsOutcome.unsettledRecheck(intent: RefreshIntent): RecheckRequest =
+    statedRetryFloorMillis()?.let { RecheckRequest(intent, it) } ?: defaultRecheck(intent)
+
+fun defaultRecheck(intent: RefreshIntent): RecheckRequest =
+    RecheckRequest(intent, PremiumAccessReducer.DEFAULT_BACKOFF_FLOOR_MILLIS, isDefaultDelay = true)

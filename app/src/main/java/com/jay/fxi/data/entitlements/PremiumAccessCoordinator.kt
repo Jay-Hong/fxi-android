@@ -24,11 +24,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -78,9 +80,9 @@ internal data class KrxContestView(
  *  - It does **not** switch the Root surface, open a WebSocket, migrate legacy caches, or send the
  *    FCM teardown. Those change the app's permission boundary and are separate work.
  *
- * [AccessEffect.PushDelete] is recorded in [lastEffects] and never executed here. A later slice
- * consumes it once the server ordering contract exists; until then an executed teardown would be
- * a client-side rule with no server guarantee behind it.
+ * [AccessEffect.PushDelete] is recorded in [lastEffects] and never executed here: a session that loses
+ * premium keeps its device registration (S1). The server withholds its premium alerts, and the
+ * registration goes away with the sign-out.
  */
 class PremiumAccessCoordinator internal constructor(
     private val source: EntitlementsSource,
@@ -328,6 +330,10 @@ class PremiumAccessCoordinator internal constructor(
      */
     val state: StateFlow<OwnedPremiumAccess> = _effectiveState.asStateFlow()
 
+    private val _premiumConfirmations = MutableStateFlow(0L)
+    /** S1 (D21): moves each time the server confirms premium to a fresh question, whoever asked it. */
+    internal val premiumConfirmations: StateFlow<Long> = _premiumConfirmations.asStateFlow()
+
     private val _effectiveKrx = MutableStateFlow(KrxCapabilityState.HIDDEN)
     /** KRX visibility as consumers see it: hidden while any loss candidate holds the capability axis (S1r-2c). */
     val krx: StateFlow<KrxCapabilityState> = _effectiveKrx.asStateFlow()
@@ -508,6 +514,7 @@ class PremiumAccessCoordinator internal constructor(
         RecheckSchedule(
             scope,
             clock,
+            spread = jitter::backoffMillisFor,
             onDue = { intent, origin, bindingEpoch -> refresh(intent, origin, requireProbeEpoch = bindingEpoch) },
             onSettled = { bindingEpoch, revision ->
                 beforeRecheckSettled(bindingEpoch, revision)
@@ -1691,7 +1698,8 @@ class PremiumAccessCoordinator internal constructor(
         requireProbeEpoch: Long? = null,
         requireProbeCurrent: (() -> Boolean)? = null,
         /** The one identity this query may ask as, from the check here to the credential it is sent with. */
-        requireIdentity: AuthIdentityFence? = null
+        requireIdentity: AuthIdentityFence? = null,
+        question: PremiumQuestion? = null
     ) {
         var token: Long? = null
         var queryIntent = intent
@@ -1743,7 +1751,10 @@ class PremiumAccessCoordinator internal constructor(
             val record = store.load()
             if (requireProbeCurrent?.invoke() == false) return
             if (restart != null && !restart.protect(record, PurgeScope.entries.toSet(), starting = true)) return
-            if (queryIntent == RefreshIntent.FORCE_PREMIUM && forcePremiumToken != null && forcePremiumOwner == record.ownerUid) return
+            if (queryIntent == RefreshIntent.FORCE_PREMIUM && forcePremiumToken != null && forcePremiumOwner == record.ownerUid) {
+                question?.earlierStillOut = true
+                return
+            }
             // Registering moves the requests stored for an earlier binding to this one: not for an identity already gone.
             if (requireIdentity != null && !standsAsLocked(requireIdentity)) return
             val order = nextOrder()
@@ -1774,7 +1785,7 @@ class PremiumAccessCoordinator internal constructor(
             )
             StartedQuery(
                 record.fence(), decisionGeneration, boundIdentityLocked(), order, probeEpoch, queryIntent,
-                userAccessInvalidations, requireProbeCurrent
+                userAccessInvalidations, requireProbeCurrent, question
             )
         }
 
@@ -1792,6 +1803,10 @@ class PremiumAccessCoordinator internal constructor(
             }
         }
     }
+
+    /** S1 (D23): asks the server afresh whether [owner]'s premium stands, and says what became of the question. */
+    internal suspend fun askPremiumAfresh(owner: AuthIdentityFence): PremiumQuestion =
+        PremiumQuestion().also { refresh(RefreshIntent.FORCE_PREMIUM, requireIdentity = owner, question = it) }
 
     /** The binding a queued query may be pinned to, read when the identity consumer reaches it. */
     internal suspend fun probeEpochNow(): Long = mutex.withLock { probeEpoch }
@@ -2124,7 +2139,7 @@ class PremiumAccessCoordinator internal constructor(
                         // The demand stands; a cancellation waiting on the schedule's lock must not leave it with nothing to run it.
                         withContext(NonCancellable) {
                             beforeRejectionRecheckArmed()
-                            armRecheckLocked(RecheckRequest(intent, minDelayMillis = PremiumAccessReducer.DEFAULT_BACKOFF_FLOOR_MILLIS))
+                            armRecheckLocked(defaultRecheck(intent))
                             ensureDemandArmedLocked()
                         }
                         currentCoroutineContext().ensureActive()
@@ -2205,7 +2220,8 @@ class PremiumAccessCoordinator internal constructor(
         val intent: RefreshIntent,
         /** [userAccessInvalidations] when it left: a re-approval needs none since (L-4e E4b §2-6). */
         val userInvalidations: Long,
-        val probeCurrent: (() -> Boolean)?
+        val probeCurrent: (() -> Boolean)?,
+        val question: PremiumQuestion?
     )
 
     /** What the current binding still owes: a query at least [intent] strong that starts after [raisedAt]. */
@@ -2286,6 +2302,10 @@ class PremiumAccessCoordinator internal constructor(
                     it.intent == RefreshIntent.FORCE_PREMIUM && outcome is EntitlementsOutcome.StableActive &&
                         published.state == PremiumAccessState.PremiumConfirmed
                 }
+                if (issuing != null) {
+                    started.question?.confirmed = true
+                    _premiumConfirmations.value += 1
+                }
                 reapproval = attemptTopicReapprovalLocked(issuing)
             }
             var publication: KrxQueryPublication? = null
@@ -2362,11 +2382,7 @@ class PremiumAccessCoordinator internal constructor(
                 // The floor is the one the answer stated, falling back to the same default the
                 // reducer uses for an outcome it cannot settle — zero would re-query immediately
                 // inside a window the server had explicitly asked us to wait out.
-                val retry = RecheckRequest(
-                    intent,
-                    minDelayMillis = outcome.statedRetryFloorMillis()
-                        ?: PremiumAccessReducer.DEFAULT_BACKOFF_FLOOR_MILLIS
-                )
+                val retry = outcome.unsettledRecheck(intent)
                 if (started.probeCurrent == null) {
                     raiseDemandLocked(retry.intent, independent = false)
                     armRecheckLocked(retry)
@@ -2436,7 +2452,8 @@ class PremiumAccessCoordinator internal constructor(
             // own deadline instead of being pushed back by this one.
             val retry = RecheckRequest(
                 RefreshIntent.FORCE_PREMIUM,
-                minDelayMillis = maxOf(recheck?.minDelayMillis ?: 0L, PremiumAccessReducer.DEFAULT_BACKOFF_FLOOR_MILLIS)
+                minDelayMillis = maxOf(recheck?.minDelayMillis ?: 0L, PremiumAccessReducer.DEFAULT_BACKOFF_FLOOR_MILLIS),
+                isDefaultDelay = recheck == null || recheck.isDefaultDelay || recheck.minDelayMillis == 0L
             )
             raiseDemandLocked(retry.intent, independent = false)
             // Nor is a query at least as strong still running cut off by arming: its end looks again, as ensureDemandArmedLocked
@@ -3369,6 +3386,12 @@ class PremiumAccessCoordinator internal constructor(
     /** The snapshot revision, moving with each publication. A trigger to pull again, not something to decide on. */
     internal val accessRevisions: StateFlow<Long> = _accessRevision.asStateFlow()
 
+    /** S1 (D21): the published [TopicAccessSnapshot.endCount], for what is cleared when access ends. */
+    internal val accessEnds: Flow<Long> = accessRevisions.map { accessSnapshotValue.endCount }
+
+    /** S1 (D21): whether the published snapshot allows premium use now. It is withdrawn before [state] says so. */
+    internal fun userAccessStands(): Boolean = accessSnapshotValue.facts.userAllowed
+
     /** Test support: whether the published facts equal a recomputation under the lock. Says nothing about order in between. */
     internal suspend fun accessFactsAreCurrent(): Boolean = mutex.withLock { accessSnapshotValue.facts == accessFactsLocked() }
 
@@ -3993,14 +4016,23 @@ private val PROBE_DELAY_MILLIS = longArrayOf(0L, 2_000L, 5_000L, 10_000L, 20_000
 fun interface ProbeJitter {
     fun delayMillisFor(index: Int, nominalMillis: Long): Long
 
+    /** The client's own re-query backoff (D12). A server's Retry-After is never passed here. Nominal unless overridden. */
+    fun backoffMillisFor(nominalMillis: Long): Long = nominalMillis
+
     companion object {
         /**
          * iOS parity: the first tick is spread over 0-1s and the rest by ±20%, so a fleet of
-         * clients finishing a purchase together does not re-query in lockstep.
+         * clients finishing a purchase together does not re-query in lockstep. Clients refused
+         * together back off by the same ±20%.
          */
-        val Default = ProbeJitter { index, nominal ->
-            if (index == 0) kotlin.random.Random.nextLong(0L, 1_001L)
-            else (nominal * (0.8 + kotlin.random.Random.nextDouble() * 0.4)).toLong()
+        val Default: ProbeJitter = object : ProbeJitter {
+            override fun delayMillisFor(index: Int, nominalMillis: Long): Long =
+                if (index == 0) kotlin.random.Random.nextLong(0L, 1_001L) else spread(nominalMillis)
+
+            override fun backoffMillisFor(nominalMillis: Long): Long = spread(nominalMillis)
+
+            private fun spread(nominalMillis: Long): Long =
+                (nominalMillis * (0.8 + kotlin.random.Random.nextDouble() * 0.4)).toLong()
         }
 
         /** Exact nominal delays, so tick times are assertable. */

@@ -133,6 +133,18 @@ class GraphV2WireContractTest {
         }
     }
 
+    /** D15: a catalog that does not say how long it is valid is valid for an hour; a value it does send is read as sent. */
+    @Test fun G07_aCatalogWithoutItsTtl_isValidForAnHour() {
+        val silent = catalog.replace("\"cache_ttl_seconds\":3600,", "")
+        check(silent != catalog) { "fixture edit did not apply" }
+        assertEquals(3600, json.decodeFromString(GraphV2CatalogResponse.serializer(), silent).cacheTtlSeconds)
+        val short = catalog.replace("\"cache_ttl_seconds\":3600", "\"cache_ttl_seconds\":60")
+        assertEquals(60, json.decodeFromString(GraphV2CatalogResponse.serializer(), short).cacheTtlSeconds)
+        assertThrows("a null is not an absence", SerializationException::class.java) {
+            json.decodeFromString(GraphV2CatalogResponse.serializer(), catalog.replace("\"cache_ttl_seconds\":3600", "\"cache_ttl_seconds\":null"))
+        }
+    }
+
     /** An older server without the serve-time domain still decodes; the client then derives its own frame. */
     @Test fun G06_aResponseWithoutTheDomain_decodesWithNullDomainFields() {
         val old = oneDayTab.replace(""",

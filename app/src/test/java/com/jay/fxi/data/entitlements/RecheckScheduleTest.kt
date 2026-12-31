@@ -193,6 +193,46 @@ class RecheckScheduleTest {
         processJob.cancel()
     }
 
+    /** D12: with no server delay the backoff is spread; a server's delay is waited out exactly, however the spread falls. */
+    @Test
+    fun theSpread_movesOnlyThisSchedulesOwnBackoff_neverAServersFloor() = runTest {
+        for (factor in listOf(0.8, 1.2)) {
+            val fired = mutableListOf<Long>()
+            val asked = mutableListOf<Long>()
+            val job = SupervisorJob()
+            val schedule = RecheckSchedule(
+                CoroutineScope(job + StandardTestDispatcher(testScheduler)),
+                { testScheduler.currentTime },
+                spread = { asked += it; (it * factor).toLong() }
+            ) { _, _, _ -> fired += testScheduler.currentTime }
+            try {
+                val start = testScheduler.currentTime
+                repeat(2) {
+                    schedule.schedule(RecheckRequest(RefreshIntent.IF_STALE, minDelayMillis = 0L), bindingEpoch = 1L)
+                    advanceUntilIdle()
+                }
+                assertEquals(listOf(start, start + (5_000 * factor).toLong()), fired)
+                val floored = testScheduler.currentTime
+                schedule.schedule(RecheckRequest(RefreshIntent.IF_STALE, minDelayMillis = 30_000L), bindingEpoch = 1L)
+                advanceUntilIdle()
+                assertEquals("the server's 30s, neither shortened nor stretched", floored + 30_000L, fired.last())
+                assertEquals("only the client's own backoff is spread", listOf(0L, 5_000L, 10_000L), asked)
+            } finally {
+                job.cancel()
+            }
+        }
+    }
+
+    /** iOS parity ±20%. The bounds hold for every draw and the draws differ, so clients refused together part. */
+    @Test
+    fun theProductionSpread_staysWithinTwentyPercent_andVaries() {
+        val drawn = List(500) { ProbeJitter.Default.backoffMillisFor(5_000L) }
+        assertTrue("outside 4000..6000: ${drawn.min()}..${drawn.max()}", drawn.all { it in 4_000L..6_000L })
+        assertTrue("one value for every client", drawn.toSet().size > 1)
+        assertEquals(0L, ProbeJitter.Default.backoffMillisFor(0L))
+        assertEquals("tests that pin the ticks keep nominal backoff", 5_000L, ProbeJitter.None.backoffMillisFor(5_000L))
+    }
+
     @Test
     fun schedulingAgain_replacesTheSinglePendingRequery() = runTest {
         val intents = mutableListOf<RefreshIntent>()

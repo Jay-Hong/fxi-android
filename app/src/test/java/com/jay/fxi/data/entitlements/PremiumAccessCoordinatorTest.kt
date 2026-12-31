@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -119,6 +120,10 @@ class PremiumAccessCoordinatorTest {
         var identityFailure: Throwable? = null
 
         override suspend fun fetch(freshPremium: Boolean) = onFetch(freshPremium)
+        override suspend fun fetchAs(owner: AuthIdentityFence, freshPremium: Boolean): EntitlementsResult {
+            if (identity != EntitlementsIdentity(owner.uid, owner.authGeneration)) throw CancellationException("the session moved")
+            return onFetch(freshPremium)
+        }
         override suspend fun currentIdentity(): EntitlementsIdentity? {
             // Snapshot *then* park. The race being modelled is a read that was live when it
             // happened and stale by the time the caller acts on it — parking before the read
@@ -537,6 +542,91 @@ class PremiumAccessCoordinatorTest {
             coordinator.state.value.state
         )
         assertTrue("no re-check was armed", calls >= 2)
+        processJob.cancel()
+    }
+
+    /** D12: the re-query after a failure that names no delay waits the injected spread of the backoff, not the nominal. */
+    @Test
+    fun aRetryWithNoServerDelay_waitsTheSpreadBackoff() = runTest {
+        val fetched = mutableListOf<Long>()
+        val source = FakeSource {
+            fetched += testScheduler.currentTime
+            answer(EntitlementsOutcome.Indeterminate(IndeterminateReason.TRANSIENT))
+        }
+        val coordinator = build(FakeStore(ids()), source, jitter = object : ProbeJitter {
+            override fun delayMillisFor(index: Int, nominalMillis: Long) = nominalMillis
+            override fun backoffMillisFor(nominalMillis: Long) = nominalMillis + nominalMillis / 5
+        })
+        try {
+            coordinator.onIdentityChanged(ownerFence(OWNER))
+            coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+            advanceTimeBy(24_000L)
+            runCurrent()
+            assertEquals("each wait spread: 5s, 5s and 10s by a fifth more", listOf(0L, 6_000L, 12_000L, 24_000L), fetched)
+        } finally {
+            processJob.cancel()
+        }
+    }
+
+    /** S1 (D21, D23): only an answer to this very question, and one that confirms premium, counts as confirmed. */
+    @Test
+    fun aFreshQuestion_saysWhetherItWasAskedAndConfirmed() = runTest {
+        for ((outcome, confirmed) in listOf(
+            EntitlementsOutcome.StableActive(krxVisible = false) to true,
+            EntitlementsOutcome.StableInactive(krxVisible = false) to false,
+            EntitlementsOutcome.Pending(krxVisible = false, retryAfterSeconds = 5) to false,
+            EntitlementsOutcome.Indeterminate(IndeterminateReason.UNTYPED_FORBIDDEN) to false
+        )) {
+            val coordinator = build(FakeStore(ids()), FakeSource { answer(outcome) }, live = { ownerFence(OWNER) })
+            coordinator.onIdentityChanged(ownerFence(OWNER))
+            val question = coordinator.askPremiumAfresh(ownerFence(OWNER))
+            assertEquals("$outcome", confirmed, question.confirmed)
+            assertEquals("$outcome", if (confirmed) 1L else 0L, coordinator.premiumConfirmations.value)
+            assertEquals("$outcome: nothing else was out", false, question.earlierStillOut)
+        }
+
+        val release = CompletableDeferred<Unit>()
+        var calls = 0
+        val coordinator = build(FakeStore(ids()), FakeSource {
+            calls += 1
+            release.await()
+            answer(EntitlementsOutcome.StableActive(krxVisible = false))
+        }, live = { ownerFence(OWNER) })
+        coordinator.onIdentityChanged(ownerFence(OWNER))
+        val first = async { coordinator.askPremiumAfresh(ownerFence(OWNER)) }
+        runCurrent()
+        val second = coordinator.askPremiumAfresh(ownerFence(OWNER))
+        assertEquals("asked beside the first", 1, calls)
+        assertEquals(true, second.earlierStillOut)
+        release.complete(Unit)
+        assertEquals(true, first.await().confirmed)
+        assertEquals("the first one's answer was taken for the second's", false, second.confirmed)
+        val another = coordinator.askPremiumAfresh(AuthIdentityFence(OWNER, 2L))
+        assertEquals("another session's question went out", 1, calls)
+        assertEquals(false to false, another.confirmed to another.earlierStillOut)
+        processJob.cancel()
+    }
+
+    /** S1 (D21): a question the server's own wait puts off is neither confirmed nor answered by an earlier one. */
+    @Test
+    fun aFreshQuestionInsideAStatedWait_isPutOff() = runTest {
+        var calls = 0
+        var next: EntitlementsOutcome = EntitlementsOutcome.Indeterminate(IndeterminateReason.TRANSIENT, retryAfterSeconds = 60)
+        val coordinator = build(FakeStore(ids()), FakeSource { calls += 1; answer(next) }, live = { ownerFence(OWNER) })
+        coordinator.onIdentityChanged(ownerFence(OWNER))
+        coordinator.askPremiumAfresh(ownerFence(OWNER))
+        next = EntitlementsOutcome.StableActive(krxVisible = false)
+
+        val heldBack = coordinator.askPremiumAfresh(ownerFence(OWNER))
+
+        assertEquals("sent inside the wait", 1, calls)
+        assertEquals(false to false, heldBack.confirmed to heldBack.earlierStillOut)
+        assertEquals(0L, coordinator.premiumConfirmations.value)
+
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals("the question put off is asked when the wait is over", 2, calls)
+        assertEquals("and its answer heard by whoever was put off", 1L, coordinator.premiumConfirmations.value)
         processJob.cancel()
     }
 
