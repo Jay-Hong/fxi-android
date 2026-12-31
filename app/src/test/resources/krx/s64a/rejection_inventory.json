@@ -90,7 +90,7 @@
       "method": "repeatRefusals",
       "token": "KrxEntitlementRequired",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "1b4ab9b4aeafe8a82a396539e37736c71853bbf2bd8bae29de1d8a3439c7d545"
+      "source_sha256": "cc8b498cc1ff2d68f09151967886e2c0e364fbc453c97f8aa2fe08775bf6f458"
     },
     {
       "file": "budget/PremiumGraphCutoverAcceptanceTest.kt",
@@ -98,7 +98,7 @@
       "method": "repeatRefusals",
       "token": "KrxEntitlementRequired",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "1b4ab9b4aeafe8a82a396539e37736c71853bbf2bd8bae29de1d8a3439c7d545"
+      "source_sha256": "cc8b498cc1ff2d68f09151967886e2c0e364fbc453c97f8aa2fe08775bf6f458"
     },
     {
       "file": "budget/PremiumGraphCutoverAcceptanceTest.kt",
@@ -106,7 +106,7 @@
       "method": "fetch",
       "token": "KrxEntitlementRequired",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "1b4ab9b4aeafe8a82a396539e37736c71853bbf2bd8bae29de1d8a3439c7d545"
+      "source_sha256": "cc8b498cc1ff2d68f09151967886e2c0e364fbc453c97f8aa2fe08775bf6f458"
     },
     {
       "file": "data/entitlements/KrxContestHarness.kt",
@@ -118,35 +118,35 @@
     },
     {
       "file": "data/entitlements/PremiumAccessCoordinatorTest.kt",
-      "line": 1591,
+      "line": 1681,
       "method": "refusals_collapseToOneDecisionPerAcknowledgement_premiumFirst",
       "token": "KRX_ENTITLEMENT_REQUIRED",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "fc808adabdde791afb3a4bc33c50c3128e05c905e411b22202485b36fdcefd5a"
+      "source_sha256": "d725d355caf68deb9abc0fddacb4ea6fc4506225b31611db9d4a3e4830a7b2a6"
     },
     {
       "file": "data/entitlements/PremiumAccessCoordinatorTest.kt",
-      "line": 1595,
+      "line": 1685,
       "method": "refusals_collapseToOneDecisionPerAcknowledgement_premiumFirst",
       "token": "KRX_ENTITLEMENT_REQUIRED",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "fc808adabdde791afb3a4bc33c50c3128e05c905e411b22202485b36fdcefd5a"
+      "source_sha256": "d725d355caf68deb9abc0fddacb4ea6fc4506225b31611db9d4a3e4830a7b2a6"
     },
     {
       "file": "data/entitlements/PremiumAccessCoordinatorTest.kt",
-      "line": 3389,
+      "line": 3479,
       "method": "c4_B02_mixedRefusals_logOneWsLine",
       "token": "KRX_ENTITLEMENT_REQUIRED",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "fc808adabdde791afb3a4bc33c50c3128e05c905e411b22202485b36fdcefd5a"
+      "source_sha256": "d725d355caf68deb9abc0fddacb4ea6fc4506225b31611db9d4a3e4830a7b2a6"
     },
     {
       "file": "data/entitlements/PremiumAccessCoordinatorTest.kt",
-      "line": 3630,
+      "line": 3720,
       "method": "c4_B14_twoInactiveDecisions_logTwoLines",
       "token": "KRX_ENTITLEMENT_REQUIRED",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "fc808adabdde791afb3a4bc33c50c3128e05c905e411b22202485b36fdcefd5a"
+      "source_sha256": "d725d355caf68deb9abc0fddacb4ea6fc4506225b31611db9d4a3e4830a7b2a6"
     },
     {
       "file": "data/entitlements/PremiumAccessKrxA1Test.kt",
@@ -214,11 +214,11 @@
     },
     {
       "file": "data/entitlements/PremiumAccessReducerTest.kt",
-      "line": 434,
+      "line": 447,
       "method": "krxEntitlementRequired_hidesCapability_withoutRejectingPremium",
       "token": "KrxEntitlementRequired",
       "owner": "CURRENT_SOURCE_MAPPING_ONLY",
-      "source_sha256": "1aeda9795ad8e7fad331e2cd080d029b0b60b7c21709eba023de9ef80f61bdd3"
+      "source_sha256": "e5805efa8c029fbe98bafce9d30c7dc805f246d5cb66f81407b56307534a430b"
     },
     {
       "file": "data/entitlements/TopicGrantDelivererTest.kt",
