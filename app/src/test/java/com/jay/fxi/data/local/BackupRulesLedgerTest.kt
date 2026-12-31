@@ -13,9 +13,8 @@ import javax.xml.parsers.DocumentBuilderFactory
 /**
  * Every DataStore this app keeps, and whether it is meant to cross devices.
  *
- * D27 splits stores in two: user intent travels, control-plane provenance must not. Until now that
- * split lived only in two XML comments, and nothing failed when a new store arrived — a store is
- * backed up unless excluded, so forgetting to think about one is silent and looks like a decision.
+ * D27 splits stores in two: user intent travels, control-plane provenance must not. The XMLs are an allowlist, so a file
+ * nobody listed stays on the device — a new store of ours, a `SharedPreferences` file, or one a library writes for itself.
  *
  * This is the ledger. A new store fails it until it is listed here with an answer, and the answer
  * is checked against what the XMLs actually say. Writing it turned up three stores nobody had
@@ -36,7 +35,7 @@ class BackupRulesLedgerTest {
         "fxi_free_tab" to true,          // the tab to reopen on
 
         // S4 B2b: graph selections per UID, audience and tab. Named for where it is going - pure, UID-keyed intent that may
-        // travel - but held out for now: the XMLs cannot make a rule depend on a UID inside a file, and turning backup on is
+        // travel - but held out for now: the XMLs cannot make a rule depend on a UID inside a file, and listing it is
         // S1's change to verify (R4c/S4 b2_design_codex.r1 §2, "B2 중간 상태의 백업 보류"). Flip it here when S1 does.
         "fxi_backupable_user_intent" to false,
 
@@ -49,7 +48,7 @@ class BackupRulesLedgerTest {
         // device's registration.
         "fxi_push_registration_ledger" to false,
 
-        // `ANDROID_V2_PLAN.md §9.1`: the migration journal is excluded, so the journal marker itself is never restored.
+        // `ANDROID_V2_PLAN.md §9.1`: the migration journal stays out of backup, so the journal marker itself is never restored.
         // The declared legacy stores' backup policy is tracked below (`fxi_cache`); the retired graph preference backing
         // file still belongs to the S4 cutover, independently of whether a DataStore is declared for it.
         "fxi_migration_journal" to false,
@@ -59,7 +58,7 @@ class BackupRulesLedgerTest {
 
         // v1, with **no UID at all**. `ANDROID_V2_PLAN.md §7 S1.5` requires that a backup restore
         // not attribute v1 bank preferences to another UID, and a file that never recorded one
-        // cannot help doing exactly that. Excluded here, and deleted outright on start — see
+        // cannot help doing exactly that. Kept out here, and deleted outright on start — see
         // `RetiredStores`, and `theRetiredStoresAreAlsoKeptOutOfBackup` below for why both.
         "fxi_bank_preferences" to false,
 
@@ -82,33 +81,35 @@ class BackupRulesLedgerTest {
     }
 
     /**
-     * Both XMLs exclude exactly the stores the ledger says must not travel.
+     * Both XMLs list exactly the stores the ledger says travel, and nothing else of any kind.
      *
-     * Both, because they cover different API levels: a rule added to one of them only is a store
-     * that crosses devices on half the fleet.
+     * Both, because they cover different API levels: a file listed in one of them only is a store
+     * that crosses devices on half the fleet. A block with no `<include>` at all would back up everything, so an empty
+     * list is a failure and not an allowlist of nothing.
      */
     @Test
-    fun theExclusionsMatchTheLedger() {
-        val mustNotTravel = expected.filterValues { !it }.keys
+    fun theAllowlistsMatchTheLedger() {
+        val travels = expected.filterValues { it }.keys
             .map { "datastore/$it.preferences_pb" }.toSortedSet()
         // The ledger itself: §9.1 keeps the journal home, and user intent is what travels.
-        assertTrue("원장이 journal 을 내보낸다", "datastore/fxi_migration_journal.preferences_pb" in mustNotTravel)
-        assertTrue("원장이 user intent 를 막는다", "datastore/fxi_user_intent.preferences_pb" !in mustNotTravel)
+        assertTrue("원장이 journal 을 내보낸다", "datastore/fxi_migration_journal.preferences_pb" !in travels)
+        assertTrue("원장이 user intent 를 막는다", "datastore/fxi_user_intent.preferences_pb" in travels)
 
         // API ≤30: one list for the whole file.
         val backup = parse(File(main, "res/xml/backup_rules.xml").readText())
         assertEquals("full-backup-content", backup.tagName)
-        assertEquals("backup_rules.xml 의 제외 목록이 원장과 다르다", mustNotTravel, excludedIn(backup))
+        assertEquals("backup_rules.xml 의 허용 목록이 원장과 다르다", travels, includedIn(backup))
 
         // API 31+: two blocks, checked apart. Reading the file as one list would pass with a rule
         // present in only one of them — and then the store crosses on a device transfer while
         // staying out of a cloud backup, or the other way round. Found by review.
         val rules = parse(File(main, "res/xml/data_extraction_rules.xml").readText())
         assertEquals("data-extraction-rules", rules.tagName)
+        assertEquals("<data-extraction-rules> 의 속성", emptySet<String>(), attributeNames(rules))
         val blocks = childElements(rules)
         assertEquals("블록이 하나씩 있어야 한다", listOf("cloud-backup", "device-transfer"), blocks.map { it.tagName })
         blocks.forEach { block ->
-            assertEquals("<${block.tagName}> 의 제외 목록이 원장과 다르다", mustNotTravel, excludedIn(block))
+            assertEquals("<${block.tagName}> 의 허용 목록이 원장과 다르다", travels, includedIn(block))
         }
     }
 
@@ -117,22 +118,22 @@ class BackupRulesLedgerTest {
      * the raw text would still count it; only a parse that reads elements tells them apart.
      */
     @Test
-    fun anExcludeLeftOnlyInACommentDoesNotCount() {
-        val cache = "datastore/fxi_cache.preferences_pb"
+    fun anIncludeLeftOnlyInACommentDoesNotCount() {
+        val tab = "datastore/fxi_free_tab.preferences_pb"
         val backupText = File(main, "res/xml/backup_rules.xml").readText()
-        val backupCommented = commentOut(backupText, null, cache)
-        assertEquals("fixture 가 태그 글자를 지웠다", backupText.split(cache).size, backupCommented.split(cache).size)
-        assertTrue(cache in excludedIn(parse(backupText)))
-        assertTrue("주석 속 exclude 를 셌다", cache !in excludedIn(parse(backupCommented)))
+        val backupCommented = commentOut(backupText, null, tab)
+        assertEquals("fixture 가 태그 글자를 지웠다", backupText.split(tab).size, backupCommented.split(tab).size)
+        assertTrue(tab in includedIn(parse(backupText)))
+        assertTrue("주석 속 include 를 셌다", tab !in includedIn(parse(backupCommented)))
 
         val rulesText = File(main, "res/xml/data_extraction_rules.xml").readText()
         listOf("cloud-backup", "device-transfer").forEach { block ->
-            val commented = commentOut(rulesText, block, cache)
-            assertEquals("fixture 가 태그 글자를 지웠다", rulesText.split(cache).size, commented.split(cache).size)
+            val commented = commentOut(rulesText, block, tab)
+            assertEquals("fixture 가 태그 글자를 지웠다", rulesText.split(tab).size, commented.split(tab).size)
             val parsed = childElements(parse(commented)).associateBy { it.tagName }
-            assertTrue("<$block> 주석 속 exclude 를 셌다", cache !in excludedIn(parsed.getValue(block)))
+            assertTrue("<$block> 주석 속 include 를 셌다", tab !in includedIn(parsed.getValue(block)))
             val other = parsed.keys.single { it != block }
-            assertTrue("<$other> 의 실제 exclude 를 잃었다", cache in excludedIn(parsed.getValue(other)))
+            assertTrue("<$other> 의 실제 include 를 잃었다", tab in includedIn(parsed.getValue(other)))
         }
     }
 
@@ -147,21 +148,28 @@ class BackupRulesLedgerTest {
     private fun childElements(parent: Element): List<Element> =
         (0 until parent.childNodes.length).map { parent.childNodes.item(it) }.filterIsInstance<Element>()
 
-    /** The paths [block]'s own child elements exclude. Anything but a file `<exclude>`, or a repeat, fails. */
-    private fun excludedIn(block: Element): SortedSet<String> {
+    private fun attributeNames(element: Element): Set<String> =
+        (0 until element.attributes.length).map { element.attributes.item(it).nodeName }.toSet()
+
+    /** The paths [block]'s own child elements include. Anything but a plain file `<include>`, or a repeat, fails. */
+    private fun includedIn(block: Element): SortedSet<String> {
+        assertEquals("<${block.tagName}> 의 속성", emptySet<String>(), attributeNames(block))
         val children = childElements(block)
         children.forEach {
-            assertEquals("<${block.tagName}> 안에 exclude 아닌 요소", "exclude", it.tagName)
+            assertEquals("<${block.tagName}> 안에 include 아닌 요소", "include", it.tagName)
             assertEquals("domain 이 file 이 아니다: ${it.getAttribute("path")}", "file", it.getAttribute("domain"))
+            // `requireFlags` would make a file travel under some conditions only; the ledger has no such answer.
+            assertEquals("<include> 의 속성", setOf("domain", "path"), attributeNames(it))
+            assertEquals("<include> 안의 요소", 0, childElements(it).size)
         }
         val paths = children.map { it.getAttribute("path") }
-        assertEquals("<${block.tagName}> 에 같은 exclude 가 둘", paths.size, paths.toSet().size)
+        assertEquals("<${block.tagName}> 에 같은 include 가 둘", paths.size, paths.toSet().size)
         return paths.toSortedSet()
     }
 
-    /** [xml] with [path]'s exclude tag, inside [block] when one is named, wrapped in a comment. */
+    /** [xml] with [path]'s include tag, inside [block] when one is named, wrapped in a comment. */
     private fun commentOut(xml: String, block: String?, path: String): String {
-        val tag = "<exclude domain=\"file\" path=\"$path\" />"
+        val tag = "<include domain=\"file\" path=\"$path\" />"
         val start = if (block == null) 0 else xml.indexOf("<$block>")
         val end = if (block == null) xml.length else xml.indexOf("</$block>", start)
         check(start >= 0 && end >= 0) { "fixture: <$block> 없음" }
@@ -183,24 +191,6 @@ class BackupRulesLedgerTest {
         RetiredStores.NAMES.forEach {
             assertEquals(
                 "$it 를 시작할 때 지우면서 백업으로는 돌려받는다", false, expected[it]
-            )
-        }
-    }
-
-    /**
-     * The allowlist switch has not happened unnoticed.
-     *
-     * Written as a condition on `<include>` rather than as "the new file is not excluded", which
-     * would pass just as happily after the switch and tell nobody that every eligible store now
-     * needs listing. It is vacuously true today and fires on the commit that converts the file.
-     */
-    @Test
-    fun theAllowlistSwitchHasNotHappenedUnnoticed() {
-        listOf("backup_rules.xml", "data_extraction_rules.xml").forEach { name ->
-            val xml = File(main, "res/xml/$name").readText()
-            assertTrue(
-                "$name 이 allowlist 로 바뀌었다 — 원장의 travelling store 를 전부 include 에 올릴 것",
-                !xml.contains("<include")
             )
         }
     }
