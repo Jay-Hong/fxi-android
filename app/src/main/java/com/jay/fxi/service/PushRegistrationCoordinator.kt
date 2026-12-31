@@ -1,6 +1,7 @@
 package com.jay.fxi.service
 
 import com.jay.fxi.admission.DeletionGate
+import com.jay.fxi.data.auth.AuthIdentityChangedException
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.entitlements.DeletionPhase
 import com.jay.fxi.data.entitlements.DeletionRecord
@@ -8,6 +9,7 @@ import com.jay.fxi.data.entitlements.ObligationState
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -41,17 +43,31 @@ internal interface PushDeviceServer {
 }
 
 internal interface PushServerSession {
-    /** True when the server accepted the registration. Cancellation, identity changes included, propagates. */
-    suspend fun register(token: String): Boolean
+    /** Cancellation, identity changes included, propagates; everything else is an answer. */
+    suspend fun register(token: String): RegisterReply
 
     /** Cancellation, identity changes included, propagates; everything else is an answer. */
     suspend fun unregister(token: String): DeleteResult
 }
 
+/** What came of one POST, and the wait the server stated with it (`Retry-After`), zero when it stated none. */
+internal data class RegisterReply(val outcome: RegisterOutcome, val retryAfterSeconds: Long = 0L)
+
 internal enum class RegisterOutcome {
     REGISTERED,
+
+    /** No answer, no credential, or one that asks for another try (408, 429, 5xx); or held back by a stated wait. */
     POST_FAILED,
+
+    /** 403: final only once the server has been asked about premium afresh (D21). */
+    POST_REFUSED,
+
+    /** Any other refusal; the same POST again would get the same answer. */
+    POST_REJECTED,
     NOT_ELIGIBLE,
+
+    /** Premium is still the decided state, but its access is withdrawn or being settled: nothing goes out until that is over. */
+    ACCESS_UNSETTLED,
     NO_TOKEN,
 
     /** A sign-out held registration at admission, or began since this evaluation was admitted. */
@@ -59,6 +75,8 @@ internal enum class RegisterOutcome {
 
     /** The session is no longer the one this evaluation was for. */
     STALE,
+
+    /** The ledger could not be read or written, so nothing was sent; another try may. */
     LEDGER_UNAVAILABLE,
 
     /** The key to register still owes a DELETE that has not resolved. */
@@ -93,9 +111,15 @@ internal class PushRegistrationCoordinator(
     private val currentFence: () -> AuthIdentityFence?,
     private val eligible: (AuthIdentityFence) -> Boolean,
     private val deviceToken: suspend () -> String?,
-    private val clearLegacyLocalState: () -> Unit
+    private val clearLegacyLocalState: () -> Unit,
+    /** Whether premium may be used now. It is withdrawn before the decided state [eligible] reads says so. */
+    private val accessStands: () -> Boolean = { true },
+    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000L }
 ) {
     companion object {
+        /** Only keeps the arithmetic below from overflowing; far beyond any wait a server states. */
+        private const val MAX_STATED_WAIT_SECONDS = 1_000_000_000L
+
         fun holdDeletion(gate: DeletionGate, owner: AuthIdentityFence, currentOwner: () -> AuthIdentityFence?): DeletionGate.Hold? =
             gate.hold(owner, currentOwner)
 
@@ -124,12 +148,35 @@ internal class PushRegistrationCoordinator(
     private val sessionIds = mutableSetOf<Long>()
     private val memory = UnrecordedObligations()
 
+    /** Moves with each token announced: one fetched before the last move may be the older one. */
+    private var announcements = 0L
+
+    /** The session last answered 403, until the server has confirmed its premium afresh (D21): it sends no other POST. */
+    private var refused: AuthIdentityFence? = null
+
+    /** The server's last stated wait on registration, as an instant: a limit on this device, so it holds whoever asks. */
+    @Volatile private var notBefore = Long.MIN_VALUE
+
+    private fun noteStatedWait(seconds: Long) {
+        if (seconds > 0L) notBefore = nowMillis() + seconds.coerceAtMost(MAX_STATED_WAIT_SECONDS) * 1_000L
+    }
+
+    /** What is left of the server's stated wait. */
+    fun floorMillis(): Long = if (notBefore == Long.MIN_VALUE) 0L else (notBefore - nowMillis()).coerceAtLeast(0L)
+
+    /** The token was changed: whatever is on its way with one fetched before fetches it again. */
+    fun tokenAnnounced() { synchronized(lock) { announcements += 1 } }
+
+    /** The server has confirmed [owner]'s premium since it was refused: one more POST may ask. */
+    fun premiumConfirmed(owner: AuthIdentityFence) = synchronized(lock) { if (refused == owner) refused = null }
+
     val isHeld: Boolean
         get() = synchronized(lock) { holds > 0 } || (gate != null && gate.capture() == null)
 
     /**
      * Resolves [owner]'s owed DELETEs, then registers the device for [owner] when eligible.
-     * [knownToken] skips fetching one; the owner and revision are captured before any fetch.
+     * The owner and revision are captured before any fetch. The app always has the current token fetched, since announcements
+     * may be handled in another order than they were made; a [knownToken] is announced here and skips the first fetch.
      */
     suspend fun register(owner: AuthIdentityFence, knownToken: String? = null): RegisterOutcome {
         val permit = currentCoroutineContext()[DeletionGate.Permit] ?: gate?.capture()
@@ -182,30 +229,62 @@ internal class PushRegistrationCoordinator(
             val entries = readOrNull() ?: return RegisterOutcome.LEDGER_UNAVAILABLE
             resolveOwed(owner, entries)
         }
-        if (!eligible(owner)) return RegisterOutcome.NOT_ELIGIBLE
-        val token = knownToken ?: deviceToken() ?: return RegisterOutcome.NO_TOKEN
-        return withRegistrationLock(permit) {
-            refusal(owner, admitted)?.let { return it }
-            val entries = readOrNull() ?: return RegisterOutcome.LEDGER_UNAVAILABLE
-            if (owesDelete(owner.uid, token, entries)) return RegisterOutcome.SAME_KEY_OWED
-            entries.filter { it.uid == owner.uid && it.token != token && it.state == PushRegistrationState.MAY_EXIST }
-                .forEach { retire(owner, it) }
-            val recorded = try {
-                ledger.recordMayExist(owner.uid, token)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                return RegisterOutcome.LEDGER_UNAVAILABLE
-            } ?: return RegisterOutcome.SAME_KEY_OWED
-            synchronized(lock) { if (session == owner) sessionIds += recorded.id }
-            val call = server.session(owner) ?: return RegisterOutcome.POST_FAILED
-            // Admission: the last check before the POST, after the credential's wait too.
-            refusal(owner, admitted)?.let { return it }
-            if (!DeletionGate.admitted(permit)) return RegisterOutcome.HELD
+        var known = knownToken
+        while (true) {
             if (!eligible(owner)) return RegisterOutcome.NOT_ELIGIBLE
-            currentCoroutineContext().ensureActive()
-            if (call.register(token)) RegisterOutcome.REGISTERED else RegisterOutcome.POST_FAILED
+            val announced = synchronized(lock) { if (known != null) ++announcements else announcements }
+            val token = known ?: deviceToken() ?: return RegisterOutcome.NO_TOKEN
+            withRegistrationLock(permit) {
+                registerToken(owner, token, admitted, announced, permit)?.let { return it }
+            }
+            known = null
         }
+    }
+
+    /**
+     * Registers [token] for [owner]. Called inside the registration lock. Null when another token was announced since
+     * [announced]: this may be the older one, and registering it or retiring the other could leave the device with a dead
+     * registration, so the token is fetched again.
+     */
+    private suspend fun registerToken(
+        owner: AuthIdentityFence, token: String, admitted: Long, announced: Long, permit: DeletionGate.Permit?
+    ): RegisterOutcome? {
+        refusal(owner, admitted)?.let { return it }
+        if (synchronized(lock) { announcements != announced }) return null
+        val entries = readOrNull() ?: return RegisterOutcome.LEDGER_UNAVAILABLE
+        if (owesDelete(owner.uid, token, entries)) return RegisterOutcome.SAME_KEY_OWED
+        if (!accessStands()) return RegisterOutcome.ACCESS_UNSETTLED
+        if (synchronized(lock) { refused == owner }) return RegisterOutcome.POST_REFUSED
+        if (floorMillis() > 0L) return RegisterOutcome.POST_FAILED
+        entries.filter { it.uid == owner.uid && it.token != token && it.state == PushRegistrationState.MAY_EXIST }
+            .forEach { retire(owner, it) }
+        val recorded = try {
+            ledger.recordMayExist(owner.uid, token)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return RegisterOutcome.LEDGER_UNAVAILABLE
+        } ?: return RegisterOutcome.SAME_KEY_OWED
+        synchronized(lock) { if (session == owner) sessionIds += recorded.id }
+        val call = server.session(owner) ?: return RegisterOutcome.POST_FAILED
+        // Admission: the last check before the POST, after the credential's wait too.
+        refusal(owner, admitted)?.let { return it }
+        if (!DeletionGate.admitted(permit)) return RegisterOutcome.HELD
+        if (!eligible(owner)) return RegisterOutcome.NOT_ELIGIBLE
+        if (!accessStands()) return RegisterOutcome.ACCESS_UNSETTLED
+        if (synchronized(lock) { announcements != announced }) return null
+        currentCoroutineContext().ensureActive()
+        val reply = try {
+            // Once sent it is waited for, whoever cancels: let go earlier, the next DELETE could reach the server before it.
+            withContext(NonCancellable) { call.register(token) }
+        } catch (moved: AuthIdentityChangedException) {
+            // The answer belongs to the session that sent it; the wait stated with it belongs to this device.
+            noteStatedWait(statedWaitSeconds(moved.retryAfter))
+            throw moved
+        }
+        noteStatedWait(reply.retryAfterSeconds)
+        if (reply.outcome == RegisterOutcome.POST_REFUSED) synchronized(lock) { refused = owner }
+        return reply.outcome
     }
 
     private suspend inline fun <T> withRegistrationLock(permit: DeletionGate.Permit?, block: () -> T): T =

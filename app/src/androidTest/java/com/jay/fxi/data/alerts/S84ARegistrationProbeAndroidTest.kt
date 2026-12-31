@@ -19,6 +19,7 @@ import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.auth.AuthTokenSource
 import com.jay.fxi.data.entitlements.DeletionAdmissionStore
 import com.jay.fxi.data.entitlements.DeletionSnapshot
+import com.jay.fxi.data.entitlements.FreshPremiumRequests
 import com.jay.fxi.data.entitlements.OwnedPremiumAccess
 import com.jay.fxi.data.entitlements.PremiumAccessState
 import com.jay.fxi.data.entitlements.SnapshotTopicUseAuthority
@@ -222,6 +223,7 @@ class S84ARegistrationProbeAndroidTest {
             Provider { comparisonResolves.incrementAndGet(); comparison },
             entry.premiumAccessCoordinator(),
             entry.authTokenProvider(),
+            FreshPremiumRequests(CoroutineScope(SupervisorJob() + Dispatchers.Main).also { scopes += it }) { error("no push was opened") },
             Provider { hooks.incrementAndGet(); throw IllegalStateException("S8-4a probe: the real monitor is not touched") },
             bus = Provider {
                 busResolves.incrementAndGet()

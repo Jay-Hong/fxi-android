@@ -10,6 +10,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthTokenProvider
+import com.jay.fxi.data.entitlements.FreshPremiumRequests
 import com.jay.fxi.data.entitlements.OwnedPremiumAccess
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
 import com.jay.fxi.data.entitlements.confirmsPremiumFor
@@ -72,6 +73,10 @@ internal class AlertFamilyRefresherRegistry internal constructor(
     private var captureSourceUse: () -> AlertSettingsUse? = { null },
     /** K3 (S10-37): the captured source use with the KRX use its lifetime has now; unchanged when the switch is off. */
     private var attachSourceKrx: (AlertSettingsUse) -> AlertSettingsUse = { it },
+    /** S1 (D23): an opened premium push has the session's premium asked afresh. */
+    private val askPremium: (AuthIdentityFence) -> Unit = {},
+    /** S1 (D21): false from the moment an end of access is recorded, before the premium state shows it. */
+    private val accessStands: () -> Boolean = { true },
     private val tapBus: Provider<AlertEventBus>? = null,
     private var tapEnabled: Boolean = false
 ) {
@@ -81,6 +86,7 @@ internal class AlertFamilyRefresherRegistry internal constructor(
         comparison: Provider<ComparisonAlertSettingsOwner>,
         coordinator: PremiumAccessCoordinator,
         tokens: AuthTokenProvider,
+        freshPremium: FreshPremiumRequests,
         capability: Provider<NotificationCapabilityMonitor>,
         bus: Provider<AlertEventBus>
     ) : this(
@@ -91,6 +97,8 @@ internal class AlertFamilyRefresherRegistry internal constructor(
         tokens::currentIdentityFence,
         CoroutineScope(SupervisorJob() + Dispatchers.Main),
         foregroundHooks = listOf({ capability.get().onForeground() }),
+        askPremium = freshPremium::request,
+        accessStands = coordinator::userAccessStands,
         tapBus = bus
     )
 
@@ -218,8 +226,14 @@ internal class AlertFamilyRefresherRegistry internal constructor(
             }
             null -> return AlertTapReceipt.UNHANDLED
         }
-        return if (accepted) AlertTapReceipt.HANDLED else AlertTapReceipt.REJECTED
+        if (!accepted) return AlertTapReceipt.REJECTED
+        askPremium(identity)
+        return AlertTapReceipt.HANDLED
     }
+
+    /** S1 (D21): [owner]'s session is still the live one and its premium stands. */
+    fun confirms(owner: AuthIdentityFence?): Boolean =
+        liveIdentity() == owner && premium.value.confirmsPremiumFor(owner) && accessStands()
 
     /** The enqueue itself may throw; the caller's delivery boundary reports that failure. */
     fun onSyncAlerts() {

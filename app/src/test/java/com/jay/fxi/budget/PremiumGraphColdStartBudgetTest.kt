@@ -1442,7 +1442,7 @@ class PremiumGraphColdStartBudgetTest {
             "HIDDEN_ONLY" -> answer(hidden)
             "OLD_PERMIT" -> { answer(hidden); answer(PREMIUM_VISIBLE) }
             "N01", "N03", "N04" -> answer(hidden)
-            "N02", "N07" -> { answer("""{"premium_active":false,"krx_visible":false}"""); answer(hidden, RefreshIntent.FORCE_PREMIUM) }
+            "N02", "N07" -> { answer("""{"premium_active":false,"premium_pending":false,"krx_visible":false}"""); answer(hidden, RefreshIntent.FORCE_PREMIUM) }
             "N05", "N11" -> { pac.onIdentityChanged(generation()); answer(hidden, RefreshIntent.FORCE_PREMIUM) }
             else -> {
                 val before = checkNotNull(pac.topicGrantResult().fence)

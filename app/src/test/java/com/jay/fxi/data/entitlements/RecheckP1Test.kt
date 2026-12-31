@@ -373,7 +373,7 @@ class RecheckP1Test {
                 ).also { beta = it }.coordinator
             } else {
                 PremiumAccessCoordinator(
-                    traced, p.store, p.purger, p.purger, scope, clock, liveFence = { p.source.liveFence },
+                    traced, p.store, p.purger, p.purger, scope, clock, jitter = ProbeJitter.None, liveFence = { p.source.liveFence },
                     orders = p.orders, beforeRecheckSettled = beforeSettled
                 )
             }

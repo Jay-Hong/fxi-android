@@ -126,6 +126,7 @@ class AlertFamilyRefresherRegistryContractTest {
         val supplierCalls = IntArray(familyCount)
         val premium = MutableStateFlow(confirmed(ALICE))
         var live: AuthIdentityFence? = ALICE
+        var accessStands = true
         val scope = TestScope(StandardTestDispatcher())
         var failures = 0
         var posts = 0
@@ -152,7 +153,8 @@ class AlertFamilyRefresherRegistryContractTest {
             premium = premium,
             liveIdentity = { live },
             scope = scope,
-            reportFailure = { failures++ }
+            reportFailure = { failures++ },
+            accessStands = { accessStands }
         )
 
         fun settle() = scope.runCurrent()
@@ -207,6 +209,29 @@ class AlertFamilyRefresherRegistryContractTest {
         Gate("another account's grant", ALICE, confirmed(BOB), confirms = false),
         Gate("the previous session's grant", ALICE_RELOGIN, confirmed(ALICE), confirms = false)
     )
+
+    /** S1 (D21): a bank alert is shown and acted on only for the live session it came to, while that session's premium stands. */
+    @Test
+    fun `S1051_R01 a session is confirmed only while it is live and its own premium stands`() {
+        for (gate in gates) withHarness(Harness(FakeLifecycle(Lifecycle.State.CREATED))) {
+            live = gate.live
+            premium.value = gate.premium
+            assertEquals("S1051_R01 ${gate.name}", gate.confirms, registry.confirms(gate.live ?: ALICE))
+            assertEquals("S1051_R01 ${gate.name}: an alert that came to nobody", false, registry.confirms(null))
+            assertEquals("S1051_R01 ${gate.name}: an alert that came to another session", false, registry.confirms(BOB))
+        }
+        withHarness(Harness(FakeLifecycle(Lifecycle.State.CREATED))) {
+            assertEquals("S1051_R01 the grant stands", true, registry.confirms(ALICE))
+            accessStands = false
+            assertEquals("S1051_R01 an end recorded before the premium state shows it", false, registry.confirms(ALICE))
+        }
+        withHarness(Harness(FakeLifecycle(Lifecycle.State.CREATED))) {
+            live = ALICE_RELOGIN
+            premium.value = confirmed(ALICE_RELOGIN)
+            assertEquals("S1051_R01 an alert that came to the previous session", false, registry.confirms(ALICE))
+            assertEquals("S1051_R01 reading resolves no family", listOf(0, 0), supplierCalls.toList())
+        }
+    }
 
     // ---- N1-M: start, observer, hand-over, transitions ----
 

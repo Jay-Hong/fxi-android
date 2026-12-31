@@ -163,20 +163,37 @@ class ApiPushDeviceServerTest {
             deleteAnswering(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
         )
         web.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
-        assertFalse(runBlocking { checkNotNull(server.session(owner)).register("t1") })
+        assertEquals(RegisterReply(RegisterOutcome.POST_FAILED), runBlocking { checkNotNull(server.session(owner)).register("t1") })
     }
 
+    private fun registerAnswering(code: Int, retryAfter: String? = null): RegisterReply = runBlocking {
+        web.enqueue(MockResponse().setResponseCode(code).setBody("{}").apply { retryAfter?.let { setHeader("Retry-After", it) } })
+        checkNotNull(server.session(owner)).register("t1")
+    }
+
+    /** S1 (D21): which answers are worth another try, which one is asked about, and which are final. */
     @Test
     fun aRegistrationIsAcceptedOnlyOnSuccess() {
-        web.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true}"""))
-        assertTrue(runBlocking { checkNotNull(server.session(owner)).register("t1") })
-        web.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
-        assertFalse(runBlocking { checkNotNull(server.session(owner)).register("t1") })
+        assertEquals(RegisterReply(RegisterOutcome.REGISTERED), registerAnswering(200))
+        for (code in listOf(408, 429, 500, 503, 599)) assertEquals("$code", RegisterReply(RegisterOutcome.POST_FAILED), registerAnswering(code))
+        assertEquals(RegisterReply(RegisterOutcome.POST_REFUSED), registerAnswering(403))
+        for (code in listOf(400, 401, 404, 409, 422)) assertEquals("$code", RegisterReply(RegisterOutcome.POST_REJECTED), registerAnswering(code))
 
         val request = web.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("POST", request.method)
         val body = request.body.readUtf8()
         assertTrue(body, body.contains("\"device_token\":\"t1\"") && body.contains("\"platform\":\"android\""))
+    }
+
+    /** S1 (D21): the wait comes in whole seconds with any answer; anything unreadable or not positive states none. */
+    @Test
+    fun aRegistrationCarriesTheWaitTheServerStated() {
+        assertEquals(RegisterReply(RegisterOutcome.POST_FAILED, 30L), registerAnswering(429, "30"))
+        assertEquals(RegisterReply(RegisterOutcome.POST_FAILED, 7L), registerAnswering(503, " 7 "))
+        assertEquals(RegisterReply(RegisterOutcome.POST_REFUSED, 5L), registerAnswering(403, "5"))
+        for (odd in listOf("0", "-3", "soon", "Wed, 21 Oct 2026 07:28:00 GMT", "")) {
+            assertEquals("'$odd'", RegisterReply(RegisterOutcome.POST_FAILED), registerAnswering(429, odd))
+        }
     }
 
     /** Moved on while the request was out: the answer, a known 404 included, is refused, never read. */

@@ -14,6 +14,8 @@ import com.jay.fxi.service.PushRegistrationCoordinator
 import com.jay.fxi.service.PushRegistrationLedger
 import com.jay.fxi.service.PushRegistrationState
 import com.jay.fxi.service.PushServerSession
+import com.jay.fxi.service.RegisterOutcome
+import com.jay.fxi.service.RegisterReply
 import com.jay.fxi.ui.auth.EmptyRevisionWatch
 import com.jay.fxi.ui.auth.observeReopenedSubscriptions
 import com.jay.fxi.ui.subscription.PaywallNotice
@@ -312,10 +314,10 @@ class SubscriptionManagerRevenueCatTest {
             },
             server = object : PushDeviceServer {
                 override suspend fun session(owner: AuthIdentityFence): PushServerSession = object : PushServerSession {
-                    override suspend fun register(token: String): Boolean {
+                    override suspend fun register(token: String): RegisterReply {
                         assertEquals(a, owner)
                         sent++
-                        return true
+                        return RegisterReply(RegisterOutcome.REGISTERED)
                     }
                     override suspend fun unregister(token: String): DeleteResult = error("unexpected unregister")
                 }
@@ -432,9 +434,9 @@ class SubscriptionManagerRevenueCatTest {
             },
             server = object : PushDeviceServer {
                 override suspend fun session(owner: AuthIdentityFence): PushServerSession = object : PushServerSession {
-                    override suspend fun register(token: String): Boolean {
+                    override suspend fun register(token: String): RegisterReply {
                         posts += owner
-                        return true
+                        return RegisterReply(RegisterOutcome.REGISTERED)
                     }
                     override suspend fun unregister(token: String): DeleteResult = error("unexpected unregister")
                 }

@@ -89,7 +89,7 @@ class S96FreePreviewAcceptanceTest {
                 val tab = url.queryParameter("tab")
                 val response = when {
                     request.method != "GET" -> MockResponse().setResponseCode(405)
-                    url.encodedPath == "/api/entitlements" -> MockResponse().setBody("""{"krx_visible":false,"premium_active":${premium.get()}}""")
+                    url.encodedPath == "/api/entitlements" -> MockResponse().setBody("""{"krx_visible":false,"premium_active":${premium.get()},"premium_pending":false}""")
                     url.encodedPath == "/api/v2/free/snapshot" && period in PERIODS && tab in setOf("usd","jpy","eur","tether") -> {
                         val body = if (tab == "tether") tetherSnapshot(period!!) else {
                             val fixture = FreeSnapshotFixtures.snapshot(tab!!,period!!)

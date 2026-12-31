@@ -115,7 +115,7 @@ class S87FreePreviewAcceptanceTest {
                 if (request.method != "GET") return MockResponse().setResponseCode(405)
                 return when (url.encodedPath) {
                     "/api/entitlements" ->
-                        MockResponse().setResponseCode(200).setBody("""{"krx_visible":false,"premium_active":${premium.get()}}""")
+                        MockResponse().setResponseCode(200).setBody("""{"krx_visible":false,"premium_active":${premium.get()},"premium_pending":false}""")
                     "/api/v2/free/snapshot" ->
                         MockResponse().setResponseCode(200).setBody(tetherSnapshot(url.queryParameter("period")!!).toString())
                     else -> MockResponse().setResponseCode(404)

@@ -52,6 +52,8 @@ class RecheckSchedule(
     private val onSettled: suspend (bindingEpoch: Long, revision: Long) -> Unit = { _, _ -> },
     /** Test barrier after the delay and before taking the fire lock. Production leaves it empty. */
     private val beforeFire: suspend () -> Unit = {},
+    /** Spreads this schedule's own backoff (D12); a server's delay is a floor and is never passed through it. */
+    private val spread: (nominalMillis: Long) -> Long = { it },
     private val onDue: suspend (intent: RefreshIntent, origin: QueryOrigin, bindingEpoch: Long) -> Unit
 ) {
     private val mutex = Mutex()
@@ -83,7 +85,9 @@ class RecheckSchedule(
         pending?.cancel()
         consecutiveAttempts += 1
         val now = clock.elapsedMillis()
-        val proposed = now + maxOf(request.minDelayMillis, backoffMillis(consecutiveAttempts))
+        val backoff = backoffMillis(consecutiveAttempts)
+        val proposed = now + if (request.isDefaultDelay) spread(maxOf(request.minDelayMillis, backoff))
+            else maxOf(request.minDelayMillis, spread(backoff))
         val target = maxOf(proposed, earliestAllowedAtMillis ?: Long.MIN_VALUE)
         earliestAllowedAtMillis = target
         val intent = strongest(pendingIntent, request.intent)

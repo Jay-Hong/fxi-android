@@ -1,5 +1,6 @@
 package com.jay.fxi.service
 
+import com.jay.fxi.data.auth.AuthIdentityChangedException
 import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.service.PushRegistrationState.MAY_EXIST
 import com.jay.fxi.service.PushRegistrationState.OWED
@@ -7,6 +8,7 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -84,7 +86,7 @@ class PushRegistrationCoordinatorTest {
         val calls = mutableListOf<String>()
         val deletes = mutableMapOf<String, DeleteResult>()
         val deleteGates = mutableMapOf<String, CompletableDeferred<Unit>>()
-        var accepts = true
+        var reply = RegisterReply(RegisterOutcome.REGISTERED)
         var postGate: CompletableDeferred<Unit>? = null
         var atPost: () -> Unit = {}
         var onDelete: (String) -> Unit = {}
@@ -97,11 +99,11 @@ class PushRegistrationCoordinatorTest {
             atSession()
             if (noSession) return null
             return object : PushServerSession {
-                override suspend fun register(token: String): Boolean {
+                override suspend fun register(token: String): RegisterReply {
                     calls += "POST ${owner.uid}${owner.authGeneration} $token"
                     atPost()
                     postGate?.await()
-                    return accepts
+                    return reply
                 }
 
                 override suspend fun unregister(token: String): DeleteResult {
@@ -118,8 +120,10 @@ class PushRegistrationCoordinatorTest {
     private val server = Server()
     private var current: AuthIdentityFence? = a1
     private var eligibleNow = true
+    private var accessStands = true
     private var token: suspend () -> String? = { "t1" }
     private var legacyClears = 0
+    private var now = 0L
     private var legacyThrows = false
 
     private fun coordinator() = PushRegistrationCoordinator(
@@ -131,7 +135,9 @@ class PushRegistrationCoordinatorTest {
         clearLegacyLocalState = {
             legacyClears++
             if (legacyThrows) throw IllegalStateException("prefs")
-        }
+        },
+        accessStands = { accessStands },
+        nowMillis = { now }
     )
 
     private fun owed(uid: String, token: String) {
@@ -510,12 +516,250 @@ class PushRegistrationCoordinatorTest {
         val coordinator = coordinator()
         coordinator.register(a1)
         current = a2
-        server.accepts = false
+        server.reply = RegisterReply(RegisterOutcome.POST_FAILED)
 
         assertEquals(RegisterOutcome.POST_FAILED, coordinator.register(a2))
 
         assertEquals(listOf(PushLedgerEntry(2, "a", "t1", MAY_EXIST)), ledger.state.entries)
         assertEquals(listOf("POST a1 t1", "POST a2 t1"), server.calls)
+    }
+
+    /** S1 (D21): a stated wait is the device's, so another session, a new token or a new caller does not shorten it. */
+    @Test
+    fun aStatedWaitHoldsEveryPostUntilItIsOver() = runTest {
+        val coordinator = coordinator()
+        now = 5_000L
+        assertEquals(0L, coordinator.floorMillis())
+        server.reply = RegisterReply(RegisterOutcome.POST_FAILED, retryAfterSeconds = 30L)
+        assertEquals(RegisterOutcome.POST_FAILED, coordinator.register(a1))
+        assertEquals(30_000L, coordinator.floorMillis())
+        server.reply = RegisterReply(RegisterOutcome.REGISTERED)
+        server.calls.clear()
+
+        now += 29_999L
+        for ((owner, rotated) in listOf(a1 to null, a2 to null, a1 to "t2")) {
+            current = owner
+            assertEquals("$owner $rotated", RegisterOutcome.POST_FAILED, coordinator.register(owner, knownToken = rotated))
+        }
+        assertEquals("a request inside the wait", emptyList<String>(), server.calls)
+        assertEquals("a retained row was retired for a POST that cannot go out", listOf(PushLedgerEntry(1, "a", "t1", MAY_EXIST)), ledger.state.entries)
+
+        now += 1L
+        current = a1
+        assertEquals(0L, coordinator.floorMillis())
+        assertEquals(RegisterOutcome.REGISTERED, coordinator.register(a1))
+        assertEquals(listOf("POST a1 t1"), server.calls)
+    }
+
+    /** S1 (D21): a wait that arrived after the session moved is still the device's; the change itself is not swallowed. */
+    @Test
+    fun aStatedWaitThatCameWithASessionChange_holdsTheNextSessionsPost() = runTest {
+        val coordinator = coordinator()
+        server.atPost = { throw AuthIdentityChangedException(429, "30") }
+        assertTrue(runCatching { coordinator.register(a1) }.exceptionOrNull() is AuthIdentityChangedException)
+        assertEquals(30_000L, coordinator.floorMillis())
+
+        server.atPost = {}
+        server.calls.clear()
+        current = b1
+        assertEquals(RegisterOutcome.POST_FAILED, coordinator.register(b1))
+        assertEquals("a request inside the wait", emptyList<String>(), server.calls)
+
+        now += 30_000L
+        server.atPost = { throw AuthIdentityChangedException() }
+        assertTrue(runCatching { coordinator.register(b1) }.exceptionOrNull() is AuthIdentityChangedException)
+        assertEquals("a change that states no wait", 0L, coordinator.floorMillis())
+    }
+
+    /** S1 (D21): the wait is on the POST; a DELETE owed to a signed-out session is not held by it. */
+    @Test
+    fun aStatedWaitDoesNotHoldASignOutsDelete() = runTest {
+        val coordinator = coordinator()
+        server.reply = RegisterReply(RegisterOutcome.POST_FAILED, retryAfterSeconds = Long.MAX_VALUE)
+        coordinator.register(a1)
+        assertTrue("an absurd wait overflowed", coordinator.floorMillis() > 0L)
+        server.calls.clear()
+
+        coordinator.unregister(a1)
+
+        assertEquals(listOf("DELETE a t1"), server.calls)
+    }
+
+    /** S1 (D21): after a 403 the session sends no other POST, whoever evaluates and whatever the token, until premium is confirmed. */
+    @Test
+    fun aRefusedSessionSendsNothingMoreUntilPremiumIsConfirmed() = runTest {
+        val coordinator = coordinator()
+        server.reply = RegisterReply(RegisterOutcome.POST_REFUSED)
+        assertEquals(RegisterOutcome.POST_REFUSED, coordinator.register(a1))
+        server.reply = RegisterReply(RegisterOutcome.REGISTERED)
+        server.calls.clear()
+
+        for (rotated in listOf(null, "t1", "t2")) assertEquals("$rotated", RegisterOutcome.POST_REFUSED, coordinator.register(a1, knownToken = rotated))
+        coordinator.premiumConfirmed(a2)
+        assertEquals("another session's confirmation", RegisterOutcome.POST_REFUSED, coordinator.register(a1))
+        assertEquals("a request before the answer", emptyList<String>(), server.calls)
+
+        coordinator.premiumConfirmed(a1)
+        assertEquals(RegisterOutcome.REGISTERED, coordinator.register(a1))
+        assertEquals(listOf("POST a1 t1"), server.calls)
+    }
+
+    @Test
+    fun aRefusalIsTheSessionsOwn() = runTest {
+        val coordinator = coordinator()
+        server.reply = RegisterReply(RegisterOutcome.POST_REFUSED)
+        coordinator.register(a1)
+        server.reply = RegisterReply(RegisterOutcome.REGISTERED)
+        current = b1
+        assertEquals(RegisterOutcome.REGISTERED, coordinator.register(b1))
+    }
+
+    /** S1 (D21): access is withdrawn before the decided state says so, and that store write can take long. */
+    @Test
+    fun accessBeingWithdrawn_sendsNothingAndRetiresNothing() = runTest {
+        val coordinator = coordinator()
+        coordinator.register(a1)
+        server.calls.clear()
+        accessStands = false
+        assertEquals(RegisterOutcome.ACCESS_UNSETTLED, coordinator.register(a1, knownToken = "t2"))
+        assertEquals(emptyList<String>(), server.calls)
+
+        accessStands = true
+        server.atSession = { if (server.calls.isNotEmpty()) accessStands = false }
+        assertEquals("withdrawn while the credential was awaited", RegisterOutcome.ACCESS_UNSETTLED, coordinator.register(a1, knownToken = "t2"))
+        assertEquals("a POST after access was withdrawn", listOf("DELETE a t1"), server.calls)
+    }
+
+    /** S1 (D21): announcements may be handled in another order than they were made; what is registered is the current token. */
+    @Test
+    fun announcementsHandledOutOfOrder_leaveTheCurrentTokenRegistered() = runTest {
+        val coordinator = coordinator()
+        token = { "t2" }
+        repeat(2) {
+            coordinator.tokenAnnounced()
+            assertEquals(RegisterOutcome.REGISTERED, coordinator.register(a1))
+        }
+        assertEquals(listOf("POST a1 t2", "POST a1 t2"), server.calls)
+        assertEquals(listOf("t2"), ledger.state.entries.map { it.token })
+    }
+
+    /** S1 (D21): a token on its way when another was announced is fetched again, though the other is registered by then. */
+    @Test
+    fun aTokenOnItsWayWhenAnotherWasAnnounced_isFetchedAgain() = runTest {
+        val coordinator = coordinator()
+        val arriving = CompletableDeferred<String?>()
+        token = { arriving.await() }
+        val before = async { coordinator.register(a1) }
+        runCurrent()
+        token = { "t2" }
+        coordinator.tokenAnnounced()
+        assertEquals(RegisterOutcome.REGISTERED, coordinator.register(a1))
+        arriving.complete("t1")
+
+        assertEquals(RegisterOutcome.REGISTERED, before.await())
+        assertEquals("the older token took the newer one's place", listOf("POST a1 t2", "POST a1 t2"), server.calls)
+        assertEquals(listOf("t2"), ledger.state.entries.map { it.token })
+    }
+
+    /** The same for a token announced while an earlier announcement was still held at the lock. */
+    @Test
+    fun aTokenAnnouncedBeforeAnother_isFetchedAgain() = runTest {
+        val coordinator = coordinator()
+        server.postGate = CompletableDeferred()
+        val posting = async { coordinator.register(a1) }
+        runCurrent()
+        val older = async { coordinator.register(a1, knownToken = "t2") }
+        runCurrent()
+        val newer = async { coordinator.register(a1, knownToken = "t3") }
+        runCurrent()
+        token = { "t3" }
+        server.postGate!!.complete(Unit)
+
+        assertEquals(List(3) { RegisterOutcome.REGISTERED }, listOf(posting, older, newer).map { it.await() })
+        assertFalse("${server.calls}", "POST a1 t2" in server.calls || "DELETE a t3" in server.calls)
+        assertEquals(listOf("t3"), ledger.state.entries.map { it.token })
+    }
+
+    /** The token is checked with everything else after the credential's wait: the older one is not sent. */
+    @Test
+    fun aTokenAnnouncedWhileTheOlderAwaitsItsCredential_isSentInItsPlace() = runTest {
+        val coordinator = coordinator()
+        server.sessionGate = CompletableDeferred()
+        val older = async { coordinator.register(a1) }
+        runCurrent()
+        token = { "t2" }
+        coordinator.tokenAnnounced()
+        val newer = async { coordinator.register(a1) }
+        runCurrent()
+        server.sessionGate!!.complete(Unit)
+
+        assertEquals(List(2) { RegisterOutcome.REGISTERED }, listOf(older, newer).map { it.await() })
+        assertEquals(listOf("DELETE a t1", "POST a1 t2", "POST a1 t2"), server.calls)
+        assertEquals(listOf("t2"), ledger.state.entries.map { it.token })
+    }
+
+    /** Announced once the older one's POST had left: a ledger that fails the newer's evaluation puts it off, not out. */
+    @Test
+    fun aTokenAnnouncedAfterTheOlderLeft_takesItsPlaceThoughTheLedgerFailedAtFirst() = runTest {
+        val coordinator = coordinator()
+        val retry = PushRegistrationRetry(backgroundScope, coordinator::floorMillis, { true }, MutableStateFlow(0L), { it })
+        server.postGate = CompletableDeferred()
+        val older = async { retry.evaluate(a1, "older") { coordinator.register(a1) } }
+        runCurrent()
+        token = { "t2" }
+        coordinator.tokenAnnounced()
+        ledger.failEntries = true
+        val newer = async { retry.evaluate(a1, "newer", renewed = true) { coordinator.register(a1) } }
+        runCurrent()
+        server.postGate!!.complete(Unit)
+
+        assertEquals(listOf(RegisterOutcome.REGISTERED, RegisterOutcome.LEDGER_UNAVAILABLE), listOf(older, newer).map { it.await() })
+        ledger.failEntries = false
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertEquals(listOf("POST a1 t1", "DELETE a t1", "POST a1 t2"), server.calls)
+        assertEquals(listOf("t2"), ledger.state.entries.map { it.token })
+    }
+
+    /** A try overtaken once its POST had left is waited for: the newer's DELETE of the same token comes after it. */
+    @Test
+    fun aTryOvertakenWhileItsPostIsOut_isWaitedForBeforeTheNewerDeletesIt() = runTest {
+        val coordinator = coordinator()
+        val retry = PushRegistrationRetry(backgroundScope, coordinator::floorMillis, { true }, MutableStateFlow(0L), { it })
+        ledger.failEntries = true
+        assertEquals(RegisterOutcome.LEDGER_UNAVAILABLE, retry.evaluate(a1, "older") { coordinator.register(a1) })
+        ledger.failEntries = false
+        server.postGate = CompletableDeferred()
+        advanceTimeBy(1_000L)
+        runCurrent()
+        token = { "t2" }
+        coordinator.tokenAnnounced()
+        val newer = async { retry.evaluate(a1, "newer", renewed = true) { coordinator.register(a1) } }
+        runCurrent()
+        assertEquals("the newer went ahead of a POST still out", listOf("POST a1 t1"), server.calls)
+
+        server.postGate!!.complete(Unit)
+        assertEquals(RegisterOutcome.REGISTERED, newer.await())
+        assertEquals(listOf("POST a1 t1", "DELETE a t1", "POST a1 t2"), server.calls)
+        assertEquals(listOf("t2"), ledger.state.entries.map { it.token })
+    }
+
+    /** The same for a sign-out: nothing registers the device again behind its DELETE. */
+    @Test
+    fun aCallerCancelledWhileItsPostIsOut_leavesTheSignOutWaitingForTheAnswer() = runTest {
+        val coordinator = coordinator()
+        server.postGate = CompletableDeferred()
+        val registration = launch { coordinator.register(a1) }
+        runCurrent()
+        registration.cancel()
+        val signOut = launch { coordinator.unregister(a1) }
+        runCurrent()
+        assertEquals("the DELETE went ahead of a POST still out", listOf("POST a1 t1"), server.calls)
+
+        server.postGate!!.complete(Unit)
+        signOut.join()
+        assertEquals(listOf("POST a1 t1", "DELETE a t1"), server.calls)
+        assertEquals(emptyList<PushLedgerEntry>(), ledger.state.entries)
     }
 
     /** The unlanded mark blocks the same key while this process lives. */

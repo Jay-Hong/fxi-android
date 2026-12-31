@@ -192,7 +192,7 @@ class PremiumGraphCutoverAcceptanceTest {
             "아닙니다. per-host 5는 동일 Dispatcher의 비동기 호출 제한으로 표시하고, body 기준 in-flight ≤5의 증명으로 사용하지 않습니다."
         const val PREMIUM_HIDDEN = """{"krx_visible":false,"premium_active":true}"""
         /** S4 C02 P1: a stable inactive answer (StableInactive → FreeConfirmed). */
-        const val STABLE_INACTIVE = """{"krx_visible":false,"premium_active":false}"""
+        const val STABLE_INACTIVE = """{"krx_visible":false,"premium_active":false,"premium_pending":false}"""
         /** The test-only request header [permitAtSend] fills. */
         const val PERMIT_HEADER = "X-Cut-Permit"
         /** S4 C02 A05t: how late after its target the identity change may start and still count as that row's time. */
@@ -2502,7 +2502,7 @@ class PremiumGraphCutoverAcceptanceTest {
                     rig.coldStart(deadline)
                     val usdBootstrapSend = { bootstraps().firstOrNull { it.param("topic") == "fx:usd-krw" } }
                     awaitTrue("$label: the usd bootstrap went and is held", deadline) { usdBootstrapSend()?.bodyEnd == null && usdBootstrapSend() != null }
-                    awaitTrue("$label: the server opened its socket", deadline) { openSockets.isNotEmpty() }
+                    awaitUsdAcknowledged(label, 0, deadline) // Acknowledged, not only open: a subscription still on its way would take the refusal below.
                     val endsBefore = rig.coordinator.accessSnapshot.lastUserEnd?.sequence ?: 0L
                     refuseUsd = {
                         refuseUsd = null
@@ -4015,7 +4015,7 @@ class PremiumGraphCutoverAcceptanceTest {
                             rig.coordinator.onIdentityChanged(next)
                             if (case == AccessCase.PENDING_NO_GRANT) {
                                 entitlementsGate?.countDown(); entitlementsGate = null
-                                entitlements += ok("""{"krx_visible":true,"premium_pending":true,"retry_after_seconds":60}""")
+                                entitlements += ok("""{"krx_visible":true,"premium_active":false,"premium_pending":true,"retry_after_seconds":60}""")
                                 kotlinx.coroutines.withTimeout(10_000) { rig.coordinator.refresh(RefreshIntent.FORCE_PREMIUM) }
                                 assertTrue("$label: premise: pending with no grant (${rig.coordinator.state.value.state})",
                                     rig.coordinator.state.value.state is PremiumAccessState.Pending && rig.coordinator.topicGrantResult().fence == null)
@@ -4030,7 +4030,7 @@ class PremiumGraphCutoverAcceptanceTest {
                             }
                         }
                         AccessCase.KEPT_PENDING, AccessCase.KEPT_5XX -> {
-                            entitlements += if (case == AccessCase.KEPT_PENDING) ok("""{"krx_visible":true,"premium_pending":true,"retry_after_seconds":60}""")
+                            entitlements += if (case == AccessCase.KEPT_PENDING) ok("""{"krx_visible":true,"premium_active":false,"premium_pending":true,"retry_after_seconds":60}""")
                             else MockResponse().setResponseCode(503).setBody("""{"detail":"unavailable"}""")
                             kotlinx.coroutines.withTimeout(10_000) { rig.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS) }
                             assertEquals("$label: premise: the grant is kept", PremiumAccessState.PremiumConfirmed, rig.coordinator.state.value.state)
@@ -4349,7 +4349,7 @@ class PremiumGraphCutoverAcceptanceTest {
                 val attemptsBefore = privateField(rig.coordinator, "candidateRecoveryAttempts") as Int
 
                 // A separate real query: pending, KRX visible, an 8 s floor. Undecidable while the identity is unreadable.
-                entitlements += ok("""{"krx_visible":true,"premium_pending":true,"retry_after_seconds":8}""")
+                entitlements += ok("""{"krx_visible":true,"premium_active":false,"premium_pending":true,"retry_after_seconds":8}""")
                 kotlinx.coroutines.withTimeout(10_000) { rig.coordinator.refresh(RefreshIntent.FORCE_ENTITLEMENTS) }
                 val answeredAt = checkNotNull(sends.all().last { it.path == "/api/entitlements" }.bodyEnd)
                 val sentBefore = sends.all().count { it.path == "/api/entitlements" }
@@ -13168,7 +13168,7 @@ class PremiumGraphCutoverAcceptanceTest {
             "HIDDEN_ONLY" -> answer(hidden)
             "OLD_PERMIT" -> { answer(hidden); answer(premiumKrxVisible) }
             "N01", "N03", "N04" -> answer(hidden)
-            "N02", "N07" -> { answer("""{"premium_active":false,"krx_visible":false}"""); answer(hidden, RefreshIntent.FORCE_PREMIUM) }
+            "N02", "N07" -> { answer("""{"premium_active":false,"premium_pending":false,"krx_visible":false}"""); answer(hidden, RefreshIntent.FORCE_PREMIUM) }
             "N05", "N11" -> { pac.onIdentityChanged(generation()); answer(hidden, RefreshIntent.FORCE_PREMIUM) }
             else -> {
                 val original = pac.topicGrantResult()

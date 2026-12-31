@@ -10,17 +10,20 @@ import kotlinx.serialization.Serializable
  * transport; server app/graph_v2.py, graph_v2_intraday.py; iOS a36682f GraphV2Models.swift). A field has a default
  * only when the server omits it for some responses: point high/low (daily rows without OHLC) and per_point_metadata
  * fields, the tab's in_progress (1d only), a series' carry_in (not on 1d) and the metadata domain fields (attached at
- * serve time today; absent from an older server's response). Every other field is always sent and has no default.
+ * serve time today; absent from an older server's response). The catalog's cache_ttl_seconds is always sent too, but D15
+ * gives its absence a meaning, an hour. Every other field is always sent and has no default.
  */
 
-/** Static catalog: tabs, periods and series, valid for cache_ttl_seconds. */
+private const val DEFAULT_CATALOG_TTL_SECONDS = 3600
+
+/** Static catalog: tabs, periods and series, valid for cache_ttl_seconds; a catalog that does not say is valid for an hour (D15). */
 @Serializable
 data class GraphV2CatalogResponse(
     val tabs: List<GraphV2CatalogTab>,
     /** A date string such as "2026-05-27". */
     val version: String,
     @SerialName("supported_periods") val supportedPeriods: List<String>,
-    @SerialName("cache_ttl_seconds") val cacheTtlSeconds: Int
+    @SerialName("cache_ttl_seconds") val cacheTtlSeconds: Int = DEFAULT_CATALOG_TTL_SECONDS
 )
 
 @Serializable

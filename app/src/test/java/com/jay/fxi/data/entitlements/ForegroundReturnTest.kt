@@ -1294,7 +1294,7 @@ class ForegroundReturnTest {
         private fun ok(body: String): Response<ResponseBody> = Response.success(body.toResponseBody(JSON))
 
         fun active(krx: Boolean) = ok("""{"krx_visible":$krx,"premium_active":true}""")
-        fun inactive() = ok("""{"krx_visible":false,"premium_active":false}""")
+        fun inactive() = ok("""{"krx_visible":false,"premium_active":false,"premium_pending":false}""")
         fun pending(retryAfterSeconds: Int, krx: Boolean = true) =
             ok("""{"krx_visible":$krx,"premium_active":false,"premium_pending":true,"retry_after_seconds":$retryAfterSeconds}""")
         fun unauthorized(): Response<ResponseBody> = Response.error(401, "expired".toResponseBody(JSON))

@@ -99,7 +99,7 @@ class FreeColdStartBudgetTest {
                 received += SendRecorder.describe(url.encodedPath, url.queryParameterNames.associateWith { url.queryParameter(it) })
                 return when (url.encodedPath) {
                     "/api/entitlements" ->
-                        MockResponse().setResponseCode(200).setBody("""{"krx_visible":false,"premium_active":false}""")
+                        MockResponse().setResponseCode(200).setBody("""{"krx_visible":false,"premium_active":false,"premium_pending":false}""")
                     "/api/v2/free/snapshot" ->
                         if (url.queryParameter("period") == "1d" && oneDayCalls.getAndIncrement() == 0) {
                             MockResponse().setResponseCode(401).setBody("""{"detail":"expired"}""")

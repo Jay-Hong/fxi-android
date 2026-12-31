@@ -149,6 +149,9 @@ internal data class TopicAccessSnapshot(
     /** OD-2: counts capabilityAllowed transitions from allowed to blocked only when enabled; otherwise zero. */
     val capabilityInvalidations: Long = 0L
 ) {
+    /** Grows with every end recorded on either axis; zero until this process has seen one. */
+    val endCount: Long get() = (lastUserEnd?.sequence ?: 0L) + (lastCapabilityEnd?.sequence ?: 0L)
+
     companion object {
         val INITIAL = TopicAccessSnapshot(
             revision = 0L,

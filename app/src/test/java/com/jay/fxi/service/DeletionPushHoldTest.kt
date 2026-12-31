@@ -38,7 +38,7 @@ class DeletionPushHoldTest {
         },
         server = object : PushDeviceServer {
             override suspend fun session(owner: AuthIdentityFence) = object : PushServerSession {
-                override suspend fun register(token: String): Boolean { sent++; post.await(); return true }
+                override suspend fun register(token: String): RegisterReply { sent++; post.await(); return RegisterReply(RegisterOutcome.REGISTERED) }
                 override suspend fun unregister(token: String): DeleteResult = error("unexpected")
             }
         },

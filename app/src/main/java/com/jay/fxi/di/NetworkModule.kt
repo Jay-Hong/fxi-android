@@ -4,6 +4,7 @@ import com.jay.fxi.admission.DeletionGate
 import com.jay.fxi.BuildConfig
 import com.jay.fxi.admission.ReleaseAdmissionInterceptor
 import com.jay.fxi.data.auth.AuthTokenProvider
+import com.jay.fxi.data.entitlements.FreshPremiumRequests
 import com.jay.fxi.data.remote.AuthSnapshotInterceptor
 import com.jay.fxi.data.remote.AuthenticatedApiClient
 import com.jay.fxi.data.remote.AuthenticatedApiService
@@ -138,10 +139,11 @@ object NetworkModule {
     internal fun provideAuthenticatedApiClient(
         @ProtectedRest retrofit: Retrofit,
         tokenProvider: AuthTokenProvider,
-        @WireJson wireJson: Json
+        @WireJson wireJson: Json,
+        freshPremium: FreshPremiumRequests
     ): AuthenticatedApiClient = AuthenticatedApiClient(
         service = retrofit.create(AuthenticatedApiService::class.java),
-        transport = AuthenticatedTransport(tokenProvider),
+        transport = AuthenticatedTransport(tokenProvider, onForbidden = freshPremium::request),
         wireJson = wireJson
     )
 

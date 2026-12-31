@@ -292,6 +292,8 @@ internal class MutationOneShotInterceptor : Interceptor {
  */
 internal class AuthenticatedTransport(
     private val tokenProvider: AuthTokenProvider,
+    /** S1 (D23): told the session a premium endpoint answered 403 for, while that session is still the live one. */
+    private val onForbidden: (AuthIdentityFence) -> Unit = {},
     private val admitted: () -> Boolean = { ReleaseAdmission.isOpen }
 ) {
     // Several captures can have identical credential bytes. Each returned object belongs to
@@ -336,16 +338,19 @@ internal class AuthenticatedTransport(
      * classified as before, and the responses it saw on the way are not handed over.
      *
      * A response handed back is the caller's to close; one this ends with an exception is closed here.
+     *
+     * [premium] false marks an endpoint whose 403 says nothing about premium.
      */
     suspend fun <T> executeRead(
         firstSnapshot: AuthSnapshot,
         useAdmitted: (() -> Boolean)? = null,
+        premium: Boolean = true,
         call: suspend (AuthRequestTag) -> Response<T>
     ): Response<T> {
         if (!admitted()) throw IOException("D24 release admission is OFF")
         val permit = permitFor(firstSnapshot, kotlinx.coroutines.currentCoroutineContext()[DeletionGate.Permit])
         val context = useAdmitted?.let(::TopicUseContext)
-        val firstResponse = executeBound(firstSnapshot, context?.let { TopicUseTag(firstSnapshot, FIRST_SEND, it) }, call, permit)
+        val firstResponse = executeBound(firstSnapshot, context?.let { TopicUseTag(firstSnapshot, FIRST_SEND, it) }, call, permit, premium)
         if (firstResponse.code() != 401) return firstResponse
         context?.recordIfUnseen(FIRST_SEND, firstResponse.code(), firstResponse.headers()["Retry-After"])
 
@@ -362,7 +367,7 @@ internal class AuthenticatedTransport(
         firstResponse.errorBody()?.close()
         // After the refresh and the rejection lookup, both of which suspend: the access can have been withheld while they ran.
         if (context != null && !context.admitted()) throw TopicUseWithheldException(context.observed())
-        val replay = executeBound(replayable, context?.let { TopicUseTag(replayable, REPLAY_SEND, it) }, call, permit)
+        val replay = executeBound(replayable, context?.let { TopicUseTag(replayable, REPLAY_SEND, it) }, call, permit, premium)
         if (replay.code() == 401) {
             try {
                 tokenProvider.recordRejected(replayable)
@@ -404,11 +409,12 @@ internal class AuthenticatedTransport(
     suspend fun <T> executeMutation(
         snapshot: AuthSnapshot,
         useAdmitted: (() -> Boolean)? = null,
+        premium: Boolean = true,
         call: suspend (AuthRequestTag) -> Response<T>
     ): Response<T> {
         if (!admitted()) throw IOException("D24 release admission is OFF")
         val use = useAdmitted?.let { TopicUseTag(snapshot, FIRST_SEND, TopicUseContext(it)) }
-        return executeBound(snapshot, use, call, permitFor(snapshot))
+        return executeBound(snapshot, use, call, permitFor(snapshot), premium)
     }
 
     /**
@@ -455,7 +461,8 @@ internal class AuthenticatedTransport(
         snapshot: AuthSnapshot,
         use: TopicUseTag?,
         call: suspend (AuthRequestTag) -> Response<T>,
-        permit: DeletionGate.Permit?
+        permit: DeletionGate.Permit?,
+        premium: Boolean
     ): Response<T> {
         if (!DeletionGate.admitted(permit)) throw IOException("Retired deletion admission")
         try {
@@ -486,6 +493,7 @@ internal class AuthenticatedTransport(
                 exchanges = use?.context?.observed().orEmpty()
             )
         }
+        if (premium && response.code() == 403) onForbidden(snapshot.fence)
         return response
     }
 

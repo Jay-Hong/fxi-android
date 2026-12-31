@@ -12,8 +12,9 @@ import org.junit.Test
  * - M: the monitor names no lifecycle observer, no token or registration machinery, and reaches the push facade only as
  *   `manager::reconcileRegistration` in its one `@Inject` delegation; the monitor type is named by the registry and itself.
  * - R: the reconciler is pure — no Android, Firebase or coordinator name — and the manager's token, rehydrate and
- *   reconcile paths go through it; the coordinator is asked to register only from the reconciler's register lambda.
+ *   reconcile paths go through it. Those paths and the direct registration share the same retry.
  * - G: the manager's eligibility passes a fresh capability read.
+ * - E: the monitor's and the manager's production wiring and entry bodies, S1's tray clearing and later tries included.
  * Each lock has a mutation it is shown to catch, beside a control that it accepts.
  */
 class S7E5B2AStructureTest {
@@ -24,6 +25,7 @@ class S7E5B2AStructureTest {
         val RECONCILER = BASE + "service/PushIntentReconciler.kt"
         val CAPABILITY = BASE + "service/NotificationCapability.kt"
         val MANAGER = BASE + "service/PushNotificationManager.kt"
+        val SERVICE = BASE + "service/FXiMessagingService.kt"
         val REGISTRY = BASE + "data/alerts/AlertFamilyRefresherRegistry.kt"
         /** S7 E5b2b1 (errata r1 E4): the permission helper also names the monitor. */
         val HELPER = BASE + "ui/alert/NotificationPermissionAction.kt"
@@ -77,8 +79,10 @@ class S7E5B2AStructureTest {
             val manager = code[MANAGER] ?: return v + "R-manager-missing"
             if (count(manager, """\bcoordinator\s*\.\s*register\s*\(""") != 2) v += "R-register-calls"
             if (count(manager, """register\s*=\s*\{\s*owner\s*,\s*token\s*->\s*coordinator\s*\.\s*register\s*\(\s*owner\s*,\s*knownToken\s*=\s*token\s*\)\s*\}""") != 1) v += "R-register-lambda"
-            if (manager.split("reconciler(writer, owner).reconcile(").size != 3 ||
+            if (count(manager, """\bretry\.evaluate\(owner, observed\(owner\)(?:, renewed = true)?\)\s*\{\s*reconciler\(capturePushWriter\(\), owner\)\.reconcile\(owner\)\s*\}""") != 2 ||
                 count(manager, """\breconcile\s*\(""") != 2) v += "R-reconcile-calls"
+            if (count(manager, """\bretry\.evaluate\(owner, observed\(owner\)\)\s*\{\s*coordinator\.register\(owner\)\s*\}""") != 1 ||
+                count(manager, """\bretry\s*\.\s*evaluate\s*\(""") != 3) v += "R-direct-retry"
             if (count(manager, """\bfun\s+rehydratePushTokenIfNeeded\s*\(\s*\)\s*\{\s*reconcileRegistration\s*\(\s*captureOwnerOrNull\s*\(\s*\)\s*\)\s*\}""") != 1) v += "R-rehydrate"
             if (count(manager, """\bsetPushRegistrationIntent\s*\(""") != 2) v += "R-direct-arm"
             return v
@@ -122,19 +126,56 @@ class S7E5B2AStructureTest {
             coordinator.state,
             tokens::currentIdentityFence,
             CoroutineScope(SupervisorJob() + Dispatchers.Main),
-            { shouldStartAppOwnedServices(ReleaseAdmission.isOpen, BuildConfig.BENCHMARK_NO_DATA_MODE) }
+            { shouldStartAppOwnedServices(ReleaseAdmission.isOpen, BuildConfig.BENCHMARK_NO_DATA_MODE) },
+            accessEnds = coordinator.accessEnds,
+            clearTray = { context.getSystemService(NotificationManager::class.java).cancelAll() }
+        )""")
+        /**
+         * S1 (D21): the later tries share the coordinator's stated wait and ask premium afresh for the session they are for;
+         * only a confirmation lifts that session's refusal, and the server's later ones are heard too.
+         */
+        val RETRY_FORM = squash("""private val retry = PushRegistrationRetry(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            floorMillis = coordinator::floorMillis,
+            confirmPremium = { owner ->
+                premiumAccessCoordinator.askPremiumAfresh(owner).confirmed.also { if (it) coordinator.premiumConfirmed(owner) }
+            },
+            confirmations = premiumAccessCoordinator.premiumConfirmations,
+            reportFailure = { Log.w(TAG, "registration retry failed") }
+        )""")
+        /** S1 (D21): what the coordinator reads as it admits a POST, the withdrawal that comes before the decided state included. */
+        val COORDINATOR_FORM = squash("""private val coordinator = PushRegistrationCoordinator(
+            ledger = ledger,
+            server = ApiPushDeviceServer(apiService),
+            currentFence = ::captureOwnerOrNull,
+            eligible = { mayRegister(it) },
+            deviceToken = ::currentDeviceToken,
+            clearLegacyLocalState = {},
+            accessStands = premiumAccessCoordinator::userAccessStands
         )""")
         val ENTRY_FORMS = listOf(
-            "onNewToken" to squash("""suspend fun onNewToken(token: String) {
+            "retry" to RETRY_FORM,
+            "coordinator" to COORDINATOR_FORM,
+            "observed" to squash("""private fun observed(owner: AuthIdentityFence?): Any =
+                listOf(owner, readNotificationCapability(context), premiumAccessCoordinator.state.value)"""),
+            "onNewToken" to squash("""suspend fun onNewToken() {
                 if (!ReleaseAdmission.isOpen) return
+                coordinator.tokenAnnounced()
                 val owner = captureOwnerOrNull() ?: return
-                val writer = capturePushWriter()
-                Log.d(TAG, "Registration on token rotation: ${'$'}{reconciler(writer, owner).reconcile(owner, knownToken = token)}")
+                val outcome = retry.evaluate(owner, observed(owner), renewed = true) {
+                    reconciler(capturePushWriter(), owner).reconcile(owner)
+                }
+                Log.d(TAG, "Registration on token rotation: ${'$'}outcome")
+            }"""),
+            "registerIfNeeded" to squash("""suspend fun registerIfNeeded(owner: AuthIdentityFence) {
+                if (!ReleaseAdmission.isOpen) return
+                val outcome = retry.evaluate(owner, observed(owner)) { coordinator.register(owner) }
+                Log.d(TAG, "Registration: ${'$'}outcome")
             }"""),
             "reconcileRegistration" to squash("""suspend fun reconcileRegistration(owner: AuthIdentityFence?) {
                 if (!ReleaseAdmission.isOpen) return
-                val writer = capturePushWriter()
-                Log.d(TAG, "Registration on reconcile: ${'$'}{reconciler(writer, owner).reconcile(owner)}")
+                val outcome = retry.evaluate(owner, observed(owner)) { reconciler(capturePushWriter(), owner).reconcile(owner) }
+                Log.d(TAG, "Registration on reconcile: ${'$'}outcome")
             }"""),
             "mayRegister" to squash("""private fun mayRegister(owner: AuthIdentityFence?): Boolean = pushRegistrationAllowed(
                 owner, premiumAccessCoordinator.state.value, shouldRegisterForPush,
@@ -147,13 +188,26 @@ class S7E5B2AStructureTest {
                 }
             }"""))
 
+        /** The rotation reaches the manager inside the callback: up to its first suspension nothing waits for a worker. */
+        val SERVICE_TOKEN_FORM = squash("""serviceScope.launch(permit.forOwner(owner), CoroutineStart.UNDISPATCHED) {
+            try {
+                if (!permit.current() || tokens.get().currentIdentityFence() != owner) return@launch
+                gate.observe?.invoke("token-admitted")
+                pushNotificationManagerProvider.get().onNewToken()
+            } finally {
+                completed()
+            }
+        }""")
+
         fun eVerdicts(code: Map<String, String>): List<String> {
             val v = mutableListOf<String>()
+            if (squash(code[SERVICE].orEmpty()).split(SERVICE_TOKEN_FORM).size != 2) v += "E-service-token"
             if (squash(code[MONITOR].orEmpty()).split(MONITOR_INJECT_FORM).size != 2) v += "E-monitor-inject"
             val manager = squash(code[MANAGER].orEmpty())
             for ((tag, form) in ENTRY_FORMS) if (manager.split(form).size != 2) v += "E-$tag"
             for (name in listOf("onNewToken", "reconcileRegistration", "mayRegister", "setPushRegistrationIntent"))
                 if (count(code[MANAGER].orEmpty(), """\bfun\s+$name\s*\(""") != 1) v += "E-$name-count"
+            if (count(manager, """\bfun\s+registerIfNeeded\s*\(""") != 2) v += "E-registerIfNeeded-count"
             return v
         }
 
@@ -205,7 +259,7 @@ class S7E5B2AStructureTest {
         }
     }
 
-    @Test fun `S7E5B2A_S03 the reconciler is pure and the manager registers only through it`() {
+    @Test fun `S7E5B2A_S03 the reconciler is pure and every registration goes through retry`() {
         assertEquals(emptyList<String>(), rVerdicts(code))
     }
 
@@ -214,6 +268,8 @@ class S7E5B2AStructureTest {
             Triple("a platform log", appended(RECONCILER, "private fun s() = android.util.Log.d(\"t\", \"m\")"), "R-name android"),
             Triple("the coordinator itself", appended(RECONCILER, "private val s: PushRegistrationCoordinator? = null"), "R-name coordinator"),
             Triple("a register outside the reconciler", appended(MANAGER, "suspend fun s(o: AuthIdentityFence) = coordinator.register(o)"), "R-register-calls"),
+            Triple("a callback token", edited(MANAGER, """\.reconcile\(owner\)""", ".reconcile(owner, knownToken = token)"), "R-reconcile-calls"),
+            Triple("a direct register tried once", edited(MANAGER, """retry\.evaluate\(owner, observed\(owner\)\) \{ (coordinator\.register\(owner\)) \}""", "$1"), "R-direct-retry"),
             Triple("a direct arm", appended(MANAGER, "suspend fun s() { setPushRegistrationIntent(capturePushWriter(), captureOwnerOrNull(), true) }"), "R-direct-arm"),
             Triple("a rehydrate that arms by itself", edited(MANAGER, """reconcileRegistration\s*\(\s*captureOwnerOrNull\s*\(\s*\)\s*\)\s*\}""",
                 "setPushRegistrationIntent(capturePushWriter(), captureOwnerOrNull(), true); registerIfNeeded() }"), "R-rehydrate"))) {
@@ -249,7 +305,19 @@ class S7E5B2AStructureTest {
             Triple("an IO scope", edited(MONITOR, """CoroutineScope\(SupervisorJob\(\) \+ Dispatchers\.Main\)""", "CoroutineScope(Job() + Dispatchers.IO)"), "E-monitor-inject"),
             Triple("a fixed premium", edited(MONITOR, """\bcoordinator\.state,""", "kotlinx.coroutines.flow.MutableStateFlow(com.jay.fxi.data.entitlements.OwnedPremiumAccess()),"), "E-monitor-inject"),
             Triple("no no-data gate", edited(MONITOR, """shouldStartAppOwnedServices\(ReleaseAdmission\.isOpen, BuildConfig\.BENCHMARK_NO_DATA_MODE\)""", "ReleaseAdmission.isOpen"), "E-monitor-inject"),
-            Triple("a token branch", edited(MANAGER, """Log\.d\(TAG, "Registration on token rotation""", "if (token.isBlank()) Log.d(TAG, \"Registration on token rotation"), "E-onNewToken"),
+            Triple("a tray never cleared", edited(MONITOR, """\.cancelAll\(\)""", ".toString()"), "E-monitor-inject"),
+            Triple("ends that are not seen", edited(MONITOR, """accessEnds = coordinator\.accessEnds""", "accessEnds = emptyFlow()"), "E-monitor-inject"),
+            Triple("a token branch", edited(MANAGER, """Log\.d\(TAG, "Registration on token rotation""", "if (outcome != null) Log.d(TAG, \"Registration on token rotation"), "E-onNewToken"),
+            Triple("a rotation tried once", edited(MANAGER, """retry\.evaluate\(owner, observed\(owner\), renewed = true\) \{\s*(reconciler\(capturePushWriter\(\), owner\)\.reconcile\(owner\))\s*\}""", "$1"), "E-onNewToken"),
+            Triple("a direct register tried once", edited(MANAGER, """retry\.evaluate\(owner, observed\(owner\)\) \{ (coordinator\.register\(owner\)) \}""", "$1"), "E-registerIfNeeded"),
+            Triple("a server wait nobody keeps", edited(MANAGER, """floorMillis = coordinator::floorMillis""", "floorMillis = { 0L }"), "E-retry"),
+            Triple("a refusal nobody asks about", edited(MANAGER, """premiumAccessCoordinator\.askPremiumAfresh\(owner\)\.confirmed""", "true"), "E-retry"),
+            Triple("a refusal lifted unconfirmed", edited(MANAGER, """if \(it\) coordinator\.premiumConfirmed\(owner\)""", "coordinator.premiumConfirmed(owner)"), "E-retry"),
+            Triple("a later confirmation nobody hears", edited(MANAGER, """confirmations = premiumAccessCoordinator\.premiumConfirmations""", "confirmations = MutableStateFlow(0L)"), "E-retry"),
+            Triple("a withdrawal not seen", edited(MANAGER, """,\s*accessStands = premiumAccessCoordinator::userAccessStands""", ""), "E-coordinator"),
+            Triple("a rotation announced when a worker gets to it", edited(SERVICE, """, CoroutineStart\.UNDISPATCHED""", ""), "E-service-token"),
+            Triple("a rotation never announced", edited(MANAGER, """coordinator\.tokenAnnounced\(\)""", ""), "E-onNewToken"),
+            Triple("a grant that came back joins the old tries", edited(MANAGER, """readNotificationCapability\(context\), premiumAccessCoordinator\.state\.value\)""", "readNotificationCapability(context))"), "E-observed"),
             Triple("an early return", edited(MANAGER, """suspend fun reconcileRegistration\(owner: AuthIdentityFence\?\) \{""", "suspend fun reconcileRegistration(owner: AuthIdentityFence?) { if (owner != null) return;"), "E-reconcileRegistration"),
             Triple("a missing guard", edited(MANAGER, """(suspend fun reconcileRegistration\(owner: AuthIdentityFence\?\) \{\s*)if \(!ReleaseAdmission\.isOpen\) return""", "$1"), "E-reconcileRegistration"),
             Triple("a short circuit", edited(MANAGER, """Boolean = pushRegistrationAllowed\(""", "Boolean = true || pushRegistrationAllowed("), "E-mayRegister"),
