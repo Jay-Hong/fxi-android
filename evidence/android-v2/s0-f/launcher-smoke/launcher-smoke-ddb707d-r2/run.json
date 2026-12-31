@@ -1,0 +1,201 @@
+{
+  "activeRefreshAfterSmoke": {
+    "displayManagerHz": 120.00001,
+    "observedAt": "2026-12-31T23:43:46.608061+00:00",
+    "surfaceFlingerHz": 120.0
+  },
+  "activeRefreshBeforeSmoke": {
+    "displayManagerHz": 120.00001,
+    "observedAt": "2026-12-31T23:43:36.375579+00:00",
+    "surfaceFlingerHz": 120.0
+  },
+  "artifacts": {
+    "benchmarkFirebaseInput": {
+      "path": "app/src/benchmark/google-services.json",
+      "sha256": "fad52dabbe0466b9d120c17aa71a305eb79066dc89bed7103b9cdb7fde32554f",
+      "size": 800
+    },
+    "canonicalFirebaseFixture": {
+      "path": "ci/google-services.ci-fixture.json",
+      "sha256": "fad52dabbe0466b9d120c17aa71a305eb79066dc89bed7103b9cdb7fde32554f",
+      "size": 800
+    },
+    "devicePreflight": {
+      "path": "tools/performance/device_preflight.py",
+      "sha256": "704dc0c3171f84b0ab9f2c505da79593b2c774fcf085ea957b759670d19fcfea",
+      "size": 60924
+    },
+    "macrobenchmarkTestApk": {
+      "path": "macrobenchmark/build/outputs/apk/benchmark/macrobenchmark-benchmark.apk",
+      "sha256": "9cba00f7d0dc68ba3cb252407e4d6f77741175cbe2d24814f4241d0e8bee7a7d",
+      "size": 46280166
+    },
+    "targetBenchmarkApk": {
+      "path": "app/build/outputs/apk/benchmark/app-benchmark.apk",
+      "sha256": "3cd093974c2bcb458e9483adc4cbb643e5f9d0f631f55176b18adb45e2a46961",
+      "size": 5246876
+    }
+  },
+  "artifactsAfterSmoke": {
+    "benchmarkFirebaseInput": {
+      "path": "app/src/benchmark/google-services.json",
+      "sha256": "fad52dabbe0466b9d120c17aa71a305eb79066dc89bed7103b9cdb7fde32554f",
+      "size": 800
+    },
+    "macrobenchmarkTestApk": {
+      "path": "macrobenchmark/build/outputs/apk/benchmark/macrobenchmark-benchmark.apk",
+      "sha256": "9cba00f7d0dc68ba3cb252407e4d6f77741175cbe2d24814f4241d0e8bee7a7d",
+      "size": 46280166
+    },
+    "targetBenchmarkApk": {
+      "path": "app/build/outputs/apk/benchmark/app-benchmark.apk",
+      "sha256": "3cd093974c2bcb458e9483adc4cbb643e5f9d0f631f55176b18adb45e2a46961",
+      "size": 5246876
+    }
+  },
+  "artifactsBeforeSmoke": {
+    "benchmarkFirebaseInput": {
+      "path": "app/src/benchmark/google-services.json",
+      "sha256": "fad52dabbe0466b9d120c17aa71a305eb79066dc89bed7103b9cdb7fde32554f",
+      "size": 800
+    },
+    "macrobenchmarkTestApk": {
+      "path": "macrobenchmark/build/outputs/apk/benchmark/macrobenchmark-benchmark.apk",
+      "sha256": "9cba00f7d0dc68ba3cb252407e4d6f77741175cbe2d24814f4241d0e8bee7a7d",
+      "size": 46280166
+    },
+    "targetBenchmarkApk": {
+      "path": "app/build/outputs/apk/benchmark/app-benchmark.apk",
+      "sha256": "3cd093974c2bcb458e9483adc4cbb643e5f9d0f631f55176b18adb45e2a46961",
+      "size": 5246876
+    }
+  },
+  "artifactsStableAcrossSmoke": true,
+  "benchmarkBuildReturnCode": 0,
+  "deviceInstalledArtifacts": {
+    "macrobenchmarkTestApk": {
+      "matchesStagedArtifact": true,
+      "sha256": "9cba00f7d0dc68ba3cb252407e4d6f77741175cbe2d24814f4241d0e8bee7a7d",
+      "size": 46280166
+    },
+    "targetBenchmarkApk": {
+      "matchesStagedArtifact": true,
+      "sha256": "3cd093974c2bcb458e9483adc4cbb643e5f9d0f631f55176b18adb45e2a46961",
+      "size": 5246876
+    }
+  },
+  "deviceOutputRemoved": true,
+  "evidenceDirectory": "launcher-smoke-ddb707d-r2",
+  "evidenceFiles": {
+    "launcher-result.xml": {
+      "sha256": "5a77853355ef87211abef79e6f0d9cbcc330cc746cc60c2557c38777c47fb4c7",
+      "size": 277
+    },
+    "postflight.json": {
+      "sha256": "4a233ff19f49071326d39c040d5af10bb0cccdd6141246fdcdf1ffe0c474c9dc",
+      "size": 862
+    },
+    "preflight.json": {
+      "sha256": "b510cb0ecaf3641e854fb7e3c6613822393f6574a483d3071b2b077c8aa46b0c",
+      "size": 861
+    }
+  },
+  "exitCode": 0,
+  "finishedAt": "2026-12-31T23:43:56.388352+00:00",
+  "launcherResult": {
+    "class": "com.jay.fxi.macrobenchmark.LauncherSmokeBenchmark",
+    "errors": 0,
+    "failures": 0,
+    "method": "launcherSmoke",
+    "result": {
+      "path": "launcher-result.xml",
+      "sha256": "5a77853355ef87211abef79e6f0d9cbcc330cc746cc60c2557c38777c47fb4c7",
+      "size": 277,
+      "sourceSha256": "21d9d2ec3184baea350ef459a39f517380e4e255e3aeba375e63f88d4f5860d0"
+    },
+    "skipped": 0,
+    "task": "adb-am-instrument",
+    "tests": 1
+  },
+  "launcherSmokeAttempted": true,
+  "launcherSmokeReturnCode": 0,
+  "postflight": {
+    "activeRefreshRateHz": 120.0,
+    "api": 35,
+    "batteryLevel": 98,
+    "fingerprint": "samsung/b2qksx/b2q:15/AP3A.240905.015.A2/F711NKSSFKZH5:user/release-keys",
+    "lowPower": false,
+    "model": "SM-F711N",
+    "orientation": 0,
+    "overrideSize": null,
+    "physicalSize": "1080x2640",
+    "posture": "OPENED",
+    "powered": {
+      "ac powered": false,
+      "dock powered": false,
+      "usb powered": false,
+      "wireless powered": false
+    },
+    "supports120Hz": true,
+    "thermalStatus": 0
+  },
+  "preflight": {
+    "activeRefreshRateHz": 120.0,
+    "api": 35,
+    "batteryLevel": 98,
+    "fingerprint": "samsung/b2qksx/b2q:15/AP3A.240905.015.A2/F711NKSSFKZH5:user/release-keys",
+    "lowPower": false,
+    "model": "SM-F711N",
+    "orientation": 0,
+    "overrideSize": null,
+    "physicalSize": "1080x2640",
+    "posture": "OPENED",
+    "powered": {
+      "ac powered": false,
+      "dock powered": false,
+      "usb powered": false,
+      "wireless powered": false
+    },
+    "supports120Hz": true,
+    "thermalStatus": 0
+  },
+  "runId": "launcher-smoke-ddb707d-r2",
+  "schemaVersion": 1,
+  "serialRecorded": false,
+  "settingsAfter": {
+    "global/animator_duration_scale": "1.0",
+    "global/transition_animation_scale": "1.0",
+    "global/window_animation_scale": "1.0",
+    "system/min_refresh_rate": "null",
+    "system/peak_refresh_rate": "null"
+  },
+  "settingsBefore": {
+    "global/animator_duration_scale": "1.0",
+    "global/transition_animation_scale": "1.0",
+    "global/window_animation_scale": "1.0",
+    "system/min_refresh_rate": "null",
+    "system/peak_refresh_rate": "null"
+  },
+  "settingsDuring": {
+    "global/animator_duration_scale": "1.0",
+    "global/transition_animation_scale": "1.0",
+    "global/window_animation_scale": "1.0",
+    "system/min_refresh_rate": "120.0",
+    "system/peak_refresh_rate": "120.0"
+  },
+  "settingsRestored": true,
+  "sourceAtEnd": {
+    "commit": "ddb707d1dcd34c84663d0b2ff7373562b6ff321e",
+    "worktreeClean": true
+  },
+  "sourceAtStart": {
+    "commit": "ddb707d1dcd34c84663d0b2ff7373562b6ff321e",
+    "worktreeClean": true
+  },
+  "startedAt": "2026-12-31T23:39:06.099207+00:00",
+  "temporaryFirebaseFixtureRemoved": true,
+  "temporaryPackagesRemoved": true,
+  "temporarySourceSnapshotRemoved": true,
+  "temporaryStagingRemoved": true,
+  "verdict": "pass"
+}

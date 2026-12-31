@@ -49,7 +49,7 @@ Android implementation        : **S0~S10의 구현 커밋이 main에 land했다(
                                 land했다(2026-10-14). 새 펌웨어 S0-f는 `launcher-smoke-a074f3c-r1`(source `a074f3c`)로
                                 다시 봉인했다(2026-10-15, slice 7). slice 8 정식 측정 `s5-23bbe3f-r1`은 세 여정 모두
                                 합격선 미달(verdict fail)로 끝나 S5는 미완료다. 2026-12-30 사용자 결정으로 v2.0.0의
-                                성능 조건을 바꿨고(동결 후 21번) 새 정식 측정은 아직 하지 않았다.
+                                성능 조건을 바꿨고(동결 후 21번) 후보 S0-f는 `launcher-smoke-ddb707d-r2`로 봉인했다. 새 정식 측정은 아직이다.
                                 S6은 S6-1(`f7232fc`: KRX 관측 어댑터·프리미엄 KRX 행 projection)과 S6-2a(`5a7a0f1`: topic
                                 bootstrap 재시도·분류 순수 정책)를 land했다(JVM 계약, 운영 호출자 0). 이어 S6-2b0a(`e0eef8e`: KRX
                                 경합 상한 순수 정책, 운영 호출자 0, 2026-10-22)와 S6-2b0b(`f102623`: 그 상한의 PAC 배선, 스위치 기본
@@ -1042,7 +1042,7 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
     emulator가 아니라, 현재 Mac에 연결한 API 34+ **고정 실기기의 로컬 manual device-only lane**에서 실행한다.
     이를 위해 별도 macOS CI/self-hosted runner를 요구하지 않는다
   - v2 기준 실기기는 **Samsung SM-F711N**으로 고정한다. 기준 fingerprint는 2026-10-13 OTA 관측으로 개정한
-    `samsung/b2qksx/b2q:15/AP3A.240905.015.A2/F711NKSSFKZH5:user/release-keys`이며 serial은 기록하지 않는다. S0-f·S0-g 봉인 당시 계약(`…/F711NKSSEKZE1:user/release-keys`)의 evidence는 과거 계약의 기록으로 보존하고 새 계약의 측정 기준으로 쓰지 않으며, 현재 검사기로 재검증하지 않는다(재검증은 봉인 commit의 검사기로 한다). 새 펌웨어 S0-f는 2026-10-15 `evidence/android-v2/s0-f/launcher-smoke/launcher-smoke-a074f3c-r1/`(source `a074f3c`)로 다시 봉인했다(slice 7). S0-g는 과거 계약의 기록으로 유지한다.
+    `samsung/b2qksx/b2q:15/AP3A.240905.015.A2/F711NKSSFKZH5:user/release-keys`이며 serial은 기록하지 않는다. S0-f·S0-g 봉인 당시 계약(`…/F711NKSSEKZE1:user/release-keys`)의 evidence는 과거 계약의 기록으로 보존하고 새 계약의 측정 기준으로 쓰지 않으며, 현재 검사기로 재검증하지 않는다(재검증은 봉인 commit의 검사기로 한다). 새 펌웨어 S0-f는 2026-10-15 `evidence/android-v2/s0-f/launcher-smoke/launcher-smoke-a074f3c-r1/`(source `a074f3c`)로 다시 봉인했다(slice 7). 출시 후보의 S0-f는 2027-01-01 `launcher-smoke-ddb707d-r2/`(source `ddb707d1`)로 봉인했다. S0-g는 과거 계약의 기록으로 유지한다.
     preflight는 device state `OPENED`, inner display 1080×2640 portrait, min/peak 120Hz, animation scale 3종 1.0,
     low-power OFF, 충전 전원 OFF, battery ≥30%, Android thermal status `NONE(0)`를 assert한다. 설정 변경은 원값을
     캡처한 뒤 `finally`에서 복원하고, fingerprint·display/posture 조건이 다르면 측정하지 않는다
@@ -1759,8 +1759,8 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   것은 추가 성능 개선, 세션 2 B1d 스크롤 공백, 마지막 전환 프레임의 계수 유효성을 확보·검증하는 방식(여정에 후속 합성
   유도 단계를 추가한다면 측정 계약 변경으로 다룬다), F3(같은 context 안의 재키를 정의하는 계약 정리 뒤에만), 제품/UX
   절충(비활성 탭·holder 활성화, ripple·overscroll·zoom 의미), trace 계측 범위다.
-  · 남은 것: 출시 후보의 source 고정 → S0-f 재봉인 → 새 정식 측정 → 사용자의 수용. 재봉인과 정식 측정은 각각 따로
-  승인받아 고정 SM-F711N에서 사용자 손(USB 분리·잠금 해제)으로 진행한다. Play Internal에서 고칠 것이 정리된 뒤에 재는
+  · 출시 후보 `ddb707d1`의 S0-f는 2027-01-01 `launcher-smoke-ddb707d-r2`로 다시 봉인했다(실행 확인이며 성능 합격이 아니다. r1이 빌드 전에 끝난 경위는 `tools/performance/README.md`).
+  남은 것: 새 정식 측정 → 사용자의 수용. 정식 측정은 따로 승인받아 고정 SM-F711N에서 사용자 손(USB 분리·잠금 해제)으로 진행한다. Play Internal에서 고칠 것이 정리된 뒤에 재는
   편이 수용이 무효가 될 위험이 작다. 그 뒤 이 절의 DoD에 대조해 S5를 마감 판정한다.
 
 ### S6 — KRX positive lifecycle

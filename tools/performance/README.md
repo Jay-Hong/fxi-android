@@ -193,10 +193,16 @@ commit. Raw UTP/instrumentation output must not be promoted because it can conta
 serial, device paths, and local absolute paths.
 
 The current sealed S0-f launcher baseline is
-`evidence/android-v2/s0-f/launcher-smoke/launcher-smoke-a074f3c-r1/`, produced on the device
-contract revised in S5-4 slice 1b (`…/F711NKSSFKZH5:user/release-keys`) from source commit
-`a074f3c22a9fad2a6bfcdc0e1a83bc3a8b8221df` (2026-10-15). The earlier
-`launcher-smoke-b477c22-r1` and `launcher-smoke-8c18667-r2` bundles remain historical evidence
+`evidence/android-v2/s0-f/launcher-smoke/launcher-smoke-ddb707d-r2/`, produced on the device
+contract revised in S5-4 slice 1b (`…/F711NKSSFKZH5:user/release-keys`) from the v2.0.0 release
+candidate source commit `ddb707d1dcd34c84663d0b2ff7373562b6ff321e` (2027-01-01). Attempt `r1` ended
+before the build and before any device install: on macOS 27.2.1 `/usr/bin/tar` closes its input at the
+end-of-archive marker, so for this commit `git archive` died of SIGPIPE and
+`materialize_commit_snapshot` failed although every file had been extracted. `r2` ran the unchanged
+tool with a `tar` first in `PATH` that runs `/usr/bin/tar` and then reads the input to its end; both exit
+codes are still checked and every extracted file matched its committed blob in a host check beforehand.
+`launcher-smoke-a074f3c-r1` (source `a074f3c22a9fad2a6bfcdc0e1a83bc3a8b8221df`, 2026-10-15) remains the
+earlier seal of the same device contract. The earlier `launcher-smoke-b477c22-r1` and `launcher-smoke-8c18667-r2` bundles remain historical evidence
 of the previous firmware contract (`…/F711NKSSEKZE1:user/release-keys`). They are not
 revalidated with the current validator, whose device contract is the revised one; revalidate
 them with the validator of their sealing commit.
