@@ -17,6 +17,7 @@ import com.jay.fxi.data.entitlements.EntitlementsOutcome
 import com.jay.fxi.data.entitlements.EntitlementsResult
 import com.jay.fxi.data.entitlements.EntitlementsSource
 import com.jay.fxi.data.entitlements.EpochIdGenerator
+import com.jay.fxi.data.entitlements.IndeterminateReason
 import com.jay.fxi.data.entitlements.PendingPurge
 import com.jay.fxi.data.entitlements.PremiumAccessCoordinator
 import com.jay.fxi.data.entitlements.PremiumAccessState
@@ -155,6 +156,89 @@ class RootViewModelTest {
         }
     }
 
+    /** S10-53: the first screen over the production decision, from before the first binding to the server's first answer. */
+    @Test
+    fun theFirstScreen_waitsThroughTheBindingAndEndsOnTheFirstFreshAnswer() = runTest {
+        for ((outcome, waitsNoMore) in listOf(
+            EntitlementsOutcome.StableActive(krxVisible = false) to RootDestination.Premium,
+            EntitlementsOutcome.StableInactive(krxVisible = false) to RootDestination.FreeSnapshot,
+            EntitlementsOutcome.PremiumRequired to RootDestination.FreeSnapshot,
+            EntitlementsOutcome.Pending(krxVisible = false) to RootDestination.FreeSnapshot,
+            EntitlementsOutcome.Indeterminate(IndeterminateReason.TRANSIENT) to RootDestination.FreeSnapshot
+        )) {
+            val fixture = Fixture(this)
+            try {
+                val gate = FirstScreenGate { testScheduler.currentTime }
+                assertTrue("$outcome: unbound", fixture.drawn(gate) is FirstScreenPhase.Waiting)
+                fixture.coordinator.onIdentityChanged(AuthIdentityFence(OWNER, 7L))
+                assertTrue("$outcome: bound, not answered", fixture.drawn(gate) is FirstScreenPhase.Waiting)
+                fixture.outcome = outcome
+                fixture.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+                assertEquals("$outcome: answered", FirstScreenPhase.Ended, fixture.drawn(gate))
+                assertEquals("$outcome", waitsNoMore, fixture.destination())
+            } finally {
+                fixture.processJob.cancel()
+            }
+        }
+    }
+
+    /** S10-53: the live session is read at every composition, so its change ends the wait before any flow reports it. */
+    @Test
+    fun theFirstScreen_endsWhenOnlyTheLiveSessionMoved() = runTest {
+        for (bind in listOf(false, true)) {
+            val fixture = Fixture(this)
+            try {
+                val gate = FirstScreenGate { testScheduler.currentTime }
+                if (bind) fixture.coordinator.onIdentityChanged(AuthIdentityFence(OWNER, 7L))
+                assertTrue("bound=$bind", fixture.drawn(gate) is FirstScreenPhase.Waiting)
+                val published = fixture.root.access.value
+                fixture.identity = AuthIdentity(OWNER, 8L)
+                assertEquals("bound=$bind", FirstScreenPhase.Ended, fixture.drawn(gate))
+                assertEquals("premise: nothing published moved", published, fixture.root.access.value)
+            } finally {
+                fixture.processJob.cancel()
+            }
+        }
+    }
+
+    /** S10-53: a cached ACTIVE grants nothing and is followed by a fresh question, so the wait goes on to that answer. */
+    @Test
+    fun theFirstScreen_waitsThroughACachedActive() = runTest {
+        val fixture = Fixture(this)
+        try {
+            val gate = FirstScreenGate { testScheduler.currentTime }
+            fixture.coordinator.onIdentityChanged(AuthIdentityFence(OWNER, 7L))
+            assertTrue(fixture.drawn(gate) is FirstScreenPhase.Waiting)
+            fixture.coordinator.refresh(RefreshIntent.IF_STALE)
+            assertEquals(PremiumAccessState.NoGrant, fixture.root.access.value.state)
+            assertTrue("a cached ACTIVE ended it", fixture.drawn(gate) is FirstScreenPhase.Waiting)
+            fixture.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+            assertEquals(RootDestination.Premium, fixture.destination())
+            assertEquals(FirstScreenPhase.Ended, fixture.drawn(gate))
+        } finally {
+            fixture.processJob.cancel()
+        }
+    }
+
+    /** S10-53: a process that was already confirmed has had its first answer, so a hold at its first screen is not waited out. */
+    @Test
+    fun premiumConfirmedBefore_staysTrueWhileAccessIsWithheld() = runTest {
+        val fixture = Fixture(this)
+        try {
+            assertFalse(fixture.root.premiumConfirmedBefore)
+            fixture.confirmPremium()
+            assertTrue(fixture.root.premiumConfirmedBefore)
+            fixture.outcome = EntitlementsOutcome.StableInactive(krxVisible = false)
+            fixture.afterFetch = { fixture.store.loadFailures = Int.MAX_VALUE }
+            fixture.coordinator.refresh(RefreshIntent.FORCE_PREMIUM)
+            assertEquals(PremiumAccessState.NoGrant, fixture.root.accessForSession(OWNER, fixture.root.access.value))
+            assertTrue(fixture.root.premiumConfirmedBefore)
+            assertEquals(FirstScreenPhase.Ended, fixture.drawn(FirstScreenGate { testScheduler.currentTime }))
+        } finally {
+            fixture.processJob.cancel()
+        }
+    }
+
     /**
      * Root reads the coordinator's own flow rather than a copy, so there is no second value that can
      * fall behind the first.
@@ -230,6 +314,19 @@ class RootViewModelTest {
         )
         val root = RootViewModel(coordinator, tokens)
 
+        fun destination() = rootDestinationFor(SIGNED_IN, root.accessForSession(OWNER, root.access.value))
+
+        /** One applied composition of Root's first screen over this fixture's access, with RevenueCat still asked. */
+        fun drawn(gate: FirstScreenGate): FirstScreenPhase = gate.next(FirstScreenFacts(
+            destination = destination(),
+            identity = root.liveIdentity(),
+            access = root.accessForSession(OWNER, root.access.value),
+            owned = root.access.value,
+            deletionRevision = 1L,
+            localPremiumPossible = true,
+            confirmedBefore = root.premiumConfirmedBefore
+        )).also(gate::settle)
+
         suspend fun confirmPremium() {
             // Derived from the fixture's own identity rather than restated: the binding publishes
             // the generation it was handed, so a test that sets 7 and binds 1 would be asserting
@@ -281,11 +378,12 @@ class RootViewModelTest {
             AccessEpochTransitions.beginSignOut(record, uid).also { record = it }
     }
 
-    private fun signedIn() = AuthState.SignedIn(
-        UserInfo(OWNER, email = null, displayName = null, photoUrl = null, provider = AuthProvider.GOOGLE)
-    )
+    private fun signedIn() = SIGNED_IN
 
     private companion object {
         const val OWNER = "user-a"
+        val SIGNED_IN = AuthState.SignedIn(
+            UserInfo(OWNER, email = null, displayName = null, photoUrl = null, provider = AuthProvider.GOOGLE)
+        )
     }
 }

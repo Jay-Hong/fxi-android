@@ -24,6 +24,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -268,6 +269,18 @@ class SubscriptionManagerRevenueCatTest {
             settle()
             assertFalse("the current completion clears loading", m.isLoadingInitial.value)
             assertEquals(2, port.calls.count { it == "logIn:A" })
+        }
+    }
+
+    /** S10-53: the first screen reads loading before the flag, which is only right while they are written the other way round. */
+    @Test fun aPremiumLoginPublishesTheFlagBeforeItClearsLoading() = runBlocking {
+        withManager { m, settle ->
+            val seen = CopyOnWriteArrayList<Pair<Boolean, Boolean>>()
+            val watch = launch(Dispatchers.Unconfined) { m.isLoadingInitial.collect { seen += it to m.isPremium.value } }
+            m.startRevenueCatSession("A")
+            settle()
+            watch.cancel()
+            assertEquals("loading to premium", listOf(true to false, false to true), seen)
         }
     }
 

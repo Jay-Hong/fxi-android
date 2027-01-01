@@ -97,7 +97,7 @@ Android public rollout        : BLOCKED by SV-1 enforce/all·§10 검증
 iOS common server gate        : SV-1 / SV-2
 Non-blocking architecture     : SV-0 중앙 evaluator 전환(O1) · SV-3 알림 전달 신뢰성 hardening(DEFERRED) · SV-4 cross-device 계정삭제 hardening
 작성                          : 2026-08-29
-최종 보정                     : 2026-12-31
+최종 보정                     : 2027-01-01
 ```
 
 > **`Plan approval`은 구현 착수 승인이 아니다.** 계획을 기준으로 채택했을 뿐이고, 각 슬라이스 착수에는 별도 GO가 필요하다.
@@ -374,7 +374,7 @@ Non-blocking architecture     : SV-0 중앙 evaluator 전환(O1) · SV-3 알림 
 >
 > **후속 기동.** confirmed `Empty` 뒤의 정상 기동은 남아 있는 stage에서 기존 검출·소비자 전환·삭제 절차를 수행한다. 선행 sweep 결과로 소비자 전환이나 다른 target의 완료를 기록하지 않는다. UID 원본 선호의 삭제 허가, 17번의 실제 정산·fresh 승인·최종 DoD와 공개 gate는 유지한다.
 >
-> **유형 판정.** 2형 명시적 개정이다. 계획 2201–2204, 2213–2214행(§9.1 legacy 삭제 표의 네 행과 그 아래 migration journal 규칙)의 물리 삭제 선행조건을 바꾼다. 계획 1503행(S4의 `clearAllCache()` 문장)은 v1 graph 파일에 대한 기존 동작을 뒷받침하며 나머지 세 target의 권한 근거는 이 개정이다. 이 기록만으로 구현·arming·rollout을 열지 않는다.
+> **유형 판정.** 2형 명시적 개정이다. 계획 2209–2212, 2221–2222행(§9.1 legacy 삭제 표의 네 행과 그 아래 migration journal 규칙)의 물리 삭제 선행조건을 바꾼다. 계획 1511행(S4의 `clearAllCache()` 문장)은 v1 graph 파일에 대한 기존 동작을 뒷받침하며 나머지 세 target의 권한 근거는 이 개정이다. 이 기록만으로 구현·arming·rollout을 열지 않는다.
 >
 > **동결 후 20번 명시적 개정 기록(2026-12-05, 사용자 결정 위임에 따른 Claude·Codex 설계 합의).** R4 최종 DoD와 S10-9 L2의 same-UID clean cold start seed 복원 장면을 14번과 맞춘다. 14번은 protected 사용을 대상 축의 선행 복구 의도 아래서만 열고, 관련 in-flight 종료·접근 닫힘·제어 의무 정산의 저장을 확인한 뒤에만 선행 의도를 해제한다. 운영 중 RECOVERY_INTENT 행을 정산해 제거하는 경로는 `RecoverIntentPlan`이다. 이전 PID가 남긴 행과 같은 PID에서 더 이상 활성 대상이 아닌 로컬 행 모두 복구할 수 있다. 출처 owner가 현재 owner와 같고 대상 epoch가 null이거나 현재 epoch와 같으면 그 축을 회전시킨다. 현재 seed의 epoch를 보존한 채 의도만 정산하고 끝나는 운영 경로는 찾지 못했다(2026-12-05 Claude·Codex 판독). 현재 epoch를 가리키는 두 intent를 남긴 채 같은 UID로 재시작하면 두 축을 은퇴시키고 옛 topic last-known·GENERAL graph seed를 purge한다. R4 최종 DoD의 "same-UID clean cold start … 승인 뒤 정화된 last-known을 복원해 `refreshingCached`로 표시"는 현재 writer가 쓴 seed로 도달할 수 없다. r8은 원인 관측, r9는 재범위 여정의 통과 기록이다(`R4c/S10/s10_9/l2_device_r8_session`, `R4c/S10/s10_9/l2_device_r9_session`). r9는 정산 완료 기록과 fresh 승인의 순서를 관측했고, 옛 seed·intent의 부재와 빈 journal은 live 해제 뒤 확인했다.
 > **개정.** protected 사용 뒤 재시작의 seed 연속성(재시작 뒤 seed 복원과 `refreshingCached` 표시)을 v2.0 출시 DoD에서 이연한다. S10-9 L2는 기기에서 (1) 미정산 재시작의 같은 owner 두 축 회전, 옛 namespace의 topic seed·GENERAL graph 파일 purge, 옛 의도 정산, 빈 journal과 fresh 승인 전 표시용 read·render 0, (2) 승인 뒤 새 USER epoch 아래의 read만 있고 live를 보류한 동안 seed 가격·차트·저장값 배너 0, live 해제 뒤 가격·차트 채택, (3) 승인된 같은 PID의 오프라인 가격 유지와 오프라인 새 PID의 fresh 전 표시 0·연결 복귀 뒤 자동 진입을 검증한다. seed 표시의 의미(fresh 승인 뒤에만 복원, seed 표식, delivery·freshness 증거 아님, 저장값 배너, 빈 graph slot의 미확인 seed)는 기존 JVM 계약 시험이 맡는다 — `TopicLastKnownRestoreGateContractTest` A1~A3, `TopicSessionCoordinatorTest` R4-B1~B10·C2-01·C2-03·F2-01, `PremiumTopicPresenterTest` C3b-06, `GraphV2RequestCoordinatorCacheTest` C01·C13·C16·E08, 같은 범위 거부 뒤 재승인은 `PremiumGraphCutoverAcceptanceTest` S6B C02. 이 기록은 그 시험들의 기기 재현을 요구하지 않는다.
@@ -406,6 +406,14 @@ Non-blocking architecture     : SV-0 중앙 evaluator 전환(O1) · SV-3 알림 
 > **유지와 조건.** (1)은 SV-1의 enforce/all이 production에서 동작하는 것을 전제로 한다. observe는 이 조건을 채우지 않으며 공개 차단 조건은 그대로다(§10). logout·무료 전환·KRX 철회에서 앱이 부르는 `cancelAll()`, foreground 배너의 현재 신원·premium·KRX 확인, broker queue를 회수하지 않는다는 한정도 그대로다.
 >
 > **유형 판정.** 2형 명시적 개정이다. D23 reducer 계약과 S1의 완료 조건을 바꾸기 때문이다. 근거는 S10-51 분류 합의(`R4c/release_h/krx_on/b14_s1051_code_r1`)와 2026-12-31 사용자 승인이다. 같은 변경에서 19번·D31·S5가 가리키는 줄 번호를 옮기고, 머리말의 S1 미충족 항목과 §5의 process death 지속 문구를 현재 상태로 고친다(1형). 이 기록은 서명 빌드·업로드·rollout의 승인이 아니다.
+
+> **동결 후 24번 명시적 개정 기록(2027-01-01, 사용자 승인).** 냉시작에서 구독자에게 무료 화면이 스쳐 보이지 않도록, 서버 답을 기다리는 짧은 동안 중립 Splash를 허용한다. 계기는 사용자의 실기기 관찰이다 — 구독자가 앱을 새로 열면 무료 화면이 먼저 보인 뒤 유료 화면으로 바뀌었다.
+>
+> **개정.** D23의 `Resolving`과 S2의 `SignedIn non-ACTIVE → 실제 FreeSnapshot`에 최초 표시 예외를 둔다. (1) 프로세스의 첫 신원 복원 중 유효 접근이 `NoGrant`이고, RevenueCat의 초기 로딩 표시가 켜져 있거나 로컬 구독이 활성일 때만 적용한다. 로딩 표시는 조회가 실제로 나갔다는 보장이 아니다. 첫 화면 전에 이미 유료로 확인된 적이 있는 프로세스에서는 시작하지 않는다. (2) 첫 `ArmedRootScreen` 구성부터 최대 3,000ms이며, Firebase가 신원을 알려 주기 전의 시간도 여기에 든다. (3) 유효 접근이 `NoGrant`를 벗어나는 첫 판정(보류·판정 불가 포함), 신원 또는 인증 세대 변경, 삭제 차단이나 삭제 revision 교체, 마감, 첫 일반 화면 표시 가운데 하나로 끝나고 같은 프로세스에서 다시 시작하지 않는다. 캐시된 ACTIVE나 승인됐지만 접근이 아직 봉인된 상태만으로는 끝내지 않는다. 바꾼 자리는 D23 상태 표의 `Resolving` 행과 S2의 첫 항목이다.
+>
+> **유지와 한계.** 접근 규칙은 그대로다. 유료 화면과 보호 자료는 서버의 fresh ACTIVE 뒤에만 열고(I7·D23), 로컬 RevenueCat 값은 이 예외에서 기다릴지를 정하는 데만 쓴다. `Pending`, `DeletionPending`의 우선순위, 신원 복구 안내, 재조회와 등록 조건도 바꾸지 않는다. 로컬 값이 무료로 보이는 구독자, 마감을 넘긴 서버 지연, 로그인 직후에는 무료 화면이 먼저 보일 수 있다. RevenueCat의 초기 로딩이 늦으면 무료 사용자도 마감까지 Splash를 볼 수 있다. 3,000ms는 무료 화면을 대신하는 시간의 상한이며, 삭제 상태를 읽거나 Firebase 신원이 정해지지 않은 동안의 기존 시작 화면까지 제한하지는 않는다.
+>
+> **유형 판정.** 2형 명시적 개정이다. D23 상태 표의 화면과 S2의 목적지 표시를 바꾸기 때문이다. 근거는 첫 화면 설계 합의와 2027-01-01 사용자 승인 기록(`R4c/release_h/krx_on/b14_user_decision_r17`)이다. 같은 변경에서 19번·D31·S5가 가리키는 줄 번호를 이 개정이 더한 줄만큼 옮긴다(1형 좌표 정정). 이 기록은 폰 설치·서명 빌드·업로드·rollout의 승인이 아니다.
 
 ---
 
@@ -548,14 +556,14 @@ I1의 legacy rates=S3·legacy graph=S4, I8=S7~S9, I6=S11부터 회귀 금지다.
 | D28 | foreground app-owned 처리와 tap callback은 현재 authenticated premium/KRX 상태를 재확인하고 실패하면 local state update/refetch를 하지 않는다. tap은 앱을 여는 현재 동작과 family state 동기화까지만 하며 section deep-link/focus는 iOS TODO와 맞춰 v2.0에 추가하지 않는다. background OS-rendered visible push는 client가 선필터할 수 없으므로 **SV-1의 send-time 권한 gate가 정본 방어선**이다. payload binding·암호화 quarantine은 v2.0에 추가하지 않는다 | Android notification message의 background 표시 특성; iOS `PushNotificationService.swift:669-769` |
 | D29 | legacy queue 28일 drain·강제 data-only cutover는 **v2.0 release gate에서 제외**한다. 이미 broker에 수락된 메시지를 client가 완전히 회수하지 못하는 한계는 iOS와 동일한 known risk로 기록하고, 실제 stale-delivery/계정교차 사건이 확인될 때 후속 설계를 연다 | `ANDROID_NOTIFICATION_RELIABILITY_FOLLOWUP.md` |
 | D30 | SV-1의 subprocess premium 판정은 **single-owner loopback IPC(B-IPC)**로 통일한다. FastAPI main의 `AlertPremiumCoordinator`가 기존 5분 fresh/총 age 1시간 availability cache·UID single-flight·webhook generation을 소유하고, async sender는 direct await, main sync worker는 bounded main-loop bridge, crawler child만 인증된 localhost batch endpoint를 사용한다. Redis/DB 공유 observation은 도입하지 않는다. 이 결정은 **FastAPI worker=1 · app replica=1**인 현재 production topology에서만 유효하다. v2.0은 이를 Dockerfile·Compose 구조 테스트와 배포 inventory로 증명하며, 자동 분산-owner 검출을 새로 만들지 않는다. topology를 증명하지 못하거나 scale-out/canary budget 위반이 생기면 rollout을 막고 Redis shared-store ADR 또는 SV-0을 다시 연다 | `Dockerfile:131`, `docker-compose.yml:103-124`; subprocess process-local cache 공백을 migration 없이 닫는 최소안 |
-| D31 | S5/S11 Graph 성능 gate는 **Macrobenchmark로 확정**한다. S0에서 같은 AGP의 `com.android.test` 기반 `:macrobenchmark` 모듈, release 유사 `benchmark` variant, 결과 JSON 판정기를 만들고 S5에서 실제 `MainActivity → Tether` 사용자 여정을 고정 fixture·stable semantics tag로 완성한다. `androidx.benchmark:benchmark-macro-junit4:1.4.1`, `androidx.profileinstaller:profileinstaller:1.4.1`을 version catalog에 pin한다. 기준 장비는 **Samsung SM-F711N / Android 15(API 35) / 펼친 main display / 120Hz 고정**이며 2026-10-13 관측으로 개정한 단일 fingerprint 계약(:1044-1045)을 새 펌웨어 S0-f 봉인과 S5/S11에 적용한다. S5 절대 목표는 각 여정의 3개 유효 run 중앙값이 **`frameOverrunMs P95 ≤ 0ms ∧ P99 ≤ 8.33ms`**인 것이다. v2.0.0 공개는 이 목표의 통과 대신 출시 후보의 첫 유효 정식 측정과 사용자의 수용을 요구하고, 수용된 값이 다음 업데이트의 회귀 기준값이 된다(동결 후 21번, §7 S5·S11). `dumpsys gfxinfo framestats`는 triage 보조일 뿐 release pass/fail 대체물이 아니다 | Android 공식 Macrobenchmark setup·`FrameTimingMetric`·physical-device 권고; 2026-08-30 ADB 실측으로 API 35·1080×2640·120/96/60/48Hz 지원 확인 |
+| D31 | S5/S11 Graph 성능 gate는 **Macrobenchmark로 확정**한다. S0에서 같은 AGP의 `com.android.test` 기반 `:macrobenchmark` 모듈, release 유사 `benchmark` variant, 결과 JSON 판정기를 만들고 S5에서 실제 `MainActivity → Tether` 사용자 여정을 고정 fixture·stable semantics tag로 완성한다. `androidx.benchmark:benchmark-macro-junit4:1.4.1`, `androidx.profileinstaller:profileinstaller:1.4.1`을 version catalog에 pin한다. 기준 장비는 **Samsung SM-F711N / Android 15(API 35) / 펼친 main display / 120Hz 고정**이며 2026-10-13 관측으로 개정한 단일 fingerprint 계약(:1052-1053)을 새 펌웨어 S0-f 봉인과 S5/S11에 적용한다. S5 절대 목표는 각 여정의 3개 유효 run 중앙값이 **`frameOverrunMs P95 ≤ 0ms ∧ P99 ≤ 8.33ms`**인 것이다. v2.0.0 공개는 이 목표의 통과 대신 출시 후보의 첫 유효 정식 측정과 사용자의 수용을 요구하고, 수용된 값이 다음 업데이트의 회귀 기준값이 된다(동결 후 21번, §7 S5·S11). `dumpsys gfxinfo framestats`는 triage 보조일 뿐 release pass/fail 대체물이 아니다 | Android 공식 Macrobenchmark setup·`FrameTimingMetric`·physical-device 권고; 2026-08-30 ADB 실측으로 API 35·1080×2640·120/96/60/48Hz 지원 확인 |
 
 #### D23 상태 전이 (S1 소유, S2 Root가 소비)
 
 | 상태 | 화면/runtime | 진입·이탈 규칙 |
 | --- | --- | --- |
 | `SignedOut` | Login only | Firebase UID 없음. stable state를 purge하되 user/KRX epoch를 먼저 rotate·persist하고 값을 reset/재사용하지 않음. **cold start의 첫 신원 관측이 UID 없음이면, 디스크에 이전 owner가 남아 있어도 시작 신원과의 연속성이 확인되지 않은 것으로 보고 그 시작에서 이 행을 적용한다. owner가 없더라도 보호 자료 marker(`mayContain*Data`)가 서 있으면 owner 불명으로 같은 rotate를 한다. owner도 marker도 없으면 추가 rotate는 하지 않지만 이미 기록된 pendingPurge는 평소대로 재개한다. 사용자 원본 preference(I4 uid scope)는 보존한다. 일곱 제어 키 부재에 따른 동결 후 16번의 별도 복구 은퇴는 owner·marker가 없는 경우에도 적용하되 동일 옛 namespace를 중복 은퇴시키지 않는다**(동결 후 6·16번 개정) |
-| `Resolving(uid, userAccessEpoch, continuityEligible)` | 무료 snapshot | 새 UID 또는 same-UID cold start에서 서버 확정 전. continuity는 cache namespace 정리 provenance일 뿐 grant가 아니며 WS/bootstrap/Graph/알림 mutation/FCM 등록과 protected-cache read/render는 0 |
+| `Resolving(uid, userAccessEpoch, continuityEligible)` | 무료 snapshot. 최초 표시 예외 동안만 중립 Splash(동결 후 24번) | 새 UID 또는 same-UID cold start에서 서버 확정 전. continuity는 cache namespace 정리 provenance일 뿐 grant가 아니며 WS/bootstrap/Graph/알림 mutation/FCM 등록과 protected-cache read/render는 0. **최초 표시 예외**: 프로세스의 첫 신원 복원 중 RevenueCat의 초기 로딩 표시가 켜져 있거나 로컬 구독이 활성이면, 첫 `ArmedRootScreen` 구성부터 최대 3,000ms 동안 무료 snapshot 자리에 중립 Splash를 표시한다. 표시 전용이며 유효 접근이 `NoGrant`를 벗어나는 첫 판정(보류·판정 불가 포함)·신원 또는 인증 세대 변경·삭제 차단·마감·첫 일반 화면 표시로 끝나고 같은 프로세스에서 다시 시작하지 않는다. 접근 허용·재조회·보호 자료 read/render·등록 조건은 바꾸지 않는다 |
 | `Pending(noGrant, continuityEligible)` | 무료 snapshot + 조용한 재확인 | 유효한 last-good 없이 **200 + `premium_pending=true`** 또는 권한 판정 불가. 재조회 시각은 직교 `RecheckSchedule`만 소유하며 `retry_after_seconds`/typed backoff 이전 재조회 금지; continuity가 있어도 protected cache는 봉인 |
 | `FreeConfirmed` | 무료 snapshot | stable `premium_active=false`. 이전 premium runtime 또는 `mayContainPremiumData` marker가 있으면 user/KRX epoch rotate·cancel/purge. 서버 기기 등록은 남기고 새 등록만 멈춘다(동결 후 23번). 로컬 구매·복원 성공은 fresh 조회와 bounded propagation probe(`[0,2,5,10,20]s`)만 시작 |
 | `PremiumConfirmed(uid, userAccessEpoch)` | topic/bootstrap/Graph/알림 허용 | `.forcePremium`의 fresh stable ACTIVE만 진입시킨다. same-UID continuity epoch는 rotate하지 않고 이 승인 뒤에만 disk seed를 개방한다. **동일 UID·동일 프로세스에서 이후 조회가 판정 불가로 끝나도 이 상태를 유지하며 시간 만료가 없다**(iOS parity; 아래 reducer 계약). 로컬 false는 강제 재확인 신호이지 단독 veto가 아니다 |
@@ -1181,7 +1189,7 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
 > 무료 탭(S2)도 시세 막대를 쓰므로 presenter를 S5로 미루면 재작업이 생긴다.
 
 ### S2 — Root 접근 상태 연결 + 무료 실데이터
-- `SignedOut → Login only` / `SignedIn non-ACTIVE → 실제 FreeSnapshot` / `PremiumConfirmed → premium destination`.
+- `SignedOut → Login only` / `SignedIn non-ACTIVE → 실제 FreeSnapshot`(D23의 최초 표시 예외 동안만 중립 Splash이며 그 Root는 무료 snapshot 조회를 시작하지 않음) / `PremiumConfirmed → premium destination`.
   S10의 `DeletionPending`은 이 일반 non-ACTIVE 분기보다 우선하는 별도 차단 destination이다
   - 현재 `RootScreen.kt:133-144`는 로그아웃 상태에서도 예시 화면을 연다 → 제거
 - S1의 `PremiumAccessCoordinator`를 Root에 바인딩한다. S2 종료 시 Topic은 아직 S3이므로 premium destination은
@@ -1616,7 +1624,7 @@ Android S10의 v2.0 보증은 **현재 설치의 crash/process-death 복구**까
   각 tag의 UIAutomator lookup 정확히 1건, 기대 화면 상태와 action 완료·`frameCount>0`을 함께 assert해
   bridge/tag 누락·selector miss·무프레임 false-green을 막는다.
   이를 “dropped frame 0”으로 바꿔 쓰지 않는다.
-  고정 SM-F711N 실기기의 model/build fingerprint/OPENED posture/120Hz가 개정된 현재 기기 계약(:1044-1048) 및 그 계약으로 새로 봉인한 S0-f evidence와 다르거나
+  고정 SM-F711N 실기기의 model/build fingerprint/OPENED posture/120Hz가 개정된 현재 기기 계약(:1052-1056) 및 그 계약으로 새로 봉인한 S0-f evidence와 다르거나
   thermal throttling·metric 누락이 있으면
   해당 run을 무효화한다. 여정별 최대 5회 시도 안에 3개 유효 run을 얻지 못하면 환경 gate 실패이며 무한 재실행하지 않는다.
   각 유효 run 사이에는 thermal `NONE(0)` 복귀를 기다리고 세 여정을 한 invocation으로 묶지 않는다.

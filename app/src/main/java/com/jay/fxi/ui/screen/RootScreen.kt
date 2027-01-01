@@ -39,7 +39,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.jay.fxi.BuildConfig
 import com.jay.fxi.R
 import com.jay.fxi.FXiApplication
@@ -78,6 +81,12 @@ internal interface PremiumTopicOwnerEntryPoint {
     fun topicRuntimeOwner(): TopicRuntimeOwner
 }
 
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface FirstScreenEntryPoint {
+    fun firstScreenGate(): FirstScreenGate
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun RootScreen(
@@ -99,12 +108,16 @@ fun RootScreen(
     // S10-6: called unconditionally, before any destination branch, so no branch owns a slot of its own.
     val deletionCoordinator = rememberDeletionCoordinator(app)
     val deletionScope = rememberCoroutineScope()
+    val firstScreen = remember { EntryPointAccessors.fromApplication(app, FirstScreenEntryPoint::class.java).firstScreenGate() }
     LaunchedEffect(deletionCoordinator, deletion.destination) {
         // The coordinator's re-check reads and attributes a kept cancellation or final clear.
         if (deletion.destination == DeletionGate.Destination.Recovery) deletionCoordinator?.recheck()
     }
     if (deletion.destination != DeletionGate.Destination.Reading && !deletion.destination.permitsRoot()) {
-        SideEffect(onLockedRootSelected)
+        SideEffect {
+            firstScreen.end()
+            onLockedRootSelected()
+        }
     }
     when (deletion.destination) {
         DeletionGate.Destination.Reading -> return SplashScreen()
@@ -137,6 +150,8 @@ fun RootScreen(
                 onNormalRootSelected(deletion.revision)
             },
             subscriptionManager = subscriptionManagerProvider.get(),
+            firstScreen = firstScreen,
+            deletionRevision = deletion.revision,
             pendingAlertEvent = pendingAlertEvent,
             onPendingAlertEventConsumed = onPendingAlertEventConsumed,
             bus = alertEventBusProvider.get()
@@ -276,6 +291,8 @@ private fun ArmedRootScreen(
     subscriptionManager: SubscriptionManager,
     onNormalRootSelected: () -> Unit,
     slotIsCurrent: () -> Boolean,
+    firstScreen: FirstScreenGate,
+    deletionRevision: Long,
     pendingAlertEvent: StateFlow<AlertEvent?>? = null,
     onPendingAlertEventConsumed: () -> Unit = {},
     bus: AlertEventBus? = null,
@@ -332,15 +349,33 @@ private fun ArmedRootScreen(
     val recovery by rootViewModel.identityRecovery.collectAsStateWithLifecycle()
     val recheckScope = rememberCoroutineScope()
 
+    // S10-53: the process's first screen, and only that one, may keep the splash where the free surface would be.
+    val localPremium by remember(subscriptionManager) {
+        localPremiumPossible(subscriptionManager.isLoadingInitial, subscriptionManager.isPremium)
+    }.collectAsStateWithLifecycle(
+        readLocalPremiumPossible(subscriptionManager.isLoadingInitial, subscriptionManager.isPremium)
+    )
+
     IdentityRecoveryHost(
         notice = recoveryNoticeFor(recovery),
         onRecheck = { holdId -> recheckScope.launch { rootViewModel.requestRecheck(holdId) } }
     ) {
-        // The whole Root decision, in one pure call. `isLoadingInitial` is gone with it: D23 sends
-        // `Resolving` to the free surface rather than to a spinner, because a local purchase flag is
-        // not an access answer and waiting on one is what let a stale grant open the premium surface.
+        // The whole Root decision, in one pure call. `isLoadingInitial` has no part in it: a local purchase
+        // flag is not an access answer, and waiting on one is what let a stale grant open the premium
+        // surface. D23's `Resolving` has the free surface for its destination; only what is drawn there may wait, below.
         val destination = rootDestinationFor(authState, accessForSession)
         if (destination != RootDestination.Splash) SideEffect(onNormalRootSelected)
+        // What is drawn for that free surface while the first answer is out (D23's first-screen exception).
+        // It changes the drawing alone: the destination above, and everything told about it, stay the same.
+        val firstPhase = firstScreenPhase(firstScreen, FirstScreenFacts(
+            destination = destination,
+            identity = rootViewModel.liveIdentity(),
+            access = accessForSession,
+            owned = ownedAccess,
+            deletionRevision = deletionRevision,
+            localPremiumPossible = localPremium,
+            confirmedBefore = rootViewModel.premiumConfirmedBefore
+        ))
         when (destination) {
             RootDestination.Splash -> SplashScreen()
 
@@ -349,7 +384,7 @@ private fun ArmedRootScreen(
 
             RootDestination.FreeSnapshot -> {
                 val user = (authState as? AuthState.SignedIn)?.user
-                if (user == null) {
+                if (user == null || firstPhase is FirstScreenPhase.Waiting) {
                     SplashScreen()
                 } else {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -403,6 +438,24 @@ private fun ArmedRootScreen(
             }
         }
     }
+}
+
+/** The phase [facts] lead to, kept once drawn, and ended at its deadline with nothing else changing. */
+@Composable
+internal fun firstScreenPhase(gate: FirstScreenGate, facts: FirstScreenFacts): FirstScreenPhase {
+    val phase = gate.next(facts)
+    SideEffect { gate.settle(phase) }
+    val deadline = (phase as? FirstScreenPhase.Waiting)?.deadline
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(gate, lifecycle, deadline) {
+        if (deadline == null) return@LaunchedEffect
+        // Started again on return, because a delay does not count the time the device slept.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            gate.awaitDeadline(deadline)
+            gate.end()
+        }
+    }
+    return phase
 }
 
 @Composable

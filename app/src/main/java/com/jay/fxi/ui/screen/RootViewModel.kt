@@ -1,6 +1,7 @@
 package com.jay.fxi.ui.screen
 
 import androidx.lifecycle.ViewModel
+import com.jay.fxi.data.auth.AuthIdentityFence
 import com.jay.fxi.data.auth.AuthTokenProvider
 import com.jay.fxi.data.entitlements.IdentityRecoveryState
 import com.jay.fxi.data.entitlements.OwnedPremiumAccess
@@ -39,6 +40,12 @@ class RootViewModel @Inject constructor(
      * `internal` because the state type is — a public member of this public class could not expose it.
      */
     internal val identityRecovery: StateFlow<IdentityRecoveryState> = coordinator.identityRecovery
+
+    /** S10-53: the live session itself, read like [accessForSession] reads it. */
+    internal fun liveIdentity(): AuthIdentityFence? = authTokenProvider.currentIdentityFence()
+
+    /** S10-53: whether the server already confirmed premium to a question of this process, whatever access shows now. */
+    internal val premiumConfirmedBefore: Boolean get() = coordinator.premiumConfirmations.value > 0L
 
     /**
      * Records a re-check for the hold named by [holdId].
