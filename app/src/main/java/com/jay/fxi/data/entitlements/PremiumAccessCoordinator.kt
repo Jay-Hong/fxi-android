@@ -1721,6 +1721,8 @@ class PremiumAccessCoordinator internal constructor(
             // A caller asking again is what resumes re-queries an authentication answer stopped, before the floor is
             // consulted: a caller the floor holds back still gets its request armed below (S1r-2a §2.4).
             if (origin == QueryOrigin.CALLER) resumeAfterAuthStopLocked()
+            // Put off: a settlement under way asks by itself once it is saved (S10-52).
+            if (origin != QueryOrigin.SCHEDULED && settlementAsksLocked()) return
             if (origin == QueryOrigin.SCHEDULED) {
                 // A timer serves the demand: with nothing owed it asks nothing, it runs at the demand's current strength, and a
                 // query already running at that strength answers for it.
@@ -1822,6 +1824,14 @@ class PremiumAccessCoordinator internal constructor(
     /** What a return needs beyond its identity and the schedule's own gates. Reads only. Callers hold [mutex]. */
     private fun returnMayAskLocked(): Boolean =
         !authStopped && recheckDemand == null && inFlightQueries.values.none { it.binding == probeEpoch }
+
+    /**
+     * S10-52: whether [settleUntilReady] is at work on a settlement, after which it asks afresh itself. No answer to a query
+     * started before that stands ([currentStartLocked]), and the record such a start may write can be the one a removal under
+     * way has read: that removal is then not saved and waits out a whole retry. Callers hold [mutex].
+     */
+    private fun settlementAsksLocked(): Boolean =
+        restart != null && fresh.needsSettlement() && settlementWorker?.isActive == true
 
     /** Whether [identity] is both the published binding and the live one. Callers hold [mutex]. */
     private fun standsAsLocked(identity: AuthIdentityFence): Boolean =

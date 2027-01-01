@@ -38,6 +38,8 @@ internal class AccessRestartClosureRouteTest {
     private var processes = 0
     /** When set before a [Process] starts, its epochs are named apart from every other process's (see P-10). */
     private var distinctEpochs = false
+    /** What a [Process] started from here on waits before it tries an unsaved settlement again. */
+    private var retryMillis = 50L
 
     private class Call(val freshPremium: Boolean, val identity: EntitlementsIdentity) {
         val reply = CompletableDeferred<EntitlementsOutcome>()
@@ -75,6 +77,11 @@ internal class AccessRestartClosureRouteTest {
         var uses = 0
         /** When set, the restart coordinator's purge waits for it, so a test can read the journal before it is purged. */
         @Volatile var purgeGate: Deferred<Unit>? = null
+        /** When set, each purge target waits for it: the removal is then saved against the record read before the wait. */
+        @Volatile var targetGate: Deferred<Unit>? = null
+        @Volatile var targetsStarted = 0
+        /** Purge passes still to end without a saved removal, as an unfinished target leaves one. */
+        @Volatile var unsavedPasses = 0
 
         private val source = object : EntitlementsSource {
             override suspend fun currentIdentity() = live.get()?.let { EntitlementsIdentity(it.uid, it.authGeneration) }
@@ -87,7 +94,13 @@ internal class AccessRestartClosureRouteTest {
         }
         private val runtime = AccessRestartCoordinator(owner, AccessPurgePort {
             purgeGate?.await()
-            val result = PurgeSettlementRunner(owner).runOnce { _, _ -> PurgeResult.Completed }
+            val unfinished = unsavedPasses > 0
+            if (unfinished) unsavedPasses--
+            val result = PurgeSettlementRunner(owner).runOnce { _, _ ->
+                targetsStarted++
+                targetGate?.await()
+                if (unfinished) PurgeResult.Deferred("unfinished") else PurgeResult.Completed
+            }
             passes += result.toString().take(200)
             if ((result as? PurgeSettlementRunner.Result.Attempt)?.confirmation == PurgeSettlementEngine.Confirmation.SAVED) {
                 PurgeResult.Completed
@@ -116,7 +129,7 @@ internal class AccessRestartClosureRouteTest {
         }
         private val placeholder = UnimplementedScopePurger()
         val access = PremiumAccessCoordinator(source, accessStore, placeholder, placeholder, scope,
-            { System.nanoTime() / 1_000_000 }, jitter = ProbeJitter.None, persistenceRetryDelayMillis = 50L,
+            { System.nanoTime() / 1_000_000 }, jitter = ProbeJitter.None, persistenceRetryDelayMillis = retryMillis,
             liveFence = { live.get() }, orders = AccessOrderSequence(), restart = runtime).also {
             it.onFreshApprovalRequiredForTest = { floor -> floors += floor }
             it.onQueryStartedForTest = { order, _, origin, intent, _ -> starts += Start(order, origin, intent) }
@@ -330,8 +343,8 @@ internal class AccessRestartClosureRouteTest {
     /**
      * After the restart's settlement requires a fresh approval, [fence]'s own premium-forced request approves both axes.
      *
-     * The binder asks the server as soon as its observation applies, which can be before the settlement's save. Such a
-     * request is answered here with success, as in `B6_D2`: it was started before the save and hands out nothing.
+     * A request can have been started before the settlement's save. Such a request is answered here with success, as in
+     * `B6_D2`: it hands out nothing.
      */
     private suspend fun Process.approvedByOwnRequest(label: String, fence: AuthIdentityFence) {
         until("$label a fresh approval is required after the settlement") { floors.isNotEmpty() }
@@ -471,6 +484,53 @@ internal class AccessRestartClosureRouteTest {
             p.live.set(a)
             p.binder().onFenceObserved(a)
             p.approvedByOwnRequest("P11 control", a)
+        } finally { p.end() }
+    }
+
+    // S10-52: a restart after a premium session has the ended session's rows to settle before any answer can approve. A request
+    // started meanwhile approves nothing, and when it writes the record between the removal's read and its save, the removal is
+    // not saved and waits out a whole retry, two more seconds on the free screen. The restart therefore asks once, after the save.
+
+    @Test fun S10_52_aRestartAsksOnceAfterItsFirstRemovalIsSaved() = scenario { file ->
+        distinctEpochs = true
+        endedProcess(file)
+        // Past every wait here: a settlement that needs its retry never reaches the approval.
+        retryMillis = 60_000L
+        val p = Process(file, { _, _, _ -> null }, Previous(::closureOfEndedIssuer))
+        val targets = CompletableDeferred<Unit>()
+        p.targetGate = targets
+        try {
+            val a = AuthIdentityFence(uid, 1)
+            p.live.set(a)
+            p.binder().onFenceObserved(a)
+            p.until("S10-52 the removal is under way over the record it read") { p.targetsStarted > 0 }
+            p.until("S10-52 A is bound meanwhile") { p.access.state.value.uid == uid }
+            delay(300)
+            assertTrue("S10-52 nothing is asked under the removal. ${p.evidence()}", p.starts.isEmpty())
+            p.access.refreshOnForegroundReturn(a, p.access.probeEpochNow())
+            val question = p.access.askPremiumAfresh(a)
+            assertTrue("S10-52 neither a return nor a premium question asks. ${p.evidence()}", p.starts.isEmpty())
+            assertEquals("S10-52 that question is put off, not waited for", false to false, question.confirmed to question.earlierStillOut)
+            targets.complete(Unit)
+            p.approvedByOwnRequest("S10-52", a)
+            assertEquals("S10-52 the first removal was the saved one. ${p.evidence()}", 1, p.passes.size)
+            assertEquals("S10-52 the restart asked once. ${p.evidence()}", 1, p.starts.size)
+            assertNull("S10-52 no other request waits. ${p.evidence()}", p.calls.tryReceive().getOrNull())
+        } finally { targets.complete(Unit); p.end() }
+    }
+
+    @Test fun S10_52_aRestartWhoseRemovalIsNotSavedStillAsksByItself() = scenario { file ->
+        distinctEpochs = true
+        endedProcess(file)
+        val p = Process(file, { _, _, _ -> null }, Previous(::closureOfEndedIssuer))
+        p.unsavedPasses = 2
+        try {
+            val a = AuthIdentityFence(uid, 1)
+            p.live.set(a)
+            p.binder().onFenceObserved(a)
+            p.approvedByOwnRequest("S10-52 retried", a)
+            assertEquals("S10-52 retried: two removals were not saved and the third was. ${p.evidence()}", 3, p.passes.size)
+            assertEquals("S10-52 retried: the restart asked once. ${p.evidence()}", 1, p.starts.size)
         } finally { p.end() }
     }
 
