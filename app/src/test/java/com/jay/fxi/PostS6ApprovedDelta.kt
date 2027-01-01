@@ -26,7 +26,7 @@ import org.junit.Assert.assertNotNull
  */
 internal object PostS6ApprovedDelta {
     const val RESOURCE = "krx/post_s6/approved_delta.json"
-    const val APPROVED_SHA256 = "e0f2b16cd9e3c7e4b62fd9331ee1169e9b7e1fe677f46794a654d093bd61332c"
+    const val APPROVED_SHA256 = "ef268b52a3053674e3a0ff46e323ec9f2659985f3160b902de33eab2030c0c16"
     private const val BASE = S6Krx3bOffWiringContractTest.BASE
     private const val INVENTORY_SHA256 = "ee6b718c9ebc41f1e70a800bfb15d6073a66ef07041a2ba19b71e8a7a19d972f"
     private const val S64B_DELTA_SHA256 = "6a15c386a7c8220691c417e6e1f183d52614adb43b0dcd26ceb1bf712c61d536"
@@ -689,6 +689,9 @@ internal object PostS6ApprovedDelta {
      *   is an exact KRX-free addition.
      * - S10-52 (binding record): a restart asks for the entitlements once, after its settlement is saved. One path on a forbidden surface,
      *   continuing its S10-51 link; its exception pins the comment-free KRX lines, which stay as they were.
+     * - S10-53 (binding record): the process's first screen may keep the splash where the free surface would be. Two changed paths, RootScreen
+     *   on a forbidden surface; each has one exception for its exact final link, and neither names KRX. The new file is KRX-free and
+     *   outside the forbidden scope.
      */
     class CoreException(val unitId: String, val sourceParent: String, val approvalRecordSha256: String, val path: String,
         val from: String, val to: String, val krxLinesSha256: String)
@@ -909,6 +912,9 @@ internal object PostS6ApprovedDelta {
     // S10-52 a restart's one question after its settlement (binding record).
     internal const val S1052_PARENT = "f529808ab4e2b6e71ab6243048968d79fe4d957c"
     internal const val S1052_DECISION = "6eda186dbe4701efb9d7fdcdafbe694b6617c7d3049ca81ce1d99983ba3ba358"
+    // S10-53 the first screen's wait (binding record).
+    internal const val S1053_PARENT = "be610af63882de50fbbf6592c0932dcd1a8c2337"
+    internal const val S1053_DECISION = "dcbff18dd30a7772021270a981920cb08b2da9906ef0cddb45f723e1b5930959"
     /**
      * S10-6's own appendix to the S10-456 decision (R4c/S10/s10_6/decision_s10_6_d0_appendix.r2.md): the five forbidden paths
      * outside that decision's list. Its listed paths and its added files keep [S104_DECISION].
@@ -1004,6 +1010,14 @@ internal object PostS6ApprovedDelta {
     )
 
     val CORE_EXCEPTIONS: Set<CoreException> = setOf(
+        CoreException("S10-53", S1053_PARENT, S1053_DECISION, BASE + "ui/screen/RootScreen.kt",
+            "6b401e9fc4a00a42dd7309a59540122684b4617728739dd3814971dbfa27e23d",
+            "50f1b438980f4cb40e281aa0b7b45bd0813ade4887f46dacfaa65fb7716ffa52",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        CoreException("S10-53", S1053_PARENT, S1053_DECISION, BASE + "ui/screen/RootViewModel.kt",
+            "0a1e22c599c6a3aa266acacbfdcb336f3309cabd3a28c6f4ece404b2e22a3093",
+            "e69c3d868bf6c0919244aec4a853a9bf1a18845576ff8434e3cfc8eac1363f05",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         CoreException("S10-52", S1052_PARENT, S1052_DECISION, BASE + "data/entitlements/PremiumAccessCoordinator.kt",
             "6ecbe5a934aa10de744e3cf0812dd7f2304db2c2c20b8ac88464435d80023d90",
             "1f03c192378958900022923157b72acd759a38c999316d513fbc622a7f775469",

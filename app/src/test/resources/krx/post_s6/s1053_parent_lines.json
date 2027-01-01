@@ -1,0 +1,88 @@
+{
+ "schema": 1,
+ "parent": "be610af63882de50fbbf6592c0932dcd1a8c2337",
+ "files": {
+  "src/main/java/com/jay/fxi/ui/screen/RootScreen.kt": [
+   [
+    442,
+    460,
+    []
+   ],
+   [
+    386,
+    387,
+    [
+     "                if (user == null) {"
+    ]
+   ],
+   [
+    367,
+    378,
+    []
+   ],
+   [
+    362,
+    365,
+    [
+     "        // The whole Root decision, in one pure call. `isLoadingInitial` is gone with it: D23 sends",
+     "        // `Resolving` to the free surface rather than to a spinner, because a local purchase flag is",
+     "        // not an access answer and waiting on one is what let a stale grant open the premium surface."
+    ]
+   ],
+   [
+    351,
+    358,
+    []
+   ],
+   [
+    293,
+    295,
+    []
+   ],
+   [
+    152,
+    154,
+    []
+   ],
+   [
+    116,
+    120,
+    [
+     "        SideEffect(onLockedRootSelected)"
+    ]
+   ],
+   [
+    110,
+    111,
+    []
+   ],
+   [
+    83,
+    89,
+    []
+   ],
+   [
+    44,
+    45,
+    []
+   ],
+   [
+    41,
+    43,
+    []
+   ]
+  ],
+  "src/main/java/com/jay/fxi/ui/screen/RootViewModel.kt": [
+   [
+    43,
+    49,
+    []
+   ],
+   [
+    3,
+    4,
+    []
+   ]
+  ]
+ }
+}
